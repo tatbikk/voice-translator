@@ -124,7 +124,20 @@ const PUBLIC_WITH_NUMBER: CardParty = {
   idNumber: 'DEMO-PUB-0001',
   registeredOffice: { value: 'الرباط، شارع المثال، رقم 11', locality: 'rabat', source: 'DECLARED' },
 };
-const OTHER_KIND = [PERSON_WITH_OFFICE, COMPANY_WITH_DOMICILE, PUBLIC_WITH_NUMBER];
+/**
+ * A natural person sent with a domicile and a residence both (V-17): the form shows one address, the
+ * domicile when there is one, so the residence it never showed decides nothing.
+ */
+const PERSON_WITH_TWO_PLACES: CardParty = {
+  key: 'kaf',
+  side: 'GUARANTOR',
+  personKind: 'NATURAL',
+  name: 'السيد كاف',
+  quality: 'كفيل',
+  domicile: { value: 'الرباط، حي المثال، رقم 8', locality: 'rabat', source: 'DECLARED' },
+  residence: { value: 'الدار البيضاء، حي المثال، رقم 9', locality: 'casablanca', source: 'DECLARED' },
+};
+const OTHER_KIND = [PERSON_WITH_OFFICE, COMPANY_WITH_DOMICILE, PUBLIC_WITH_NUMBER, PERSON_WITH_TWO_PLACES];
 
 interface AddressRow {
   readonly name: string;
@@ -369,6 +382,9 @@ describe('what the card no longer shows for the kind of a party (review of IR-08
     expect(byKey(COMPANY_WITH_DOMICILE.key)?.domicile).toBeUndefined();
     expect(byKey(COMPANY_WITH_DOMICILE.key)?.registeredOffice).toEqual(COMPANY_WITH_DOMICILE.registeredOffice);
     expect(byKey(PUBLIC_WITH_NUMBER.key)?.idNumber).toBeUndefined();
+    // One address for a natural person, the one the form shows: his domicile (V-17).
+    expect(byKey(PERSON_WITH_TWO_PLACES.key)?.domicile).toEqual(PERSON_WITH_TWO_PLACES.domicile);
+    expect(byKey(PERSON_WITH_TWO_PLACES.key)?.residence).toBeUndefined();
     // The depositor attests what he sees: the section the server rewrote waits for his attestation again.
     expect(draft.attestations).toContain('PLAINTIFFS');
     expect(draft.attestations).not.toContain('DEFENDANTS');
@@ -392,6 +408,8 @@ describe('what the card no longer shows for the kind of a party (review of IR-08
     expect(of(PERSON_WITH_OFFICE.name)).toEqual([['DOMICILE', 'rabat', false]]);
     expect(of(COMPANY_WITH_DOMICILE.name)).toEqual([['REGISTERED_OFFICE', 'rabat', false]]);
     expect(of(PUBLIC_WITH_NUMBER.name)).toEqual([['REGISTERED_OFFICE', 'rabat', false]]);
+    // The residence the form never showed is not registered, and decides no district (V-17).
+    expect(of(PERSON_WITH_TWO_PLACES.name)).toEqual([['DOMICILE', 'rabat', false]]);
     const parties = await partiesOf(caseFileId);
     expect(parties.find((p) => p.name === PERSON_WITH_OFFICE.name)).toEqual({ name: 'السيد ميم', idNumber: null, legalForm: null, legalRepresentative: null });
     expect(parties.find((p) => p.name === COMPANY_WITH_DOMICILE.name)).toEqual({ name: 'شركة لام', idNumber: null, legalForm: 'شركة مساهمة', legalRepresentative: 'السيد هاء' });

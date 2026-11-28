@@ -259,15 +259,18 @@ describe('the case card (art. 77)', () => {
       branch: office,
     };
     const common = { key: 'x', side: 'DEFENDANT' as const, name: 'سين', quality: 'مدعى عليه', email: 'x@demo.example' };
-    // A natural person: his identity number, capacity, domicile and residence; no legal form, representative, office or branch.
+    // A natural person: his identity number, capacity, and one address, his domicile or his residence, as
+    // the form shows one (V-17): the domicile when there is one. No legal form, representative, office or branch.
     expect(shownForKind({ ...everything, personKind: 'NATURAL', capacityStatus: 'FULL' })).toEqual({
       ...common,
       personKind: 'NATURAL',
       idNumber: 'DEMO-ID-1',
       capacityStatus: 'FULL',
       domicile,
-      residence: domicile,
     });
+    const residence = { value: 'الرباط، حي المثال، رقم 6', locality: 'rabat', source: 'DECLARED' as const };
+    expect(shownForKind({ ...common, personKind: 'NATURAL', domicile, residence })).toEqual({ ...common, personKind: 'NATURAL', domicile });
+    expect(shownForKind({ ...common, personKind: 'NATURAL', residence })).toEqual({ ...common, personKind: 'NATURAL', residence });
     // A company: its register number, legal form, representative, office and branch; no domicile or residence.
     expect(shownForKind({ ...everything, personKind: 'LEGAL' })).toEqual({
       ...common,
