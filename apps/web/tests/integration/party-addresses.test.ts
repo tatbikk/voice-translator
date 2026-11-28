@@ -15,7 +15,8 @@
 //     unknown;
 //   - «خارج تراب المملكة» with «البلد» left blank is refused on the country;
 //   - a litigant reads his own quality, not the other parties', as their
-//     identity numbers;
+//     identity numbers (amended by the owner on 27 November 2026, decision 69
+//     «رابعا»: whoever sees a party reads its quality; the contacts keep their rules);
 //   - the database refuses «within» or «outside» the district for an address
 //     with neither locality nor country, and the migration turns into
 //     «unknown» what the seed of Phase 1 assumed.
@@ -288,17 +289,18 @@ describe('the quality on the case page', () => {
     }
   });
 
-  it('shows a litigant of the file his own quality, and the other parties’ under the rules of their contacts (review P1-S-14; review of IR-08)', async () => {
+  it('shows a litigant of the file the quality of every party, and the other parties’ contacts under their rules (decision 69 «رابعا», chosen by the owner on 27 November 2026)', async () => {
     await sql(`UPDATE "CaseParty" SET "litigantUserId" = $2, "eServiceAcceptedAt" = now(), facts = array_append(facts, 'E_SERVICE_ACCEPTED') WHERE "caseFileId" = $1 AND "displayName" = 'السيد جيم'`, [
       model.caseFileId,
       litigant.id,
     ]);
     const view = await viewAs(litigant, model.caseFileId);
     expect(view).not.toBeNull();
-    // The item asks for the quality «under the existing visibility rules for contacts»: like the
-    // identity number, a litigant reads his own, not the other parties'.
-    expect(view!.parties.map((p) => [p.displayName, p.quality])).toEqual(MODEL_CASE.parties.map((p) => [p.name, p.name === 'السيد جيم' ? (p.quality ?? null) : null]));
+    // Whoever sees a party reads its quality: the adversary needs it to plead the lack of
+    // quality, and it is written in the summons and the judgment (decision 69, «رابعا»).
+    expect(view!.parties.map((p) => [p.displayName, p.quality])).toEqual(MODEL_CASE.parties.map((p) => [p.name, p.quality ?? null]));
     expect(view!.parties.find((p) => p.displayName === 'السيد جيم')?.quality).toBe('كفيل متضامن');
+    // The contacts keep their rules: no identity number, e-mail address or phone of the other parties.
     for (const party of view!.parties.filter((p) => p.displayName !== 'السيد جيم')) {
       expect(party.idNumber ?? null).toBeNull();
       expect(party.addresses.filter((a) => a.kind === 'ELECTRONIC' || a.kind === 'PHONE')).toEqual([]);
