@@ -209,8 +209,9 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       side: p.side,
       personKind: p.personKind,
       displayName: p.displayName,
-      // The quality under the rules of the contacts, as the identity number (review of IR-08, decision 69).
-      quality: seesContacts || ownParty(p) ? p.quality : null,
+      // Whoever sees the party reads its quality (decision 69, «رابعا», chosen by the owner on 27
+      // November 2026); the contacts keep their rules.
+      quality: p.quality,
       legalForm: p.legalForm,
       legalRepresentative: p.legalRepresentative,
       idNumber: seesContacts || ownParty(p) ? p.idNumber : null,
