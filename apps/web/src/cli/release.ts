@@ -35,11 +35,11 @@ function refuse(code: string): never {
 
 switch (process.env.APP_MODE) {
   case 'production': {
-    // Nothing is migrated when a pending migration is dated before one already applied
-    // (decision 83): the guard reads "_prisma_migrations" and logs which.
+    // Nothing is migrated when the guard refuses (decision 83): a pending migration dated before
+    // one already applied, an applied one that changed, a failed one; it logs which.
     const owner = process.env.MIGRATION_DATABASE_URL;
     if (!owner) refuse('INVALID_ENV');
-    if (!(await migrationsMayDeploy(owner, join(webRoot, 'prisma', 'migrations'), 'release'))) refuse('MIGRATION_DATED_BEFORE_APPLIED');
+    if (!(await migrationsMayDeploy(owner, join(webRoot, 'prisma', 'migrations'), 'release'))) refuse('MIGRATION_GUARD_REFUSED');
     run([prismaCli, 'migrate', 'deploy']);
     run([join(webRoot, 'dist-server', 'db-roles.mjs')]);
     run([join(webRoot, 'dist-server', 'load-rules.mjs')]);

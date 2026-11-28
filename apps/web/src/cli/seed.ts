@@ -131,9 +131,9 @@ async function main(): Promise<void> {
     await owner.end();
   }
 
-  // Schema and grants (both idempotent). Nothing is migrated when a pending migration is dated
-  // before one already applied (decision 83): the guard has logged which.
-  if (!(await migrationsMayDeploy(env.MIGRATION_DATABASE_URL, join(webRoot, 'prisma', 'migrations'), 'seed'))) fail('MIGRATION_DATED_BEFORE_APPLIED');
+  // Schema and grants (both idempotent). Nothing is migrated when the guard refuses
+  // (decision 83): a pending migration dated before one applied, an applied one that changed, a failed one.
+  if (!(await migrationsMayDeploy(env.MIGRATION_DATABASE_URL, join(webRoot, 'prisma', 'migrations'), 'seed'))) fail('MIGRATION_GUARD_REFUSED');
   run([prismaCli(), 'migrate', 'deploy']);
   run([join(webRoot, 'dist-server', 'db-roles.mjs')]);
 
