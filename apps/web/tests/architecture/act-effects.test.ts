@@ -99,7 +99,11 @@ describe('the declarations of the procedure are applied in one place (independen
   });
 
   it('runs an executor only from the applier, which applies the declaration after it', () => {
-    const runs = server.filter((f) => f.rel !== APPLIER).flatMap((f) => findAll(f, 'bare', /\.\s*run\s*\(/g));
+    // The run of an async context the same file creates (`const x = new AsyncLocalStorage`) runs no executor (decision 84).
+    const contexts = (f: SourceFile) => [...f.code.matchAll(/const\s+(\w+)\s*=\s*new\s+AsyncLocalStorage\b/g)].map((m) => m[1]!);
+    const runs = server
+      .filter((f) => f.rel !== APPLIER)
+      .flatMap((f) => findAll(f, 'bare', /\.\s*run\s*\(/g).filter((hit) => !contexts(f).some((name) => hit.includes(`${name}.run(`))));
     expect(runs).toEqual([]);
   });
 
