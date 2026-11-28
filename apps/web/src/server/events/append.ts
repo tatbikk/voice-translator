@@ -1,4 +1,5 @@
 import 'server-only';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import {
   computeEventHash,
@@ -63,14 +64,61 @@ export async function lockEventLog(tx: Tx): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${EVENT_LOG_LOCK})`;
 }
 
+/**
+ * The transactions that append to the log run one after the other in each
+ * process, before they take a connection (audit G057). The log's lock
+ * serializes them anyway (decision 41); without the turn, twenty filings at
+ * once each held a connection of the pool of ten while waiting for the lock,
+ * so that the others could not start (P2028) and the last ones waited past the
+ * lock timeout (P2010). The lock still orders the web process and the worker.
+ * A turn waits at most TURN_WAIT_MS; one started inside another (an event
+ * written while a transaction of this process is open, which the lock would
+ * refuse in any case) does not wait for itself.
+ */
+const TURN_WAIT_MS = 30_000;
+const inTurnContext = new AsyncLocalStorage<true>();
+let lastTurn: Promise<void> = Promise.resolve();
+
+export class EventLogBusyError extends Error {
+  constructor() {
+    super('the event log was busy past the wait of a turn');
+    this.name = 'EventLogBusyError';
+  }
+}
+
+async function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  if (inTurnContext.getStore()) return fn();
+  const previous = lastTurn;
+  let release: () => void = () => undefined;
+  lastTurn = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    let timer: NodeJS.Timeout | undefined;
+    const waited = await Promise.race([
+      previous.then(() => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => { resolve(false); }, TURN_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (!waited) throw new EventLogBusyError();
+    return await inTurnContext.run(true, fn);
+  } finally {
+    release();
+  }
+}
+
 /** A business transaction that appends to the event log: the log's lock comes first. */
 export function eventTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return getDb().$transaction(
-    async (tx) => {
-      await lockEventLog(tx);
-      return fn(tx);
-    },
-    { timeout: 10_000 },
+  return inTurn(() =>
+    getDb().$transaction(
+      async (tx) => {
+        await lockEventLog(tx);
+        return fn(tx);
+      },
+      { timeout: 10_000 },
+    ),
   );
 }
 
@@ -125,5 +173,5 @@ export async function appendEvent<A extends EventAction>(tx: Tx, input: AppendIn
 }
 
 export async function appendStandaloneEvent<A extends EventAction>(input: AppendInput<A>): Promise<AppendedEvent> {
-  return getDb().$transaction((tx) => appendEvent(tx, input), { isolationLevel: 'ReadCommitted', timeout: 10_000 });
+  return inTurn(() => getDb().$transaction((tx) => appendEvent(tx, input), { isolationLevel: 'ReadCommitted', timeout: 10_000 }));
 }
