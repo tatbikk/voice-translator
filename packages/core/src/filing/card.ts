@@ -164,7 +164,8 @@ export function filerCounselByDefault(channel: 'ELECTRONIC' | 'PAPER', side: Car
 
 /**
  * The party with what the card shows for its kind of person, and nothing else (review of IR-08): a
- * natural person's identity number, capacity, domicile and residence; a company's register number,
+ * natural person's identity number, capacity, and one address, his domicile or else his residence, as
+ * the form shows one (V-17: a card sent with both would register a residence nobody saw); a company's register number,
  * legal form, representative, registered office and branch; a public-law person's category,
  * representative, registered office and branch. What a kind switch, a form before the fix or another
  * client left hidden is dropped where the card is saved, checked and registered: a hidden address
@@ -183,7 +184,7 @@ export function shownForKind(party: CardParty): CardParty {
     ...(kind === 'LEGAL' && legalForm !== undefined ? { legalForm } : {}),
     ...(!natural && legalRepresentative !== undefined ? { legalRepresentative } : {}),
     ...(natural && domicile ? { domicile } : {}),
-    ...(natural && residence ? { residence } : {}),
+    ...(natural && residence && !domicile ? { residence } : {}),
     ...(!natural && registeredOffice ? { registeredOffice } : {}),
     ...(!natural && branch ? { branch } : {}),
   };
