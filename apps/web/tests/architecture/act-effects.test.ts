@@ -99,11 +99,12 @@ describe('the declarations of the procedure are applied in one place (independen
   });
 
   it('runs an executor only from the applier, which applies the declaration after it', () => {
-    // The run of an async context the same file creates (`const x = new AsyncLocalStorage`) runs no executor (decision 84).
-    const contexts = (f: SourceFile) => [...f.code.matchAll(/const\s+(\w+)\s*=\s*new\s+AsyncLocalStorage\b/g)].map((m) => m[1]!);
+    // The run of the async context of the event-log turn (decision 84) runs no executor: that exact
+    // call, in that module only, is left out; any other .run( on its line still counts.
+    const TURN = 'server/events/turn.ts';
     const runs = server
       .filter((f) => f.rel !== APPLIER)
-      .flatMap((f) => findAll(f, 'bare', /\.\s*run\s*\(/g).filter((hit) => !contexts(f).some((name) => hit.includes(`${name}.run(`))));
+      .flatMap((f) => findAll(f.rel === TURN ? { ...f, bare: f.bare.replace(/\binTurnContext\.run\(/g, 'inTurnContext.go(') } : f, 'bare', /\.\s*run\s*\(/g));
     expect(runs).toEqual([]);
   });
 

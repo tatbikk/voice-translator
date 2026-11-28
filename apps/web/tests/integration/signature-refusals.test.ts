@@ -126,10 +126,14 @@ describe('the refusal branches of the signature service (audit G050)', () => {
     await clock.refresh();
     expect(clock.now().getTime() - before.getTime()).toBeGreaterThanOrEqual(86_400_000);
     expect(await signDocument({ circleId: circle.id, ...signer(rapporteur), secret: SECRET })).toEqual({ ok: false, reason: 'LOCKED' });
+    // The lock row itself refuses, not only the count of the attempts (review finding 6): with the attempts
+    // cleared, the row in force still locks after the platform clock advanced.
+    await sql(`DELETE FROM "AuthAttempt" WHERE kind = 'SIGNING_SECRET'`);
+    expect(await signDocument({ circleId: circle.id, ...signer(rapporteur), secret: SECRET })).toEqual({ ok: false, reason: 'LOCKED' });
     // Its delay elapsed (real time): the right secret signs.
     await expireLockouts();
     expect((await signDocument({ circleId: circle.id, ...signer(rapporteur), secret: SECRET })).ok).toBe(true);
-    expect(await refusalsOf(circle.id)).toEqual(['INVALID_SECRET', 'INVALID_SECRET', 'INVALID_SECRET', 'LOCKED']);
+    expect(await refusalsOf(circle.id)).toEqual(['INVALID_SECRET', 'INVALID_SECRET', 'INVALID_SECRET', 'LOCKED', 'LOCKED']);
   });
 });
 

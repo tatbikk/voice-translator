@@ -103,15 +103,17 @@ describe('the migration guard of the release (review of IR-43, P2-A-12)', () => 
     expect(guardMigrations(onDisk, again)).toEqual(none);
   });
 
-  it('orders the names as Prisma does, byte by byte (V-06)', () => {
-    // Two names of one date: the guard compares the whole name, byte by byte, as Prisma sorts the folders.
-    const a = { name: '20261127000000_a_second', sha256: sha('1'), eolSha256: [] };
-    const b = { name: '20261127000000_ab', sha256: sha('2'), eolSha256: [] };
-    // "_" (0x5f) sorts before "b" (0x62): a before b.
-    expect(guardMigrations([a, b], [{ name: b.name, checksum: b.sha256, finished: true, rolledBack: false }]).datedBeforeApplied).toEqual([
-      { migration: a.name, lastApplied: b.name },
+  it('orders the names as Prisma does, byte by byte, not by locale (V-06)', () => {
+    // "B" (0x42) sorts before "a" (0x61) byte by byte, after it under a locale collation.
+    const a = { name: '20261127000000_a', sha256: sha('1'), eolSha256: [] };
+    const b = { name: '20261127000000_B', sha256: sha('2'), eolSha256: [] };
+    expect(a.name.localeCompare(b.name)).toBeLessThan(0);
+    // Applied: a. Pending: B, which Prisma sorts before a: dated before the last one applied.
+    expect(guardMigrations([b, a], [{ name: a.name, checksum: a.sha256, finished: true, rolledBack: false }]).datedBeforeApplied).toEqual([
+      { migration: b.name, lastApplied: a.name },
     ]);
-    expect(guardMigrations([a, b], [{ name: a.name, checksum: a.sha256, finished: true, rolledBack: false }]).datedBeforeApplied).toEqual([]);
+    // Applied: B. Pending: a, which Prisma sorts after it: the ordinary case.
+    expect(guardMigrations([b, a], [{ name: b.name, checksum: b.sha256, finished: true, rolledBack: false }]).datedBeforeApplied).toEqual([]);
   });
 
   it('reads the migrations of prisma/migrations with the SHA-256 the list holds', () => {

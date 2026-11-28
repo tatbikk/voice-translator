@@ -16,7 +16,9 @@ describe('a Document row is written in one place, with its event (review P2-A-11
       .flatMap((f) => [
         ...findAll(f, 'code', /\.document\s*\.\s*(create|createMany|createManyAndReturn|upsert)\s*\(/g),
         ...findAll(f, 'code', /insert\s+into\s+(?:"?public"?\s*\.\s*)?"?document"?[\s(]/gi),
-        ...findAll(f, 'code', /\bdocument\s*:\s*\{\s*create\b/g),
+        // Nested writes through any relation to Document, and bracket access to the delegate (review finding 4).
+        ...findAll(f, 'code', /\b(documents|document|attests|attestations|receiptDocument)\s*:\s*\{\s*(create|createMany|connectOrCreate|upsert)\b/g),
+        ...findAll(f, 'code', /\[\s*['"`]document['"`]\s*\]/g),
       ]);
     expect(found).toEqual([]);
   });
