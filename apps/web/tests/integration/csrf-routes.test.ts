@@ -89,6 +89,19 @@ async function filingLawyer(): Promise<{ client: Client; secret: string }> {
   const secret = await giveSigningSecret(user.id, `Signing-${randomBytes(6).toString('hex')}`);
   return { client: await login(user), secret };
 }
+/** A filed case, its signed application, and the filing lawyer's session that reads it. */
+async function signedApplication(): Promise<{ client: Client; caseFileId: string; documentId: string }> {
+  const lawyer = await filingLawyer();
+  const filed = await fileCase(lawyer.client, lawyer.secret, { exhibits: 1 });
+  const rows = await sql<{ id: string }>(
+    `SELECT d.id FROM "Document" d JOIN "SignatureCircle" c ON c."documentId" = d.id WHERE d."caseFileId" = $1 ORDER BY d."depositedAt" LIMIT 1`,
+    [filed.caseFileId],
+  );
+  const documentId = rows[0]?.id;
+  if (!documentId) throw new Error('the filed case has no signed document');
+  return { client: lawyer.client, caseFileId: filed.caseFileId, documentId };
+}
+
 const pdfBody = (note: string): RequestOptions => ({
   rawBody: Buffer.from(pdfBytes(note)),
   headers: { 'content-type': 'application/octet-stream' },
@@ -233,6 +246,11 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const c = await lawyerSession();
     return { witness: 'passes', send: (o) => c.get('/api/v1/registers/commercial', { ...o, query: { number: 'RC-DEMO-1001' } }) };
   },
+  // A GET with effects (V-16): it asks the signature provider and records signature.verified, in the reader's name.
+  'cases.document.signatures': async () => {
+    const { client: c, documentId, caseFileId } = await signedApplication();
+    return { witness: 'passes', send: (o) => c.get(`/api/v1/cases/${caseFileId}/documents/${documentId}/signatures`, o) };
+  },
   'filings.submit': async () => {
     const { client: c, secret } = await filingLawyer();
     const draftId = await prepareDraft(c, { exhibits: 1 });
@@ -271,6 +289,7 @@ describe('cross-site request forgery on every state-changing route (memo row 12;
       'filings.submit',
       'payments.outcome',
       'registers.commercial.lookup',
+      'cases.document.signatures',
     ]) {
       expect(STATE_CHANGING.map((e) => e.id), id).toContain(id);
     }
@@ -284,6 +303,19 @@ describe('cross-site request forgery on every state-changing route (memo row 12;
     }
     // The lookup asks the register and spends a budget: a GET with effects, probed above.
     expect(ENDPOINTS.find((e) => e.id === 'registers.commercial.lookup')).toMatchObject({ method: 'GET', sideEffects: true });
+    // «التحقق من التوقيع» asks the signature provider and records signature.verified: a GET with effects (V-16).
+    expect(ENDPOINTS.find((e) => e.id === 'cases.document.signatures')).toMatchObject({ method: 'GET', sideEffects: true });
+  });
+
+  it('refuses «التحقق من التوقيع» sent by a cross-site navigation: the provider is not asked and nothing is recorded but the refusal (V-16)', async () => {
+    const { client: c, caseFileId, documentId } = await signedApplication();
+    const path = `/api/v1/cases/${caseFileId}/documents/${documentId}/signatures`;
+    const forged = await capturingEvents(() => c.get(path, { csrf: 'none', headers: { 'Sec-Fetch-Site': 'cross-site' } }));
+    expect({ status: forged.result.status, code: forged.result.code }, describeResponse(forged.result)).toEqual({ status: 403, code: 'CSRF_REJECTED' });
+    expect(forged.events.map((e) => ({ action: e.action, step: e.details.step }))).toEqual([{ action: 'access.denied', step: 'CSRF' }]);
+    const own = await capturingEvents(() => c.get(path));
+    expect(own.result.status, describeResponse(own.result)).toBe(200);
+    expect(own.events.map((e) => e.action)).toEqual(['signature.verified']);
   });
 
   it('refuses the register lookup sent by a cross-site navigation: the register is not asked and the session’s budget is not spent (review of the fix of IR-17, decision 80)', async () => {
