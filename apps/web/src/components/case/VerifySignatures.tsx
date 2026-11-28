@@ -27,6 +27,8 @@ export function VerifySignatures({ caseId, documentId, labels }: { caseId: strin
           setState('checking');
           void apiGet<{ signatures: { status: string }[] }>(
             `/api/v1/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/signatures`,
+            // A GET with effects passes the CSRF step (V-16).
+            { csrf: true },
           ).then((r) => {
             if (!r.ok) {
               setState('failed');

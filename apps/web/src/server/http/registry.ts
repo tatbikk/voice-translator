@@ -129,6 +129,7 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     path: '/api/v1/cases/:caseId/documents/:documentId/signatures',
     access: { kind: 'action', action: 'case.document.read' },
     module: '@/app/api/v1/cases/[caseId]/documents/[documentId]/signatures/route',
+    sideEffects: true,
   },
   {
     id: 'cases.upload',
