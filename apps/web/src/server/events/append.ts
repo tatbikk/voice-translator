@@ -1,5 +1,4 @@
 import 'server-only';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import {
   computeEventHash,
@@ -15,6 +14,9 @@ import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { CURRENT_CHAIN_KEY_VERSION, chainKey } from './keyring';
+import { createTurnQueue } from './turn';
+
+export { EventLogBusyError } from './turn';
 
 // Appending to the event log (contract §5).
 //
@@ -65,49 +67,12 @@ export async function lockEventLog(tx: Tx): Promise<void> {
 }
 
 /**
- * The transactions that append to the log run one after the other in each
- * process, before they take a connection (audit G057). The log's lock
- * serializes them anyway (decision 41); without the turn, twenty filings at
- * once each held a connection of the pool of ten while waiting for the lock,
- * so that the others could not start (P2028) and the last ones waited past the
- * lock timeout (P2010). The lock still orders the web process and the worker.
- * A turn waits at most TURN_WAIT_MS; one started inside another (an event
- * written while a transaction of this process is open, which the lock would
- * refuse in any case) does not wait for itself.
+ * The transactions that append to the log take their turn in the process
+ * before they take a connection (decision 84, src/server/events/turn.ts): the
+ * log's lock serializes them anyway (decision 41), and without the turn twenty
+ * filings at once held the pool while waiting for the lock (audit G057).
  */
-const TURN_WAIT_MS = 30_000;
-const inTurnContext = new AsyncLocalStorage<true>();
-let lastTurn: Promise<void> = Promise.resolve();
-
-export class EventLogBusyError extends Error {
-  constructor() {
-    super('the event log was busy past the wait of a turn');
-    this.name = 'EventLogBusyError';
-  }
-}
-
-async function inTurn<T>(fn: () => Promise<T>): Promise<T> {
-  if (inTurnContext.getStore()) return fn();
-  const previous = lastTurn;
-  let release: () => void = () => undefined;
-  lastTurn = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  try {
-    let timer: NodeJS.Timeout | undefined;
-    const waited = await Promise.race([
-      previous.then(() => true),
-      new Promise<false>((resolve) => {
-        timer = setTimeout(() => { resolve(false); }, TURN_WAIT_MS);
-      }),
-    ]);
-    clearTimeout(timer);
-    if (!waited) throw new EventLogBusyError();
-    return await inTurnContext.run(true, fn);
-  } finally {
-    release();
-  }
-}
+const inTurn = <T>(fn: () => Promise<T>): Promise<T> => createTurnQueue.shared()(fn);
 
 /** A business transaction that appends to the event log: the log's lock comes first. */
 export function eventTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
