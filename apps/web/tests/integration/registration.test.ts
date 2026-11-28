@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { SECURITY_POLICY, filerCounselByDefault, type UserSubject } from '@mahkama/core';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
+import { verifyEventChain } from '@/server/events/verify';
 import { casesOf } from '@/server/filings/lists';
 import { ruleSourceFiles } from '@/server/rules/store';
 import {
@@ -607,8 +608,9 @@ describe('the registry office: three buttons, and none to reject the application
 // ---------------------------------------------------------------------------
 
 describe('the number in the register (memo rows 7 and 8)', () => {
-  it('gives consecutive numbers without repetition to filings made at the same moment', async () => {
-    const lawyers = await Promise.all(Array.from({ length: 6 }, (_, i) => createUser({ roles: ['LAWYER'], label: `concurrent-${String(i)}` })));
+  // Memo row 7 says twenty filings at once (audit G057, G105).
+  it('gives consecutive numbers without repetition, and distinct national identifiers, to twenty filings made at the same moment; the event log stays one chain', async () => {
+    const lawyers = await Promise.all(Array.from({ length: 20 }, (_, i) => createUser({ roles: ['LAWYER'], label: `concurrent-${String(i)}` })));
     const ready: { client: Client; draftId: string; secret: string }[] = [];
     for (const user of lawyers) {
       const own = await giveSigningSecret(user.id, `Concurrent-secret-${user.id.slice(0, 6)}`);
@@ -620,9 +622,18 @@ describe('the number in the register (memo rows 7 and 8)', () => {
     const results = await Promise.all(ready.map((r) => submit(r.client, r.draftId, { secret: r.secret })));
     for (const res of results) expect(res.status, describeResponse(res)).toBe(200);
     const numbers = results.map((r) => r.data!.number).sort((a, b) => a - b);
+    expect(numbers).toHaveLength(20);
     expect(new Set(numbers).size).toBe(numbers.length);
     for (let i = 1; i < numbers.length; i += 1) expect(numbers[i]! - numbers[i - 1]!).toBe(1);
-  }, 120_000);
+    const ids = results.map((r) => r.data!.caseFileId);
+    const refs = await sql<{ nationalRef: string }>(`SELECT "nationalRef" FROM "CaseFile" WHERE id = ANY($1::uuid[])`, [ids]);
+    expect(new Set(refs.map((r) => r.nationalRef)).size).toBe(20);
+    // Each filing registered once, with its event.
+    const registered = (await events('case.registered')).filter((e) => ids.includes(String(e.details.caseFileId)));
+    expect(registered).toHaveLength(20);
+    const report = await verifyEventChain({ full: true });
+    expect(report.result.ok, JSON.stringify(report.result)).toBe(true);
+  }, 300_000);
 
   it('refuses any change to the number, the year, the court or the national identifier of a registered file', async () => {
     for (const statement of [
