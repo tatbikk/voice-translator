@@ -41,6 +41,11 @@ describe('the migrations of prisma/migrations (reviews P2-A-12, IR-43)', () => {
     }
   });
 
+  it('never share a date: two names of one date would be ordered by what follows it (V-06)', () => {
+    const stamps = folders.map((name) => name.slice(0, 14));
+    expect(new Set(stamps).size, 'date every new migration with a second of its own').toBe(stamps.length);
+  });
+
   it('are all listed in prisma/migration-history.json, in the order of their names, and nothing else is', () => {
     const listed = history.migrations.map((m) => m.name);
     expect(listed, 'add a new migration at the end of prisma/migration-history.json').toEqual(folders);
@@ -62,7 +67,7 @@ describe('the migrations of prisma/migrations (reviews P2-A-12, IR-43)', () => {
     for (const file of ['src/cli/release.ts', 'src/cli/seed.ts']) {
       const source = readFileSync(join(WEB_ROOT, file), 'utf8');
       // The guard's answer is obeyed: a refusal stops the step before it migrates (review of the guard).
-      const guard = source.search(/if \(!\(await migrationsMayDeploy\([^;]*\)\)\) (refuse|fail)\('MIGRATION_DATED_BEFORE_APPLIED'\);/);
+      const guard = source.search(/if \(!\(await migrationsMayDeploy\([^;]*\)\)\) (refuse|fail)\('MIGRATION_GUARD_REFUSED'\);/);
       const deploy = source.indexOf("'migrate', 'deploy'");
       expect(deploy, `${file} runs prisma migrate deploy`).toBeGreaterThan(-1);
       expect(guard, `${file} runs the migration guard`).toBeGreaterThan(-1);

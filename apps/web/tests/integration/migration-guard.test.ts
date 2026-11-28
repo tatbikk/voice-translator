@@ -1,9 +1,10 @@
 // Review of IR-43 (P2-A-12), on PostgreSQL: the guard the release runs before
 // `prisma migrate deploy` (decision 83) reads "_prisma_migrations" with the
 // owner connection, refuses a pending migration dated before the last one
-// applied, and writes nothing. The probe migrations live in a copy of
+// applied, an applied migration whose text changed (decision 83, amended) and a
+// migration that failed in the database (V-06), and writes nothing. The probe migrations live in a copy of
 // prisma/migrations in a temporary directory, never in the repository.
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -50,8 +51,8 @@ async function logged(fn: () => Promise<boolean>): Promise<{ allowed: boolean; l
 describe('the migration guard of the release on the migrated database (review of IR-43, P2-A-12)', () => {
   it('reads every applied migration with the checksum the list holds, and lets the release migrate', async () => {
     const applied = await appliedMigrations(owner());
-    expect(applied.map((m) => ({ name: m.name, sha256: m.checksum }))).toEqual(migrationsOnDisk(MIGRATIONS));
-    expect(guardMigrations(migrationsOnDisk(MIGRATIONS), applied)).toEqual({ datedBeforeApplied: [], changedAfterApplied: [] });
+    expect(applied.map((m) => ({ name: m.name, sha256: m.checksum }))).toEqual(migrationsOnDisk(MIGRATIONS).map(({ name, sha256 }) => ({ name, sha256 })));
+    expect(guardMigrations(migrationsOnDisk(MIGRATIONS), applied)).toEqual({ datedBeforeApplied: [], changedAfterApplied: [], failedInDatabase: [] });
     const { allowed, lines } = await logged(() => migrationsMayDeploy(requireEnv('MIGRATION_DATABASE_URL'), MIGRATIONS, 'test'));
     expect(allowed).toBe(true);
     expect(lines).toEqual([]);
@@ -76,12 +77,40 @@ describe('the migration guard of the release on the migrated database (review of
     expect(lines).toEqual([]);
   });
 
-  it('reports, without refusing, an applied migration whose text changed', async () => {
+  it('refuses, and says why, an applied migration whose text changed (decision 83, amended); writes nothing', async () => {
+    const before = await count('SELECT count(*) FROM "_prisma_migrations"');
     const dir = migrationsWith('29991231235958_probe_later');
     const [first] = migrationsOnDisk(MIGRATIONS);
     writeFileSync(join(dir, first!.name, 'migration.sql'), '-- edited after it was applied\n', { flag: 'a' });
     const { allowed, lines } = await logged(() => migrationsMayDeploy(requireEnv('MIGRATION_DATABASE_URL'), dir, 'test'));
+    expect(allowed).toBe(false);
+    expect(lines).toEqual([expect.objectContaining({ level: 'error', code: 'MIGRATION_CHANGED_AFTER_APPLIED', step: 'test', migration: first!.name })]);
+    expect(await count('SELECT count(*) FROM "_prisma_migrations"')).toBe(before);
+  });
+
+  it('lets through an applied migration checked out with other line endings (V-06)', async () => {
+    const dir = migrationsWith('29991231235957_probe_later');
+    const [first] = migrationsOnDisk(MIGRATIONS);
+    const text = readFileSync(join(dir, first!.name, 'migration.sql'), 'utf8');
+    writeFileSync(join(dir, first!.name, 'migration.sql'), text.replace(/\r?\n/g, '\r\n'));
+    const { allowed, lines } = await logged(() => migrationsMayDeploy(requireEnv('MIGRATION_DATABASE_URL'), dir, 'test'));
     expect(allowed).toBe(true);
-    expect(lines).toEqual([expect.objectContaining({ level: 'warn', code: 'MIGRATION_CHANGED_AFTER_APPLIED', step: 'test', migration: first!.name })]);
+    expect(lines).toEqual([]);
+  });
+
+  it('refuses a migration that failed in the database under its own code (V-06)', async () => {
+    const [, second] = migrationsOnDisk(MIGRATIONS);
+    const db = owner();
+    const client = await db.connect();
+    try {
+      // A transaction rolled back: the row Prisma leaves when a migration fails is seen, then undone.
+      await client.query('BEGIN');
+      await client.query(`UPDATE "_prisma_migrations" SET finished_at = NULL WHERE migration_name = $1`, [second!.name]);
+      const found = guardMigrations(migrationsOnDisk(MIGRATIONS), await appliedMigrations(client));
+      expect(found).toEqual({ datedBeforeApplied: [], changedAfterApplied: [], failedInDatabase: [second!.name] });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 });
