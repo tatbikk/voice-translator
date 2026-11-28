@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import type { DocumentVisibility } from '@mahkama/core';
+import type { DocumentVisibility, LegalBasis } from '@mahkama/core';
+import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
@@ -28,6 +29,71 @@ export interface StoreDocumentInput {
 
 export const sha256Hex = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
+/** A document of a file, its bytes already in the store under `storageKey`. */
+export interface CaseDocumentRow {
+  readonly id: string;
+  readonly caseFileId: string;
+  readonly storageKey: string;
+  readonly sha256: string;
+  readonly byteSize: number;
+  readonly mediaType: string;
+  readonly docType: string;
+  readonly title: string | null;
+  readonly declaredNature: 'ORIGINAL' | 'CERTIFIED_COPY' | 'PHOTOCOPY' | null;
+  readonly channel: 'ELECTRONIC' | 'PAPER';
+  readonly paperOriginalLocation?: string | null;
+  readonly pageCount?: number | null;
+  readonly depositedByUserId: string | null;
+  readonly depositedByPartyId: string | null;
+  readonly depositedAt: Date;
+  readonly generated: boolean;
+  readonly simulated: boolean;
+  readonly visibility: DocumentVisibility;
+  readonly attestsDocumentId?: string | null;
+}
+
+/**
+ * The one place a document joins a file (review P2-A-11): its row and its
+ * document.stored event, in the caller's transaction. The bytes are in the
+ * store first: a row never points at a missing object.
+ */
+export async function createCaseDocument(
+  tx: Prisma.TransactionClient,
+  row: CaseDocumentRow,
+  event: { readonly actor?: EventActor | null; readonly legalBasis?: LegalBasis | null },
+): Promise<void> {
+  await tx.document.create({
+    data: {
+      id: row.id,
+      caseFileId: row.caseFileId,
+      storageKey: row.storageKey,
+      sha256: row.sha256,
+      byteSize: row.byteSize,
+      mediaType: row.mediaType,
+      docType: row.docType,
+      title: row.title,
+      declaredNature: row.declaredNature,
+      channel: row.channel,
+      paperOriginalLocation: row.paperOriginalLocation ?? null,
+      pageCount: row.pageCount ?? null,
+      depositedByUserId: row.depositedByUserId,
+      depositedByPartyId: row.depositedByPartyId,
+      depositedAt: row.depositedAt,
+      generated: row.generated,
+      simulated: row.simulated,
+      visibility: row.visibility,
+      attestsDocumentId: row.attestsDocumentId ?? null,
+    },
+  });
+  await appendEvent(tx, {
+    action: 'document.stored',
+    details: { documentId: row.id, sha256: row.sha256, byteSize: row.byteSize, generated: row.generated, docType: row.docType },
+    caseFileId: row.caseFileId,
+    actor: event.actor ?? null,
+    legalBasis: event.legalBasis ?? null,
+  });
+}
+
 export async function storeDocument(input: StoreDocumentInput): Promise<{ id: string; sha256: string }> {
   const id = randomUUID();
   const sha256 = sha256Hex(input.bytes);
@@ -35,9 +101,10 @@ export async function storeDocument(input: StoreDocumentInput): Promise<{ id: st
   // The bytes first: a row never points at a missing object. An object without
   // its row is unreachable, since the store is never listed.
   await documentStore().put(storageKey, input.bytes, input.mediaType);
-  await eventTransaction(async (tx) => {
-    await tx.document.create({
-      data: {
+  await eventTransaction((tx) =>
+    createCaseDocument(
+      tx,
+      {
         id,
         caseFileId: input.caseFileId,
         storageKey,
@@ -55,14 +122,9 @@ export async function storeDocument(input: StoreDocumentInput): Promise<{ id: st
         simulated: input.simulated ?? false,
         visibility: input.visibility,
       },
-    });
-    await appendEvent(tx, {
-      action: 'document.stored',
-      details: { documentId: id, sha256, byteSize: input.bytes.byteLength, generated: input.generated, docType: input.docType },
-      caseFileId: input.caseFileId,
-      actor: input.actor ?? null,
-    });
-  });
+      { actor: input.actor ?? null },
+    ),
+  );
   return { id, sha256 };
 }
 

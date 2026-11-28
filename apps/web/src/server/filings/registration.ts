@@ -18,7 +18,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
-import { sha256Hex } from '../documents/service';
+import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { basisOf } from '../events/basis';
@@ -301,8 +301,9 @@ export async function submitDraft(draftId: string, subject: UserSubject, secret:
     for (const doc of fresh.documents) {
       const documentId = randomUUID();
       const docType = DOC_TYPES[doc.kind];
-      await tx.document.create({
-        data: {
+      await createCaseDocument(
+        tx,
+        {
           id: documentId,
           caseFileId,
           storageKey: doc.storageKey,
@@ -322,9 +323,9 @@ export async function submitDraft(draftId: string, subject: UserSubject, secret:
           simulated: doc.kind === 'PAYMENT_RECEIPT',
           visibility: VISIBILITY[doc.kind],
         },
-      });
+        { actor, legalBasis },
+      );
       await tx.filingDocument.update({ where: { id: doc.id }, data: { documentId } });
-      await appendEvent(tx, { action: 'document.stored', details: { documentId, sha256: doc.sha256, byteSize: doc.byteSize, generated: doc.generated, docType }, caseFileId, actor, legalBasis });
       if (doc.kind === 'APPLICATION_COPY') {
         applicationDocumentId = documentId;
         applicationSha = doc.sha256;

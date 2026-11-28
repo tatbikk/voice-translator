@@ -206,7 +206,8 @@ export const EVENT_TYPES = {
   'payment.failed': { outcome: 'DONE', details: detailsOf({ intentId: id, paymentId: id }) },
   'payment.cancelled': { outcome: 'DONE', details: detailsOf({ intentId: id, paymentId: id }) },
   'payment.expired': { outcome: 'DONE', details: detailsOf({ intentId: id }) },
-  'payment.receipt.issued': { outcome: 'DONE', details: detailsOf({ draftId: id, paymentId: id, documentId: id }) },
+  // documentId: the draft's document; caseDocumentId: the file's, when the draft was a file already (P2-A-11, IR-29).
+  'payment.receipt.issued': { outcome: 'DONE', details: detailsOf({ draftId: id, paymentId: id, documentId: id, caseDocumentId: id.exactOptional() }) },
   'registers.commercial.looked-up': { outcome: 'DONE', details: detailsOf({ found: z.boolean() }) },
   /** with the version of the districts table each address was placed by, within or outside the court's district (independent review IR-08) */
   'case.registered': {

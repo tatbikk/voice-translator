@@ -24,7 +24,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
-import { sha256Hex } from '../documents/service';
+import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { basisOf } from '../events/basis';
@@ -298,8 +298,10 @@ function filedDocument(code: string): ActExecutor<StoredUpload> {
       const { tx, caseFileId, subject, actor, now, value } = context;
       const docType = ACTIONS[code]?.procedure?.files;
       if (!docType) throw new Error(`executor: ${code} files no document`);
-      await tx.document.create({
-        data: {
+      const legalBasis = basisOfAct(code, context);
+      await createCaseDocument(
+        tx,
+        {
           id: value.documentId,
           caseFileId,
           storageKey: value.storageKey,
@@ -314,17 +316,11 @@ function filedDocument(code: string): ActExecutor<StoredUpload> {
           depositedByPartyId: null,
           depositedAt: now,
           generated: false,
+          simulated: false,
           visibility: 'CASE',
         },
-      });
-      const legalBasis = basisOfAct(code, context);
-      await appendEvent(tx, {
-        action: 'document.stored',
-        details: { documentId: value.documentId, sha256: value.sha256, byteSize: value.byteSize, generated: false, docType },
-        caseFileId,
-        actor,
-        legalBasis,
-      });
+        { actor, legalBasis },
+      );
       await appendEvent(tx, { action: 'case.document.filed', details: { caseFileId, documentId: value.documentId, action: code }, caseFileId, actor, legalBasis });
       await inform(tx, context, code, 'notifications.case.document-filed', { docTypeKey: `case.docType.${docType}` });
       return { data: { documentId: value.documentId } };

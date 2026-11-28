@@ -5,7 +5,7 @@ import { translator } from '@/i18n/translate';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { DocumentGenerationError, generatePdf, type GenerateInput, type TemplateName } from '../documents/generate';
-import { sha256Hex } from '../documents/service';
+import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { paidAmountUncertain, type PaidAmount, type StoredAssessment } from '../payments/uncertainty';
@@ -227,12 +227,14 @@ export async function issuePaymentReceipt(paymentId: string, context: PrintConte
     await tx.filingDocument.create({
       data: { id, draftId, kind: 'PAYMENT_RECEIPT', storageKey: key, sha256: digest, byteSize: bytes.byteLength, mediaType: 'application/pdf', title: t('documents.title.payment-receipt'), generated: true, uploadedAt: now },
     });
+    let caseDocumentId: string | null = null;
     if (draft?.caseFileId) {
-      // The draft was filed before the receipt was printed: it joins the file at once.
-      const documentId = randomUUID();
-      await tx.document.create({
-        data: {
-          id: documentId,
+      // The draft was filed before the receipt was printed: it joins the file at once, with its event (P2-A-11).
+      caseDocumentId = randomUUID();
+      await createCaseDocument(
+        tx,
+        {
+          id: caseDocumentId,
           caseFileId: draft.caseFileId,
           storageKey: key,
           sha256: digest,
@@ -240,18 +242,28 @@ export async function issuePaymentReceipt(paymentId: string, context: PrintConte
           mediaType: 'application/pdf',
           docType: 'PAYMENT_RECEIPT',
           title: t('documents.title.payment-receipt'),
+          declaredNature: null,
           channel: 'ELECTRONIC',
+          depositedByUserId: null,
+          depositedByPartyId: null,
           depositedAt: now,
           generated: true,
           simulated: true,
           visibility: 'CASE',
         },
-      });
-      await tx.filingDocument.update({ where: { id }, data: { documentId } });
+        { legalBasis },
+      );
+      await tx.filingDocument.update({ where: { id }, data: { documentId: caseDocumentId } });
       // The payment points at the receipt once, at the file's document (trigger money_record_guard).
-      await tx.payment.update({ where: { id: paymentId }, data: { receiptDocumentId: documentId } });
+      await tx.payment.update({ where: { id: paymentId }, data: { receiptDocumentId: caseDocumentId } });
     }
-    await appendEvent(tx, { action: 'payment.receipt.issued', details: { draftId, paymentId, documentId: id }, caseFileId: draft?.caseFileId ?? null, legalBasis });
+    // The draft's document, and the file's when the draft was a file already (IR-29).
+    await appendEvent(tx, {
+      action: 'payment.receipt.issued',
+      details: { draftId, paymentId, documentId: id, ...(caseDocumentId ? { caseDocumentId } : {}) },
+      caseFileId: draft?.caseFileId ?? null,
+      legalBasis,
+    });
   });
 }
 
@@ -340,8 +352,9 @@ export async function issueFilingReceipt(caseFileId: string, context: PrintConte
   await eventTransaction(async (tx) => {
     const exists = await tx.document.findFirst({ where: { caseFileId, docType: 'FILING_RECEIPT' }, select: { id: true } });
     if (exists) return;
-    await tx.document.create({
-      data: {
+    await createCaseDocument(
+      tx,
+      {
         id,
         caseFileId,
         storageKey: key,
@@ -350,14 +363,17 @@ export async function issueFilingReceipt(caseFileId: string, context: PrintConte
         mediaType: 'application/pdf',
         docType: 'FILING_RECEIPT',
         title: t('documents.title.filing-receipt'),
+        declaredNature: null,
         channel: file.filingChannel ?? 'ELECTRONIC',
+        depositedByUserId: null,
+        depositedByPartyId: null,
         depositedAt: clock.now(),
         generated: true,
         simulated: true,
         visibility: 'CASE',
       },
-    });
-    await appendEvent(tx, { action: 'document.stored', details: { documentId: id, sha256: digest, byteSize: bytes.byteLength, generated: true, docType: 'FILING_RECEIPT' }, caseFileId, legalBasis });
+      { legalBasis },
+    );
     await appendEvent(tx, { action: 'filing.receipt.issued', details: { caseFileId, documentId: id }, caseFileId, legalBasis });
   });
 }
@@ -444,8 +460,9 @@ export async function issueSignatureCertificate(documentId: string, context: Pri
     // The document attested is locked: one certificate, whatever runs at the same time.
     await tx.$queryRaw`SELECT id FROM "Document" WHERE id = ${doc.id}::uuid FOR UPDATE`;
     if (await tx.document.findFirst({ where: { attestsDocumentId: doc.id, docType: 'SIGNATURE_CERTIFICATE' }, select: { id: true } })) return;
-    await tx.document.create({
-      data: {
+    await createCaseDocument(
+      tx,
+      {
         id,
         caseFileId: doc.caseFileId,
         storageKey: key,
@@ -454,15 +471,18 @@ export async function issueSignatureCertificate(documentId: string, context: Pri
         mediaType: 'application/pdf',
         docType: 'SIGNATURE_CERTIFICATE',
         title: t('documents.title.signature-certificate'),
+        declaredNature: null,
         channel: 'ELECTRONIC',
+        depositedByUserId: null,
+        depositedByPartyId: null,
         depositedAt: clock.now(),
         generated: true,
         simulated: circle.signatures.some((s) => s.provider === 'SIMULATED'),
         visibility: doc.visibility,
         attestsDocumentId: doc.id,
       },
-    });
-    await appendEvent(tx, { action: 'document.stored', details: { documentId: id, sha256: digest, byteSize: bytes.byteLength, generated: true, docType: 'SIGNATURE_CERTIFICATE' }, caseFileId: doc.caseFileId, legalBasis });
+      { legalBasis },
+    );
     await appendEvent(tx, {
       action: 'signature.certificate.issued',
       details: { caseFileId: doc.caseFileId, documentId: id, attestsDocumentId: doc.id, circleId: circle.id },
