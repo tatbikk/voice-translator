@@ -305,7 +305,7 @@ describe('the declarations of the procedure are applied in one place (independen
   });
 
   it('detects every form V-08 names (the detector itself)', () => {
-    const of = (bare: string) => forbiddenWrites({ path: 'x', rel: 'server/x.ts', text: bare, code: bare, bare } as SourceFile);
+    const of = (bare: string) => forbiddenWrites({ path: 'x', rel: 'server/x.ts', text: bare, code: bare, bare });
     const caught = [
       'await tx.caseFile.updateManyAndReturn({ where: { id }, data: { subject: x } });',
       'await tx.caseFile.createManyAndReturn({ data: [] });',
@@ -352,7 +352,7 @@ describe('the declarations of the procedure are applied in one place (independen
       "  await tx.caseFile.update({ where: { id }, data: { status: 'READY' } });",
       '}',
     ].join('\n');
-    const hits = forbiddenWrites(outsideApplier({ path: 'x', rel: APPLIER, text, code: text, bare: text } as SourceFile));
+    const hits = forbiddenWrites(outsideApplier({ path: 'x', rel: APPLIER, text, code: text, bare: text }));
     expect(hits).toEqual([`src/${APPLIER}:5: caseFile.update writes status`]);
   });
 });
