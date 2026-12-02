@@ -54,6 +54,7 @@ export interface DraftView {
   readonly checks: readonly CheckView[];
   readonly suggestion: { readonly courtId: string | null; readonly thresholdExceeded: boolean | null } | null;
   readonly bailiffs: readonly { readonly userId: string; readonly name: string }[];
+  readonly caseTypes: readonly { readonly code: string; readonly specialty: string }[];
 }
 
 export interface FiledCase {

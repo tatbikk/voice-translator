@@ -487,6 +487,16 @@ describe('the check before signature: it warns, it does not refuse (study, «م�
     expect(checksOf({ card: small })).toContainEqual(expect.objectContaining({ code: 'COMMERCIAL_THRESHOLD_NOT_EXCEEDED', level: 'WARNING', article: 35 }));
     expect(checksOf().map((c) => c.code)).not.toContain('COMMERCIAL_THRESHOLD_NOT_EXCEEDED');
   });
+
+  it('blocks a case type of another specialty than the court chosen: a case is registered under a type of its court (IR-24, decision 91)', () => {
+    const general = { ...commercialPayment, code: '1201', specialty: 'GENERAL' as const, articles: [] };
+    expect(checksOf({ caseType: general })).toContainEqual(expect.objectContaining({ code: 'CASE_TYPE_OF_ANOTHER_SPECIALTY', level: 'BLOCKING', article: null }));
+    expect(filingReady(checksOf({ caseType: general }))).toBe(false);
+    expect(checksOf({ caseType: general, courtSpecialty: 'GENERAL' }).map((c) => c.code)).not.toContain('CASE_TYPE_OF_ANOTHER_SPECIALTY');
+    expect(checksOf().map((c) => c.code)).not.toContain('CASE_TYPE_OF_ANOTHER_SPECIALTY');
+    // No court yet, or no type yet: the checks that say so, not this one.
+    expect(checksOf({ caseType: general, courtSpecialty: null }).map((c) => c.code)).not.toContain('CASE_TYPE_OF_ANOTHER_SPECIALTY');
+  });
 });
 
 // ---------------------------------------------------------------------------
