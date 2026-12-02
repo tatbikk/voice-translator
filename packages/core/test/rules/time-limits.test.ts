@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
-  appearanceDelayRespected,
+  appearanceCheck,
   computeTimeLimit,
   deadlineState,
   deemedServiceDate,
@@ -206,15 +206,53 @@ describe('time limits in plain language', () => {
     });
   }
 
-  for (const [caseText, served = '', hearing = '', place, respected, basis] of rows(FILE, 'أجل الحضور')) {
+  for (const [caseText, served = '', hearing = '', place, earliest, respected, flagged, basis] of rows(FILE, 'أجل الحضور')) {
     it(caseText ?? '', () => {
       const code = place === 'داخل الدائرة' ? 'APPEARANCE_IN_DISTRICT' : place === 'خارج المملكة' ? 'APPEARANCE_ABROAD' : 'APPEARANCE_IN_KINGDOM';
       const found = ruleAt(code, served);
       if (!found) throw new Error('no rule in force');
-      expect(appearanceDelayRespected(served, hearing, found.rule)).toBe(yes(respected));
-      expectBasis(basis, found.set, [found.rule], { electronic: false, steps: [] });
+      const check = appearanceCheck({ rule: found.rule, settings: found.set.settings, servedDay: served, hearingDay: hearing, calendar });
+      expect(check.earliestHearingDay).toBe(earliest);
+      expect(check.respected).toBe(yes(respected));
+      expect(check.uncertainties.length > 0, `flagged «${flagged ?? ''}»`).toBe(yes(flagged));
+      expectBasis(basis, found.set, [found.rule], { electronic: false, steps: check.steps });
     });
   }
+
+  it('reads the extension of the time to appear from the table: a rule that does not cite art. 602 counts whole days alone (V-22)', () => {
+    const found = ruleAt('APPEARANCE_IN_DISTRICT', '2027-03-01');
+    if (!found) throw new Error('no rule in force');
+    const withoutArticle = { ...found.rule, articles: [88] };
+    const check = appearanceCheck({ rule: withoutArticle, settings: found.set.settings, servedDay: '2027-03-01', hearingDay: '2027-03-08', calendar });
+    expect(check.earliestHearingDay).toBe('2027-03-07');
+    expect(check.respected).toBe(true);
+    expect(check.steps.some((s) => s.kind === 'HOLIDAY_EXTENSION')).toBe(false);
+    // The extension, when the rule cites art. 602, is marked as the reading it relies on.
+    const extended = appearanceCheck({ rule: found.rule, settings: found.set.settings, servedDay: '2027-03-01', hearingDay: '2027-03-09', calendar });
+    expect(extended.uncertainties.map((u) => u.kind)).toContain('APPEARANCE_EXTENSION');
+  });
+
+  it('closes an electronic limit on the longer reading while the electronic counting is marked uncertain, and on the setting alone once it is settled (IR-05)', () => {
+    const found = ruleAt('APPEAL', '2027-03-01');
+    if (!found) throw new Error('no rule in force');
+    const trigger = moroccoInstant('2027-03-01 10:00');
+    const uncertain = computeTimeLimit({ rule: found.rule, settings: found.set.settings, trigger, electronic: true, calendar });
+    expect(found.set.settings.electronicCounting).toMatchObject({ value: 'CONTINUOUS_TO_END_OF_LAST_DAY', uncertain: true });
+    expect(uncertain.lastDay).toBe('2027-04-01');
+    expect(uncertain.steps).toContainEqual({ kind: 'ELECTRONIC_LONGER_READING', continuous: '2027-03-31', paper: '2027-04-01' });
+    expect(uncertain.uncertainties.map((u) => u.kind)).toContain('ELECTRONIC_COUNTING');
+    const settled = computeTimeLimit({
+      rule: found.rule,
+      settings: { ...found.set.settings, electronicCounting: { ...found.set.settings.electronicCounting, uncertain: false } },
+      trigger,
+      electronic: true,
+      calendar,
+    });
+    expect(settled.lastDay).toBe('2027-03-31');
+    expect(settled.steps.some((s) => s.kind === 'ELECTRONIC_LONGER_READING')).toBe(false);
+    // A paper limit is not touched.
+    expect(computeTimeLimit({ rule: found.rule, settings: found.set.settings, trigger, electronic: false, calendar }).lastDay).toBe('2027-04-01');
+  });
 
   const uncertainCalendar: HolidayCalendar = {
     dates: rows(FILE, 'العطل في حالات القيم المؤقتة').map(([date]) => date ?? ''),
