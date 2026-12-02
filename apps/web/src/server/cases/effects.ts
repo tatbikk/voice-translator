@@ -18,7 +18,7 @@ import { appendEvent, type EventActor } from '../events/append';
 import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { asJson } from '../json';
-import { holidayCalendar, ruleSetId, timeLimitRules } from '../rules/store';
+import { holidayCalendar, NoRuleInForceError, ruleSetId, timeLimitRules } from '../rules/store';
 import { caseSnapshot, DERIVED_CASE_FACTS } from './snapshot';
 
 // The one place that applies what the core's declarative table
@@ -59,6 +59,21 @@ export class DeclaredEffectError extends Error {
   ) {
     super(`declared effects of ${action}: ${reason}${violations.length > 0 ? ` ${JSON.stringify(violations)}` : ''}`);
     this.name = 'DeclaredEffectError';
+  }
+
+  /** The cause the refusal is recorded with (V-09): the reason without the limit it names. */
+  override get cause(): string {
+    const head = this.reason.split(':')[0] ?? this.reason;
+    return head === 'NOT_HELD' ? 'EFFECT_NOT_HELD' : head;
+  }
+
+  /**
+   * Whether the failure is the user's to know, not a fault of the platform: a time-limit table
+   * not in force on the day a limit runs from (V-09). Every other cause is a disagreement
+   * between the declaration and the executor.
+   */
+  get declaredRefusal(): boolean {
+    return this.cause === 'NO_RULE_IN_FORCE';
   }
 }
 
@@ -183,7 +198,14 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
       if (trigger.getTime() > now.getTime()) throw new DeclaredEffectError(code, `TRIGGER_AFTER_ACT:${limit}`);
       if (trigger.getTime() < registered.getTime()) throw new DeclaredEffectError(code, `TRIGGER_BEFORE_FILE:${limit}`);
       if (statement.fixedDate !== undefined && statement.fixedDate < moroccoDay(trigger)) throw new DeclaredEffectError(code, `FIXED_DATE_BEFORE_TRIGGER:${limit}`);
-      const rules = await timeLimitRules(trigger);
+      // No table in force on the trigger's day is a declared refusal, recorded with its cause (V-09).
+      let rules: Awaited<ReturnType<typeof timeLimitRules>>;
+      try {
+        rules = await timeLimitRules(trigger);
+      } catch (error) {
+        if (error instanceof NoRuleInForceError) throw new DeclaredEffectError(code, `NO_RULE_IN_FORCE:${limit}`);
+        throw error;
+      }
       const rule = rules.rules.find((r) => r.code === limit);
       if (!rule) throw new DeclaredEffectError(code, `NO_RULE:${limit}`);
       if ((rule.fixedByJudge === true) !== (statement.fixedDate !== undefined)) throw new DeclaredEffectError(code, `FIXED_DATE:${limit}`);

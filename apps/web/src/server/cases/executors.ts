@@ -384,10 +384,15 @@ export async function executeCaseAction(
   }).catch(async (error: unknown) => {
     // A refusal raised inside the transaction rolls back whatever the act had written.
     if (error instanceof InputRefused) return { invalid: error.reason };
-    // A declared effect that did not hold: nothing of the act stays, and the failure is recorded.
-    if (error instanceof DeclaredEffectError) await appendStandaloneEvent({ action: 'case.action.refused', details: { caseFileId, action: code, reason: 'EFFECT_NOT_HELD' }, caseFileId, actor });
+    // A declared effect that cannot be carried out: nothing of the act stays, and the failure is
+    // recorded with its cause (V-09). A time-limit table not in force is a declared refusal.
+    if (error instanceof DeclaredEffectError) {
+      if (error.declaredRefusal) return { declared: error.cause };
+      await appendStandaloneEvent({ action: 'case.action.refused', details: { caseFileId, action: code, reason: error.cause }, caseFileId, actor });
+    }
     throw error;
   });
+  if ('declared' in outcome) return refuse(outcome.declared, 409, 'NO_TIME_LIMIT_RULE_IN_FORCE');
   if ('refused' in outcome) {
     return outcome.refused === 'NOT_FOUND' ? { ok: false, status: 404, code: 'NOT_FOUND' } : refuse('STATE_CHANGED', 409, 'ACTION_NO_LONGER_AVAILABLE');
   }

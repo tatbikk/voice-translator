@@ -48,7 +48,9 @@ export type ErrorCode =
   | 'SIGNING_LOCKED'
   | 'NO_SIGNING_SECRET'
   | 'ACTION_NO_LONGER_AVAILABLE'
-  | 'NO_RULE_IN_FORCE';
+  | 'NO_RULE_IN_FORCE'
+  // Phase 3
+  | 'NO_TIME_LIMIT_RULE_IN_FORCE';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];
