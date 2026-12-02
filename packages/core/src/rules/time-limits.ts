@@ -10,7 +10,15 @@
 // - an act done electronically: counted «بصورة مستمرة إلى غاية منتصف ليل اليوم
 //   الأخير» (art. 602, third paragraph; art. 639). How this combines with the
 //   two rules above is open (docs/open-questions.md, س1): the table setting
-//   electronicCounting carries the reading in force, marked uncertain.
+//   electronicCounting carries the reading in force, marked uncertain. While
+//   it is marked uncertain, no act closes on the shorter reading: the limit
+//   ends on the later of the continuous and the paper readings (decision 88,
+//   IR-05), still marked; once the setting is settled, on the setting alone.
+// - the time to appear (art. 88 and 89) is a span that must elapse before the
+//   hearing: whole days (art. 602, first paragraph); and, when the table cites
+//   art. 602 for it, its last whole day extends past a holiday (second
+//   paragraph), the reading that protects the defence (art. 6), marked
+//   uncertain (س54, V-22, decision 89).
 // - an outage on the last day extends the limit to the first day after the
 //   platform resumed its service (art. 639).
 // - the result carries what it relied on that is not settled (review P1-A-09):
@@ -72,6 +80,8 @@ export type TimeLimitStep =
   | { readonly kind: 'COUNT'; readonly day: string }
   | { readonly kind: 'LAST_DAY_EXCLUDED'; readonly day: string }
   | { readonly kind: 'ELECTRONIC_CONTINUOUS'; readonly day: string }
+  /** while the electronic counting is uncertain: the two readings, the later one closes the limit (IR-05) */
+  | { readonly kind: 'ELECTRONIC_LONGER_READING'; readonly continuous: string; readonly paper: string }
   | { readonly kind: 'FIXED_BY_JUDGE'; readonly day: string }
   | { readonly kind: 'HOLIDAY_EXTENSION'; readonly from: string; readonly to: string }
   | { readonly kind: 'OUTAGE_EXTENSION'; readonly from: string; readonly to: string }
@@ -85,6 +95,8 @@ export type TimeLimitUncertainty =
   | { readonly kind: 'DEEMED_SERVICE'; readonly rule: string }
   /** how art. 602 counts a limit for an act done electronically (س1) */
   | { readonly kind: 'ELECTRONIC_COUNTING' }
+  /** whether the last whole day of the time to appear extends past a holiday (art. 602, second paragraph; س54) */
+  | { readonly kind: 'APPEARANCE_EXTENSION' }
   /** Saturday and Sunday as days off (art. 603, س32) decided whether these days count */
   | { readonly kind: 'WEEKEND'; readonly days: readonly string[] }
   /** an estimated religious holiday (س33), or the day before or after one, was looked at */
@@ -215,6 +227,12 @@ export function computeTimeLimit(input: TimeLimitInput): TimeLimitResult {
     electronicCountingUsed = electronic && rule.counting !== 'CALENDAR';
     if (rule.counting === 'CALENDAR') {
       lastDay = counted;
+    } else if (continuous && settings.electronicCounting.uncertain) {
+      // Not settled (س1): the later reading closes the act (IR-05); both are kept in the steps.
+      const paperSteps: TimeLimitStep[] = [];
+      const paper = extendPastHolidays(calendar, addDays(counted, 1), paperSteps);
+      steps.push({ kind: 'ELECTRONIC_LONGER_READING', continuous: counted, paper });
+      lastDay = paper > counted ? paper : counted;
     } else if (continuous) {
       steps.push({ kind: 'ELECTRONIC_CONTINUOUS', day: counted });
       lastDay = counted;
@@ -258,13 +276,37 @@ export function deemedServiceDate(refusalAt: Date, rule: TimeLimitRule): { day: 
   return { day, at: startOfMoroccoDay(day), uncertainties: rule.uncertain ? [{ kind: 'DEEMED_SERVICE', rule: rule.code }] : [] };
 }
 
+export interface AppearanceCheck {
+  /** the first day a hearing may be held: the day after the last whole day of the time to appear */
+  readonly earliestHearingDay: string;
+  readonly respected: boolean;
+  readonly steps: readonly TimeLimitStep[];
+  /** what the earliest day relied on that is not settled */
+  readonly uncertainties: readonly TimeLimitUncertainty[];
+}
+
 /**
- * Whether the time between service and hearing respects the appearance limit
- * (art. 88 and 89): at least `amount` whole days between the two days.
+ * The time to appear between a service and a hearing (art. 88 and 89): whole
+ * days, neither the day of service nor the day of the hearing counting (art.
+ * 602, first paragraph). When the rule cites art. 602, its last whole day
+ * extends past a holiday (second paragraph), marked uncertain (س54, V-22).
  */
-export function appearanceDelayRespected(servedDay: string, hearingDay: string, rule: TimeLimitRule): boolean {
-  const required = rule.unit === 'MONTHS' ? null : rule.amount;
-  if (required === null) return addMonths(servedDay, rule.amount) < hearingDay;
-  const between = Math.round((Date.parse(`${hearingDay}T00:00:00Z`) - Date.parse(`${servedDay}T00:00:00Z`)) / 86_400_000) - 1;
-  return between >= required;
+export function appearanceCheck(input: {
+  readonly rule: TimeLimitRule;
+  readonly settings: TimeLimitRuleSet['settings'];
+  readonly servedDay: string;
+  readonly hearingDay: string;
+  readonly calendar: HolidayCalendar;
+}): AppearanceCheck {
+  const { rule, settings, servedDay, hearingDay } = input;
+  const calendar = calendarReader(input.calendar, settings);
+  const steps: TimeLimitStep[] = [{ kind: 'START', day: servedDay }];
+  const counted = rule.unit === 'DAYS' ? addDays(servedDay, rule.amount) : addMonths(servedDay, rule.unit === 'MONTHS' ? rule.amount : rule.amount * 12);
+  steps.push({ kind: 'COUNT', day: counted });
+  const extends602 = rule.articles.includes(602);
+  const lastWholeDay = extends602 ? extendPastHolidays(calendar, counted, steps) : counted;
+  const earliestHearingDay = addDays(lastWholeDay, 1);
+  const base = calendar.uncertainties({ rule, settings, trigger: new Date(0), electronic: false, calendar: input.calendar }, false);
+  const uncertainties = lastWholeDay !== counted ? [...base, { kind: 'APPEARANCE_EXTENSION' as const }] : base;
+  return { earliestHearingDay, respected: hearingDay >= earliestHearingDay, steps, uncertainties };
 }
