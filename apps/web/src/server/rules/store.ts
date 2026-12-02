@@ -76,21 +76,26 @@ export function ruleSourceFiles(): { kind: RuleKind; version: string; validFrom:
 let cache: Map<RuleKind, unknown[]> | null = null;
 /** the row id of each loaded version, for the records that cite the rule they applied */
 let ids: Map<string, string> | null = null;
+/** each loaded version by its row id, for a record that kept the id of the version it applied */
+let byId: Map<string, unknown> | null = null;
 
 async function setsOf<T>(kind: RuleKind): Promise<T[]> {
   if (!cache) {
     const rows = await getDb().ruleSet.findMany({ select: { id: true, kind: true, version: true, content: true } });
     const sets = new Map<RuleKind, unknown[]>();
     const rowIds = new Map<string, string>();
+    const contents = new Map<string, unknown>();
     for (const row of rows) {
       const list = sets.get(row.kind as RuleKind) ?? [];
       list.push(row.content);
       sets.set(row.kind as RuleKind, list);
       rowIds.set(`${row.kind}|${row.version}`, row.id);
+      contents.set(row.id, row.content);
     }
     if (rows.length > 0) {
       cache = sets;
       ids = rowIds;
+      byId = contents;
     }
     return (sets.get(kind) ?? []) as T[];
   }
@@ -100,6 +105,7 @@ async function setsOf<T>(kind: RuleKind): Promise<T[]> {
 export function forgetRuleCache(): void {
   cache = null;
   ids = null;
+  byId = null;
 }
 
 export class NoRuleInForceError extends Error {
@@ -129,6 +135,14 @@ export async function ruleSetId(kind: RuleKind, version: string): Promise<string
   const id = ids?.get(`${kind}|${version}`);
   if (!id) throw new NoRuleInForceError(kind, version);
   return id;
+}
+/**
+ * The time-limit table a limit was computed with, by the row id kept with it (review IR-27): a
+ * running limit stays on its rule (art. 643), whatever version is in force on the day it is shown.
+ */
+export async function timeLimitRulesById(id: string): Promise<TimeLimitRuleSet | null> {
+  await setsOf('TIME_LIMITS');
+  return (byId?.get(id) as TimeLimitRuleSet | undefined) ?? null;
 }
 export const feeSchedule = (at: Date) => inForce<FeeRuleSet>('FEES', at);
 export const interestRules = (at: Date) => inForce<InterestRuleSet>('INTEREST', at);

@@ -6,12 +6,12 @@ import {
   seesPartyContacts,
   storedFeeUncertain,
   type CaseSnapshot,
+  type TimeLimitRuleSet,
   type UserSubject,
 } from '@mahkama/core';
-import { clock } from '../clock';
 import { getDb } from '../db';
 import { paidAmountUncertain } from '../payments/uncertainty';
-import { timeLimitRules } from '../rules/store';
+import { timeLimitRulesById } from '../rules/store';
 
 // What the eight tabs of the case page show (interface book, «العناصر
 // المشتركة»), read-only, already filtered for the subject: a document or a
@@ -95,6 +95,11 @@ export interface CaseView {
     status: string;
     uncertain: boolean;
     articles: readonly number[];
+    /** the event it runs from and what its lapse entails (i18n suffixes, P1-A-16) */
+    startsFrom: string | null;
+    effectOnExpiry: string | null;
+    /** its date relied on something unsettled: the counter says the court decides */
+    courtDecides: boolean;
   }[];
   readonly payments: {
     readonly fees: readonly { id: string; filing: string; totalCents: bigint; assessedAt: Date; uncertain: boolean }[];
@@ -150,12 +155,9 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
     select: { seq: true, action: true, occurredAt: true, actorRole: true, legalBasis: true, details: true },
   });
 
-  let rules: Awaited<ReturnType<typeof timeLimitRules>> | null = null;
-  try {
-    rules = await timeLimitRules(clock.now());
-  } catch {
-    rules = null;
-  }
+  // Each limit with the table it was computed with, not the one in force today (review IR-27).
+  const tables = new Map<string, TimeLimitRuleSet | null>();
+  for (const t of file.timeLimits) if (!tables.has(t.ruleSetId)) tables.set(t.ruleSetId, await timeLimitRulesById(t.ruleSetId));
   // The timeline shows only what the viewer may know (review P1-S-01): nothing
   // about a document hidden from them, and nothing of the deliberation outside the panel.
   const visible = file.documents.filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId));
@@ -241,7 +243,8 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       proof: e.certificate ? 'CERTIFICATE' : e.receipt ? 'RECEIPT_NOTICE' : null,
     })),
     deadlines: file.timeLimits.map((t) => {
-      const rule = rules?.rules.find((r) => r.code === t.ruleCode);
+      const rule = tables.get(t.ruleSetId)?.rules.find((r) => r.code === t.ruleCode);
+      const uncertain = computationUncertain(t.computation);
       return {
         id: t.id,
         ruleCode: t.ruleCode,
@@ -250,8 +253,13 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         endsAt: t.endsAt,
         lastDay: t.lastDay,
         status: t.status,
-        uncertain: computationUncertain(t.computation),
-        articles: rule?.articles ?? [],
+        uncertain,
+        // The basis it was computed with, stored with it; else the rule of its stored version (IR-27).
+        articles: storedArticles(t.computation) ?? rule?.articles ?? [],
+        startsFrom: rule?.startsFrom ?? null,
+        effectOnExpiry: rule?.effectOnExpiry ?? null,
+        // An unsettled date: the court decides (open question 1, P1-A-16).
+        courtDecides: uncertain,
       };
     }),
     payments: {
@@ -312,6 +320,12 @@ export function withAttestations<T extends { readonly id: string; readonly attes
   // Nothing is ever left out of the list, whatever the links.
   for (const d of documents) place(d);
   return ordered;
+}
+
+/** The articles kept with a limit's computation, when it kept them. */
+function storedArticles(computation: unknown): number[] | null {
+  const articles = (typeof computation === 'object' && computation !== null ? computation : {}) as { articles?: unknown };
+  return Array.isArray(articles.articles) && articles.articles.every((a) => Number.isInteger(a)) ? (articles.articles as number[]) : null;
 }
 
 /**

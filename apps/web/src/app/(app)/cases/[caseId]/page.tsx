@@ -439,7 +439,10 @@ function Deadlines({ t, view, now }: { t: Translator; view: CaseView; now: Date 
                 <th scope="row" className={TABLE.rowHeader}>
                   {t(`case.deadlines.rule.${d.ruleCode}`)}
                   {d.articles.length > 0 ? <p className="mt-1 font-normal text-text-muted">{basisText(t, d.articles)}</p> : null}
+                  {d.startsFrom ? <p className="mt-1 font-normal text-text-muted">{t('case.deadlines.runsFrom', { event: t(`case.deadlines.start.${d.startsFrom}`) })}</p> : null}
+                  {d.effectOnExpiry ? <p className="mt-1 font-normal text-text-muted">{t('case.deadlines.onExpiry', { effect: t(`case.deadlines.effect.${d.effectOnExpiry}`) })}</p> : null}
                   {d.uncertain ? <p className="mt-1 font-normal text-approaching">{t('case.deadlines.uncertain')}</p> : null}
+                  {d.courtDecides ? <p className="mt-1 font-normal text-approaching">{t('case.deadlines.courtDecides')}</p> : null}
                 </th>
                 <td className={TABLE.td}>{d.party ?? t('case.deadlines.file')}</td>
                 <td className={TABLE.td}>{dateTime(t, d.startsAt)}</td>
