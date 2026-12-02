@@ -126,6 +126,22 @@ describe('seed (memo row 21)', () => {
     expect(stored.flatMap((f) => f.facts).filter((f) => DERIVED_CASE_FACTS.has(f as CaseFact))).toEqual([]);
   });
 
+  it('computes every demo time limit with the time-limit table in force on the day of its trigger, and keeps the trigger with it (independent review IR-27)', async () => {
+    const tables = await sql<{ id: string; version: string; validFrom: string }>(
+      `SELECT id, version, content->>'validFrom' AS "validFrom" FROM "RuleSet" WHERE kind = 'TIME_LIMITS' ORDER BY content->>'validFrom'`,
+    );
+    const limits = await sql<{ ruleSetId: string; computation: { trigger?: string; ruleVersion?: string } }>('SELECT "ruleSetId", computation FROM "TimeLimit"');
+    expect(limits.length).toBeGreaterThan(0);
+    for (const limit of limits) {
+      const trigger = limit.computation.trigger;
+      expect(trigger, 'the trigger is kept with the computation').toBeTypeOf('string');
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca' }).format(new Date(trigger ?? ''));
+      const inForce = tables.filter((t) => t.validFrom <= day).at(-1);
+      expect(limit.ruleSetId, `the table in force on ${day}`).toBe(inForce?.id);
+      expect(limit.computation.ruleVersion).toBe(inForce?.version);
+    }
+  });
+
   it('gives every demo party its quality, and every address of a place its locality and whether it lies within the court’s district, read from the districts table (independent review IR-08)', async () => {
     const places = await sql<{ quality: string | null; locality: string | null; within: boolean | null }>(
       `SELECT p.quality, a.locality, a."withinCourtDistrict" AS within
