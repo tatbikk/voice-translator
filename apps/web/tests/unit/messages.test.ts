@@ -119,6 +119,25 @@ describe('message files', () => {
     expect(ar['filing.fee.uncertainWhy']).toMatch(/غير محدد القيمة|غير المحددة القيمة/);
   });
 
+  it('word the event every time limit runs from and what its lapse entails, in every version of the table, and the fixed notice of an unsettled date (P1-A-16, IR-05)', () => {
+    interface Rule {
+      code: string;
+      startsFrom: string;
+      effectOnExpiry: string;
+    }
+    const tables = ruleSourceFiles().filter((f) => f.kind === 'TIME_LIMITS');
+    expect(tables.length).toBeGreaterThan(0);
+    for (const table of tables) {
+      for (const rule of (table.content as { rules: Rule[] }).rules) {
+        expect(ar[`case.deadlines.start.${rule.startsFrom}`], `${table.version} ${rule.code} start`).toBeTruthy();
+        expect(ar[`case.deadlines.effect.${rule.effectOnExpiry}`], `${table.version} ${rule.code} effect`).toBeTruthy();
+        expect(ar[`case.deadlines.rule.${rule.code}`], `${table.version} ${rule.code} label`).toBeTruthy();
+      }
+    }
+    // The notice the answer to open question 1 promises, beside every counter whose date is unsettled.
+    expect(ar['case.deadlines.courtDecides']).toBe('العبرة بما تقرره المحكمة.');
+  });
+
   it('word every kind of address the case page shows, the quality of a party, and the place of a natural person’s address on the card (independent review IR-08)', () => {
     const schema = readFileSync(join(REPO, 'apps', 'web', 'prisma', 'schema.prisma'), 'utf8');
     const block = /^enum AddressKind \{([^}]*)\}/m.exec(schema)?.[1] ?? '';
