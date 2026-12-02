@@ -190,9 +190,11 @@ async function transitions(caseFileId: string, steps: readonly [action: string, 
   }
 }
 
+// As the single applier computes a limit (decision 73, review IR-27): the time-limit table in force
+// on the day of its trigger, the calendar of holidays in force on the day of the computation.
 async function timeLimit(caseFileId: string, code: string, partyId: string, trigger: Date, electronic: boolean): Promise<void> {
   const now = clock.now();
-  const rules = await timeLimitRules(now);
+  const rules = await timeLimitRules(trigger);
   const rule = rules.rules.find((r) => r.code === code);
   if (!rule) throw new Error(`no time-limit rule ${code}`);
   const calendar = await holidayCalendar(now);
@@ -213,6 +215,7 @@ async function timeLimit(caseFileId: string, code: string, partyId: string, trig
       // What the computation relied on, kept with it (review P1-A-09): the tables' versions, the
       // calendar's horizon, and whatever unsettled it rests on, from which the case page reads its flag.
       computation: asJson({
+        trigger: trigger.toISOString(),
         steps: result.steps,
         articles: result.articles,
         ruleVersion: rules.version,
