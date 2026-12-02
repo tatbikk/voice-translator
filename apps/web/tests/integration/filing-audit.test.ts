@@ -117,6 +117,8 @@ describe('a payment covers the claims and the court it was opened on (audit G025
     const { result, events } = await capturingEvents(() => settle(lawyer, intentId, 'SUCCEEDED'));
     expect({ status: result.status, code: result.code }, describeResponse(result)).toEqual({ status: 409, code: 'PAYMENT_LAPSED' });
     expect(events.some((e) => e.action === 'payment.expired')).toBe(true);
+    // The refusal names the draft and the payment it refused (independent review IR-30).
+    expect(events.find((e) => e.action === 'filing.refused')?.details).toEqual({ draftId, intentId, reason: 'PAYMENT_LAPSED' });
     expect(await intentStatus(intentId)).toBe('EXPIRED');
     expect(await paymentsOf(draftId)).toBe(0);
     expect(await treasuryOf(draftId)).toBe(0);
