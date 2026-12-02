@@ -12,6 +12,8 @@ import {
   authorize,
   availableActions,
   filerCounselByDefault,
+  claimPlaintiffs,
+  feeClaims,
   filingReady,
   preSignatureChecks,
   referralsFor,
@@ -141,6 +143,23 @@ const checksOf = (overrides: Partial<Parameters<typeof preSignatureChecks>[0]> =
 describe('the case card (art. 77)', () => {
   it('accepts the model case as entered by the plaintiff’s lawyer', () => {
     expect(FilingCardSchema.safeParse(MODEL).success).toBe(true);
+  });
+
+  it('names the plaintiffs of a claim among the card’s plaintiffs only, once each; a claim naming none is the plaintiffs’ jointly (IR-25, decision 92)', () => {
+    const second = { ...MODEL.parties[0]!, key: 'dal', name: 'شركة دال' };
+    const two: FilingCard = { ...MODEL, parties: [...MODEL.parties, second] };
+    const claim = (claimants: string[]) => ({ ...two, claims: [{ ...MODEL.claims[0]!, claimants }, ...MODEL.claims.slice(1)] });
+    expect(FilingCardSchema.safeParse(claim(['alif'])).success).toBe(true);
+    expect(FilingCardSchema.safeParse(claim(['alif', 'dal'])).success).toBe(true);
+    expect(FilingCardSchema.safeParse(two).success).toBe(true);
+    // A defendant, a guarantor, an unknown key, the same plaintiff twice, or an empty list: refused.
+    for (const claimants of [['baa'], ['jim'], ['nobody'], ['alif', 'alif'], []]) {
+      expect(FilingCardSchema.safeParse(claim(claimants)).success, claimants.join(',')).toBe(false);
+    }
+    expect(claimPlaintiffs(two, two.claims[0]!)).toEqual(['alif', 'dal']);
+    expect(claimPlaintiffs(claim(['dal']), claim(['dal']).claims[0]!)).toEqual(['dal']);
+    // The fee is computed on the claims, not on who makes them.
+    expect(feeClaims(claim(['dal']))).toEqual(feeClaims(two));
   });
 
   it('refuses a card with unknown fields, duplicate keys, negative amounts or oversized texts', () => {

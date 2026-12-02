@@ -24,6 +24,7 @@ import {
   PUBLIC_ESTABLISHMENT,
   SECOND_PLAINTIFF,
   STATE_JUDICIAL_AGENT,
+  withClaims,
   withCounselBox,
   withParties,
 } from '../acceptance/model-case-filing.fixture';
@@ -322,11 +323,59 @@ describe('the lawyer who files electronically is counsel of the plaintiffs (inde
     );
     expect(deposited.length).toBeGreaterThan(1);
     expect(deposited.map((d) => [d.docType, d.depositedByPartyId])).toEqual(deposited.map((d) => [d.docType, represented.id]));
-    const claims = await sql<{ partyId: string | null }>(`SELECT "partyId" FROM "Claim" WHERE "caseFileId" = $1`, [filed.caseFileId]);
+    // The claims name no plaintiff: they are the plaintiffs' jointly, both of them (IR-25, decision 92).
+    const claims = await claimantsOf(filed.caseFileId);
     expect(claims.length).toBe(MODEL_CASE.claims.length);
-    expect(claims.map((c) => c.partyId)).toEqual(claims.map(() => represented.id));
+    expect(claims.map((c) => c.plaintiffs)).toEqual(claims.map(() => ['شركة ألف للتوريدات', SECOND_PLAINTIFF.name].sort()));
+  });
+
+  it('records the plaintiffs of each claim as the card names them, every plaintiff for a claim naming none, and shows them in the tab of claims (IR-25, decision 92)', async () => {
+    const lawyer = await as('lawyer');
+    const two = withParties(MODEL_CASE, [SECOND_PLAINTIFF]);
+    const [debt, interest, damages, ...rest] = MODEL_CASE.claims;
+    const card = withClaims(two, [{ ...debt!, claimants: ['alif'] }, { ...interest!, claimants: ['alif', SECOND_PLAINTIFF.key] }, { ...damages!, claimants: [SECOND_PLAINTIFF.key] }, ...rest]);
+    const filed = await fileCase(lawyer, secret, { card, exhibits: 1 });
+    const byNature = new Map((await claimantsOf(filed.caseFileId)).map((c) => [c.nature, c.plaintiffs]));
+    const first = 'شركة ألف للتوريدات';
+    expect(byNature.get(debt!.nature)).toEqual([first]);
+    expect(byNature.get(interest!.nature)).toEqual([first, SECOND_PLAINTIFF.name].sort());
+    expect(byNature.get(damages!.nature)).toEqual([SECOND_PLAINTIFF.name]);
+    for (const claim of rest) expect(byNature.get(claim.nature)).toEqual([first, SECOND_PLAINTIFF.name].sort());
+
+    const view = await caseView(filed.caseFileId, await subjectOf(cast.lawyer), await caseSnapshot(filed.caseFileId));
+    expect(view.claims.find((c) => c.nature === damages!.nature)?.parties).toEqual([SECOND_PLAINTIFF.name]);
+    expect([...(view.claims.find((c) => c.nature === interest!.nature)?.parties ?? [])].sort()).toEqual([first, SECOND_PLAINTIFF.name].sort());
+  });
+
+  it('lets the plaintiffs of a claim change after payment, since the fee does not depend on them, and keeps the claims themselves locked (IR-25, decision 57)', async () => {
+    const lawyer = await as('lawyer');
+    const card = withParties(MODEL_CASE, [SECOND_PLAINTIFF]);
+    const draftId = await prepareDraft(lawyer, { card, exhibits: 1 });
+    await payDraft(lawyer, draftId);
+    const [debt, ...rest] = card.claims;
+    const named = await updateDraft(lawyer, draftId, { card: withClaims(card, [{ ...debt!, claimants: [SECOND_PLAINTIFF.key] }, ...rest]) });
+    expect(named.status, describeResponse(named)).toBe(200);
+    const changed = await updateDraft(lawyer, draftId, { card: withClaims(card, [{ ...debt!, amountCents: (debt!.amountCents ?? 0) + 100 }, ...rest]) });
+    expect({ status: changed.status, code: changed.code }).toEqual({ status: 409, code: 'CLAIMS_LOCKED' });
   });
 });
+
+/** Each claim of a file with the names of the plaintiffs who make it, sorted. */
+async function claimantsOf(caseFileId: string): Promise<{ nature: string; plaintiffs: string[] }[]> {
+  const rows = await sql<{ id: string; nature: string; name: string | null }>(
+    `SELECT c.id, c.nature::text AS nature, p."displayName" AS name FROM "Claim" c
+       LEFT JOIN "ClaimParty" cp ON cp."claimId" = c.id LEFT JOIN "CaseParty" p ON p.id = cp."partyId"
+      WHERE c."caseFileId" = $1 ORDER BY c."filedAt", c.id`,
+    [caseFileId],
+  );
+  const claims = new Map<string, { nature: string; plaintiffs: string[] }>();
+  for (const row of rows) {
+    const claim = claims.get(row.id) ?? { nature: row.nature, plaintiffs: [] };
+    if (row.name !== null) claim.plaintiffs.push(row.name);
+    claims.set(row.id, claim);
+  }
+  return [...claims.values()].map((c) => ({ ...c, plaintiffs: c.plaintiffs.sort() }));
+}
 
 // ---------------------------------------------------------------------------
 
