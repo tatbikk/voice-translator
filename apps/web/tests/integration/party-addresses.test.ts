@@ -21,7 +21,7 @@
 //     with neither locality nor country, and the migration turns into
 //     «unknown» what the seed of Phase 1 assumed.
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { FilingCard, UserSubject } from '@mahkama/core';
+import { caseTabsFor, type FilingCard, type UserSubject } from '@mahkama/core';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { attestationsFor } from '@/server/filings/drafts';
@@ -30,7 +30,7 @@ import { CARD_SECTIONS, MODEL_CASE, withParties, type CardParty } from '../accep
 import { login } from '../helpers/auth';
 import { migrateDeploy } from '../helpers/cli';
 import { capturingEvents, events, one, sql } from '../helpers/db';
-import { createUser, theCourt, type TestUser } from '../helpers/factories';
+import { createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, getDraft, giveSigningSecret, payDraft, prepareDraft, runJobs, submit, updateDraft, type FiledCase } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
@@ -317,6 +317,34 @@ describe('the quality on the case page', () => {
     for (const party of view!.parties.filter((p) => p.displayName !== 'السيد جيم')) {
       expect(party.idNumber ?? null).toBeNull();
       expect(party.addresses.filter((a) => a.kind === 'ELECTRONIC' || a.kind === 'PHONE')).toEqual([]);
+    }
+  });
+});
+
+describe('what the case page shows each role, from the table of the core (review P1-S-14, IR-54, decision 93)', () => {
+  it('shows a public administration the identity number and electronic address of the party that is its organization, and of no other', async () => {
+    const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
+    const admin = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_LITIGATION', organizationId }], label: 'addresses-admin' });
+    const own = MODEL_CASE.parties[0]!;
+    await sql(`UPDATE "CaseParty" SET "organizationId" = $2 WHERE "caseFileId" = $1 AND "displayName" = $3`, [model.caseFileId, organizationId, own.name]);
+    const view = await viewAs(admin, model.caseFileId);
+    expect(view).not.toBeNull();
+    const mine = view!.parties.find((p) => p.displayName === own.name);
+    expect(mine?.idNumber).toBe(own.idNumber);
+    expect(mine?.addresses.map((a) => a.kind)).toContain('ELECTRONIC');
+    for (const party of view!.parties.filter((p) => p.displayName !== own.name)) {
+      expect(party.idNumber ?? null, party.displayName).toBeNull();
+      expect(party.addresses.filter((a) => a.kind === 'ELECTRONIC' || a.kind === 'PHONE'), party.displayName).toEqual([]);
+    }
+    expect(view!.tabs).toEqual(caseTabsFor(await subjectOf(admin)));
+    await sql(`UPDATE "CaseParty" SET "organizationId" = NULL WHERE "caseFileId" = $1 AND "displayName" = $2`, [model.caseFileId, own.name]);
+  });
+
+  it('gives each viewer the tabs of its row in the table', async () => {
+    for (const user of [registry, lawyerUser]) {
+      const view = await viewAs(user, model.caseFileId);
+      expect(view?.tabs, user.id).toEqual(caseTabsFor(await subjectOf(user)));
+      expect(view?.tabs.length, user.id).toBeGreaterThan(0);
     }
   });
 });
