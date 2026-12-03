@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { PROCEDURE_ACTIONS, type ProcedureAction } from '@mahkama/core';
+import { AUTOMATIC_TRANSITIONS, PROCEDURE_ACTIONS, type AutomaticTransition, type ProcedureAction } from '@mahkama/core';
 import { MESSAGES } from '@/i18n/messages';
 
 const DOC = fileURLToPath(new URL('../../../../docs/state-machine.md', import.meta.url));
@@ -29,6 +29,7 @@ const RELATIONS: Readonly<Record<string, string>> = {
   MINUTES_SIGNER: 'حل دوره في توقيع المحضر',
   CASSATION_ACCREDITED: 'مقبول للترافع أمام محكمة النقض',
   AGENT: 'العون المكلف',
+  PRESIDENT_DEPUTY: 'ينوب عن رئيس المحكمة بتفويض ساري',
 };
 
 /** Who an act informs (NotifyTarget). */
@@ -36,6 +37,7 @@ const NOTIFIED: Readonly<Record<string, string>> = {
   RAPPORTEUR: 'المقرر',
   RAPPORTEUR_OR_PRESIDENT: 'المقرر، أو رئيس المحكمة قبل تعيينه',
   COUNSEL: 'محامو الأطراف',
+  PROSECUTION_OF_COURT: 'النيابة العامة لدى المحكمة',
 };
 
 const label = (key: string) => ar[key] ?? key;
@@ -56,11 +58,12 @@ function holders(action: ProcedureAction): string {
  * it establishes and those it ends, the limits it opens, meets and closes (applied
  * by the applier, decision 73), the document it adds to the file and who it informs.
  */
-function effects(action: ProcedureAction): string {
+function effects(action: ProcedureAction | AutomaticTransition): string {
   const limits = (codes: readonly string[]) => codes.map((c) => label(`case.deadlines.rule.${c}`)).join('، ');
   const facts = (codes: readonly string[]) => codes.map((f) => `\`${f}\``).join('، ');
   return [
     action.sets.length ? `يثبت ${facts(action.sets)}` : '',
+    action.setsParty.length ? `يثبت للطرف ${facts(action.setsParty)}` : '',
     action.clears.length ? `ينهي ${facts(action.clears)}` : '',
     action.opens.length ? `يفتح ${limits(action.opens)}` : '',
     action.meets.length ? `يتم داخل ${limits(action.meets)}` : '',
@@ -80,7 +83,7 @@ function render(): string {
       String(a.station),
       a.statuses.map((s) => label(`states.${s}`)).join('، '),
       holders(a),
-      a.signature ? 'نعم' : '',
+      a.signature ? (a.reasonRequired ? 'نعم، معللا' : 'نعم') : '',
       a.awaited ? 'نعم' : '',
       a.nextStatus ? label(`states.${a.nextStatus}`) : '',
       effects(a),
@@ -95,6 +98,25 @@ function render(): string {
     '| الزر | الرمز | المحطة | الحالات | من يملكه | التوقيع | ينتظر | الحالة الموالية | الآثار | السند |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...rows.map((r) => `| ${r} |`),
+    '',
+    // The automatic transitions (IR-48, IR-51): applied by the single applier after the acts named, when their condition holds.
+    '| الانتقال الآلي | الرمز | المحطة | الحالات | بعد | الحالة الموالية | الآثار | السند |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...AUTOMATIC_TRANSITIONS.map(
+      (t) =>
+        `| ${[
+          label(`actions.${t.code}.label`),
+          `\`${t.code}\``,
+          String(t.station),
+          t.statuses.map((x) => label(`states.${x}`)).join('، '),
+          t.after.map((c) => label(`actions.${c}.label`)).join('، '),
+          t.nextStatus ? label(`states.${t.nextStatus}`) : '',
+          effects(t),
+          t.articles.length ? `م ${t.articles.join(' و')}` : '',
+        ]
+          .map(cell)
+          .join(' | ')} |`,
+    ),
     '',
     END,
   ].join('\n');

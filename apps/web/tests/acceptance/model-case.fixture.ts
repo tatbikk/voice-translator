@@ -46,6 +46,8 @@ export const ACTORS: Readonly<Record<string, Actor>> = {
   'عضو الهيئة': { role: 'PANEL_MEMBER', userId: uuid(116), courtId: COURT, panelId: PANEL },
   'المستشار المقرر': { role: 'COUNSELLOR_RAPPORTEUR', userId: uuid(117), courtId: APPEAL_COURT, panelId: APPEAL_PANEL },
   'رئيس هيئة الاستئناف': { role: 'PANEL_PRESIDENT', userId: uuid(118), courtId: APPEAL_COURT, panelId: APPEAL_PANEL },
+  // A judge of the court, of no panel of the file, whom the president delegated to assign (decision 87).
+  'نائب رئيس المحكمة': { role: 'PANEL_MEMBER', userId: uuid(119), courtId: COURT },
   'مكتب التقييد': { role: 'CLERK_REGISTRATION', userId: uuid(121), courtId: COURT },
   'الصندوق': { role: 'CLERK_CASHIER', userId: uuid(122), courtId: COURT },
   'مكتب التبليغ': { role: 'CLERK_NOTIFICATION', userId: uuid(123), courtId: COURT },
@@ -137,6 +139,8 @@ interface SnapshotOptions extends PartyOptions {
   readonly minutesNextSigner?: string;
   readonly garnishee?: boolean;
   readonly summonsCodeHolder?: boolean;
+  /** the president's delegation to «نائب رئيس المحكمة» is in force (decision 87) */
+  readonly deputy?: boolean;
 }
 
 function snapshot(options: SnapshotOptions): CaseSnapshot {
@@ -159,6 +163,8 @@ function snapshot(options: SnapshotOptions): CaseSnapshot {
     garnisheeOrganizationIds: options.garnishee ? [BANK] : [],
     summonsCodeHolderUserIds: options.summonsCodeHolder ? [id('محامي المدعى عليهما')] : [],
     cassationAccreditedUserIds: [id('محامي المدعى عليهما')],
+    procedure: 'WRITTEN',
+    presidentDeputyUserIds: options.deputy ? [id('نائب رئيس المحكمة')] : [],
   };
 }
 
@@ -174,11 +180,11 @@ const defenseServed = { a: served, b: served, j: served, defenseCounsel: true } 
 
 /** Every situation of the specification, by its code. */
 export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
-  S01: snapshot({ status: 'REGISTERED', rapporteur: false }),
-  S02: snapshot({ status: 'REGISTERED', rapporteur: false, facts: ['REGISTRATION_STAMPED'] }),
-  S03: snapshot({ status: 'RAPPORTEUR_ASSIGNED', facts: ['REGISTRATION_STAMPED'] }),
-  S04: snapshot({ status: 'RAPPORTEUR_ASSIGNED', facts: ['REGISTRATION_STAMPED', 'HEARING_SET'] }),
-  S05: snapshot({ status: 'IN_NOTIFICATION', facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'ENVELOPES_READY'] }),
+  S01: snapshot({ status: 'REGISTERED', rapporteur: false, deputy: true }),
+  S02: snapshot({ status: 'REGISTERED', rapporteur: false, facts: ['REGISTRATION_STAMPED'], deputy: true }),
+  S03: snapshot({ status: 'RAPPORTEUR_ASSIGNED', facts: ['REGISTRATION_STAMPED'], deputy: true }),
+  S04: snapshot({ status: 'RAPPORTEUR_ASSIGNED', facts: ['REGISTRATION_STAMPED', 'HEARING_SET'], deputy: true }),
+  S05: snapshot({ status: 'IN_NOTIFICATION', facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'ENVELOPES_READY'], deputy: true }),
   S06: snapshot({
     status: 'IN_NOTIFICATION',
     facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'SERVICE_FAILED_ADDRESS'],
@@ -186,8 +192,30 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
     b: served,
     j: ['SERVICE_FAILED'],
     summonsCodeHolder: true,
+    deputy: true,
   }),
-  S07: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT'], ...defenseServed }),
+  // The address looked up gave no new one (art. 86): the minutes, then the rapporteur establishes exhaustion.
+  N01: snapshot({
+    status: 'IN_NOTIFICATION',
+    facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'SERVICE_FAILED_ADDRESS'],
+    a: served,
+    b: served,
+    j: ['SERVICE_FAILED', 'ADDRESS_LOOKED_UP'],
+    summonsCodeHolder: true,
+    deputy: true,
+  }),
+  N02: snapshot({
+    status: 'IN_NOTIFICATION',
+    facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'SERVICE_FAILED_ADDRESS'],
+    a: served,
+    b: served,
+    j: ['SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_MINUTED'],
+    summonsCodeHolder: true,
+    deputy: true,
+  }),
+  // The delegation ended: the deputy holds nothing (decision 87).
+  D01: snapshot({ status: 'REGISTERED', rapporteur: false }),
+  S07: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT'], ...defenseServed, deputy: true }),
   S08: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,
