@@ -179,7 +179,9 @@ export async function settlePayment(intentId: string, subject: UserSubject, chos
   // An outcome already recorded, or an intent that lapsed (its time, its claims or its draft): each with its own answer (fix review L6).
   if (!outcome || outcome === 'LAPSED') {
     const code = outcome === 'LAPSED' ? 'PAYMENT_LAPSED' : 'PAYMENT_ALREADY_COMPLETED';
-    await appendStandaloneEvent({ action: 'filing.refused', details: { draftId: null, reason: code }, actor });
+    // Named by its draft and its payment (independent review IR-30); a payment unknown names neither.
+    const owner = await getDb().paymentIntent.findUnique({ where: { id: intentId }, select: { draftId: true } });
+    await appendStandaloneEvent({ action: 'filing.refused', details: { draftId: owner?.draftId ?? null, ...(owner ? { intentId } : {}), reason: code }, actor });
     return { ok: false, code };
   }
   return { ok: true, ...outcome };

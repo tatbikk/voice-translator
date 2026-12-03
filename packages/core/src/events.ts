@@ -192,7 +192,8 @@ export const EVENT_TYPES = {
   'filing.refused': {
     outcome: 'DENIED',
     // documentId: the document asked for through the draft, when it is not one of the draft's (decision 77)
-    details: detailsOf({ draftId: id.nullable(), documentId: id.exactOptional(), reason: code }),
+    // intentId: the payment whose settlement was refused (independent review IR-30)
+    details: detailsOf({ draftId: id.nullable(), documentId: id.exactOptional(), intentId: id.exactOptional(), reason: code }),
   },
   'filing.submitted': { outcome: 'DONE', details: detailsOf({ draftId: id, caseFileId: id, channel }) },
   'filing.receipt.issued': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documentId: id }) },
