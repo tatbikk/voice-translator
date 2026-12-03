@@ -247,7 +247,13 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
     changed.push('CARD');
   }
   if (body.caseType !== undefined) {
-    if (body.caseType !== null && !(await caseTypeRules(now)).types.some((t) => t.code === body.caseType)) return invalid('caseType');
+    const rule = body.caseType === null ? null : ((await caseTypeRules(now)).types.find((t) => t.code === body.caseType) ?? null);
+    if (body.caseType !== null && !rule) return invalid('caseType');
+    // At the counter the court is the clerk's own: a type of its register only (IR-24, decision 91).
+    if (rule && draft.channel === 'PAPER') {
+      const court = draft.courtId ? await getDb().court.findUnique({ where: { id: draft.courtId }, select: { specialty: true } }) : null;
+      if (rule.specialty !== court?.specialty) return invalid('caseType');
+    }
     data.caseType = body.caseType;
     changed.push('CASE_TYPE');
   }

@@ -30,6 +30,7 @@ export const CHECK_CODES = [
   'NO_PLAINTIFF',
   'FILER_REPRESENTS_NO_PLAINTIFF',
   'PUBLIC_ENTITY_KIND_MISSING',
+  'CASE_TYPE_OF_ANOTHER_SPECIALTY',
   // warnings (art. 77)
   'NO_DEFENDANT',
   'PARTY_QUALITY_MISSING',
@@ -143,6 +144,10 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
   // What the filing cannot do without.
   if (!input.caseType) out.push(check('CASE_TYPE_MISSING', 'BLOCKING', null));
   if (!input.courtSpecialty) out.push(check('COURT_MISSING', 'BLOCKING', null));
+  // A case is registered under a type of the register of its court (IR-24, decision 91): the
+  // depositor chooses a type of the court, or a court of the type. The ruling on jurisdiction
+  // stays the court's.
+  if (input.caseType && input.courtSpecialty && input.caseType.specialty !== input.courtSpecialty) out.push(check('CASE_TYPE_OF_ANOTHER_SPECIALTY', 'BLOCKING', null));
   if (!input.application.present) out.push(check('APPLICATION_MISSING', 'BLOCKING', 76));
   else if (!input.application.fixedCopyReady) out.push(check('FIXED_COPY_NOT_READY', 'BLOCKING', 76));
   for (const doc of input.documents) {

@@ -334,6 +334,10 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
     draftFee(card, draft.courtId, now).catch(() => null),
     draft.channel === 'PAPER' ? lawyersRoster() : Promise.resolve([]),
   ]);
+  // At the counter the court is the clerk's own: only the types of its register (IR-24, decision 91).
+  const counterSpecialty =
+    draft.channel === 'PAPER' && draft.courtId ? ((await getDb().court.findUnique({ where: { id: draft.courtId }, select: { specialty: true } }))?.specialty ?? null) : null;
+  const offeredTypes = draft.channel === 'PAPER' ? caseTypes.types.filter((t) => t.specialty === counterSpecialty) : caseTypes.types;
   const covering = coveringIntent(draft, card, draft.intents);
   const latest = [...draft.intents].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null;
   const shown = covering ?? latest;
@@ -393,7 +397,7 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
     suggestion: { ...suggestion, courtName: suggestedName },
     bailiffs,
     courts,
-    caseTypes: caseTypes.types.map((t) => ({ code: t.code, specialty: t.specialty })),
+    caseTypes: offeredTypes.map((t) => ({ code: t.code, specialty: t.specialty })),
     localities: districts.localities,
     lawyers,
   };
