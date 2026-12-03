@@ -11,7 +11,7 @@ import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, isActionCode, type Acti
 import { CONDITIONS } from './conditions';
 import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
 import type { CaseSnapshot } from './procedure/snapshot';
-import { ROLES, type RoleCode } from './roles';
+import type { RoleCode } from './roles';
 import type { AuthorizationContext, DocumentVisibility, Resource, Subject, UserSubject } from './subject';
 
 export type DenyReason =
@@ -71,17 +71,6 @@ export function documentVisible(
   // The signer whose turn it is sees the document he signs, not the rest of the panel's documents.
   return holdsRelation(subject, snapshot, 'NEXT_SIGNER') && (snapshot.nextSignerDocumentIds ?? []).includes(documentId);
 }
-
-/**
- * Whether the subject sees the identity numbers and the electronic contacts of
- * the parties of a file it knows (review P1-S-14): the court and counsel do; a
- * litigant, an administration or another participant sees those of its own
- * party only.
- */
-export function seesPartyContacts(subject: UserSubject): boolean {
-  return ROLES[subject.role].accountBasis === 'INTERNAL' || CONTACT_READERS.includes(subject.role);
-}
-const CONTACT_READERS: readonly RoleCode[] = ['LAWYER', 'LAWYER_ASSISTANT'];
 
 /**
  * Whether the subject reads the notes of the registry office to the judge

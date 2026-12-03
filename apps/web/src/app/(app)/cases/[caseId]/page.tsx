@@ -1,4 +1,4 @@
-import { formatMoroccoDate, roleLabelKey, statusLabelKey, type RoleCode } from '@mahkama/core';
+import { formatMoroccoDate, roleLabelKey, statusLabelKey, type CaseTab, type RoleCode } from '@mahkama/core';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
 import { CaseNumber } from '@/components/ui/CaseNumber';
@@ -59,7 +59,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     ? (await caseTypesOfCourt(resource.snapshot.courtId, clock.now())).map((c) => ({ code: c.code, name: t(`case.type.${c.code}`) }))
     : [];
 
-  const tabs: TabItem[] = [
+  // The tabs of the subject's row in the table of the core (decision 93).
+  const all: (TabItem & { id: CaseTab })[] = [
     { id: 'timeline', label: t('case.tabs.timeline'), content: <Timeline t={t} view={view} courtDegree={h.courtDegree} /> },
     { id: 'documents', label: t('case.tabs.documents'), content: <Documents t={t} view={view} /> },
     { id: 'parties', label: t('case.tabs.parties'), content: <Parties t={t} view={view} /> },
@@ -69,6 +70,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     { id: 'payments', label: t('case.tabs.payments'), content: <Payments t={t} view={view} /> },
     { id: 'decisions', label: t('case.tabs.decisions'), content: <Decisions t={t} view={view} /> },
   ];
+  const tabs: TabItem[] = all.filter((tab) => view.tabs.includes(tab.id));
 
   return (
     <Frame context={context}>

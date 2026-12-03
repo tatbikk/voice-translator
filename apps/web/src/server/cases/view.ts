@@ -3,7 +3,9 @@ import {
   documentVisible,
   holdsRelation,
   readsRegistryNotes,
-  seesPartyContacts,
+  caseTabsFor,
+  partyFieldsFor,
+  type CaseTab,
   storedFeeUncertain,
   type CaseSnapshot,
   type TimeLimitRuleSet,
@@ -18,8 +20,6 @@ import { timeLimitRulesById } from '../rules/store';
 // decision the subject may not see is not loaded at all. The timeline is a view
 // of the event log, never a second record (prompt, rule 4).
 
-export const CASE_TABS = ['timeline', 'documents', 'parties', 'claims', 'services', 'deadlines', 'payments', 'decisions'] as const;
-export type CaseTab = (typeof CASE_TABS)[number];
 
 export interface CaseHeader {
   readonly id: string;
@@ -38,6 +38,8 @@ export interface CaseHeader {
 
 export interface CaseView {
   readonly header: CaseHeader;
+  /** the tabs the subject sees, from the table of the core (decision 93); the others are left empty */
+  readonly tabs: readonly CaseTab[];
   readonly timeline: readonly { seq: string; action: string; detailAction: string | null; occurredAt: Date; actorRole: string | null; articles: readonly number[]; referrals: number | null }[];
   readonly documents: readonly {
     id: string;
@@ -142,10 +144,11 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   if (!file) return null;
   const partyName = new Map(file.parties.map((p) => [p.id, p.displayName]));
   const panelSide = holdsRelation(subject, snapshot, 'PANEL') || holdsRelation(subject, snapshot, 'RAPPORTEUR');
-  // Identity numbers and electronic contacts of the parties: the court and counsel
-  // see them; a litigant, an administration or another participant sees its own only.
-  const seesContacts = seesPartyContacts(subject);
-  const ownParty = (p: { litigantUserId: string | null }) => p.litigantUserId === subject.userId;
+  // Identity numbers and electronic contacts of the parties, as the table of the core gives them
+  // (review P1-S-14, IR-54, decision 93): every party's to the court's side and counsel; to a
+  // litigant, those of the party it is; to an administration, those of the party that is its organization.
+  const restricted = (p: { litigantUserId: string | null; organizationId: string | null }) => partyFieldsFor(subject, p);
+  const tabs = caseTabsFor(subject);
   const notesVisible = (n: { addressedToUserId: string | null }) => readsRegistryNotes(subject, snapshot, n.addressedToUserId);
   // A note of the registry is the court's: its very existence stays off the timeline of whoever may not read it.
   const notesKnown = readsRegistryNotes(subject, snapshot, null) || file.notes.some((n) => notesVisible(n));
@@ -164,7 +167,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   const visible = file.documents.filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId));
   const visibleDocumentIds = new Set(visible.map((d) => d.id));
 
-  return {
+  return onlyTabs(tabs, {
     header: {
       id: file.id,
       nationalRef: file.nationalRef,
@@ -217,10 +220,10 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       quality: p.quality,
       legalForm: p.legalForm,
       legalRepresentative: p.legalRepresentative,
-      idNumber: seesContacts || ownParty(p) ? p.idNumber : null,
+      idNumber: restricted(p).includes('ID_NUMBER') ? p.idNumber : null,
       counsel: p.representations.map((r) => r.lawyer.fullName),
       addresses: p.addresses
-        .filter((a) => seesContacts || ownParty(p) || !PRIVATE_ADDRESS_KINDS.has(a.kind))
+        .filter((a) => restricted(p).includes('PRIVATE_CONTACTS') || !PRIVATE_ADDRESS_KINDS.has(a.kind))
         .map((a) => ({ kind: a.kind, value: a.value, source: a.source })),
       eServiceAcceptedAt: p.eServiceAcceptedAt,
     })),
@@ -298,6 +301,23 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
     decisions: file.decisions
       .filter((d) => d.pronouncedAt !== null || !['JUDGMENT', 'APPELLATE_DECISION'].includes(d.kind) || panelSide)
       .map((d) => ({ id: d.id, kind: d.kind, subjectCode: d.subjectCode, issuedAt: d.issuedAt, pronouncedAt: d.pronouncedAt, final: d.final })),
+  });
+}
+
+/** The view with the data of every tab the subject does not see left empty (decision 93). */
+function onlyTabs(tabs: readonly CaseTab[], view: Omit<CaseView, 'tabs'>): CaseView {
+  const shows = (tab: CaseTab) => tabs.includes(tab);
+  return {
+    ...view,
+    tabs,
+    timeline: shows('timeline') ? view.timeline : [],
+    documents: shows('documents') ? view.documents : [],
+    parties: shows('parties') ? view.parties : [],
+    claims: shows('claims') ? view.claims : [],
+    services: shows('services') ? view.services : [],
+    deadlines: shows('deadlines') ? view.deadlines : [],
+    payments: shows('payments') ? view.payments : { fees: [], payments: [], treasury: [] },
+    decisions: shows('decisions') ? view.decisions : [],
   };
 }
 
