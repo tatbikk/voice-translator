@@ -288,6 +288,8 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.cashier);
     const payments = page.getByRole('region', { name: OFFICES.incomingPayments });
     await expect(payments).toContainText(/5[.\u202F\u00A0 ]?570/);
+    // The match with the claims, on the row of that payment (independent review IR-21).
+    await expect(payments.getByRole('row').filter({ hasText: /5[.\u202F\u00A0 ]?570/ }).first()).toContainText(OFFICES.paymentMatches);
     // And the mark of an amount that rests on an unsettled rule (independent review IR-26).
     await expect(payments).toContainText(FILING.uncertain);
     await expect(page.getByRole('region', { name: OFFICES.deposits })).toBeVisible();

@@ -64,14 +64,21 @@ describe('the case file and its available actions', () => {
     });
   }
 
-  it('refuses a direct request for an action the state does not allow, and records the refusal', async () => {
-    const lawyer = await as('plaintiffLawyer');
-    await expectDenied(() => lawyer.post(`${casePath()}/actions/case.declare-ready`, {}), 403);
-    await expectDenied(() => lawyer.post(`${casePath()}/actions/case.judgment.pronounce`, {}), 403);
-    await expectDenied(() => lawyer.post(`${casePath()}/actions/case.appeal.file`, {}), 403);
+  it('refuses a direct request for an action its holder may do in another state only, and records the refusal (IR-21)', async () => {
+    // The file is in preparation. The rapporteur sets the hearing once assigned, and opens the
+    // deliberation and drafts the judgment in deliberation; the registry office stamps and
+    // reclassifies a file still registered (the hand-written table of action-refusal-matrix.test.ts).
     const rapporteur = await as('rapporteur');
-    await expectDenied(() => rapporteur.post(`${casePath()}/actions/case.hearing.reserve`, {}), 403);
-    await expectDenied(() => rapporteur.post(`${casePath()}/actions/case.rapporteur.change`, {}), 403);
+    const listed = (await rapporteur.get(`${casePath()}/available-actions`)).data as { actions: { code: string }[] };
+    expect(listed.actions.map((a) => a.code), 'its own list holds what the state allows').toContain('case.declare-ready');
+    for (const code of ['case.hearing.set', 'case.deliberation.open', 'case.judgment.draft']) {
+      expect(listed.actions.map((a) => a.code)).not.toContain(code);
+      await expectDenied(() => rapporteur.post(`${casePath()}/actions/${code}`, {}), 403);
+    }
+    const clerk = await as('registrationClerk');
+    for (const code of ['case.registration.stamp', 'case.registration.reclassify']) {
+      await expectDenied(() => clerk.post(`${casePath()}/actions/${code}`, {}), 403);
+    }
   });
 
   it('refuses an unknown action code as a resource that does not exist', async () => {

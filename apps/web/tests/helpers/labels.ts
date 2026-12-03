@@ -90,6 +90,7 @@ export const OFFICES = {
   caseCard: 'بطاقة الدعوى', // study
   incomingPayments: 'الأداءات الواردة', // study («لائحة الأداءات الواردة ومطابقتها للطلبات»)
   deposits: 'المبالغ المودعة على ذمة إجراءات التحقيق', // study
+  paymentMatches: 'مطابق للرسم المحتسب', // proposed (the match the study asks for: «ومطابقتها للطلبات»)
   referrals: 'الإحالات', // study («تعرض لوحة البداية الإحالات»)
   principalParty: 'قضايا تكون فيها طرفا أصليا', // study
   communication: 'قضايا تبلغ إليها عملا بالمادة 20', // study
