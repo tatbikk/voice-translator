@@ -45,6 +45,8 @@ export interface CardClaim {
   /** centimes, or null for a claim without a fixed amount */
   readonly amountCents: number | null;
   readonly description?: string;
+  /** the keys of the plaintiffs who make it; absent, the plaintiffs jointly (decision 92) */
+  readonly claimants?: readonly string[];
 }
 
 export interface Card {

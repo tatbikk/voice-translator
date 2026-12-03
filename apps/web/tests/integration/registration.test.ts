@@ -342,9 +342,9 @@ describe('the lawyer who files electronically is counsel of the plaintiffs (inde
     expect(byNature.get(damages!.nature)).toEqual([SECOND_PLAINTIFF.name]);
     for (const claim of rest) expect(byNature.get(claim.nature)).toEqual([first, SECOND_PLAINTIFF.name].sort());
 
-    const view = await caseView(filed.caseFileId, await subjectOf(cast.lawyer), await caseSnapshot(filed.caseFileId));
-    expect(view.claims.find((c) => c.nature === damages!.nature)?.parties).toEqual([SECOND_PLAINTIFF.name]);
-    expect([...(view.claims.find((c) => c.nature === interest!.nature)?.parties ?? [])].sort()).toEqual([first, SECOND_PLAINTIFF.name].sort());
+    const view = await viewAs(cast.lawyer, filed.caseFileId);
+    expect(view?.claims.find((c) => c.nature === damages!.nature)?.parties).toEqual([SECOND_PLAINTIFF.name]);
+    expect([...(view?.claims.find((c) => c.nature === interest!.nature)?.parties ?? [])].sort()).toEqual([first, SECOND_PLAINTIFF.name].sort());
   });
 
   it('lets the plaintiffs of a claim change after payment, since the fee does not depend on them, and keeps the claims themselves locked (IR-25, decision 57)', async () => {
