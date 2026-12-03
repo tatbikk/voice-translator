@@ -133,11 +133,20 @@ export function CardStep({ view, t, busy, update }: StepProps) {
     });
   };
 
+  // The plaintiffs who make each claim (decision 92): a plaintiff removed since is dropped, and a claim
+  // naming every plaintiff, or none left, is saved as the plaintiffs' jointly.
+  const plaintiffKeys = parties.filter((p) => p.side === 'PLAINTIFF').map((p) => p.key);
+  const withClaimants = (claim: Claim): Claim => {
+    const { claimants, ...rest } = claim;
+    const kept = (claimants ?? []).filter((k) => plaintiffKeys.includes(k));
+    return kept.length === 0 || kept.length === plaintiffKeys.length ? rest : { ...rest, claimants: kept };
+  };
+
   const save = async () => {
     const card = {
       parties,
       summary,
-      claims: claims.map((c, i) => ({ ...c, amountCents: centsOf(amounts[i] ?? '') })),
+      claims: claims.map((c, i) => withClaimants({ ...c, amountCents: centsOf(amounts[i] ?? '') })),
     };
     await update({ card, attest: SECTIONS.filter((s) => attested.has(s)) });
   };
@@ -398,6 +407,34 @@ export function CardStep({ view, t, busy, update }: StepProps) {
               onChange={(e) => { setClaim(index, { description: e.target.value.trim() === '' ? undefined : e.target.value }); }}
             />
           </Field>
+          {plaintiffKeys.length > 1 ? (
+            // Who makes the claim does not change the fee: it stays open after payment (decision 92).
+            <fieldset className="mb-4">
+              <legend className="mb-1.5 font-medium">{t('filing.card.claimants')}</legend>
+              <p className="mb-2 text-sm text-text-muted">{t('filing.card.claimantsHint')}</p>
+              {parties
+                .filter((p) => p.side === 'PLAINTIFF')
+                .map((p, n) => {
+                  const named = (claim.claimants ?? plaintiffKeys).filter((k) => plaintiffKeys.includes(k));
+                  const checked = named.includes(p.key);
+                  return (
+                    <label key={p.key} className="me-6 inline-flex items-center gap-2 py-1">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={checked && named.length === 1}
+                        onChange={() => {
+                          const next = checked ? named.filter((k) => k !== p.key) : [...named, p.key];
+                          const ordered = plaintiffKeys.filter((k) => next.includes(k));
+                          setClaim(index, { claimants: ordered.length === plaintiffKeys.length ? undefined : ordered });
+                        }}
+                      />
+                      {p.name.trim() === '' ? t('filing.card.party', { n: n + 1 }) : p.name}
+                    </label>
+                  );
+                })}
+            </fieldset>
+          ) : null}
           {claims.length > 1 && !locked ? (
             <Button
               variant="quiet"

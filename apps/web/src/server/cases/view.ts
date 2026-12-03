@@ -73,7 +73,8 @@ export interface CaseView {
   }[];
   /** the notes of the registry office to the judge (core procedure/notes.ts): never shown to a party or its counsel */
   readonly notes: readonly { id: string; reason: string; text: string; createdAt: Date; authorRole: string }[];
-  readonly claims: readonly { id: string; category: string; nature: string; amountCents: bigint | null; party: string | null }[];
+  /** each claim with the plaintiffs who make it (decision 92); a claim registered before, with the one it named */
+  readonly claims: readonly { id: string; category: string; nature: string; amountCents: bigint | null; parties: readonly string[] }[];
   readonly services: readonly {
     id: string;
     party: string;
@@ -127,7 +128,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
           representations: { where: { endedAt: null }, include: { lawyer: { select: { fullName: true } } } },
         },
       },
-      claims: { orderBy: { filedAt: 'asc' } },
+      claims: { orderBy: { filedAt: 'asc' }, include: { claimants: { select: { partyId: true } } } },
       documents: { orderBy: { depositedAt: 'asc' }, include: { circles: { include: { signatures: { select: { provider: true } } } } } },
       envelopes: { orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true } } } },
       timeLimits: { orderBy: { endsAt: 'asc' } },
@@ -229,7 +230,9 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       category: c.category,
       nature: c.nature,
       amountCents: c.amountCents,
-      party: c.partyId ? (partyName.get(c.partyId) ?? null) : null,
+      parties: (c.claimants.length > 0 ? c.claimants.map((m) => m.partyId) : c.partyId ? [c.partyId] : [])
+        .map((id) => partyName.get(id))
+        .filter((name): name is string => name !== undefined),
     })),
     services: file.envelopes.map((e) => ({
       id: e.id,

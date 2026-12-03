@@ -98,6 +98,11 @@ const ClaimSchema = z
     /** centimes; null for a claim without a fixed amount */
     amountCents: z.number().int().min(0).max(100_000_000_000_000).nullable(),
     description: optional(text(500)),
+    /**
+     * the keys of the plaintiffs who make the claim (independent review IR-25, decision 92);
+     * absent, the claim is the plaintiffs' jointly
+     */
+    claimants: z.array(key).min(1).max(CARD_LIMITS.parties).optional(),
   })
   .strict();
 
@@ -117,6 +122,14 @@ export const FilingCardSchema = z
       for (const [index, item] of items.entries()) {
         if (seen.has(item.key)) ctx.addIssue({ code: 'custom', path: [field, index, 'key'], message: 'duplicate key' });
         seen.add(item.key);
+      }
+    }
+    // A claim is made by plaintiffs of the card, each named once (independent review IR-25).
+    const plaintiffs = new Set(card.parties.filter((p) => p.side === 'PLAINTIFF').map((p) => p.key));
+    for (const [index, claim] of card.claims.entries()) {
+      const named = claim.claimants ?? [];
+      if (named.some((k) => !plaintiffs.has(k)) || new Set(named).size !== named.length) {
+        ctx.addIssue({ code: 'custom', path: ['claims', index, 'claimants'], message: 'the plaintiffs of the card, each once' });
       }
     }
     // The filing lawyer files the application of a plaintiff: he can act for no other side (review P2-S-02).
@@ -211,6 +224,16 @@ export function sectionContent(card: FilingCard, section: CardSection): unknown 
     case 'CLAIMS':
       return card.claims;
   }
+}
+
+/** The keys of the plaintiffs who make a claim: those it names, or every plaintiff of the card (decision 92). */
+export function claimPlaintiffs(card: FilingCard, claim: CardClaim): string[] {
+  return claim.claimants ? [...claim.claimants] : card.parties.filter((p) => p.side === 'PLAINTIFF').map((p) => p.key);
+}
+
+/** The claims without who makes them: what a payment locks (decision 57), since the fee does not depend on it. */
+export function claimsWithoutClaimants(card: FilingCard): Omit<CardClaim, 'claimants'>[] {
+  return card.claims.map(({ claimants: _claimants, ...rest }) => rest);
 }
 
 /** The claims as the fee engine reads them. */

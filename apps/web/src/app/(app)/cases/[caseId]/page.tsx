@@ -359,7 +359,7 @@ function Claims({ t, view }: { t: Translator; view: CaseView }) {
                       <tr key={c.id} className={TABLE.row}>
                         <th scope="row" className={TABLE.rowHeader}>{t(`case.claims.nature.${c.nature}`)}</th>
                         <td className={TABLE.td}>{c.amountCents === null ? t('case.claims.noAmount') : dirhams(t, c.amountCents)}</td>
-                        <td className={TABLE.td}>{c.party ?? '—'}</td>
+                        <td className={TABLE.td}>{c.parties.length > 0 ? c.parties.join(t('filing.listSeparator')) : '—'}</td>
                       </tr>
                     ))}
                   </tbody>

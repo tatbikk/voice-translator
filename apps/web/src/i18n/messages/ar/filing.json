@@ -122,6 +122,8 @@
   "filing.card.amount": "المبلغ بالدرهم",
   "filing.card.amountHint": "يترك فارغا للطلب الذي لا يحدد مبلغه.",
   "filing.card.claimDescription": "بيان الطلب وأساسه",
+  "filing.card.claimants": "المدعون أصحاب هذا الطلب",
+  "filing.card.claimantsHint": "يبقى الطلب للمدعين مجتمعين ما لم تلغ تحديد أحدهم. ولا يتغير به الرسم القضائي.",
   "filing.card.removeClaim": "حذف الطلب {n}",
   "filing.card.addClaim": "إضافة طلب",
   "filing.card.claimsLocked": "أدي الرسم القضائي على هذه الطلبات، فلم يعد تعديلها ممكنا. ولتعديلها يفتح مشروع إيداع جديد.",

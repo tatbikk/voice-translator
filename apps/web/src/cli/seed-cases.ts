@@ -341,6 +341,8 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
         nature: c.nature,
         amountCents: c.dirhams === null ? null : BigInt(c.dirhams * 100),
         filedAt: registeredAt,
+        // The party who makes it, as registration records it (decision 92).
+        claimants: { create: [{ partyId: party(c.party).id }] },
       },
     });
   }

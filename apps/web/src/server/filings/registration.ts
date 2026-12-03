@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
   addressWithinDistrict,
+  claimPlaintiffs,
   filingReady,
   lawArticles,
   moroccoDay,
@@ -274,22 +275,27 @@ export async function submitDraft(draftId: string, subject: UserSubject, secret:
         await tx.representation.create({ data: { partyId: id, lawyerUserId: filer, startedAt: now } });
       }
     }
-    // The party who deposits the application and makes the claims. On the electronic channel, the first
-    // plaintiff the filing lawyer acts for: he signs the application as that plaintiff's lawyer (decision 67),
-    // and a plaintiff he unticked has counsel of his own. On paper, the first plaintiff of the card.
+    // The party who deposits the application. On the electronic channel, the first plaintiff the filing
+    // lawyer acts for: he signs the application as that plaintiff's lawyer (decision 67), and a plaintiff
+    // he unticked has counsel of his own. On paper, the first plaintiff of the card.
     const plaintiffs = freshCard.parties.filter((p) => p.side === 'PLAINTIFF');
     const depositing = fresh.channel === 'ELECTRONIC' ? plaintiffs.find((p) => p.representedByFiler === true) : plaintiffs[0];
     const plaintiffId = (depositing && partyIds.get(depositing.key)) ?? null;
+    // Each claim with the plaintiffs who make it: those the card names, or every plaintiff, jointly
+    // (independent review IR-25, decision 92). partyId keeps the one plaintiff of a claim made by one,
+    // for the version still running (expand, then contract).
     for (const claim of freshCard.claims) {
+      const makers = claimPlaintiffs(freshCard, claim).map((key) => partyIds.get(key)).filter((id): id is string => id !== undefined);
       await tx.claim.create({
         data: {
           caseFileId,
-          partyId: plaintiffId,
+          partyId: makers.length === 1 ? (makers[0] ?? null) : null,
           category: 'PRINCIPAL',
           nature: claim.nature,
           amountCents: claim.amountCents === null ? null : BigInt(claim.amountCents),
           basis: claim.description ?? null,
           filedAt: now,
+          claimants: { create: makers.map((partyId) => ({ partyId })) },
         },
       });
     }

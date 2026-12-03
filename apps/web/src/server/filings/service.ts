@@ -8,6 +8,7 @@ import {
   FilingCardSchema,
   SECURITY_POLICY,
   canonicalJson,
+  claimsWithoutClaimants,
   shownForKind,
   type CardAddress,
   type CardSection,
@@ -133,7 +134,8 @@ export const UpdateDraftBody = z
   .strict();
 export type UpdateDraftInput = z.infer<typeof UpdateDraftBody>;
 
-const sameClaims = (a: FilingCard, b: FilingCard) => canonicalJson(a.claims) === canonicalJson(b.claims);
+// What a payment locks (decision 57): the claims, not who makes them, on which the fee does not depend (decision 92).
+const sameClaims = (a: FilingCard, b: FilingCard) => canonicalJson(claimsWithoutClaimants(a)) === canonicalJson(claimsWithoutClaimants(b));
 /** The depositor recorded on a paper draft, if a name was. */
 const hasDepositor = (value: unknown) => typeof (value as { name?: unknown } | null)?.name === 'string' && (value as { name: string }).name.trim() !== '';
 const depositorDiffers = (a: unknown, b: unknown) => canonicalJson(a ?? null) !== canonicalJson(b ?? null);

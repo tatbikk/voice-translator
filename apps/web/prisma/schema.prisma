@@ -604,6 +604,7 @@ model CaseParty {
   addresses       PartyAddress[]
   representations Representation[]
   claims          Claim[]
+  claimsMade      ClaimParty[]
   envelopes       Envelope[]
   timeLimits      TimeLimit[]
 
@@ -692,8 +693,21 @@ model Claim {
   amountCents BigInt?
   basis       String?
   filedAt     DateTime      @db.Timestamptz(3)
+  /// the plaintiffs who make the claim (decision 92); partyId is kept for the running version
+  claimants   ClaimParty[]
 
   @@index([caseFileId])
+}
+
+/// One plaintiff who makes a claim, as the case card names them, or every plaintiff for a claim naming none (decision 92).
+model ClaimParty {
+  claimId String    @db.Uuid
+  claim   Claim     @relation(fields: [claimId], references: [id])
+  partyId String    @db.Uuid
+  party   CaseParty @relation(fields: [partyId], references: [id])
+
+  @@id([claimId, partyId])
+  @@index([partyId])
 }
 
 enum DocumentNature {

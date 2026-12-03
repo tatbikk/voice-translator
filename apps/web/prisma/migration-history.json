@@ -47,6 +47,10 @@
     {
       "name": "20261126160000_list_scope_facts",
       "sha256": "73fbca0b4462dc6888007c0373aaf644b4b74bcf3f97fc852a64758a560e0721"
+    },
+    {
+      "name": "20261202120000_claim_parties",
+      "sha256": "aa5ad6260ba67e256c871b58faed13bccdb218e79fddc685074658f6144b6d69"
     }
   ]
 }
