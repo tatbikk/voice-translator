@@ -75,40 +75,50 @@ export function ruleSourceFiles(): { kind: RuleKind; version: string; validFrom:
 }
 
 // The tables are read from the database once per process: they change only
-// with a release, which restarts the processes. An empty read is not kept.
-let cache: Map<RuleKind, unknown[]> | null = null;
-/** the row id of each loaded version, for the records that cite the rule they applied */
-let ids: Map<string, string> | null = null;
-/** each loaded version by its row id, for a record that kept the id of the version it applied */
-let byId: Map<string, unknown> | null = null;
+// with a release, which restarts the processes. A read is kept only once the
+// table holds every version the rule files carry, each with the hash of its
+// file (review V-02): a process that read it in the middle of a release (the
+// migrations applied, the new versions not loaded yet) reads it again at its
+// next call, until the release has loaded them, instead of keeping the old
+// versions without the new ones for its whole life.
+interface RuleTables {
+  readonly sets: Map<RuleKind, unknown[]>;
+  /** the row id of each loaded version, for the records that cite the rule they applied */
+  readonly ids: Map<string, string>;
+  /** each loaded version by its row id, for a record that kept the id of the version it applied */
+  readonly byId: Map<string, unknown>;
+}
+let cache: RuleTables | null = null;
+
+let fileVersions: readonly string[] | null = null;
+/** Every version of the rule files is in the table, with the hash of its file. */
+function holdsEveryFileVersion(rows: readonly { kind: string; version: string; contentSha256: string }[]): boolean {
+  fileVersions ??= ruleSourceFiles().map((f) => `${f.kind}|${f.version}|${f.contentSha256}`);
+  const stored = new Set(rows.map((r) => `${r.kind}|${r.version}|${r.contentSha256}`));
+  return fileVersions.every((v) => stored.has(v));
+}
+
+async function tables(): Promise<RuleTables> {
+  if (cache) return cache;
+  const rows = await getDb().ruleSet.findMany({ select: { id: true, kind: true, version: true, content: true, contentSha256: true } });
+  const read: RuleTables = { sets: new Map(), ids: new Map(), byId: new Map() };
+  for (const row of rows) {
+    const list = read.sets.get(row.kind as RuleKind) ?? [];
+    list.push(row.content);
+    read.sets.set(row.kind as RuleKind, list);
+    read.ids.set(`${row.kind}|${row.version}`, row.id);
+    read.byId.set(row.id, row.content);
+  }
+  if (holdsEveryFileVersion(rows)) cache = read;
+  return read;
+}
 
 async function setsOf<T>(kind: RuleKind): Promise<T[]> {
-  if (!cache) {
-    const rows = await getDb().ruleSet.findMany({ select: { id: true, kind: true, version: true, content: true } });
-    const sets = new Map<RuleKind, unknown[]>();
-    const rowIds = new Map<string, string>();
-    const contents = new Map<string, unknown>();
-    for (const row of rows) {
-      const list = sets.get(row.kind as RuleKind) ?? [];
-      list.push(row.content);
-      sets.set(row.kind as RuleKind, list);
-      rowIds.set(`${row.kind}|${row.version}`, row.id);
-      contents.set(row.id, row.content);
-    }
-    if (rows.length > 0) {
-      cache = sets;
-      ids = rowIds;
-      byId = contents;
-    }
-    return (sets.get(kind) ?? []) as T[];
-  }
-  return (cache.get(kind) ?? []) as T[];
+  return ((await tables()).sets.get(kind) ?? []) as T[];
 }
 
 export function forgetRuleCache(): void {
   cache = null;
-  ids = null;
-  byId = null;
 }
 
 export class NoRuleInForceError extends Error {
@@ -136,8 +146,7 @@ export const distributionRules = (at: Date) => inForce<DistributionRuleSet>('DIS
 
 /** The RuleSet row of a version in force, for the records that cite the rule they applied. */
 export async function ruleSetId(kind: RuleKind, version: string): Promise<string> {
-  await setsOf(kind);
-  const id = ids?.get(`${kind}|${version}`);
+  const id = (await tables()).ids.get(`${kind}|${version}`);
   if (!id) throw new NoRuleInForceError(kind, version);
   return id;
 }
@@ -146,8 +155,7 @@ export async function ruleSetId(kind: RuleKind, version: string): Promise<string
  * running limit stays on its rule (art. 643), whatever version is in force on the day it is shown.
  */
 export async function timeLimitRulesById(id: string): Promise<TimeLimitRuleSet | null> {
-  await setsOf('TIME_LIMITS');
-  return (byId?.get(id) as TimeLimitRuleSet | undefined) ?? null;
+  return ((await tables()).byId.get(id) as TimeLimitRuleSet | undefined) ?? null;
 }
 export const feeSchedule = (at: Date) => inForce<FeeRuleSet>('FEES', at);
 export const interestRules = (at: Date) => inForce<InterestRuleSet>('INTEREST', at);

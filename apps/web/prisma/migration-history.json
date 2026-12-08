@@ -55,6 +55,10 @@
     {
       "name": "20261208100000_rapporteur_assignment",
       "sha256": "220dbef124781a82d76c1782ae7531770440d1a525d655f445cbdfa7dd4a0e5f"
+    },
+    {
+      "name": "20261208120000_application_source_visibility",
+      "sha256": "4bf00343cec19fe67492509a3076a23c189b2073f6efe6e15996a892e3862f47"
     }
   ]
 }

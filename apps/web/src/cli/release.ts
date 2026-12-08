@@ -2,7 +2,7 @@
 // the same image), which then exits: the web service and the worker refuse to
 // boot until it has applied this version's migrations.
 // Production: the migration guard (decision 83), migrations, then the runtime-role grants (which stamp an empty
-// database "production"). Demo: the demo-data command, which applies the same
+// database "production"), the rule tables and the repairs of the data (release-repairs). Demo: the demo-data command, which applies the same
 // migrations and grants itself, stamps the database "demo" and creates what is
 // missing; it refuses any database stamped "production". Never a reset.
 import { spawnSync } from 'node:child_process';
@@ -43,6 +43,8 @@ switch (process.env.APP_MODE) {
     run([prismaCli, 'migrate', 'deploy']);
     run([join(webRoot, 'dist-server', 'db-roles.mjs')]);
     run([join(webRoot, 'dist-server', 'load-rules.mjs')]);
+    // What this release repairs in the data after its migrations, each change with its event (review V-01).
+    run([join(webRoot, 'dist-server', 'release-repairs.mjs')]);
     break;
   }
   case 'demo':
