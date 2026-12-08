@@ -96,11 +96,11 @@ async function hearing(panelId: string, days: number, options: { courtId?: strin
 }
 
 /** A file of the rapporteur, on the scenario's panel, with a plaintiff and a defendant domiciled within the district. */
-async function freshFile(status = 'RAPPORTEUR_ASSIGNED'): Promise<string> {
+async function freshFile(status = 'RAPPORTEUR_ASSIGNED', panelId = scenario.panelId): Promise<string> {
   const f = await createCaseFile({ courtId: scenario.courtId, status });
   await sql(
     `UPDATE "CaseFile" SET kind = 'FIRST_INSTANCE', "caseType" = '8201', subject = 'دعوى أداء', "panelId" = $2, "rapporteurUserId" = $3, procedure = 'WRITTEN', "registeredAt" = now() WHERE id = $1`,
-    [f.id, scenario.panelId, scenario.users.rapporteur.id],
+    [f.id, panelId, scenario.users.rapporteur.id],
   );
   for (const [side, name, position] of [
     ['PLAINTIFF', 'شركة دال للتجارة', 1],
@@ -481,11 +481,13 @@ describe('the case page: «تعيين الجلسة» with «جدول جلسات 
   }
 
   it('offers the rapporteur the panel\'s upcoming hearings, the proposed one marked with its reason and its provisional mark', async () => {
-    const fileId = await freshFile();
-    const early = await hearing(scenario.panelId, 2, { room: 'القاعة 3' });
-    const proposed = await hearing(scenario.panelId, 21, { room: 'القاعة 4' });
-    const later = await hearing(scenario.panelId, 31, { room: 'القاعة 5' });
-    const hidden = [await hearing(otherPanel, 21), await hearing(scenario.panelId, -3), await hearing(scenario.panelId, 12, { held: true }), await hearing(otherCourtPanel, 21, { courtId: otherCourtId })];
+    // A panel of its own: the hearings the other tests scheduled are not this schedule's.
+    const panelId = await createPanel(scenario.courtId);
+    const fileId = await freshFile('RAPPORTEUR_ASSIGNED', panelId);
+    const early = await hearing(panelId, 2, { room: 'القاعة 3' });
+    const proposed = await hearing(panelId, 21, { room: 'القاعة 4' });
+    const later = await hearing(panelId, 31, { room: 'القاعة 5' });
+    const hidden = [await hearing(otherPanel, 21), await hearing(panelId, -3), await hearing(panelId, 12, { held: true }), await hearing(otherCourtPanel, 21, { courtId: otherCourtId })];
     const tree = rendered(await renderPage(CASE_PAGE, await as(scenario.users.rapporteur), `/cases/${fileId}`, { caseId: fileId }));
     const [choices] = propsNamed(tree, 'hearings') as Choice[][];
     const ids = (choices ?? []).map((c) => c.id);

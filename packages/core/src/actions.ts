@@ -53,6 +53,8 @@ export const ACTION_CODES = [
   'court.distribution.view',
   'court.files.list',
   'case.file.open',
+  // Phase 3, lot 4هـ: «جدول الجلسة» (art. 90).
+  'court.hearing-roll.view',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -485,6 +487,19 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     caseHolders: [{ roles: JUDGES, relations: ['RAPPORTEUR'] }],
     requires: [],
     resourceKind: 'case',
+  }),
+  // «جدول الجلسة» (art. 90; study, «جدول الجلسة»; lot 4هـ, memo row 43): the roll of each hearing of the
+  // court, its files by number, panel, room and time, for the court's side of the court and its
+  // prosecution, to which it is told. Never counsel nor a party: the public page «جدول الجلسات» stays
+  // theirs (art. 90, numbers and panels, no party name).
+  'court.hearing-roll.view': rule('court.hearing-roll.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(90),
+    confirm: false,
+    button: false,
+    holders: [...JUDGES, 'PANEL_PRESIDENT', 'PANEL_MEMBER', 'COURT_PRESIDENT', ...CLERKS, 'PUBLIC_PROSECUTOR'],
+    requires: ['COURT_OF_SUBJECT'],
+    resourceKind: 'court',
   }),
   'court.delegation.end': rule('court.delegation.end', {
     level: 'HUMAN_DECISION',

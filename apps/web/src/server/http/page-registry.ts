@@ -45,6 +45,8 @@ export const PAGES: readonly PageMeta[] = [
   // Phase 3, lot 3d: the rule and its departures, the delegation; the court's running files.
   { id: 'distribution', path: '/court/distribution', guard: 'page', action: 'court.distribution.view', file: '(app)/court/distribution/page.tsx' },
   { id: 'court.files', path: '/court/files', guard: 'page', action: 'court.files.list', file: '(app)/court/files/page.tsx' },
+  // Phase 3, lot 4هـ: «جدول الجلسة», for the court's side of the court and its prosecution (art. 90).
+  { id: 'hearing-roll', path: '/court/hearing-roll', guard: 'page', action: 'court.hearing-roll.view', file: '(app)/court/hearing-roll/page.tsx' },
   { id: 'admin.accounts', path: '/admin/accounts', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/page.tsx' },
   {
     id: 'admin.accounts.new',

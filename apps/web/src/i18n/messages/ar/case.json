@@ -349,5 +349,8 @@
   "documents.orderCopy.assignment.delegation": "ونصدر هذا الأمر بموجب التفويض الصادر عن رئيس المحكمة.",
   "documents.orderCopy.assignment.closing": "وتتولى كتابة الضبط تنفيذ هذا الأمر.",
   "documents.orderCopy.hash": "البصمة الرقمية للأمر الموقع",
-  "documents.orderCopy.attests": "وهذه نسخة مطبوعة من الأمر الموقع إلكترونيا في الملف، تطابقه متى طابقت البصمة الرقمية المبينة أعلاه بصمة الأمر المحفوظ."
+  "documents.orderCopy.attests": "وهذه نسخة مطبوعة من الأمر الموقع إلكترونيا في الملف، تطابقه متى طابقت البصمة الرقمية المبينة أعلاه بصمة الأمر المحفوظ.",
+  "case.timeline.event.case.hearing.set": "تعيين الجلسة",
+  "case.timeline.event.case.transition.automatic": "انتقال آلي",
+  "case.timeline.event.case.hearing.roll.recorded": "تحيين جدول الجلسة"
 }

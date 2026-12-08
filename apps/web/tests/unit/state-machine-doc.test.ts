@@ -94,6 +94,8 @@ function effects(action: ProcedureAction | AutomaticTransition): string {
     action.meets.length ? `يتم داخل ${limits(action.meets)}` : '',
     action.closes.length ? `يقفل ${limits(action.closes)}` : '',
     action.files ? `يضم ${label(`case.docType.${action.files}`)}` : '',
+    // What an automatic transition records outside the file (lot 4هـ): the roll is the hearing's, not a document of the file.
+    'records' in action && action.records.includes('HEARING_ROLL') ? 'يدون نسخة جديدة من جدول كل جلسة تغيرت، بملفاتها مرتبة وبصمتها' : '',
     // What an act on an envelope does to it (review R4).
     'envelopeNext' in action && action.envelopeNext ? `ينقل الطي إلى «${ENVELOPE_STATES[action.envelopeNext] ?? action.envelopeNext}»` : '',
     'setsEnvelope' in action && action.setsEnvelope.length ? `يثبت للطي ${facts(action.setsEnvelope)}` : '',

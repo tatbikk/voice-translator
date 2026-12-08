@@ -156,6 +156,7 @@ model User {
   signingCredential  SigningCredential?
   drafts             FilingDraft[]
   caseOpenings       CaseOpening[]
+  hearingListings    HearingListing[]        @relation("HearingListingBy")
 }
 
 model RoleAssignment {
@@ -527,6 +528,7 @@ model CaseFile {
   notes          CaseNote[]
   assignments    RapporteurAssignment[]
   openings       CaseOpening[]
+  rollsCaused    HearingRoll[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -549,6 +551,8 @@ model Hearing {
 
   caseFiles CaseFile[]
   listings  HearingListing[]
+  movedIn   HearingListing[] @relation("HearingListingMovedTo")
+  rolls     HearingRoll[]
 
   @@index([courtId, startsAt])
 }
@@ -886,7 +890,37 @@ model HearingListing {
   outcomeReason     String?
   minutesDocumentId String?  @db.Uuid
 
-  @@unique([hearingId, caseFileId])
+  // Phase 3, lot 4هـ (IR-46): who listed the file and when; a move keeps the listing, with its outcome
+  // MOVED, when it happened and the hearing the file went to (check HearingListing_moved_check). One open
+  // listing per file and per hearing (partial unique indexes HearingListing_open_per_case_key and
+  // HearingListing_open_per_hearing_key, in the migration).
+  listedAt         DateTime? @db.Timestamptz(3)
+  listedByUserId   String?   @db.Uuid
+  listedBy         User?     @relation("HearingListingBy", fields: [listedByUserId], references: [id])
+  outcomeAt        DateTime? @db.Timestamptz(3)
+  movedToHearingId String?   @db.Uuid
+  movedToHearing   Hearing?  @relation("HearingListingMovedTo", fields: [movedToHearingId], references: [id])
+
+  @@index([hearingId])
+  @@index([caseFileId])
+}
+
+/// Phase 3, lot 4هـ (art. 90, plan decision 4): a version of the roll of a hearing, the ordered list of
+/// the files listed in it and its sha256, recorded by auto.hearing.roll after each «تعيين الجلسة» that
+/// changed it, and told to the prosecution of the court. Written once, never changed nor deleted.
+model HearingRoll {
+  id              String   @id @db.Uuid
+  hearingId       String   @db.Uuid
+  hearing         Hearing  @relation(fields: [hearingId], references: [id])
+  version         Int
+  caseFileIds     String[] @db.Uuid
+  sha256          String   @db.Char(64)
+  recordedAt      DateTime @db.Timestamptz(3)
+  /// the file whose act changed the roll
+  causeCaseFileId String   @db.Uuid
+  causeCaseFile   CaseFile @relation(fields: [causeCaseFileId], references: [id])
+
+  @@unique([hearingId, version])
 }
 
 model Decision {

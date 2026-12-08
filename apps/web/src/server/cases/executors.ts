@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   ACTIONS,
+  AUTOMATIC_TRANSITIONS,
   authorize,
+  formatMoroccoDate,
+  formatMoroccoTime,
   CAPACITY_STATUSES,
   moroccoDay,
   NOTE_REASONS,
@@ -35,7 +38,9 @@ import { checkSigningSecret } from '../signature/service';
 import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '../assignment/assign';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import { groundsText, referralArticles } from '../filings/registration';
-import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid } from './effects';
+import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid, type TransitionExecutor } from './effects';
+import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
+import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
 import { CureBody, orderCureDefects, type CureInput, type CureRefusal } from './cure-defects';
@@ -105,6 +110,15 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
   },
   // The rapporteur a change replaced, which the act states (the snapshot after it names the new one).
   FORMER_RAPPORTEUR: (_tx, _snapshot, facts) => Promise.resolve(facts.formerRapporteurUserId ? [facts.formerRapporteurUserId] : []),
+  // The prosecution of the file's court (art. 90, lot 4هـ; memo rows 28 and 43): its prosecutors whose role
+  // stands and whose account is active; never the prosecution of another court.
+  PROSECUTION_OF_COURT: async (tx, snapshot) => {
+    const prosecutors = await tx.roleAssignment.findMany({
+      where: { role: 'PUBLIC_PROSECUTOR', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
+      select: { userId: true },
+    });
+    return [...new Set(prosecutors.map((p) => p.userId))];
+  },
 };
 // The resolvers and the list the load check reads are one and the same set: refuse to load otherwise.
 if (Object.keys(RESOLVERS).sort().join() !== [...RESOLVED_NOTIFY_TARGETS].sort().join()) {
@@ -468,7 +482,59 @@ const cureDefects: ActExecutor<CureInput> = {
   },
 };
 
-// Registered through the applier, which applies each act's declaration after it.
+// ---------------------------------------------------------------------------
+// Station 4: «تعيين الجلسة» (arts. 81, 88 and 89; lot 4هـ). No signature (the core's table); what it
+// writes is hearing.ts's. The roll it changes is recorded by the automatic transition below.
+
+const HEARING_REFUSALS: Readonly<Record<HearingRefusal, { status: number; code: ErrorCode }>> = {
+  HEARING_NOT_AVAILABLE: { status: 422, code: 'HEARING_NOT_AVAILABLE' },
+  SAME_HEARING: { status: 409, code: 'SAME_HEARING' },
+};
+
+const hearingSet: ActExecutor<HearingInput> = {
+  input: 'json',
+  prepare(input) {
+    const parsed = HearingBody.safeParse(input.body);
+    return Promise.resolve(parsed.success ? { ok: true, value: parsed.data } : invalid('BODY'));
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await setHearing(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.hearing.set', context) });
+    if (!outcome.ok) {
+      const answer = HEARING_REFUSALS[outcome.refusal];
+      throw new InputRefused(outcome.refusal, answer.status, answer.code);
+    }
+    // The warning of a hearing earlier than the proposal goes back to the interface (decision 55).
+    return { data: { hearingId: outcome.hearingId, listingId: outcome.listingId, earlierThanProposal: outcome.earlierThanProposal } };
+  },
+};
+
+// auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
+// told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
+// «جدول الجلسة», not at a file it may not open.
+const hearingRoll: TransitionExecutor = {
+  async run(context) {
+    const { tx, caseFileId, snapshot, now, legalBasis } = context;
+    const recorded = await recordHearingRolls(tx, caseFileId, now, legalBasis);
+    const targets = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.hearing.roll')?.notifies ?? [];
+    const users = [...new Set([...(await recipientsOf(tx, snapshot, targets, {})).values()].flat())];
+    for (const roll of recorded) {
+      const hearing = await tx.hearing.findUniqueOrThrow({ where: { id: roll.hearingId }, select: { startsAt: true, room: true, panel: { select: { name: true } } } });
+      for (const userId of users) {
+        await createNotification(tx, {
+          userId,
+          kind: 'INFORMATION',
+          templateKey: 'notifications.hearing.roll',
+          params: { date: formatMoroccoDate(hearing.startsAt), time: formatMoroccoTime(hearing.startsAt), room: hearing.room, panel: hearing.panel.name, files: roll.files },
+          targetPath: '/court/hearing-roll',
+        });
+      }
+    }
+  },
+};
+
+// Registered through the applier, which applies each act's declaration after it, then the automatic
+// transitions that follow it.
 const EXECUTORS = actExecutors({
   'case.registration.stamp': stamp as ActExecutor<never>,
   'case.registration.reclassify': reclassify as ActExecutor<never>,
@@ -479,6 +545,9 @@ const EXECUTORS = actExecutors({
   'case.rapporteur.assign-other': assignment('OTHER') as ActExecutor<never>,
   'case.rapporteur.change': assignment('CHANGE') as ActExecutor<never>,
   'case.order.cure-defects': cureDefects as ActExecutor<never>,
+  'case.hearing.set': hearingSet as ActExecutor<never>,
+}, {
+  'auto.hearing.roll': hearingRoll,
 });
 
 // An executed act informing a target the server cannot resolve yet: refuse to load.

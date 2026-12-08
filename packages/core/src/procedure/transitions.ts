@@ -48,9 +48,14 @@ export type FiledDocumentType =
   /** «شهادة التسليم», signed by whoever served (art. 85, IR-47) */
   | 'DELIVERY_CERTIFICATE'
   /** the minutes of art. 86, para. 3 (IR-48) */
-  | 'SERVICE_MINUTES'
-  /** the roll of a hearing (art. 90, IR-51) */
-  | 'HEARING_ROLL';
+  | 'SERVICE_MINUTES';
+
+/**
+ * What an automatic transition records outside the file (lot 4هـ, plan decision 4):
+ * - HEARING_ROLL: a new version of the roll of each hearing the act changed, the ordered list of the
+ *   files listed in it and its sha256 (art. 90). The roll is the hearing's, not a document of one file.
+ */
+export type AutomaticRecord = 'HEARING_ROLL';
 
 export interface ProcedureAction {
   readonly code: string;
@@ -775,6 +780,8 @@ export interface AutomaticTransition {
   readonly closes: readonly DeadlineCode[];
   readonly notifies: readonly NotifyTarget[];
   readonly files: FiledDocumentType | null;
+  /** what it records outside the file, verified by the applier after it */
+  readonly records: readonly AutomaticRecord[];
 }
 
 const automatic = (
@@ -795,6 +802,7 @@ const automatic = (
   closes: [],
   notifies: [],
   files: null,
+  records: [],
   ...definition,
 });
 
@@ -812,13 +820,15 @@ export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
     articles: [85, 86, 101],
     nextStatus: 'IN_PREPARATION',
   }),
-  // «يهيأ جدول كل جلسة، ويبلغ إلى النيابة العامة» (art. 90): each time a hearing is set.
+  // «يهيأ جدول كل جلسة، ويبلغ إلى النيابة العامة» (art. 90): each time a hearing is set, a new version
+  // of the roll of each hearing the act changed, told to the prosecution of the court (decision 61:
+  // information, not legal service). The roll is the hearing's, not a document of the file (lot 4هـ).
   automatic('auto.hearing.roll', 4, {
     statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'],
     after: ['case.hearing.set'],
     articles: [90],
     notifies: ['PROSECUTION_OF_COURT'],
-    files: 'HEARING_ROLL',
+    records: ['HEARING_ROLL'],
   }),
 ];
 

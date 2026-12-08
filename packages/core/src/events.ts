@@ -315,6 +315,30 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, documentId: id, attestsDocumentId: id }),
   },
+  /**
+   * «تعيين الجلسة» (arts. 81, 88 and 89; lot 4هـ): the hearing chosen and the file's listing in it; the
+   * hearing it left and the listing kept with the move (IR-46), none on a first setting; whether the
+   * hearing is earlier than the proposal allows (a warning, decision 55), and whether the proposal was provisional.
+   */
+  'case.hearing.set': {
+    outcome: 'DONE',
+    details: detailsOf({
+      caseFileId: id,
+      hearingId: id,
+      listingId: id,
+      previousHearingId: id.nullable(),
+      movedListingId: id.nullable(),
+      earlierThanProposal: z.boolean(),
+      proposalUncertain: z.boolean(),
+    }),
+  },
+  /** an automatic transition (transitions.ts AUTOMATIC_TRANSITIONS) the applier ran after the act it follows; no actor */
+  'case.transition.automatic': { outcome: 'DONE', details: detailsOf({ caseFileId: id, transition: code, after: code }) },
+  /** a new version of a hearing's roll (art. 90, lot 4هـ): its files counted and its sha256, for the file whose act changed it */
+  'case.hearing.roll.recorded': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, hearingId: id, rollId: id, version: count, files: count, sha256: hash }),
+  },
   /** the rapporteur opened a file assigned to him, from «ملفات جديدة» (Phase 3, lot 4a): once per assignment */
   'case.file.opened': { outcome: 'DONE', details: detailsOf({ caseFileId: id }) },
   /** the president's delegation to a judge of his court to assign the rapporteur (decision 87) */

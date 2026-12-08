@@ -14,10 +14,29 @@ import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 // reason and a text for the note to the judge, a PDF for written conclusions,
 // and for the acts of station 3 the judge named, the reason of a departure or a
 // change, and the signing secret (decision 113); for «إنذار بتدارك البيانات» its ready text,
-// editable or replaced, the days and the addressees (lot 4d). The server checks everything again
-// under the file's lock.
+// editable or replaced, the days and the addressees (lot 4d); for «تعيين الجلسة» one of «جدول جلسات
+// الهيئة», the proposed one marked with its reason, and a warning when an earlier one is chosen (lot 4هـ,
+// decision 55). The server checks everything again under the file's lock.
 
-export type ActKind = 'plain' | 'reclassify' | 'note' | 'upload' | 'confirm-assignment' | 'named-judge' | 'cure-defects';
+export type ActKind = 'plain' | 'reclassify' | 'note' | 'upload' | 'confirm-assignment' | 'named-judge' | 'cure-defects' | 'hearing-set';
+
+/** A hearing of the panel the judge may choose: its day (Morocco), its date and time as shown, its room. */
+export interface HearingChoice {
+  readonly id: string;
+  readonly day: string;
+  readonly label: string;
+  readonly room: string;
+  readonly proposed: boolean;
+}
+
+/** The proposal of the script (a suggestion, not a decision): the first day a hearing may be held, and why. */
+export interface HearingProposalView {
+  readonly earliestDay: string;
+  readonly earliestLabel: string;
+  readonly hearingId: string | null;
+  readonly reason: string;
+  readonly provisional: boolean;
+}
 
 /** A party a warning may address, chosen by default when the checklist names it. */
 export interface AddresseeChoice {
@@ -53,6 +72,9 @@ export interface ActButtonProps {
   /** for «إنذار بتدارك البيانات»: the ready text from the checklist, and the parties it may address */
   readonly readyText?: string;
   readonly addressees?: readonly AddresseeChoice[];
+  /** for «تعيين الجلسة»: the panel's scheduled hearings and the proposal */
+  readonly hearings?: readonly HearingChoice[];
+  readonly proposal?: HearingProposalView;
 }
 
 /** The text of a warning the server accepts (server/cases/cure-defects.ts, CURE_TEXT_MAX). */
@@ -60,7 +82,24 @@ const CURE_TEXT_MAX = 6000;
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 
-export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, caseTypes = [], currentCaseType = null, after, proposedUserId, proposedName, judges = [], readyText = '', addressees = [] }: ActButtonProps) {
+export function CaseActionButton({
+  caseFileId,
+  code,
+  kind,
+  label,
+  lines,
+  dict,
+  caseTypes = [],
+  currentCaseType = null,
+  after,
+  proposedUserId,
+  proposedName,
+  judges = [],
+  readyText = '',
+  addressees = [],
+  hearings = [],
+  proposal,
+}: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -74,6 +113,11 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
   const [cureText, setCureText] = useState(readyText);
   const [days, setDays] = useState('');
   const [chosen, setChosen] = useState<readonly string[]>(addressees.filter((a) => a.chosen).map((a) => a.id));
+  const [hearingId, setHearingId] = useState(proposal?.hearingId ?? '');
+  const [notice, setNotice] = useState<string | null>(null);
+  const picked = hearings.find((h) => h.id === hearingId);
+  // Earlier than the first day the time to appear allows: a warning, never a refusal (decision 55).
+  const earlier = picked !== undefined && proposal !== undefined && picked.day < proposal.earliestDay;
   const id = `${code}-${caseFileId}`.replace(/[^a-z0-9-]/gi, '-');
 
   const bodyOf = (): Record<string, unknown> => {
@@ -82,6 +126,7 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
     if (kind === 'confirm-assignment') return { proposedUserId, secret };
     if (kind === 'named-judge') return { judgeUserId: judge, reason: text, secret };
     if (kind === 'cure-defects') return { text: cureText, days: Number(days), partyIds: chosen, secret };
+    if (kind === 'hearing-set') return { hearingId };
     return {};
   };
   const signed = kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects';
@@ -90,6 +135,10 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
     // An empty choice of addressees is said in the dialog, before any request (review of lot 4d, M-6).
     if (kind === 'cure-defects' && chosen.length === 0) {
       setError(t('case.act.noAddressee'));
+      return;
+    }
+    if (kind === 'hearing-set' && hearingId === '') {
+      setError(t('errors.HEARING_NOT_AVAILABLE'));
       return;
     }
     setBusy(true);
@@ -107,6 +156,12 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
     }
     setOpen(false);
     setSecret('');
+    // The server's warning of an earlier hearing stays said after the window closes (decision 55).
+    const data = res.data as { earlierThanProposal?: unknown };
+    if (kind === 'hearing-set' && data.earlierThanProposal === true) {
+      setNotice(t('case.act.hearingWarned'));
+      return;
+    }
     navigate(after ?? window.location.pathname);
   };
 
@@ -118,11 +173,20 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
           setError(null);
           setSecret('');
           setCureText(readyText);
+          setHearingId(proposal?.hearingId ?? '');
           setOpen(true);
         }}
       >
         {label}
       </Button>
+      {notice ? (
+        <p role="status" className="mt-2 text-sm text-approaching">
+          {notice}{' '}
+          <button type="button" className="underline" onClick={() => { navigate(after ?? window.location.pathname); }}>
+            {t('case.act.hearingShow')}
+          </button>
+        </p>
+      ) : null}
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
@@ -265,6 +329,48 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
                 ))}
               </ul>
             </fieldset>
+          </div>
+        ) : null}
+        {kind === 'hearing-set' ? (
+          <div className="space-y-4">
+            {proposal ? (
+              <div id={`${id}-proposal`}>
+                <p className="font-medium">{t('case.hearing.proposal.title')}</p>
+                <p className="text-sm">
+                  {proposal.reason}
+                  {proposal.provisional ? <ProvisionalMark text={t('common.provisionalValue')} /> : null}
+                </p>
+              </div>
+            ) : null}
+            <fieldset aria-describedby={`${id}-hearing-hint`}>
+              <legend className="mb-1.5 block font-medium">{t('case.act.hearing')}</legend>
+              <p id={`${id}-hearing-hint`} className="mb-2 text-sm text-text-muted">
+                {t(hearings.length === 0 ? 'case.act.hearingNone' : 'case.act.hearingHint')}
+              </p>
+              <ul className="space-y-2">
+                {hearings.map((h) => (
+                  <li key={h.id} className="flex min-h-11 items-center gap-2">
+                    <input
+                      id={`${id}-hearing-${h.id}`}
+                      type="radio"
+                      name={`${id}-hearing`}
+                      className="h-5 w-5"
+                      checked={hearingId === h.id}
+                      onChange={() => { setHearingId(h.id); }}
+                    />
+                    <label htmlFor={`${id}-hearing-${h.id}`}>
+                      {t('case.act.hearingOption', { label: h.label, room: h.room })}
+                      {h.proposed ? <strong className="ms-2">{t('case.act.hearingProposed')}</strong> : null}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+            {earlier ? (
+              <p role="status" aria-live="polite" className="text-sm text-approaching">
+                {t('case.act.hearingEarlier', { day: proposal.earliestLabel })}
+              </p>
+            ) : null}
           </div>
         ) : null}
         {signed ? (

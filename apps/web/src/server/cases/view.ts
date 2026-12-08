@@ -407,7 +407,18 @@ const ASSIGNMENT_ACTS: ReadonlySet<string> = new Set(['case.rapporteur.confirm',
  * lot 4d): its addressee learns of it by its service (lots 5 and 6), never from the timeline before.
  */
 const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([...ASSIGNMENT_ACTS, 'case.order.cure-defects']);
-const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set(['case.rapporteur.assigned', 'case.envelope.prepared']);
+/**
+ * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
+ * (lot 4و); whether the hearing is earlier than the proposal, and the roll told to the prosecution, are
+ * the court's. The header shows the next hearing as before.
+ */
+const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
+  'case.rapporteur.assigned',
+  'case.envelope.prepared',
+  'case.hearing.set',
+  'case.transition.automatic',
+  'case.hearing.roll.recorded',
+]);
 
 export function timelineVisible(action: string, details: unknown, visibleDocumentIds: ReadonlySet<string>, panelSide: boolean, courtSide: boolean): boolean {
   if (OFF_TIMELINE.has(action)) return false;

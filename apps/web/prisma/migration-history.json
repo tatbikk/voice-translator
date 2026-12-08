@@ -71,6 +71,10 @@
     {
       "name": "20261208180000_envelope_cure_days_required",
       "sha256": "458d8153090731d6e3dc5baffe3f0c522cb48178505792a29d88420aa681f532"
+    },
+    {
+      "name": "20261208200000_hearing_roll",
+      "sha256": "a69b3d9d0ee223ad5b7a007b3056097e7921bdd50cf9c73b348d1d8a0531cc38"
     }
   ]
 }

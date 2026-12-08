@@ -1,4 +1,4 @@
-import { formatMoroccoDate, roleLabelKey, statusLabelKey, type CaseTab, type RoleCode } from '@mahkama/core';
+import { formatMoroccoDate, lawArticles, roleLabelKey, statusLabelKey, type CaseTab, type RoleCode } from '@mahkama/core';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
 import { CaseNumber } from '@/components/ui/CaseNumber';
@@ -25,6 +25,8 @@ import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { PreliminaryReview } from '@/components/case/PreliminaryReview';
 import { reviewOf } from '@/server/cases/review';
 import { cureDraftOf } from '@/server/cases/cure-defects';
+import { hearingChoicesOf, type HearingChoices } from '@/server/cases/hearing';
+import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
 
@@ -46,7 +48,26 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.rapporteur.change': 'named-judge',
   // Station 4 (lot 4d): «إنذار بتدارك البيانات», its ready text, its days and its addressees.
   'case.order.cure-defects': 'cure-defects',
+  // Station 4 (lot 4هـ): «تعيين الجلسة», one of «جدول جلسات الهيئة», the proposed one marked.
+  'case.hearing.set': 'hearing-set',
 };
+
+/** The proposal as the window states it: its day, its hearing, its reason in plain words, and its mark (lot 4هـ). */
+function proposalView(t: Translator, choices: HearingChoices) {
+  const p = choices.proposal;
+  const day = longDay(p.earliestDay);
+  const reason = p.hearingId === null
+    ? t('case.hearing.proposal.none', { day })
+    : p.governing === null
+      ? t('case.hearing.proposal.nobody', { day })
+      : t('case.hearing.proposal.reason', {
+          day,
+          rule: t(`case.deadlines.rule.${p.governing.ruleCode}`),
+          articles: legalBasisText(t, lawArticles(...p.articles)),
+        });
+  const unknown = p.uncertainties.some((u) => u.kind === 'UNKNOWN_PLACE') ? ` ${t('case.hearing.proposal.unknown')}` : '';
+  return { earliestDay: p.earliestDay, earliestLabel: day, hearingId: p.hearingId, reason: `${reason}${unknown}`, provisional: p.uncertainties.length > 0 };
+}
 
 // «صفحة الملف» (interface book, «العناصر المشتركة»): the header, the eight
 // tabs, read-only in Phase 1, and beside them the actions the subject's role
@@ -67,7 +88,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'filing.court.caseTypeOption', 'registry.', 'case.act.']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'filing.court.caseTypeOption', 'registry.', 'case.act.', 'case.hearing.proposal.title']);
   const caseTypes = actions.some((a) => ACT_KINDS[a.code] === 'reclassify')
     ? (await caseTypesOfCourt(resource.snapshot.courtId, clock.now())).map((c) => ({ code: c.code, name: t(`case.type.${c.code}`) }))
     : [];
@@ -80,6 +101,14 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const changeJudges = has('case.rapporteur.change') ? await changeOptions(context.subject, resource.snapshot, clock.now()) : [];
   // The ready text of the warning and its addressees, read only when the subject may give it (lot 4d).
   const cure = has('case.order.cure-defects') ? await cureDraftOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now()) : null;
+  // «جدول جلسات الهيئة» and the proposed hearing, read only when the subject may set the hearing (lot 4هـ).
+  const hearingChoices = has('case.hearing.set') ? await hearingChoicesOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now()) : null;
+  const hearingProps = hearingChoices
+    ? {
+        hearings: hearingChoices.hearings.map((c) => ({ id: c.id, day: c.day, label: dateTime(t, c.startsAt), room: c.room, proposed: c.proposed })),
+        proposal: proposalView(t, hearingChoices),
+      }
+    : {};
   const judgeProps = (code: string) =>
     code === 'case.rapporteur.confirm' && choices.proposedUserId
       ? { proposedUserId: choices.proposedUserId, ...(choices.proposedName ? { proposedName: choices.proposedName } : {}) }
@@ -168,6 +197,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       currentCaseType={h.caseType}
                       {...judgeProps(a.code)}
                       {...(a.code === 'case.order.cure-defects' && cure ? { readyText: cure.text, addressees: cure.addressees } : {})}
+                      {...(a.code === 'case.hearing.set' ? hearingProps : {})}
                       lines={{
                         effectLabel: t('actions.confirm.effect'),
                         effect: a.effect,

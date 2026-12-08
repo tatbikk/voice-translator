@@ -56,7 +56,9 @@ export type ErrorCode =
   | 'DELEGATION_ENDED'
   | 'NO_PROPOSAL'
   | 'NOT_THE_PROPOSAL'
-  | 'JUDGE_NOT_ELIGIBLE';
+  | 'JUDGE_NOT_ELIGIBLE'
+  | 'HEARING_NOT_AVAILABLE'
+  | 'SAME_HEARING';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];
