@@ -36,6 +36,7 @@ import {
   type LegalBasis,
   type ProcedureAction,
 } from '@mahkama/core';
+import { proposalFor } from '@/server/assignment/proposal';
 import { executableActs } from '@/server/cases/executors';
 import { applyDeclaredEffects, DeclaredEffectError, type LimitStatement, type LimitStatements } from '@/server/cases/effects';
 import { caseSnapshot } from '@/server/cases/snapshot';
@@ -134,6 +135,35 @@ async function administrativeCase(): Promise<{ caseFileId: string; commissioner:
 }
 let administrative: Promise<{ caseFileId: string; commissioner: TestUser }> | null = null;
 
+/** Station 3 (lot 3c): a president with his signing secret and two rapporteurs of the court. */
+interface Assigning {
+  readonly president: TestUser;
+  readonly secret: string;
+  readonly judges: readonly [TestUser, TestUser];
+}
+let assigning: Promise<Assigning> | null = null;
+const assigners = () =>
+  (assigning ??= (async () => {
+    const court = await theCourt();
+    const president = await createUser({ roles: [{ role: 'COURT_PRESIDENT', courtId: court.id }], label: 'assigning-president' });
+    const judges = [
+      await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }], label: 'assigned-a' }),
+      await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }], label: 'assigned-b' }),
+    ] as const;
+    return { president, secret: await giveSigningSecret(president.id, 'Assigning-secret-2026'), judges };
+  })());
+/** A registered file of the model court, waiting for its rapporteur; assigned to the judge when one is given. */
+async function waitingFile(assignedTo?: TestUser): Promise<string> {
+  const file = await createCaseFile({ courtId: (await theCourt()).id, status: assignedTo ? 'RAPPORTEUR_ASSIGNED' : 'REGISTERED' });
+  await sql(`UPDATE "CaseFile" SET kind = 'FIRST_INSTANCE', "caseType" = '8201', procedure = 'WRITTEN', "registeredAt" = now(), "rapporteurUserId" = $2 WHERE id = $1`, [file.id, assignedTo?.id ?? null]);
+  return file.id;
+}
+const proposedFor = async (caseFileId: string): Promise<string> => {
+  const userId = (await proposalFor(caseFileId, new Date()))?.proposal.userId;
+  if (!userId) throw new Error('no proposal');
+  return userId;
+};
+
 const RUNS: Readonly<Record<string, ActRun>> = {
   'case.registration.reclassify': { file: registeredCase, as: () => login(registryUser), run: json('case.registration.reclassify', { caseType: '8203' }) },
   'case.registration.stamp': { file: registeredCase, as: () => login(registryUser), run: json('case.registration.stamp') },
@@ -151,6 +181,29 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     file: async () => (await (administrative ??= administrativeCase())).caseFileId,
     as: async () => login((await (administrative ??= administrativeCase())).commissioner),
     run: upload('case.commissioner.opinion'),
+  },
+  'case.rapporteur.confirm': {
+    file: () => waitingFile(),
+    as: async () => login((await assigners()).president),
+    run: async (client, caseFileId) => json('case.rapporteur.confirm', { proposedUserId: await proposedFor(caseFileId), secret: (await assigners()).secret })(client, caseFileId),
+  },
+  'case.rapporteur.assign-other': {
+    file: () => waitingFile(),
+    as: async () => login((await assigners()).president),
+    run: async (client, caseFileId) => {
+      const { judges, secret: signing } = await assigners();
+      const proposal = await proposedFor(caseFileId);
+      const other = judges.find((j) => j.id !== proposal) as TestUser;
+      return json('case.rapporteur.assign-other', { judgeUserId: other.id, reason: 'تعليل للاختبار', secret: signing })(client, caseFileId);
+    },
+  },
+  'case.rapporteur.change': {
+    file: async () => waitingFile((await assigners()).judges[0]),
+    as: async () => login((await assigners()).president),
+    run: async (client, caseFileId) => {
+      const { judges, secret: signing } = await assigners();
+      return json('case.rapporteur.change', { judgeUserId: judges[1].id, reason: 'تعليل للاختبار', secret: signing })(client, caseFileId);
+    },
   },
 };
 
