@@ -126,7 +126,7 @@
   "filing.card.claimantsHint": "يبقى الطلب للمدعين مجتمعين ما لم تلغ تحديد أحدهم. ولا يتغير به الرسم القضائي.",
   "filing.card.removeClaim": "حذف الطلب {n}",
   "filing.card.addClaim": "إضافة طلب",
-  "filing.card.claimsLocked": "أدي الرسم القضائي على هذه الطلبات، فلم يعد تعديلها ممكنا. ولتعديلها يفتح مشروع إيداع جديد.",
+  "filing.card.claimsLocked": "أدي الرسم القضائي على هذه الطلبات، فلم يعد تعديلها ممكنا. ولتعديلها تفتح دعوى جديدة.",
   "filing.card.attestation": "المطابقة للمقال",
   "filing.card.attestationHint": "يصادق على كل قسم بعد مقابلته بالمقال.",
   "filing.card.conforms": "مطابق للمقال: {section}",

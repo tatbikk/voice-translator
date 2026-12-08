@@ -73,9 +73,10 @@ function toView(row: {
   };
 }
 
-export async function listNotifications(userId: string, limit = 50): Promise<NotificationView[]> {
+/** The user's notifications, the newest first; those about one file only when it is given (the case page's tab). */
+export async function listNotifications(userId: string, limit = 50, caseFileId?: string): Promise<NotificationView[]> {
   const rows = await getDb().notification.findMany({
-    where: { userId },
+    where: { userId, ...(caseFileId ? { caseFileId } : {}) },
     orderBy: { createdAt: 'desc' },
     take: limit,
   });

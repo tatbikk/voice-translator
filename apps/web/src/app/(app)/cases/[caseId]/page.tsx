@@ -1,4 +1,5 @@
 import { formatMoroccoDate, roleLabelKey, statusLabelKey, type CaseTab, type RoleCode } from '@mahkama/core';
+import { NotificationList } from '@/components/shell/NotificationList';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
 import { CaseNumber } from '@/components/ui/CaseNumber';
@@ -89,6 +90,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     { id: 'deadlines', label: t('case.tabs.deadlines'), content: <Deadlines t={t} view={view} now={clock.now()} /> },
     { id: 'payments', label: t('case.tabs.payments'), content: <Payments t={t} view={view} /> },
     { id: 'decisions', label: t('case.tabs.decisions'), content: <Decisions t={t} view={view} /> },
+    { id: 'notifications', label: t('case.tabs.notifications'), content: <NotificationList t={t} items={view.notifications} emptyKey="case.notifications.empty" /> },
   ];
   const tabs: TabItem[] = all.filter((tab) => view.tabs.includes(tab.id));
 

@@ -13,10 +13,11 @@ import {
   type UserSubject,
 } from '@mahkama/core';
 import { getDb } from '../db';
+import { listNotifications, type NotificationView } from '../notifications/service';
 import { paidAmountUncertain } from '../payments/uncertainty';
 import { timeLimitRulesById } from '../rules/store';
 
-// What the eight tabs of the case page show (interface book, «العناصر
+// What the nine tabs of the case page show (interface book, «العناصر
 // المشتركة»), read-only, already filtered for the subject: a document or a
 // decision the subject may not see is not loaded at all. The timeline is a view
 // of the event log, never a second record (prompt, rule 4).
@@ -41,6 +42,8 @@ export interface CaseView {
   readonly header: CaseHeader;
   /** the tabs the subject sees, from the table of the core (decision 93); the others are left empty */
   readonly tabs: readonly CaseTab[];
+  /** the viewer's own notifications about this file, the newest first (the conception, line 164) */
+  readonly notifications: readonly NotificationView[];
   readonly timeline: readonly { seq: string; action: string; detailAction: string | null; occurredAt: Date; actorRole: string | null; articles: readonly number[]; referrals: number | null }[];
   readonly documents: readonly {
     id: string;
@@ -169,7 +172,11 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   const visible = file.documents.filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId));
   const visibleDocumentIds = new Set(visible.map((d) => d.id));
 
+  // The viewer's own notifications about this file (the conception, line 164): never another user's.
+  const notifications = tabs.includes('notifications') ? await listNotifications(subject.userId, 50, caseFileId) : [];
+
   return onlyTabs(tabs, {
+    notifications,
     header: {
       id: file.id,
       nationalRef: file.nationalRef,
@@ -320,6 +327,7 @@ function onlyTabs(tabs: readonly CaseTab[], view: Omit<CaseView, 'tabs'>): CaseV
     deadlines: shows('deadlines') ? view.deadlines : [],
     payments: shows('payments') ? view.payments : { fees: [], payments: [], treasury: [] },
     decisions: shows('decisions') ? view.decisions : [],
+    notifications: shows('notifications') ? view.notifications : [],
   };
 }
 

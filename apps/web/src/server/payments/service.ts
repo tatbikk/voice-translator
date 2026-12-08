@@ -8,7 +8,7 @@ import { basisOf } from '../events/basis';
 import { asJson } from '../json';
 import { enqueue } from '../jobs/queue';
 import { ruleSetId } from '../rules/store';
-import { checksOf, draftFee, feeDigest, intentVersion, parseCard, type DraftWithParts } from '../filings/drafts';
+import { checksOf, draftFee, feeDigest, intentVersion, loadDraft, parseCard, type DraftWithParts } from '../filings/drafts';
 import { paymentGateway, type GatewayOutcome } from './gateway';
 
 // Payments of the filing path (prompt, «الأداء»): the platform computes the
@@ -127,7 +127,12 @@ export async function settlePayment(intentId: string, subject: UserSubject, chos
     const stale = intent.inputsDigest !== feeDigest(parseCard(draft.card), draft.courtId, intentVersion(intent));
     // At the counter the receipt names the depositor (art. 628): no payment is recorded without one (fix review L4).
     const nobodyPays = intent.method === 'COUNTER' && !(typeof (draft.paperDepositor as { name?: unknown } | null)?.name === 'string' && (draft.paperDepositor as { name: string }).name.trim() !== '');
-    if (draft.status !== 'DRAFT' || paidBefore > 0 || stale || nobodyPays) {
+    // Something now blocks the filing that did not when the payment was opened (a plaintiff no longer
+    // represented, a public-law person's category erased): the fee is not paid for it (decisions 66
+    // and 67; findings «IR-02 (الأداء بعد المنع)», V-23). Read again under the draft's lock, as at filing.
+    const fresh = draft.status === 'DRAFT' ? await loadDraft(intent.draftId, tx) : null;
+    const blocked = fresh !== null && !filingReady(await checksOf(fresh, now));
+    if (draft.status !== 'DRAFT' || paidBefore > 0 || stale || nobodyPays || blocked) {
       // The intent lapses: nothing is asked of the gateway, nothing is recorded as paid.
       await tx.paymentIntent.update({ where: { id: intentId }, data: { status: 'EXPIRED', completedAt: now } });
       await appendEvent(tx, { action: 'payment.expired', details: { intentId }, actor, legalBasis });

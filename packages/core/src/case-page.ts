@@ -12,14 +12,18 @@
 // The book names no tab hidden from a role that may open the file, and the
 // interfaces of the litigant and of the public administration name the services
 // they receive, the documents, the payment and the copies: every row holds the
-// eight tabs today. What varies is whose identity number and electronic contacts
+// eight tabs today, and the ninth below. What varies is whose identity number and electronic contacts
 // a role reads: the court's side, the prosecution and counsel read every party's;
 // a litigant reads those of the party it is, by its account, and a public
 // administration those of the party that is its organization (IR-54).
 import type { RoleCode } from './roles';
 import type { UserSubject } from './subject';
 
-export const CASE_TABS = ['timeline', 'documents', 'parties', 'claims', 'services', 'deadlines', 'payments', 'decisions'] as const;
+// The conception (line 164) adds a ninth: from the list of his files the lawyer
+// opens a page that shows «كافة الإجراءات المتخذة وجميع الإشعارات الموجهة إليه
+// والخاصة بالملف المعني». «الإشعارات» holds the viewer's own notifications about
+// the file, so every row holds it.
+export const CASE_TABS = ['timeline', 'documents', 'parties', 'claims', 'services', 'deadlines', 'payments', 'decisions', 'notifications'] as const;
 export type CaseTab = (typeof CASE_TABS)[number];
 
 /** The fields of a party not every viewer reads: the identity or register number, the e-mail address and the phone. */

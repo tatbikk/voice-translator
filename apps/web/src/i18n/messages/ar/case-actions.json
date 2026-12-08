@@ -13,7 +13,7 @@
   "actions.case.prosecution.conclusions.effect": "تضم مستنتجات النيابة العامة إلى وثائق الملف.",
   "actions.case.prosecution.conclusions.notified": "القاضي المقرر ومحامو الأطراف.",
   "actions.case.commissioner.opinion.label": "إيداع الرأي المكتوب",
-  "actions.case.commissioner.opinion.effect": "يضم رأي المفوض الملكي المكتوب إلى وثائق الملف.",
+  "actions.case.commissioner.opinion.effect": "يضم إلى وثائق الملف الرأي المكتوب للمفوض الملكي للدفاع عن القانون والحق.",
   "actions.case.commissioner.opinion.notified": "القاضي المقرر ومحامو الأطراف.",
   "actions.case.rapporteur.confirm.label": "تعيين",
   "actions.case.rapporteur.confirm.effect": "يعين القاضي الذي تقترحه قاعدة التوزيع قاضيا مقررا، وتصير حالة الملف «معين مقرره».",
