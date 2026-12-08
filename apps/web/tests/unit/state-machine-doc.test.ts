@@ -38,6 +38,15 @@ const NOTIFIED: Readonly<Record<string, string>> = {
   RAPPORTEUR_OR_PRESIDENT: 'المقرر، أو رئيس المحكمة قبل تعيينه',
   COUNSEL: 'محامو الأطراف',
   PROSECUTION_OF_COURT: 'النيابة العامة لدى المحكمة',
+  REGISTRY: 'كتابة الضبط',
+  FORMER_RAPPORTEUR: 'المقرر السابق',
+};
+
+/** The three levels of the conception (decision 95). */
+const LEVELS: Readonly<Record<string, string>> = {
+  HUMAN_DECISION: 'قرار بشري',
+  SCRIPT: 'قاعدة',
+  AI_ASSIST: 'اقتراح آلي',
 };
 
 const label = (key: string) => ar[key] ?? key;
@@ -87,6 +96,7 @@ function render(): string {
       a.awaited ? 'نعم' : '',
       a.nextStatus ? label(`states.${a.nextStatus}`) : '',
       effects(a),
+      LEVELS[a.level] ?? a.level,
       a.articles.length ? `م ${a.articles.join(' و')}` : '',
     ]
       .map(cell)
@@ -95,8 +105,8 @@ function render(): string {
   return [
     BEGIN,
     '',
-    '| الزر | الرمز | المحطة | الحالات | من يملكه | التوقيع | ينتظر | الحالة الموالية | الآثار | السند |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| الزر | الرمز | المحطة | الحالات | من يملكه | التوقيع | ينتظر | الحالة الموالية | الآثار | المستوى | السند |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...rows.map((r) => `| ${r} |`),
     '',
     // The automatic transitions (IR-48, IR-51): applied by the single applier after the acts named, when their condition holds.

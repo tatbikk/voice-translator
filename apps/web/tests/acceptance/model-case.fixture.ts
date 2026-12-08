@@ -194,6 +194,8 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
     summonsCodeHolder: true,
     deputy: true,
   }),
+  // The clerk signed the summons; an envelope waits for the bailiff the plaintiff designates (art. 87, decision 101).
+  N03: snapshot({ status: 'IN_NOTIFICATION', facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'BAILIFF_TO_DESIGNATE'], deputy: true }),
   // The address looked up gave no new one (art. 86): the minutes, then the rapporteur establishes exhaustion.
   N01: snapshot({
     status: 'IN_NOTIFICATION',
@@ -520,6 +522,7 @@ const envelope = (status: EnvelopeSnapshot['status'], purpose: EnvelopeSnapshot[
 /** The bailiff's envelopes: summons (V) and enforcement (X). */
 export const ENVELOPE_SITUATIONS: Readonly<Record<string, EnvelopeSnapshot>> = {
   V01: envelope('DISPATCHED', 'SERVICE'),
+  V04: envelope('DISPATCHED', 'SERVICE', ['ACCEPTED']),
   V02: envelope('IN_PROGRESS', 'SERVICE'),
   V03: envelope('DONE', 'SERVICE'),
   X01: envelope('DISPATCHED', 'ENFORCEMENT'),

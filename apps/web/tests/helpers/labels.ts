@@ -71,7 +71,7 @@ export const FILING = {
   cancel: 'إلغاء', // prompt
   paymentReceipt: 'وصل الأداء', // proposed (art. 628: «بوصل يتضمن تاريخ وساعة الإجراء»)
   backToDraft: 'العودة إلى مشروع الإيداع', // proposed
-  checks: 'مراقبة البيانات قبل التوقيع', // prompt Phase 2
+  checks: 'فحص المقال', // conception, «الفحص القبلي للمقال قبل إيداعه»; decision 99
   bailiff: 'المفوض القضائي', // study, art. 87
   signingSecret: 'الرمز السري للتوقيع', // Phase 1 signature service
   signAndFile: 'التوقيع والإيداع', // study

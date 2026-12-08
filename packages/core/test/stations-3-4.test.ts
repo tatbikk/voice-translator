@@ -88,6 +88,12 @@ describe('station 3: the president or his deputy by a dated delegation (decision
     expect(CASE_VIEW_HOLDERS.some((h) => h.relations.includes('PRESIDENT_DEPUTY'))).toBe(true);
   });
 
+  it('tells the judge assigned and the registry; a change, the former rapporteur too, never the parties (conception, lines 202 and 213)', () => {
+    expect(action('case.rapporteur.confirm').notifies).toEqual(['RAPPORTEUR', 'REGISTRY']);
+    expect(action('case.rapporteur.assign-other').notifies).toEqual(['RAPPORTEUR', 'REGISTRY']);
+    expect(action('case.rapporteur.change').notifies).toEqual(['FORMER_RAPPORTEUR', 'RAPPORTEUR', 'REGISTRY']);
+  });
+
   it('asks a reason to assign another judge than the rule proposes, and to change the rapporteur (IR-53)', () => {
     expect(action('case.rapporteur.assign-other').reasonRequired).toBe(true);
     expect(action('case.rapporteur.change').reasonRequired).toBe(true);
@@ -118,14 +124,33 @@ describe('station 4: hearing, summons and service', () => {
     expect(action('case.service.order-channel').holders.flatMap((h) => h.relations)).toEqual(['RAPPORTEUR']);
   });
 
-  it('gives no effect to a certificate the bailiff did not sign, and files it (IR-47)', () => {
-    for (const outcome of ['served', 'refused', 'unknown-at-address', 'moved']) {
+  it('gives no effect to a certificate the bailiff did not sign, and files it (IR-47); three outcomes, one for impossible service whatever its ground (decision 105)', () => {
+    for (const outcome of ['served', 'refused', 'failed']) {
       expect(action(`envelope.certificate.${outcome}`), outcome).toMatchObject({ signature: true, files: 'DELIVERY_CERTIFICATE' });
     }
+    expect(PROCEDURE_ACTIONS.filter((a) => a.code.startsWith('envelope.certificate.')).map((a) => a.code).sort()).toEqual(
+      ['envelope.certificate.failed', 'envelope.certificate.refused', 'envelope.certificate.served'],
+    );
     expect(action('case.certificate.record-paper').files).toBe('DELIVERY_CERTIFICATE');
     expect(action('envelope.certificate.served').setsParty).toEqual(['SERVED']);
     expect(action('envelope.certificate.refused').opens).toEqual(['DEEMED_SERVICE_AFTER_REFUSAL']);
-    expect(action('envelope.certificate.moved').setsParty).toEqual(['SERVICE_FAILED']);
+    expect(action('envelope.certificate.failed')).toMatchObject({ setsParty: ['SERVICE_FAILED'], articles: [85, 86] });
+  });
+
+  it('lets the plaintiff or his lawyer designate the bailiff, never the notification office (art. 87, decision 101)', () => {
+    const designate = action('case.bailiff.designate');
+    expect(designate).toMatchObject({ articles: [87], awaited: true, clears: ['BAILIFF_TO_DESIGNATE'] });
+    expect(designate.when).toEqual(expect.arrayContaining([{ fact: 'BAILIFF_TO_DESIGNATE' }, { clientParty: { sides: ['PLAINTIFF'] } }]));
+    expect(designate.holders.flatMap((h) => h.roles).sort()).toEqual(['LAWYER', 'LITIGANT']);
+    expect(action('case.envelopes.dispatch').holders.flatMap((h) => h.roles)).toEqual(['CLERK_NOTIFICATION']);
+  });
+
+  it('has the bailiff accept or decline an envelope before he starts (conception, line 297; decision 101)', () => {
+    for (const code of ['envelope.accept', 'envelope.decline']) {
+      expect(action(code), code).toMatchObject({ resource: 'envelope', articles: [87, 634] });
+      expect(action(code).envelopeWhen, code).toEqual([{ envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }]);
+    }
+    expect(action('envelope.start').envelopeWhen).toEqual([{ envelopeStatus: 'DISPATCHED' }, { envelopeFact: 'ACCEPTED' }]);
   });
 
   it('looks the address up on art. 86 and 610, once per party (IR-53)', () => {
@@ -140,6 +165,19 @@ describe('station 4: hearing, summons and service', () => {
 
   it('asks no reason without a signature: a reason is written in a signed order', () => {
     for (const a of PROCEDURE_ACTIONS.filter((x) => x.reasonRequired)) expect(a.signature, a.code).toBe(true);
+  });
+});
+
+describe('the three levels of the conception (decision 95)', () => {
+  it('gives every act one of the three levels', () => {
+    for (const a of PROCEDURE_ACTIONS) expect(['HUMAN_DECISION', 'SCRIPT', 'AI_ASSIST'], a.code).toContain(a.level);
+    for (const t of AUTOMATIC_TRANSITIONS) expect(t.level, t.code).toBe('SCRIPT');
+  });
+
+  it('gives an AI proposal no procedural effect: no state, time limit, fact, notice or document before a person confirms it', () => {
+    for (const a of PROCEDURE_ACTIONS.filter((x) => x.level === 'AI_ASSIST')) {
+      expect(a, a.code).toMatchObject({ nextStatus: null, opens: [], meets: [], closes: [], sets: [], setsParty: [], clears: [], notifies: [], files: null, signature: false });
+    }
   });
 });
 
