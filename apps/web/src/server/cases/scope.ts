@@ -164,6 +164,9 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject) => Where>
   // the core grants neither, and the query selects neither (snapshot.ts).
   MINUTES_SIGNER: () => NOTHING,
   CASSATION_ACCREDITED: () => NOTHING,
+  // No delegation of the president is recorded before the assignment screen builds them (Phase 3,
+  // lot 3): the snapshot reads none, and the query selects none (decision 87).
+  PRESIDENT_DEPUTY: () => NOTHING,
 };
 
 /**
@@ -232,6 +235,12 @@ function conditionWhere(condition: Condition, subject: UserSubject, t: At): Wher
   }
   if ('clientParty' in condition) return { parties: { some: { AND: [clientOf(subject), partyWhere(condition.clientParty, t)] } } };
   if ('anyParty' in condition) return { parties: { some: partyWhere(condition.anyParty, t) } };
+  if ('everyParty' in condition) {
+    // At least one party of the sides named, and none of them that fails the rest (core, everyPartyMatches).
+    const { sides, ...rest } = condition.everyParty;
+    const concerned: PartyWhere = sides ? { side: { in: [...sides] } } : {};
+    return { AND: [{ parties: { some: concerned } }, { parties: { none: { AND: [concerned, { NOT: partyWhere(rest, t) }] } } }] };
+  }
   if ('rapporteur' in condition) return { rapporteurUserId: condition.rapporteur === 'NONE' ? null : { not: null } };
   return { court: { specialty: 'ADMINISTRATIVE' } };
 }

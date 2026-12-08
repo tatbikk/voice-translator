@@ -6,6 +6,7 @@
 import type { ConditionCode } from './conditions';
 import type { Holder } from './procedure/conditions';
 import { PROCEDURE_ACTIONS, type ProcedureAction } from './procedure/transitions';
+import { DEPUTY_ROLES } from './procedure/conditions';
 import { ruleInForce } from './rules/in-force';
 import { lawArticles, PLATFORM_ADMINISTRATION, type LegalBasis } from './legal-basis';
 import { ROLES, type RoleCode } from './roles';
@@ -140,6 +141,8 @@ export const CASE_VIEW_HOLDERS: readonly Holder[] = [
   { roles: ['ROYAL_COMMISSIONER'], relations: ['COMMISSIONER'] },
   { roles: ['LITIGANT'], relations: ['LITIGANT'] },
   { roles: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'], relations: ['ADMIN_PARTY'] },
+  // The judge the president delegated to assign, while the delegation is in force (decision 87).
+  { roles: DEPUTY_ROLES, relations: ['PRESIDENT_DEPUTY'] },
 ];
 
 /** The two who file: the lawyer electronically, the registry office on paper. */
@@ -419,13 +422,28 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
   }),
 };
 
+/**
+ * The articles an act rests on: those of its procedure when the table names another for it, the
+ * oral procedure (art. 97) or the appeal (art. 352), else its own (IR-53).
+ */
+function procedureBasis(action: ProcedureAction): ActionRule['legalBasis'] {
+  const own = lawArticles(...action.articles);
+  if (!action.articlesFor.ORAL && !action.articlesFor.APPEAL) return own;
+  return (resource) => {
+    if (resource?.kind !== 'case') return own;
+    const { kind, procedure } = resource.snapshot;
+    const other = kind === 'APPEAL' ? action.articlesFor.APPEAL : procedure === 'ORAL' ? action.articlesFor.ORAL : undefined;
+    return other ? lawArticles(...other) : own;
+  };
+}
+
 function procedureRule(action: ProcedureAction): ActionRule {
   const code = action.code as ActionCode;
   return {
     code,
     ...keys(code),
     level: action.level,
-    legalBasis: lawArticles(...action.articles),
+    legalBasis: procedureBasis(action),
     confirm: action.changesState,
     button: true,
     holders: [...new Set(action.holders.flatMap((h) => h.roles))],

@@ -642,6 +642,8 @@ const registered = (overrides: Partial<CaseSnapshot> = {}): CaseSnapshot => ({
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],
+  procedure: 'WRITTEN',
+  presidentDeputyUserIds: [],
   ...overrides,
 });
 

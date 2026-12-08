@@ -30,6 +30,8 @@ const snapshot: CaseSnapshot = {
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],
+  procedure: 'WRITTEN',
+  presidentDeputyUserIds: [],
 };
 
 function subject(role: RoleCode, panelId: string | null = PANEL): UserSubject {

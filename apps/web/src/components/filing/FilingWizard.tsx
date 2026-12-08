@@ -334,7 +334,7 @@ function ApplicationStep({ view, t, busy, run, refresh, base }: StepProps) {
 // ---------------------------------------------------------------------------
 // 6. The check before signature, the signature and the filing
 
-function SignStep({ view, t, busy, update, base, submitLines, paper, dict }: StepProps & { submitLines: WizardProps['submitLines']; paper: boolean }) {
+function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, dict }: StepProps & { submitLines: WizardProps['submitLines']; paper: boolean }) {
   const d = view.draft;
   // A choice no longer on its list (a bailiff or a lawyer who left) starts empty, so that saving clears it.
   const [bailiff, setBailiff] = useState(view.bailiffs.some((b) => b.userId === d.designatedBailiffUserId) ? (d.designatedBailiffUserId ?? '') : '');
@@ -398,6 +398,10 @@ function SignStep({ view, t, busy, update, base, submitLines, paper, dict }: Ste
           {t('filing.checks.title')}
         </h3>
         <p className="mt-1 text-sm text-text-muted">{t('filing.checks.intro')}</p>
+        {/* «فحص المقال» (conception; decision 99): the server computes the remarks again from the draft as saved. */}
+        <button type="button" className="mt-3 rounded border border-border px-3 py-1 text-sm" disabled={busy} onClick={() => void refresh()}>
+          {t('filing.checks.run')}
+        </button>
         {view.checks.length === 0 ? <p className="mt-3">{t('filing.checks.none')}</p> : null}
         {blocking.length > 0 ? (
           <>

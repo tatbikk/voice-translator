@@ -10,8 +10,8 @@
 // and a test checks that the committed file matches.
 import type { ActionLevel } from '../actions';
 import type { RoleCode } from '../roles';
-import type { Condition, EnvelopeCondition, Holder, Relation } from './conditions';
-import type { CaseFact, DeadlineCode } from './snapshot';
+import { DEPUTY_ROLES, caseConditionHolds, type Condition, type EnvelopeCondition, type Holder, type Relation } from './conditions';
+import type { CaseFact, CaseSnapshot, DeadlineCode, PartyFact } from './snapshot';
 import { statusesBetween, type CaseKind, type CaseStatus } from './states';
 
 export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contact';
@@ -23,10 +23,24 @@ export type NotifyTarget =
   /** the rapporteur, or before his assignment the president of the court */
   | 'RAPPORTEUR_OR_PRESIDENT'
   /** the lawyers of the parties */
-  | 'COUNSEL';
+  | 'COUNSEL'
+  /** the prosecution of the file's court, told of each hearing roll (art. 90, IR-51) */
+  | 'PROSECUTION_OF_COURT'
+  /** the registry of the file's court, which follows and executes what the rapporteur orders (conception, line 339) */
+  | 'REGISTRY'
+  /** the rapporteur a change replaced (conception, line 213) */
+  | 'FORMER_RAPPORTEUR';
 
 /** The kinds of document an act adds to the file. */
-export type FiledDocumentType = 'PROSECUTION_CONCLUSIONS' | 'COMMISSIONER_OPINION';
+export type FiledDocumentType =
+  | 'PROSECUTION_CONCLUSIONS'
+  | 'COMMISSIONER_OPINION'
+  /** «شهادة التسليم», signed by whoever served (art. 85, IR-47) */
+  | 'DELIVERY_CERTIFICATE'
+  /** the minutes of art. 86, para. 3 (IR-48) */
+  | 'SERVICE_MINUTES'
+  /** the roll of a hearing (art. 90, IR-51) */
+  | 'HEARING_ROLL';
 
 export interface ProcedureAction {
   readonly code: string;
@@ -40,7 +54,14 @@ export interface ProcedureAction {
   readonly envelopeWhen: readonly EnvelopeCondition[];
   readonly level: ActionLevel;
   readonly articles: readonly number[];
+  /**
+   * the article of another procedure, when the act rests on another (IR-53): oral procedure
+   * (art. 97), appeal (art. 352); otherwise `articles`
+   */
+  readonly articlesFor: Readonly<Partial<Record<'ORAL' | 'APPEAL', readonly number[]>>>;
   readonly signature: boolean;
+  /** the act states its reason, kept with it: it departs from a rule or changes an assignment (IR-53) */
+  readonly reasonRequired: boolean;
   readonly awaited: boolean;
   /** false for an access (opening a space) rather than a procedural act */
   readonly changesState: boolean;
@@ -48,6 +69,8 @@ export interface ProcedureAction {
   readonly opens: readonly DeadlineCode[];
   /** effects (review P1-A-05): the facts the act establishes */
   readonly sets: readonly CaseFact[];
+  /** the facts the act establishes for the party its executor names (IR-10, decision 73) */
+  readonly setsParty: readonly PartyFact[];
   /**
    * the facts the act ends (review of the IR-10 fix, decision 73): a stored fact
    * stops being true only so; a derived one by the data the act's executor changes
@@ -63,8 +86,9 @@ export interface ProcedureAction {
   readonly files: FiledDocumentType | null;
 }
 
-type Definition = Partial<Omit<ProcedureAction, 'code' | 'station' | 'statuses' | 'holders' | 'articles'>> &
-  Pick<ProcedureAction, 'statuses' | 'holders' | 'articles'>;
+// The level is stated by every entry, never assumed (decision 95): «تُصنَّف كل وظيفة… قبل الشروع في تصميمها».
+type Definition = Partial<Omit<ProcedureAction, 'code' | 'station' | 'statuses' | 'holders' | 'articles' | 'level'>> &
+  Pick<ProcedureAction, 'statuses' | 'holders' | 'articles' | 'level'>;
 
 const JUDGES: readonly RoleCode[] = ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'];
 const h = (roles: readonly RoleCode[], ...relations: Relation[]): Holder => ({ roles, relations });
@@ -78,6 +102,9 @@ const enforcementJudge = h(['ENFORCEMENT_JUDGE'], 'COURT_STAFF');
 const bank = h(['GARNISHEE_BANK'], 'GARNISHEE');
 const bailiff = h(['BAILIFF'], 'AGENT');
 const litigant = h(['LITIGANT'], 'LITIGANT');
+const deputy = h(DEPUTY_ROLES, 'PRESIDENT_DEPUTY');
+/** the article of each procedure for the rapporteur's assignment (IR-53) */
+const assignmentArticles = { ORAL: [97, 628], APPEAL: [352, 628] } as const;
 
 const between = statusesBetween;
 const ALL_COURT: readonly CaseKind[] = ['FIRST_INSTANCE', 'APPEAL'];
@@ -91,17 +118,17 @@ const at = (station: number, code: string, definition: Definition) => table.push
 
 at(2, 'case.registration.stamp', {
   statuses: ['REGISTERED'], holders: [staff('CLERK_REGISTRATION')], when: [{ notFact: 'REGISTRATION_STAMPED' }],
-  articles: [76, 628], awaited: true, sets: ['REGISTRATION_STAMPED'],
+  articles: [76, 628], awaited: true, sets: ['REGISTRATION_STAMPED'], level: 'HUMAN_DECISION',
 });
 at(2, 'case.registration.reclassify', {
   statuses: ['REGISTERED'], holders: [staff('CLERK_REGISTRATION')], when: [{ notFact: 'REGISTRATION_STAMPED' }], articles: [628],
-  notifies: ['RAPPORTEUR', 'COUNSEL'],
+  notifies: ['RAPPORTEUR', 'COUNSEL'], level: 'HUMAN_DECISION',
 });
 // The note rests on the registry's control of the registered file, as the two other buttons
 // of the office; on art. 619 too when its reason is a fee shortfall (notes.ts; open question 43).
 at(2, 'case.registration.note-to-judge', {
   statuses: between('REGISTERED', 'READY'), holders: [staff('CLERK_REGISTRATION')], articles: [628],
-  notifies: ['RAPPORTEUR_OR_PRESIDENT'],
+  notifies: ['RAPPORTEUR_OR_PRESIDENT'], level: 'HUMAN_DECISION',
 });
 at(2, 'case.prosecution.view', {
   statuses: between('REGISTERED', 'READY'), holders: [h(['PUBLIC_PROSECUTOR'], 'PROSECUTION')], articles: [18, 20],
@@ -109,27 +136,34 @@ at(2, 'case.prosecution.view', {
 });
 at(2, 'case.prosecution.conclusions', {
   statuses: between('REGISTERED', 'READY'), holders: [h(['PUBLIC_PROSECUTOR'], 'PROSECUTION')], articles: [21],
-  files: 'PROSECUTION_CONCLUSIONS', notifies: ['RAPPORTEUR', 'COUNSEL'],
+  files: 'PROSECUTION_CONCLUSIONS', notifies: ['RAPPORTEUR', 'COUNSEL'], level: 'HUMAN_DECISION',
 });
 at(2, 'case.commissioner.opinion', {
   statuses: between('REGISTERED', 'READY'), holders: [h(['ROYAL_COMMISSIONER'], 'COMMISSIONER')], when: [{ administrativeCourt: true }],
-  articles: [101, 107], files: 'COMMISSIONER_OPINION', notifies: ['RAPPORTEUR', 'COUNSEL'],
+  articles: [101, 107], files: 'COMMISSIONER_OPINION', notifies: ['RAPPORTEUR', 'COUNSEL'], level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
 // Station 3: the judge rapporteur (the counsellor rapporteur on appeal)
 
+// The president, or the judge he delegated by a dated delegation in force (decision 87). Departing
+// from the rule's proposal and changing the rapporteur state their reason (IR-53).
+// «تعيين» and «تغيير» (conception, lines 113, 202, 339): the judge assigned and the registry are told;
+// a later change tells the former rapporteur too, and the parties only see who their rapporteur is.
 at(3, 'case.rapporteur.confirm', {
-  statuses: ['REGISTERED'], holders: [president], when: [{ rapporteur: 'NONE' }], articles: [101, 628],
-  signature: true, awaited: true, nextStatus: 'RAPPORTEUR_ASSIGNED',
+  statuses: ['REGISTERED'], holders: [president, deputy], when: [{ rapporteur: 'NONE' }], articles: [101, 628],
+  articlesFor: assignmentArticles, signature: true, awaited: true, nextStatus: 'RAPPORTEUR_ASSIGNED',
+  notifies: ['RAPPORTEUR', 'REGISTRY'], level: 'HUMAN_DECISION',
 });
 at(3, 'case.rapporteur.assign-other', {
-  statuses: ['REGISTERED'], holders: [president], when: [{ rapporteur: 'NONE' }], articles: [101, 628],
-  signature: true, awaited: true, nextStatus: 'RAPPORTEUR_ASSIGNED',
+  statuses: ['REGISTERED'], holders: [president, deputy], when: [{ rapporteur: 'NONE' }], articles: [101, 628],
+  articlesFor: assignmentArticles, signature: true, reasonRequired: true, awaited: true, nextStatus: 'RAPPORTEUR_ASSIGNED',
+  notifies: ['RAPPORTEUR', 'REGISTRY'], level: 'HUMAN_DECISION',
 });
 at(3, 'case.rapporteur.change', {
-  statuses: between('RAPPORTEUR_ASSIGNED', 'READY'), holders: [president], when: [{ rapporteur: 'ASSIGNED' }],
-  articles: [101, 628], signature: true,
+  statuses: between('RAPPORTEUR_ASSIGNED', 'READY'), holders: [president, deputy], when: [{ rapporteur: 'ASSIGNED' }],
+  articles: [101, 628], articlesFor: assignmentArticles, signature: true, reasonRequired: true,
+  notifies: ['FORMER_RAPPORTEUR', 'RAPPORTEUR', 'REGISTRY'], level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
@@ -137,39 +171,91 @@ at(3, 'case.rapporteur.change', {
 
 at(4, 'case.order.cure-defects', {
   statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [77],
-  signature: true, opens: ['CURE_DEFECTS'],
+  signature: true, opens: ['CURE_DEFECTS'], level: 'HUMAN_DECISION',
 });
+// A hearing set once in notification or preparation moves the file to the new hearing (IR-46);
+// the roll is updated and told to the prosecution by the automatic transition below (IR-51).
 at(4, 'case.hearing.set', {
-  statuses: ['RAPPORTEUR_ASSIGNED'], holders: [rapporteur], when: [{ notFact: 'HEARING_SET' }], articles: [81, 88, 89],
-  awaited: true,
+  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [81, 88, 89],
+  awaited: true, sets: ['HEARING_SET'], level: 'HUMAN_DECISION',
 });
+// Every party is summoned by the same order, the plaintiff in his lawyer's account (decision 85).
 at(4, 'case.summons.order', {
   kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
-  articles: [81, 101, 629], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION',
+  articles: [81, 101, 629], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION', sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
+});
+// New summons to the hearing set, for the parties the rapporteur chooses (IR-46).
+at(4, 'case.summons.reissue', {
+  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
+  articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
+});
+// The bailiff is the rule (art. 83); the rapporteur alone orders another channel, signed and reasoned (decision 86).
+at(4, 'case.service.order-channel', {
+  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
+  articles: [83], signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
 });
 at(4, 'case.address.lookup', {
-  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'SERVICE_FAILED_ADDRESS' }],
-  articles: [86], awaited: true,
+  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur],
+  when: [{ fact: 'SERVICE_FAILED_ADDRESS' }, { anyParty: { facts: ['SERVICE_FAILED'], notFacts: ['ADDRESS_LOOKED_UP'] } }],
+  articles: [86, 610], awaited: true, setsParty: ['ADDRESS_LOOKED_UP'], level: 'HUMAN_DECISION',
 });
+// The clerk signs the summons before they are distributed (art. 84, decision 86); the script distributes them.
 at(4, 'case.envelopes.dispatch', {
   statuses: between('IN_NOTIFICATION', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')], when: [{ fact: 'ENVELOPES_READY' }],
-  articles: [83, 629], level: 'SCRIPT', awaited: true,
+  articles: [83, 84, 629], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(4, 'case.certificate.record-paper', {
   statuses: between('IN_NOTIFICATION', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')],
-  when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], articles: [83, 85], awaited: true,
+  when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], articles: [83, 85], awaited: true, files: 'DELIVERY_CERTIFICATE', level: 'HUMAN_DECISION',
+});
+// Art. 86: the minutes of the procedures done, signed by the clerk; then, service still impossible,
+// the rapporteur establishes it is exhausted, and the court rules (IR-48).
+at(4, 'case.service.failure-minutes', {
+  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [staff('CLERK_NOTIFICATION')],
+  when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP'], notFacts: ['SERVICE_MINUTED'] } }],
+  articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_MINUTED'], files: 'SERVICE_MINUTES', level: 'HUMAN_DECISION',
+});
+at(4, 'case.service.exhausted', {
+  statuses: ['IN_NOTIFICATION'], holders: [rapporteur],
+  when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP', 'SERVICE_FAILED'], notFacts: ['SERVICE_EXHAUSTED', 'SERVED', 'DEEMED_SERVED'] } }],
+  articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_EXHAUSTED'], level: 'HUMAN_DECISION',
 });
 
-// The bailiff's envelope (station 4: service; station 11: enforcement).
-at(4, 'envelope.start', {
-  resource: 'envelope', statuses: [], holders: [bailiff], envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }], articles: [83, 634],
-  awaited: true,
+// The plaintiff, his agent or his lawyer designates the bailiff (art. 87), never the notification
+// office: an envelope that needs one waits for him (conception, «تعيين المفوض القضائي»; decision 101).
+at(4, 'case.bailiff.designate', {
+  statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [counsel, litigant],
+  when: [{ fact: 'BAILIFF_TO_DESIGNATE' }, { clientParty: { sides: ['PLAINTIFF'] } }], articles: [87],
+  level: 'HUMAN_DECISION', awaited: true, clears: ['BAILIFF_TO_DESIGNATE'],
 });
-for (const outcome of ['served', 'refused', 'unknown-at-address', 'moved'] as const) {
+
+// The bailiff's envelope (station 4: service; station 11: enforcement). He accepts it or declines it,
+// a declined envelope going back to whoever designated him, then starts (conception, line 297; decision 101).
+for (const answer of ['accept', 'decline'] as const) {
+  at(4, `envelope.${answer}`, {
+    resource: 'envelope', statuses: [], holders: [bailiff],
+    envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }], articles: [87, 634],
+    level: 'HUMAN_DECISION', awaited: true,
+  });
+}
+at(4, 'envelope.start', {
+  resource: 'envelope', statuses: [], holders: [bailiff], envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { envelopeFact: 'ACCEPTED' }],
+  articles: [83, 634], level: 'HUMAN_DECISION', awaited: true,
+});
+// The certificate signed by the bailiff (art. 85, IR-47) joins the file, and only then has its effect.
+// Three outcomes: impossible service is one button whatever its ground, unknown at the address or
+// moved from it, which the form records (art. 86; conception, «تعذر التبليغ»; decision 105).
+const OUTCOME_EFFECTS = {
+  served: { articles: [84, 85], setsParty: ['SERVED'] },
+  refused: { articles: [84, 85], opens: ['DEEMED_SERVICE_AFTER_REFUSAL'] },
+  failed: { articles: [85, 86], setsParty: ['SERVICE_FAILED'] },
+} as const;
+for (const outcome of ['served', 'refused', 'failed'] as const) {
+  const { articles, ...effects } = OUTCOME_EFFECTS[outcome];
   at(4, `envelope.certificate.${outcome}`, {
     resource: 'envelope', statuses: [], holders: [bailiff],
-    envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'IN_PROGRESS' }], articles: outcome === 'served' || outcome === 'refused' ? [84, 85] : [85, 86],
-    awaited: true,
+    envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'IN_PROGRESS' }], articles: [...articles],
+    level: 'HUMAN_DECISION', awaited: true, signature: true, files: 'DELIVERY_CERTIFICATE', ...effects,
   });
 }
 
@@ -179,26 +265,26 @@ for (const outcome of ['served', 'refused', 'unknown-at-address', 'moved'] as co
 const preparation = between('IN_NOTIFICATION', 'READY');
 at(5, 'case.counsel.appear', {
   statuses: between('IN_NOTIFICATION', 'IN_DELIBERATION'), holders: [h(['LAWYER'], 'SUMMONS_HOLDER')], articles: [102, 630],
-  signature: true,
+  signature: true, level: 'HUMAN_DECISION',
 });
-at(5, 'case.brief.file', { statuses: preparation, holders: [counsel], articles: [103, 106, 630, 631], signature: true });
-at(5, 'case.exhibit.file', { statuses: preparation, holders: [counsel], articles: [631], signature: true });
-at(5, 'case.extension.request', { statuses: preparation, holders: [counsel], articles: [6, 104] });
+at(5, 'case.brief.file', { statuses: preparation, holders: [counsel], articles: [103, 106, 630, 631], signature: true, level: 'HUMAN_DECISION', });
+at(5, 'case.exhibit.file', { statuses: preparation, holders: [counsel], articles: [631], signature: true, level: 'HUMAN_DECISION', });
+at(5, 'case.extension.request', { statuses: preparation, holders: [counsel], articles: [6, 104], level: 'HUMAN_DECISION', });
 at(5, 'case.address.change-notice', {
-  kinds: ['FIRST_INSTANCE', 'APPEAL', 'ENFORCEMENT'], statuses: between('REGISTERED', 'IN_ENFORCEMENT'), holders: [counsel], articles: [77],
+  kinds: ['FIRST_INSTANCE', 'APPEAL', 'ENFORCEMENT'], statuses: between('REGISTERED', 'IN_ENFORCEMENT'), holders: [counsel], articles: [77], level: 'HUMAN_DECISION',
 });
 at(5, 'case.order.reply-deadline', {
-  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], articles: [6], opens: ['REPLY'],
+  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], articles: [6], opens: ['REPLY'], level: 'HUMAN_DECISION',
 });
 at(5, 'case.order.produce-document', {
-  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], articles: [105, 122], signature: true,
+  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], articles: [105, 122], signature: true, level: 'HUMAN_DECISION',
 });
 at(5, 'case.order.produce-original', {
-  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], when: [{ fact: 'ELECTRONIC_DOCUMENT' }], articles: [631],
+  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], when: [{ fact: 'ELECTRONIC_DOCUMENT' }], articles: [631], level: 'HUMAN_DECISION',
 });
 at(5, 'case.declare-ready', {
   statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }], articles: [106],
-  signature: true, awaited: true, nextStatus: 'READY',
+  signature: true, awaited: true, nextStatus: 'READY', level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
@@ -211,7 +297,7 @@ const depositLapsed: Condition = {
 at(6, 'case.investigation.order', {
   statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }],
   articles: [105, 116, 119, 123, 124], signature: true, nextStatus: 'IN_EXPERTISE',
-  opens: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE', 'EXPERT_REPORT'],
+  opens: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE', 'EXPERT_REPORT'], level: 'HUMAN_DECISION',
 });
 at(6, 'case.investigation.deposit', {
   statuses: expertise, holders: [counsel],
@@ -226,51 +312,51 @@ at(6, 'case.investigation.deposit', {
       },
     },
   ],
-  articles: [119], awaited: true,
+  articles: [119], awaited: true, level: 'HUMAN_DECISION',
 });
 at(6, 'case.investigation.authorize-other-party', {
   statuses: expertise, holders: [rapporteur], when: [{ notFact: 'DEPOSIT_MADE' }, { notFact: 'DEPOSIT_OTHER_AUTHORIZED' }, depositLapsed],
-  articles: [119], awaited: true,
+  articles: [119], awaited: true, level: 'HUMAN_DECISION',
 });
 at(6, 'case.investigation.abandon', {
   statuses: expertise, holders: [rapporteur], when: [{ notFact: 'DEPOSIT_MADE' }, depositLapsed], articles: [119],
-  nextStatus: 'IN_PREPARATION',
+  nextStatus: 'IN_PREPARATION', level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.challenge', {
   statuses: expertise, holders: [counsel], when: [{ clientParty: { deadline: { code: 'EXPERT_CHALLENGE', state: 'OPEN' } } }],
-  articles: [126], opens: ['CHALLENGE_RULING'],
+  articles: [126], opens: ['CHALLENGE_RULING'], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.accept', {
   statuses: expertise, holders: [expert],
   when: [{ fact: 'DEPOSIT_MADE' }, { notFact: 'MISSION_ACCEPTED' }, { notFact: 'MISSION_DECLINED' }], articles: [126],
-  signature: true, awaited: true,
+  signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.decline', {
   statuses: expertise, holders: [expert],
-  when: [{ fact: 'DEPOSIT_MADE' }, { notFact: 'MISSION_ACCEPTED' }, { notFact: 'MISSION_DECLINED' }], articles: [126],
+  when: [{ fact: 'DEPOSIT_MADE' }, { notFact: 'MISSION_ACCEPTED' }, { notFact: 'MISSION_DECLINED' }], articles: [126], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.summon-parties', {
   statuses: expertise, holders: [expert], when: [{ fact: 'MISSION_ACCEPTED' }, { notFact: 'EXPERT_PARTIES_SUMMONED' }],
-  articles: [127], awaited: true, opens: ['EXPERT_SUMMONS_NOTICE'],
+  articles: [127], awaited: true, opens: ['EXPERT_SUMMONS_NOTICE'], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.attendance-minutes', {
   statuses: expertise, holders: [expert], when: [{ fact: 'EXPERT_PARTIES_SUMMONED' }, { notFact: 'ATTENDANCE_MINUTES_FILED' }],
-  articles: [127], signature: true,
+  articles: [127], signature: true, level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.request-extension', {
-  statuses: expertise, holders: [expert], when: [{ fact: 'MISSION_ACCEPTED' }, { notFact: 'REPORT_DEPOSITED' }], articles: [124],
+  statuses: expertise, holders: [expert], when: [{ fact: 'MISSION_ACCEPTED' }, { notFact: 'REPORT_DEPOSITED' }], articles: [124], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.deposit-report', {
   statuses: expertise, holders: [expert], when: [{ fact: 'EXPERT_PARTIES_SUMMONED' }, { notFact: 'REPORT_DEPOSITED' }],
-  articles: [124, 631], signature: true, awaited: true, nextStatus: 'IN_PREPARATION',
+  articles: [124, 631], signature: true, awaited: true, nextStatus: 'IN_PREPARATION', level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.supplement', {
   statuses: ['IN_EXPERTISE', 'IN_PREPARATION'], holders: [expert], when: [{ fact: 'REPORT_RETURNED' }], articles: [128],
-  signature: true, awaited: true,
+  signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.fee-statement', {
   statuses: ['IN_EXPERTISE', 'IN_PREPARATION'], holders: [expert], when: [{ fact: 'REPORT_DEPOSITED' }, { notFact: 'FEE_STATEMENT_FILED' }],
-  articles: [120],
+  articles: [120], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.replace', {
   statuses: expertise, holders: [rapporteur],
@@ -283,19 +369,19 @@ at(6, 'case.expert.replace', {
     },
     { notFact: 'REPORT_DEPOSITED' },
   ],
-  articles: [125], signature: true, awaited: true,
+  articles: [125], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.return-report', {
   statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'REPORT_DEPOSITED' }, { notFact: 'REPORT_RETURNED' }],
-  articles: [128],
+  articles: [128], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.fix-fees', {
   statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'FEE_STATEMENT_FILED' }, { notFact: 'FEES_ORDERED' }],
-  articles: [120, 197], signature: true, awaited: true, opens: ['FEE_OBJECTION'],
+  articles: [120, 197], signature: true, awaited: true, opens: ['FEE_OBJECTION'], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.object-fees', {
   statuses: between('IN_PREPARATION', 'IN_DELIBERATION'), holders: [counsel, expert],
-  when: [{ fact: 'FEES_ORDERED' }, { deadline: 'FEE_OBJECTION', state: 'OPEN' }], articles: [197],
+  when: [{ fact: 'FEES_ORDERED' }, { deadline: 'FEE_OBJECTION', state: 'OPEN' }], articles: [197], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.pay-fees', {
   statuses: between('IN_PREPARATION', 'JUDGMENT_ISSUED'), holders: [staff('CLERK_CASHIER')],
@@ -307,32 +393,32 @@ at(6, 'case.expert.pay-fees', {
 
 at(7, 'case.hearing.request-remote', {
   statuses: ['READY'], holders: [counsel], when: [{ fact: 'HEARING_UPCOMING' }, { clientParty: { notFacts: ['REMOTE_REQUESTED'] } }],
-  articles: [90], signature: true,
+  articles: [90], signature: true, level: 'HUMAN_DECISION',
 });
 at(7, 'case.hearing.adjourn', {
-  statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }], articles: [104], awaited: true,
+  statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }], articles: [104], awaited: true, level: 'HUMAN_DECISION',
 });
 at(7, 'case.hearing.return-to-rapporteur', {
   statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }], articles: [104], awaited: true,
-  nextStatus: 'IN_PREPARATION', opens: ['RETURN_TO_HEARING'],
+  nextStatus: 'IN_PREPARATION', opens: ['RETURN_TO_HEARING'], level: 'HUMAN_DECISION',
 });
 at(7, 'case.hearing.reserve', {
   statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }], articles: [108], awaited: true,
-  nextStatus: 'IN_DELIBERATION',
+  nextStatus: 'IN_DELIBERATION', level: 'HUMAN_DECISION',
 });
 at(7, 'case.hearing.reopen', {
   statuses: ['READY', 'IN_DELIBERATION'], holders: [panelPresident], when: [{ notFact: 'JUDGMENT_PRONOUNCED' }], articles: [106],
-  nextStatus: 'IN_PREPARATION',
+  nextStatus: 'IN_PREPARATION', level: 'HUMAN_DECISION',
 });
 at(7, 'case.minutes.record', {
   statuses: between('READY', 'JUDGMENT_ISSUED'), holders: [staff('CLERK_HEARING')],
   when: [{ anyOf: [{ fact: 'HEARING_IN_SESSION' }, { fact: 'HEARING_HELD' }] }, { notFact: 'MINUTES_RECORDED' }],
-  articles: [91], awaited: true,
+  articles: [91], awaited: true, level: 'HUMAN_DECISION',
 });
 at(7, 'case.minutes.sign', {
   statuses: between('READY', 'JUDGMENT_ISSUED'),
   holders: [h(['CLERK_HEARING'], 'COURT_STAFF', 'MINUTES_SIGNER'), h(['PANEL_PRESIDENT'], 'PANEL', 'MINUTES_SIGNER')],
-  when: [{ fact: 'MINUTES_RECORDED' }, { notFact: 'MINUTES_SIGNED' }], articles: [91], signature: true, awaited: true,
+  when: [{ fact: 'MINUTES_RECORDED' }, { notFact: 'MINUTES_SIGNED' }], articles: [91], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
@@ -344,7 +430,7 @@ at(8, 'case.deliberation.open', {
 });
 at(8, 'case.judgment.draft', {
   statuses: ['IN_DELIBERATION'], holders: [rapporteur],
-  when: [{ notFact: 'SIGNATURE_CIRCLE_OPEN' }, { notFact: 'SIGNATURES_COMPLETE' }], articles: [109], awaited: true,
+  when: [{ notFact: 'SIGNATURE_CIRCLE_OPEN' }, { notFact: 'SIGNATURES_COMPLETE' }], articles: [109], awaited: true, level: 'HUMAN_DECISION',
 });
 at(8, 'case.judgment.sign', {
   statuses: ['IN_DELIBERATION'],
@@ -353,11 +439,11 @@ at(8, 'case.judgment.sign', {
     h(JUDGES, 'RAPPORTEUR', 'NEXT_SIGNER'),
     h(['CLERK_HEARING'], 'COURT_STAFF', 'NEXT_SIGNER'),
   ],
-  when: [{ fact: 'SIGNATURE_CIRCLE_OPEN' }], articles: [110, 632], signature: true, awaited: true,
+  when: [{ fact: 'SIGNATURE_CIRCLE_OPEN' }], articles: [110, 632], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(8, 'case.judgment.sign-substitute', {
   statuses: ['IN_DELIBERATION'], holders: [president], when: [{ fact: 'SINGLE_JUDGE' }, { fact: 'SIGNER_IMPEDED' }],
-  articles: [110], signature: true, awaited: true,
+  articles: [110], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
@@ -366,36 +452,36 @@ at(8, 'case.judgment.sign-substitute', {
 const afterJudgment = between('JUDGMENT_ISSUED', 'CLOSED');
 at(9, 'case.judgment.pronounce', {
   statuses: ['IN_DELIBERATION'], holders: [panelPresident], when: [{ fact: 'SIGNATURES_COMPLETE' }, { fact: 'PRONOUNCEMENT_DAY' }],
-  articles: [108, 109, 112], awaited: true, nextStatus: 'JUDGMENT_ISSUED',
+  articles: [108, 109, 112], awaited: true, nextStatus: 'JUDGMENT_ISSUED', level: 'HUMAN_DECISION',
 });
 at(9, 'case.judgment.serve-in-hearing', {
   statuses: ['JUDGMENT_ISSUED'], holders: [staff('CLERK_HEARING')],
   when: [{ anyParty: { facts: ['ATTENDED_PRONOUNCEMENT'], notFacts: ['JUDGMENT_SERVED'] } }], articles: [111], awaited: true,
-  opens: ['APPEAL'],
+  opens: ['APPEAL'], level: 'HUMAN_DECISION',
 });
 at(9, 'case.judgment.accept-account-service', {
   statuses: ['JUDGMENT_ISSUED'], holders: [counsel], when: [{ fact: 'JUDGMENT_PRONOUNCED' }, { notFact: 'ACCOUNT_SERVICE_ANSWERED' }],
-  articles: [633],
+  articles: [633], level: 'HUMAN_DECISION',
 });
 at(9, 'case.judgment.request-service', {
   statuses: ['JUDGMENT_ISSUED', 'UNDER_APPEAL'], holders: [counsel],
-  when: [{ fact: 'JUDGMENT_PRONOUNCED' }, { anyParty: { notFacts: ['JUDGMENT_SERVED'] } }], articles: [115, 634],
+  when: [{ fact: 'JUDGMENT_PRONOUNCED' }, { anyParty: { notFacts: ['JUDGMENT_SERVED'] } }], articles: [115, 634], level: 'HUMAN_DECISION',
 });
 at(9, 'case.copy.request', {
-  statuses: afterJudgment, holders: [counsel, litigant], when: [{ fact: 'JUDGMENT_PRONOUNCED' }], articles: [114, 637],
+  statuses: afterJudgment, holders: [counsel, litigant], when: [{ fact: 'JUDGMENT_PRONOUNCED' }], articles: [114, 637], level: 'HUMAN_DECISION',
 });
 at(9, 'case.copy.deliver', {
   statuses: afterJudgment, holders: [staff('CLERK_COPIES_ENFORCEMENT')], when: [{ fact: 'COPY_REQUEST_PENDING' }],
   articles: [114, 637], level: 'SCRIPT', awaited: true,
 });
 at(9, 'case.copy.third-party.deliver', {
-  statuses: afterJudgment, holders: [staff('CHIEF_CLERK')], when: [{ fact: 'THIRD_PARTY_COPY_PENDING' }], articles: [114], awaited: true,
+  statuses: afterJudgment, holders: [staff('CHIEF_CLERK')], when: [{ fact: 'THIRD_PARTY_COPY_PENDING' }], articles: [114], awaited: true, level: 'HUMAN_DECISION',
 });
 at(9, 'case.copy.third-party.refuse', {
-  statuses: afterJudgment, holders: [staff('CHIEF_CLERK')], when: [{ fact: 'THIRD_PARTY_COPY_PENDING' }], articles: [114], awaited: true,
+  statuses: afterJudgment, holders: [staff('CHIEF_CLERK')], when: [{ fact: 'THIRD_PARTY_COPY_PENDING' }], articles: [114], awaited: true, level: 'HUMAN_DECISION',
 });
 at(9, 'case.copy.third-party.rule', {
-  statuses: afterJudgment, holders: [president], when: [{ fact: 'THIRD_PARTY_COPY_REFUSED' }], articles: [114], awaited: true,
+  statuses: afterJudgment, holders: [president], when: [{ fact: 'THIRD_PARTY_COPY_REFUSED' }], articles: [114], awaited: true, level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
@@ -404,20 +490,20 @@ at(9, 'case.copy.third-party.rule', {
 at(10, 'case.appeal.file', {
   kinds: ['FIRST_INSTANCE'], statuses: ['JUDGMENT_ISSUED'], holders: [counsel],
   when: [{ fact: 'JUDGMENT_PRONOUNCED' }, { clientParty: { notFacts: ['APPEALED'], deadline: { code: 'APPEAL', state: 'NOT_ELAPSED' } } }],
-  articles: [204, 214, 216], signature: true, nextStatus: 'UNDER_APPEAL', opens: ['APPEAL_TRANSMISSION'],
+  articles: [204, 214, 216], signature: true, nextStatus: 'UNDER_APPEAL', opens: ['APPEAL_TRANSMISSION'], level: 'HUMAN_DECISION',
 });
 at(10, 'case.appeal.order-service', {
   kinds: ['APPEAL'], statuses: ['RAPPORTEUR_ASSIGNED'], holders: [h(['COUNSELLOR_RAPPORTEUR'], 'RAPPORTEUR')],
-  when: [{ fact: 'HEARING_SET' }], articles: [352, 353], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION',
+  when: [{ fact: 'HEARING_SET' }], articles: [352, 353], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION', level: 'HUMAN_DECISION',
 });
 at(10, 'case.appeal.counsellor-report', {
   kinds: ['APPEAL'], statuses: ['READY'], holders: [h(['COUNSELLOR_RAPPORTEUR'], 'RAPPORTEUR')],
-  when: [{ fact: 'INVESTIGATION_HELD' }, { notFact: 'COUNSELLOR_REPORT_FILED' }], articles: [364], signature: true, awaited: true,
+  when: [{ fact: 'INVESTIGATION_HELD' }, { notFact: 'COUNSELLOR_REPORT_FILED' }], articles: [364], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(10, 'case.cassation.file', {
   kinds: ['APPEAL'], statuses: ['JUDGMENT_ISSUED'], holders: [h(['LAWYER'], 'COUNSEL', 'CASSATION_ACCREDITED')],
   when: [{ fact: 'JUDGMENT_PRONOUNCED' }, { clientParty: { notFacts: ['APPEALED'], deadline: { code: 'CASSATION', state: 'OPEN' } } }],
-  articles: [376, 378, 380], signature: true, nextStatus: 'UNDER_APPEAL',
+  articles: [376, 378, 380], signature: true, nextStatus: 'UNDER_APPEAL', level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
@@ -432,14 +518,14 @@ at(11, 'case.executory-copy.request', {
     { deadline: 'ENFORCEABILITY', state: 'NOT_ELAPSED' },
     { clientParty: { facts: ['JUDGMENT_CREDITOR'], notFacts: ['HOLDS_EXECUTORY_COPY'] } },
   ],
-  articles: [449],
+  articles: [449], level: 'HUMAN_DECISION',
 });
 at(11, 'case.executory-copy.issue', {
   statuses: ['JUDGMENT_ISSUED', 'UNDER_APPEAL'], holders: [staff('CLERK_COPIES_ENFORCEMENT')], when: [{ fact: 'EXECUTORY_COPY_REQUESTED' }],
-  articles: [449, 457], signature: true, awaited: true,
+  articles: [449, 457], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(11, 'case.executory-copy.second', {
-  statuses: afterJudgment, holders: [president], when: [{ fact: 'SECOND_EXECUTORY_COPY_REQUESTED' }], articles: [463], awaited: true,
+  statuses: afterJudgment, holders: [president], when: [{ fact: 'SECOND_EXECUTORY_COPY_REQUESTED' }], articles: [463], awaited: true, level: 'HUMAN_DECISION',
 });
 at(11, 'case.enforcement.request', {
   statuses: ['JUDGMENT_ISSUED', 'UNDER_APPEAL'], holders: [counsel],
@@ -449,7 +535,7 @@ at(11, 'case.enforcement.request', {
     { notFact: 'ENFORCEMENT_REQUESTED' },
     { clientParty: { facts: ['HOLDS_EXECUTORY_COPY'] } },
   ],
-  articles: [480, 481], signature: true,
+  articles: [480, 481], signature: true, level: 'HUMAN_DECISION',
 });
 
 const enforcing: readonly CaseStatus[] = ['IN_ENFORCEMENT'];
@@ -459,38 +545,38 @@ const enforcementAction = (code: string, definition: Omit<Definition, 'kinds' | 
 
 enforcementAction('case.enforcement.order-demand', {
   statuses: ['REGISTERED'], holders: [enforcementJudge], when: [{ notFact: 'DEMAND_ORDERED' }], articles: [476, 485, 486],
-  signature: true, awaited: true, nextStatus: 'IN_ENFORCEMENT', opens: ['ENFORCEMENT_DEMAND'],
+  signature: true, awaited: true, nextStatus: 'IN_ENFORCEMENT', opens: ['ENFORCEMENT_DEMAND'], level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.authorize-asset-search', {
-  holders: [enforcementJudge], when: [{ notFact: 'DEBT_SATISFIED' }], articles: [467], signature: true,
+  holders: [enforcementJudge], when: [{ notFact: 'DEBT_SATISFIED' }], articles: [467], signature: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.offer-settlement', {
   holders: [enforcementJudge], when: [{ fact: 'DEBTOR_REQUESTED_DELAY' }, { notFact: 'SETTLEMENT_OFFERED' }], articles: [486, 488],
-  awaited: true,
+  awaited: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.accept-settlement', {
   holders: [counsel], when: [creditorCounsel, { fact: 'SETTLEMENT_OFFERED' }, { notFact: 'SETTLEMENT_ACCEPTED' }, { notFact: 'SETTLEMENT_REJECTED' }],
-  articles: [488], awaited: true,
+  articles: [488], awaited: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.reject-settlement', {
   holders: [counsel], when: [creditorCounsel, { fact: 'SETTLEMENT_OFFERED' }, { notFact: 'SETTLEMENT_ACCEPTED' }, { notFact: 'SETTLEMENT_REJECTED' }],
-  articles: [488], awaited: true,
+  articles: [488], awaited: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.approve-settlement', {
   holders: [enforcementJudge], when: [{ fact: 'SETTLEMENT_ACCEPTED' }, { notFact: 'SETTLEMENT_APPROVED' }], articles: [488],
-  signature: true, awaited: true,
+  signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.authorize-entry', {
-  holders: [enforcementJudge], when: [{ notFact: 'DEBT_SATISFIED' }], articles: [485], signature: true,
+  holders: [enforcementJudge], when: [{ notFact: 'DEBT_SATISFIED' }], articles: [485], signature: true, level: 'HUMAN_DECISION',
 });
-enforcementAction('case.enforcement.refer-to-judge', { holders: [counsel], when: [creditorCounsel], articles: [476] });
+enforcementAction('case.enforcement.refer-to-judge', { holders: [counsel], when: [creditorCounsel], articles: [476], level: 'HUMAN_DECISION', });
 enforcementAction('case.enforcement.garnishment-notice', {
   holders: [staff('CLERK_COPIES_ENFORCEMENT')], when: [{ fact: 'GARNISHMENT_MADE' }, { notFact: 'GARNISHMENT_NOTIFIED' }],
   articles: [578], level: 'SCRIPT', awaited: true, opens: ['GARNISHEE_DECLARATION'],
 });
 enforcementAction('case.enforcement.garnishee-declaration', {
   holders: [bank], when: [{ fact: 'GARNISHMENT_NOTIFIED' }, { notFact: 'GARNISHEE_DECLARED' }], articles: [576, 579], awaited: true,
-  opens: ['GARNISHMENT_DISPUTE'],
+  opens: ['GARNISHMENT_DISPUTE'], level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.dispute-garnishment', {
   holders: [counsel],
@@ -500,11 +586,11 @@ enforcementAction('case.enforcement.dispute-garnishment', {
     { notFact: 'GARNISHMENT_DISPUTED' },
     { deadline: 'GARNISHMENT_DISPUTE', state: 'OPEN' },
   ],
-  articles: [580],
+  articles: [580], level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.rule-dispute', {
   holders: [enforcementJudge], when: [{ fact: 'GARNISHMENT_DISPUTED' }, { notFact: 'DISPUTE_RULED' }], articles: [580],
-  signature: true, awaited: true,
+  signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.deliver-funds', {
   holders: [bank],
@@ -519,14 +605,14 @@ enforcementAction('case.enforcement.deliver-funds', {
     },
     { anyOf: [{ notFact: 'GARNISHMENT_DISPUTED' }, { fact: 'DISPUTE_RULED' }] },
   ],
-  articles: [580], awaited: true,
+  articles: [580], awaited: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.rule-difficulty', {
   holders: [enforcementJudge], when: [{ fact: 'DIFFICULTY_RAISED' }, { notFact: 'DIFFICULTY_RULED' }], articles: [492],
-  signature: true, awaited: true,
+  signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.provisional-difficulty', {
-  holders: [president], when: [{ fact: 'PROVISIONAL_DIFFICULTY_FILED' }], articles: [491], signature: true, awaited: true,
+  holders: [president], when: [{ fact: 'PROVISIONAL_DIFFICULTY_FILED' }], articles: [491], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.transfer-funds', {
   holders: [staff('CLERK_CASHIER')], when: [{ fact: 'FUNDS_IN_TREASURY' }, { notFact: 'FUNDS_TRANSFERRED' }], articles: [593],
@@ -534,18 +620,18 @@ enforcementAction('case.enforcement.transfer-funds', {
 });
 enforcementAction('case.enforcement.close', {
   holders: [enforcementJudge], when: [{ fact: 'DEBT_SATISFIED' }], articles: [476, 634], signature: true, awaited: true,
-  nextStatus: 'CLOSED',
+  nextStatus: 'CLOSED', level: 'HUMAN_DECISION',
 });
 enforcementAction('case.enforcement.confirm-release', {
   statuses: ['CLOSED'], holders: [bank], when: [{ fact: 'RELEASE_ORDERED' }, { notFact: 'RELEASE_CONFIRMED' }], articles: [580],
-  awaited: true,
+  awaited: true, level: 'HUMAN_DECISION',
 });
 
 // The bailiff's enforcement envelope (station 11).
 const enforcementEnvelope = (code: string, articles: number[], extra: readonly EnvelopeCondition[] = []) =>
   at(11, code, {
     resource: 'envelope', statuses: [], holders: [bailiff],
-    envelopeWhen: [{ purpose: 'ENFORCEMENT' }, { envelopeStatus: 'IN_PROGRESS' }, ...extra], articles, awaited: true,
+    envelopeWhen: [{ purpose: 'ENFORCEMENT' }, { envelopeStatus: 'IN_PROGRESS' }, ...extra], articles, awaited: true, level: 'HUMAN_DECISION',
   });
 for (const outcome of ['complied', 'asked-delay', 'refused', 'unable'] as const) {
   enforcementEnvelope(`envelope.demand.${outcome}`, [486], [{ notEnvelopeFact: 'DEMAND_RECORDED' }]);
@@ -567,17 +653,17 @@ at(0, 'case.litigant.documents', {
 });
 at(0, 'case.litigant.pay', {
   kinds: ['FIRST_INSTANCE', 'APPEAL', 'ENFORCEMENT'], statuses: between('REGISTERED', 'CLOSED'), holders: [litigant],
-  when: [{ clientParty: { facts: ['PAYMENT_DUE'] } }], articles: [628], awaited: true,
+  when: [{ clientParty: { facts: ['PAYMENT_DUE'] } }], articles: [628], awaited: true, level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
 // Actions outside a file: built with their screens (filing, Phase 2; the
 // litigant's account, Phase 3). Declared here so that the table is complete.
 
-at(1, 'filing.new', { resource: 'new-filing', statuses: [], holders: [h(['LAWYER'])], articles: [76, 77, 628], signature: true });
-at(1, 'filing.paper', { resource: 'new-filing', statuses: [], holders: [h(['CLERK_REGISTRATION'])], articles: [76, 631] });
-at(0, 'litigant.accept-e-service', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627] });
-at(0, 'litigant.change-contact', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627] });
+at(1, 'filing.new', { resource: 'new-filing', statuses: [], holders: [h(['LAWYER'])], articles: [76, 77, 628], signature: true, level: 'HUMAN_DECISION', });
+at(1, 'filing.paper', { resource: 'new-filing', statuses: [], holders: [h(['CLERK_REGISTRATION'])], articles: [76, 631], level: 'HUMAN_DECISION', });
+at(0, 'litigant.accept-e-service', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });
+at(0, 'litigant.change-contact', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });
 
 export const PROCEDURE_ACTIONS: readonly ProcedureAction[] = table.map(([code, station, d]) => ({
   code,
@@ -588,17 +674,97 @@ export const PROCEDURE_ACTIONS: readonly ProcedureAction[] = table.map(([code, s
   holders: d.holders,
   when: d.when ?? [],
   envelopeWhen: d.envelopeWhen ?? [],
-  level: d.level ?? 'HUMAN_DECISION',
+  level: d.level,
   articles: d.articles,
+  articlesFor: d.articlesFor ?? {},
   signature: d.signature ?? false,
+  reasonRequired: d.reasonRequired ?? false,
   awaited: d.awaited ?? false,
   changesState: d.changesState ?? true,
   nextStatus: d.nextStatus ?? null,
   opens: d.opens ?? [],
   sets: d.sets ?? [],
+  setsParty: d.setsParty ?? [],
   clears: d.clears ?? [],
   meets: d.meets ?? [],
   closes: d.closes ?? [],
   notifies: d.notifies ?? [],
   files: d.files ?? null,
 }));
+
+// ---------------------------------------------------------------------------
+// The automatic transitions (IR-48, IR-51): no button, no holder. Each follows
+// the acts it names and is applied by the single applier, in the same
+// transaction, when its condition holds on the file as the act left it.
+
+export interface AutomaticTransition {
+  readonly code: string;
+  readonly station: number;
+  readonly level: 'SCRIPT';
+  readonly statuses: readonly CaseStatus[];
+  /** the acts after which it is looked at */
+  readonly after: readonly string[];
+  readonly when: readonly Condition[];
+  readonly articles: readonly number[];
+  readonly nextStatus: CaseStatus | null;
+  readonly sets: readonly CaseFact[];
+  readonly setsParty: readonly PartyFact[];
+  readonly clears: readonly CaseFact[];
+  readonly opens: readonly DeadlineCode[];
+  readonly meets: readonly DeadlineCode[];
+  readonly closes: readonly DeadlineCode[];
+  readonly notifies: readonly NotifyTarget[];
+  readonly files: FiledDocumentType | null;
+}
+
+const automatic = (
+  code: string,
+  station: number,
+  definition: Pick<AutomaticTransition, 'statuses' | 'after' | 'articles'> & Partial<Omit<AutomaticTransition, 'code' | 'station' | 'level'>>,
+): AutomaticTransition => ({
+  code,
+  station,
+  level: 'SCRIPT',
+  when: [],
+  nextStatus: null,
+  sets: [],
+  setsParty: [],
+  clears: [],
+  opens: [],
+  meets: [],
+  closes: [],
+  notifies: [],
+  files: null,
+  ...definition,
+});
+
+/** Who must be summoned for the file to leave notification: the defendants and guarantors. */
+const SUMMONED_SIDES = ['DEFENDANT', 'GUARANTOR'] as const;
+
+export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
+  // Service is established once every defendant and guarantor is served, deemed served (the tenth
+  // day after a refusal, art. 85; the summons to the address looked up, art. 86, para. 2), or his
+  // service was established exhausted (art. 86, para. 4).
+  automatic('auto.service.complete', 4, {
+    statuses: ['IN_NOTIFICATION'],
+    after: ['envelope.certificate.served', 'case.certificate.record-paper', 'case.service.exhausted', 'case.envelopes.dispatch'],
+    when: [{ everyParty: { sides: SUMMONED_SIDES, anyOf: [{ facts: ['SERVED'] }, { facts: ['DEEMED_SERVED'] }, { facts: ['SERVICE_EXHAUSTED'] }] } }],
+    articles: [85, 86, 101],
+    nextStatus: 'IN_PREPARATION',
+  }),
+  // «يهيأ جدول كل جلسة، ويبلغ إلى النيابة العامة» (art. 90): each time a hearing is set.
+  automatic('auto.hearing.roll', 4, {
+    statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'],
+    after: ['case.hearing.set'],
+    articles: [90],
+    notifies: ['PROSECUTION_OF_COURT'],
+    files: 'HEARING_ROLL',
+  }),
+];
+
+/** The automatic transitions that follow an act on the file as it left it. */
+export function automaticTransitionsAfter(actionCode: string, snapshot: CaseSnapshot, now: Date = new Date(0)): readonly AutomaticTransition[] {
+  return AUTOMATIC_TRANSITIONS.filter(
+    (t) => t.after.includes(actionCode) && t.statuses.includes(snapshot.status) && t.when.every((c) => caseConditionHolds(c, snapshot, now)),
+  );
+}

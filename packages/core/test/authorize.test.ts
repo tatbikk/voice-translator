@@ -63,6 +63,8 @@ const counselledCase: Resource = {
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],
+    procedure: 'WRITTEN',
+    presidentDeputyUserIds: [],
   },
 };
 

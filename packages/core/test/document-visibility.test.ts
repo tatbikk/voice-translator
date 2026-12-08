@@ -49,6 +49,8 @@ const snapshot: CaseSnapshot = {
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],
+  procedure: 'WRITTEN',
+  presidentDeputyUserIds: [],
 };
 
 function holder(role: RoleCode, userId: string = SOMEONE, options: { courtId?: string | null; panelId?: string | null; organizationId?: string | null } = {}): UserSubject {

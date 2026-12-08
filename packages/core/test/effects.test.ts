@@ -29,6 +29,8 @@ const base: CaseSnapshot = {
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],
+  procedure: 'WRITTEN',
+  presidentDeputyUserIds: [],
 };
 
 function declared(code: string): ProcedureAction {

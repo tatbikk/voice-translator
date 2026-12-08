@@ -45,7 +45,8 @@ describe('the files a list may show (case.view)', () => {
     expect(relationsOf(viewScope(subjectOf('LAWYER')))).toEqual([['COUNSEL']]);
     expect(relationsOf(viewScope(subjectOf('CLERK_REGISTRATION')))).toEqual([['COURT_STAFF']]);
     expect(relationsOf(viewScope(subjectOf('PUBLIC_PROSECUTOR')))).toEqual([['PROSECUTION']]);
-    expect(relationsOf(viewScope(subjectOf('JUDGE_RAPPORTEUR')))).toEqual([['RAPPORTEUR'], ['PANEL']]);
+    // and, while a delegation of the president is in force, the files of the court (decision 87)
+    expect(relationsOf(viewScope(subjectOf('JUDGE_RAPPORTEUR')))).toEqual([['RAPPORTEUR'], ['PANEL'], ['PRESIDENT_DEPUTY']]);
     for (const branch of viewScope(subjectOf('JUDGE_RAPPORTEUR'))) {
       expect(branch.statuses).toBeNull();
       expect(branch.kinds).toBeNull();
@@ -140,6 +141,8 @@ describe('what a relation asks of the subject alone', () => {
     garnisheeOrganizationIds: [ORG],
     summonsCodeHolderUserIds: [USER],
     cassationAccreditedUserIds: [USER],
+    procedure: 'WRITTEN',
+    presidentDeputyUserIds: [],
   });
   const RELATIONS: readonly Relation[] = [
     'COUNSEL', 'SUMMONS_HOLDER', 'RAPPORTEUR', 'PANEL', 'COURT_STAFF', 'PROSECUTION', 'COMMISSIONER', 'EXPERT', 'LITIGANT',

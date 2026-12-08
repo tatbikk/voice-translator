@@ -14,6 +14,8 @@ export const CASE_FACTS = [
   'HEARING_IN_SESSION',
   'HEARING_HELD',
   'ENVELOPES_READY',
+  // an envelope signed by the clerk waits for the bailiff the plaintiff designates (art. 87, decision 101)
+  'BAILIFF_TO_DESIGNATE',
   'PAPER_CERTIFICATE_PENDING',
   'SERVICE_FAILED_ADDRESS',
   'ELECTRONIC_DOCUMENT',
@@ -87,6 +89,13 @@ export const PARTY_FACTS = [
   'APPEALED',
   'HOLDS_EXECUTORY_COPY',
   'PAYMENT_DUE',
+  // Phase 3, station 4 (IR-48): the address was looked up (art. 86, para. 1); the summons to it is
+  // deemed received (para. 2), or the tenth day after a refusal came (art. 85); the minutes of
+  // para. 3 were drawn up; service stayed impossible and the rapporteur established it (para. 4).
+  'ADDRESS_LOOKED_UP',
+  'DEEMED_SERVED',
+  'SERVICE_MINUTED',
+  'SERVICE_EXHAUSTED',
 ] as const;
 export type PartyFact = (typeof PARTY_FACTS)[number];
 
@@ -183,9 +192,14 @@ export interface CaseSnapshot {
   readonly summonsCodeHolderUserIds: readonly string[];
   /** lawyers admitted before the Court of Cassation (art. 376) */
   readonly cassationAccreditedUserIds: readonly string[];
+  /** written or oral (art. 97): the article the rapporteur's assignment rests on (IR-53) */
+  readonly procedure: 'WRITTEN' | 'ORAL';
+  /** the judges of the file's court whose delegation to assign is in force at the snapshot's time (decision 87) */
+  readonly presidentDeputyUserIds: readonly string[];
 }
 
-export const ENVELOPE_FACTS = ['DEMAND_RECORDED', 'DEBTOR_REFUSED', 'AMOUNT_COLLECTED'] as const;
+// ACCEPTED: the bailiff accepted the envelope (conception, «صندوق الطيات المسندة»; decision 101).
+export const ENVELOPE_FACTS = ['DEMAND_RECORDED', 'DEBTOR_REFUSED', 'AMOUNT_COLLECTED', 'ACCEPTED'] as const;
 export type EnvelopeFact = (typeof ENVELOPE_FACTS)[number];
 
 /** The envelope (الطي) a bailiff receives: the only part of a file the bailiff sees. */

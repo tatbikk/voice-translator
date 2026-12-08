@@ -81,7 +81,9 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     // Counsel briefs, exhibits and asks for time once the file is in notification.
     plaintiffLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
-    rapporteur: ['case.order.cure-defects'],
+    // A new hearing may be set once in notification (IR-46); the seeded file has none yet, so neither
+    // new summons nor another channel (both ask a hearing set).
+    rapporteur: ['case.hearing.set', 'case.order.cure-defects'],
     registrationClerk: ['case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],
     litigant: ['case.litigant.documents'],
@@ -92,6 +94,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     // The rapporteur prepares the file: orders, an inquiry, and «اعتبار القضية جاهزة».
     rapporteur: [
       'case.declare-ready',
+      'case.hearing.set',
       'case.investigation.order',
       'case.order.cure-defects',
       'case.order.produce-document',

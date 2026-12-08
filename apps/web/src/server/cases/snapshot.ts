@@ -204,5 +204,10 @@ export async function caseSnapshot(
     garnisheeOrganizationIds: file.enforcement.map((e) => e.organizationId).filter((o): o is string => o !== null),
     summonsCodeHolderUserIds: options.summonsCodeHolder ? [options.summonsCodeHolder.userId] : [],
     cassationAccreditedUserIds: [],
+    // The written procedure is the rule before first-degree courts (art. 95); the oral
+    // procedure of art. 96 and its articles come with the case types that follow it (IR-53).
+    procedure: 'WRITTEN',
+    // No delegation is recorded before Phase 3, lot 3 (decision 87).
+    presidentDeputyUserIds: [],
   };
 }

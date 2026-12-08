@@ -65,13 +65,13 @@ describe('the case file and its available actions', () => {
   }
 
   it('refuses a direct request for an action its holder may do in another state only, and records the refusal (IR-21)', async () => {
-    // The file is in preparation. The rapporteur sets the hearing once assigned, and opens the
-    // deliberation and drafts the judgment in deliberation; the registry office stamps and
+    // The file is in preparation. The rapporteur orders the first summons once assigned only, and opens
+    // the deliberation and drafts the judgment in deliberation; the registry office stamps and
     // reclassifies a file still registered (the hand-written table of action-refusal-matrix.test.ts).
     const rapporteur = await as('rapporteur');
     const listed = (await rapporteur.get(`${casePath()}/available-actions`)).data as { actions: { code: string }[] };
     expect(listed.actions.map((a) => a.code), 'its own list holds what the state allows').toContain('case.declare-ready');
-    for (const code of ['case.hearing.set', 'case.deliberation.open', 'case.judgment.draft']) {
+    for (const code of ['case.summons.order', 'case.deliberation.open', 'case.judgment.draft']) {
       expect(listed.actions.map((a) => a.code)).not.toContain(code);
       await expectDenied(() => rapporteur.post(`${casePath()}/actions/${code}`, {}), 403);
     }

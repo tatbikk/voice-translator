@@ -36,7 +36,12 @@ export type Relation =
   /** a lawyer admitted before the Court of Cassation */
   | 'CASSATION_ACCREDITED'
   /** the bailiff the envelope is assigned to */
-  | 'AGENT';
+  | 'AGENT'
+  /**
+   * a judge of the file's court whom the court president delegated, by a dated delegation in
+   * force at the platform's time, to assign and change the rapporteur (decision 87, IR-52)
+   */
+  | 'PRESIDENT_DEPUTY';
 
 export interface Holder {
   readonly roles: readonly RoleCode[];
@@ -69,6 +74,11 @@ export type Condition =
   | { readonly clientParty: PartyCondition }
   /** at least one party of the file */
   | { readonly anyParty: PartyCondition }
+  /**
+   * every party of the sides it names, of which there is at least one, meets the rest of it
+   * (the automatic exit from notification, IR-48)
+   */
+  | { readonly everyParty: PartyCondition }
   | { readonly rapporteur: 'ASSIGNED' | 'NONE' }
   | { readonly administrativeCourt: true };
 
@@ -87,6 +97,9 @@ const RAPPORTEUR_ROLES: readonly RoleCode[] = ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHA
  * role assignment may carry (review P1-S-12).
  */
 export const PANEL_ROLES: readonly RoleCode[] = ['PANEL_PRESIDENT', 'PANEL_MEMBER', ...RAPPORTEUR_ROLES];
+
+/** The judges of a court the president may delegate to assign the rapporteur (decision 87). */
+export const DEPUTY_ROLES: readonly RoleCode[] = [...RAPPORTEUR_ROLES, 'PANEL_PRESIDENT', 'PANEL_MEMBER'];
 
 export function deadlineState(
   deadlines: readonly RunningDeadline[],
@@ -150,6 +163,8 @@ export function subjectMayHold(subject: UserSubject, relation: Relation): boolea
     case 'MINUTES_SIGNER':
     case 'CASSATION_ACCREDITED':
       return true;
+    case 'PRESIDENT_DEPUTY':
+      return DEPUTY_ROLES.includes(subject.role) && subject.courtId !== null;
   }
 }
 
@@ -188,6 +203,8 @@ export function holdsRelation(subject: UserSubject, snapshot: CaseSnapshot, rela
       );
     case 'EXPERT':
       return snapshot.expertUserId === user;
+    case 'PRESIDENT_DEPUTY':
+      return DEPUTY_ROLES.includes(subject.role) && subject.courtId === snapshot.courtId && snapshot.presidentDeputyUserIds.includes(user);
     case 'LITIGANT':
       return snapshot.parties.some((p) => p.litigantUserId === user && p.facts.includes('E_SERVICE_ACCEPTED'));
     case 'ADMIN_PARTY':
@@ -224,6 +241,29 @@ export function conditionHolds(condition: Condition, subject: UserSubject, snaps
   if ('deadline' in condition) return deadlineMatches(deadlineState(snapshot.deadlines, condition.deadline, null, now), condition.state);
   if ('clientParty' in condition) return clientParties(subject, snapshot).some((p) => partyMatches(p, condition.clientParty, snapshot, now));
   if ('anyParty' in condition) return snapshot.parties.some((p) => partyMatches(p, condition.anyParty, snapshot, now));
+  if ('everyParty' in condition) return everyPartyMatches(condition.everyParty, snapshot, now);
+  if ('rapporteur' in condition) return (snapshot.rapporteurUserId !== null) === (condition.rapporteur === 'ASSIGNED');
+  return snapshot.administrativeCourt;
+}
+
+function everyPartyMatches(condition: PartyCondition, snapshot: CaseSnapshot, now: Date): boolean {
+  const { sides, ...rest } = condition;
+  const concerned = snapshot.parties.filter((p) => !sides || sides.includes(p.side));
+  return concerned.length > 0 && concerned.every((p) => partyMatches(p, rest, snapshot, now));
+}
+
+/**
+ * A condition on the file alone, with no subject: the condition of an automatic transition
+ * (IR-48, IR-51). A condition on the subject's own party holds for nobody.
+ */
+export function caseConditionHolds(condition: Condition, snapshot: CaseSnapshot, now: Date): boolean {
+  if ('clientParty' in condition) return false;
+  if ('anyOf' in condition) return condition.anyOf.some((c) => caseConditionHolds(c, snapshot, now));
+  if ('fact' in condition) return snapshot.facts.includes(condition.fact);
+  if ('notFact' in condition) return !snapshot.facts.includes(condition.notFact);
+  if ('deadline' in condition) return deadlineMatches(deadlineState(snapshot.deadlines, condition.deadline, null, now), condition.state);
+  if ('anyParty' in condition) return snapshot.parties.some((p) => partyMatches(p, condition.anyParty, snapshot, now));
+  if ('everyParty' in condition) return everyPartyMatches(condition.everyParty, snapshot, now);
   if ('rapporteur' in condition) return (snapshot.rapporteurUserId !== null) === (condition.rapporteur === 'ASSIGNED');
   return snapshot.administrativeCourt;
 }
