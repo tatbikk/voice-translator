@@ -16,14 +16,15 @@
 // Phase 2 adds the filing path: the draft and its payment belong to a lawyer
 // of the fixtures, so that every other holder of the action meets a draft that
 // does not exist (404) and every other role is refused the action (403).
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ROLE_CODES, moroccoCalendarDate, type RoleCode } from '@mahkama/core';
+import { ROLE_CODES, moroccoCalendarDate, moroccoDay, type RoleCode } from '@mahkama/core';
 import { accountDraft, activationLinkFor, adminSession, createAccount, emailIds } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor, wrongCode } from '../helpers/auth';
-import { capturingEvents, notificationsOf, type EventRow } from '../helpers/db';
+import { capturingEvents, notificationsOf, sql, type EventRow } from '../helpers/db';
 import {
   createCaseFile,
+  createCourt,
   createHearing,
   createUser,
   newEmail,
@@ -169,6 +170,10 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/filings/:draftId/submit': someoneElses(FILERS),
   'POST /api/v1/payments/:intentId/outcome': someoneElses(FILERS),
   'GET /api/v1/registers/commercial': rolesOnly(FILERS),
+  // Phase 3: the president's delegation (decision 87). The probe names a deputy who is no judge
+  // (422 past every check); the delegation to end is of another court, unknown to the president.
+  'POST /api/v1/court/delegations': rolesOnly(['COURT_PRESIDENT']),
+  'POST /api/v1/court/delegations/:delegationId/end': someoneElses(['COURT_PRESIDENT']),
   'GET /api/demo/outbox': gateLevel,
   'GET /api/demo/accounts': gateLevel,
   'POST /api/demo/switch-account': gateLevel,
@@ -233,6 +238,8 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/filings/:draftId/submit': { kinds: ['action'], action: 'filing.draft.submit' },
   'POST /api/v1/payments/:intentId/outcome': { kinds: ['action'], action: 'payment.simulate' },
   'GET /api/v1/registers/commercial': { kinds: ['action'], action: 'registers.commercial.lookup' },
+  'POST /api/v1/court/delegations': { kinds: ['action'], action: 'court.delegation.grant' },
+  'POST /api/v1/court/delegations/:delegationId/end': { kinds: ['action'], action: 'court.delegation.end' },
   'GET /api/demo/outbox': { kinds: ['demo'], action: 'demo.outbox.view' },
   'GET /api/demo/accounts': { kinds: ['demo'], action: 'demo.accounts.list' },
   'POST /api/demo/switch-account': { kinds: ['demo'], action: 'demo.account.switch' },
@@ -265,6 +272,8 @@ interface Fixtures {
   readonly draftId: string;
   readonly draftDocumentId: string;
   readonly intentId: string;
+  /** Phase 3: a delegation of another court's president */
+  readonly delegationId: string;
 }
 
 let fixtures!: Fixtures;
@@ -345,6 +354,10 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'POST /api/v1/filings/:draftId/submit': ({ client }) => client.post(`/api/v1/filings/${fixtures.draftId}/submit`, { secret: 'Not-the-secret-2026' }),
   'POST /api/v1/payments/:intentId/outcome': ({ client }) => client.post(`/api/v1/payments/${fixtures.intentId}/outcome`, { outcome: 'SUCCEEDED' }),
   'GET /api/v1/registers/commercial': ({ client }) => client.get('/api/v1/registers/commercial', { query: { number: 'RC-DEMO-0000' } }),
+  'POST /api/v1/court/delegations': ({ client }) =>
+    client.post('/api/v1/court/delegations', { deputyUserId: fixtures.someoneElse.id, startsOn: moroccoDay(new Date()), endsOn: moroccoDay(new Date()), secret: 'Not-the-secret-2026' }),
+  'POST /api/v1/court/delegations/:delegationId/end': ({ client }) =>
+    client.post(`/api/v1/court/delegations/${fixtures.delegationId}/end`, { secret: 'Not-the-secret-2026' }),
   'GET /api/demo/outbox': ({ client }) => client.get('/api/demo/outbox'),
   'GET /api/demo/accounts': ({ client }) => client.get('/api/demo/accounts'),
   'POST /api/demo/switch-account': ({ client }) =>
@@ -466,7 +479,17 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
     const set = await ownerClient.post(`/api/v1/filings/${draftId}`, { caseType: COMMERCIAL_PAYMENT, courtId: court.id, card: MODEL_CASE, attest: ['PLAINTIFFS', 'DEFENDANTS', 'SUMMARY', 'CLAIMS'] });
     expect(set.status, describeResponse(set)).toBe(200);
     const { intentId } = await openPayment(ownerClient, draftId);
+    const elsewhere = await createCourt();
+    const otherPresident = await createUser({ roles: [{ role: 'COURT_PRESIDENT', courtId: elsewhere.id }], label: 'president-elsewhere' });
+    const otherJudge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: elsewhere.id }], label: 'judge-elsewhere' });
+    const delegationId = randomUUID();
+    await sql(
+      `INSERT INTO "CourtDelegation" (id, "courtId", "grantedByUserId", "grantedByRoleAssignmentId", "deputyUserId", "startsAt", "endsAt", "createdAt")
+       VALUES ($1, $2, $3, $4, $5, now() - interval '1 hour', now() + interval '30 days', now() - interval '1 hour')`,
+      [delegationId, elsewhere.id, otherPresident.id, otherPresident.roleAssignmentId, otherJudge.id],
+    );
     fixtures = {
+      delegationId,
       documentId: document.id,
       draftId,
       draftDocumentId: uploaded.data!.documentId,
@@ -777,6 +800,30 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
             }),
           actions: ['case.document.filed'],
         };
+      },
+      'POST /api/v1/court/delegations': async () => {
+        const court = await theCourt();
+        const president = await createUser({ roles: [{ role: 'COURT_PRESIDENT', courtId: court.id }] });
+        const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }] });
+        const secret = await giveSigningSecret(president.id);
+        const client = await login(president);
+        await client.csrf();
+        const today = moroccoDay(new Date());
+        return {
+          run: () => client.post('/api/v1/court/delegations', { deputyUserId: judge.id, startsOn: today, endsOn: today, secret }),
+          actions: ['court.delegation.granted'],
+        };
+      },
+      'POST /api/v1/court/delegations/:delegationId/end': async () => {
+        const court = await theCourt();
+        const president = await createUser({ roles: [{ role: 'COURT_PRESIDENT', courtId: court.id }] });
+        const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }] });
+        const secret = await giveSigningSecret(president.id);
+        const client = await login(president);
+        const today = moroccoDay(new Date());
+        const granted = await client.post<{ delegationId: string }>('/api/v1/court/delegations', { deputyUserId: judge.id, startsOn: today, endsOn: today, secret });
+        expect(granted.status, describeResponse(granted)).toBe(200);
+        return { run: () => client.post(`/api/v1/court/delegations/${granted.data!.delegationId}/end`, { secret }), actions: ['court.delegation.ended'] };
       },
       'POST /api/demo/switch-account': async () => {
         const target = await createUser({ roles: ['BAILIFF'], isDemo: true });

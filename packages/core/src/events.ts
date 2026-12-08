@@ -275,6 +275,15 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, timeLimitId: id, action: code, ruleCode: code }),
   },
+  /** the president's delegation to a judge of his court to assign the rapporteur (decision 87) */
+  'court.delegation.granted': {
+    outcome: 'DONE',
+    details: detailsOf({ delegationId: id, courtId: id, deputyUserId: id, startsAt: iso, endsAt: iso }),
+  },
+  'court.delegation.ended': {
+    outcome: 'DONE',
+    details: detailsOf({ delegationId: id, courtId: id, deputyUserId: id }),
+  },
   'events.chain.verified': {
     outcome: 'DONE',
     details: detailsOf({ headSeq: count, mode: z.enum(['INCREMENTAL', 'FULL']) }),

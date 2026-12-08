@@ -23,6 +23,7 @@ const production: AuthorizationContext = { mode: 'production', demoToolsEnabled:
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ID = '22222222-2222-4222-8222-222222222222';
+const COURT_ID = '44444444-4444-4444-8444-444444444444';
 
 function userSubject(role: RoleCode, roleCount = 1): Subject {
   return {
@@ -90,7 +91,14 @@ const passingResource: Partial<Record<string, Resource>> = {
   'filing.draft.submit': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: true },
   'payment.simulate': { kind: 'payment-intent', ownerUserId: USER_ID, status: 'PENDING' },
   'payment.view': { kind: 'payment-intent', ownerUserId: USER_ID, status: 'SUCCEEDED' },
+  // Phase 3: the subject's own court, and a delegation of it not ended (decision 87).
+  'court.delegation.grant': { kind: 'court', courtId: COURT_ID },
+  'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
 };
+
+/** The subject of the matrix: of the court the court's actions name, of none otherwise. */
+const matrixSubject = (action: string, role: RoleCode): Subject =>
+  action.startsWith('court.') ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID } : userSubject(role, 2);
 
 // Independent statement of who may do what in Phase 0 (contract §4.2). It is
 // written out here on purpose, not derived from ACTIONS.
@@ -148,6 +156,9 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
     'PUBLIC_ADMIN_LITIGATION',
     'STATE_JUDICIAL_AGENT',
   ],
+  // Phase 3: the president alone delegates in his court, and ends the delegation (decision 87).
+  'court.delegation.grant': ['COURT_PRESIDENT'],
+  'court.delegation.end': ['COURT_PRESIDENT'],
 };
 
 describe('authorization matrix: every role against every action', () => {
@@ -156,7 +167,7 @@ describe('authorization matrix: every role against every action', () => {
       const holders = EXPECTED[action];
       const expected = holders === ALL || holders.includes(role);
       it(`${role} ${expected ? 'may' : 'may not'} ${action}`, () => {
-        const decision = authorize(userSubject(role, 2), action, passingResource[action], demo);
+        const decision = authorize(matrixSubject(action, role), action, passingResource[action], demo);
         expect(decision.allowed).toBe(expected);
       });
     }
@@ -164,6 +175,23 @@ describe('authorization matrix: every role against every action', () => {
 
   it('covers every action of the table', () => {
     expect(Object.keys(EXPECTED).sort()).toEqual([...ACTION_CODES].sort());
+  });
+});
+
+describe('the president\'s delegation (decision 87)', () => {
+  const president = { ...(userSubject('COURT_PRESIDENT') as UserSubject), courtId: COURT_ID };
+  it('is granted and ended in his own court only: another court does not exist for him', () => {
+    expect(authorize(president, 'court.delegation.grant', { kind: 'court', courtId: OTHER_ID }, demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize(president, 'court.delegation.end', { kind: 'court-delegation', courtId: OTHER_ID, ended: false }, demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize({ ...president, courtId: null }, 'court.delegation.grant', { kind: 'court', courtId: COURT_ID }, demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+  });
+  it('is not ended twice', () => {
+    expect(authorize(president, 'court.delegation.end', { kind: 'court-delegation', courtId: COURT_ID, ended: true }, demo)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+  });
+  it('is refused to the judge of the court, whatever the resource', () => {
+    const judge = { ...president, role: 'JUDGE_RAPPORTEUR' as const };
+    expect(authorize(judge, 'court.delegation.grant', { kind: 'court', courtId: COURT_ID }, demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
+    expect(authorize(judge, 'court.delegation.end', { kind: 'court-delegation', courtId: COURT_ID, ended: false }, demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
   });
 });
 

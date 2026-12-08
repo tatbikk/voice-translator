@@ -46,6 +46,9 @@ export const ACTION_CODES = [
   'cashier.ledger.view',
   'prosecution.referrals.list',
   'cases.list',
+  // Phase 3: the president's delegation to a judge of his court (decision 87).
+  'court.delegation.grant',
+  'court.delegation.end',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -421,6 +424,25 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: [...new Set(CASE_VIEW_HOLDERS.flatMap((h) => h.roles))],
     requires: [],
     resourceKind: null,
+  }),
+  // «رئيس المحكمة أو من ينوب عنه» (arts. 101 and 628): the president names a judge of his
+  // court who assigns in his stead for a dated period, signed with his secret (decision 87).
+  // The deputy's relation with a file is read from the delegations in force (PRESIDENT_DEPUTY).
+  'court.delegation.grant': rule('court.delegation.grant', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(101, 628),
+    confirm: true,
+    holders: ['COURT_PRESIDENT'],
+    requires: ['COURT_OF_SUBJECT'],
+    resourceKind: 'court',
+  }),
+  'court.delegation.end': rule('court.delegation.end', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(101, 628),
+    confirm: true,
+    holders: ['COURT_PRESIDENT'],
+    requires: ['COURT_OF_SUBJECT', 'DELEGATION_NOT_ENDED'],
+    resourceKind: 'court-delegation',
   }),
 };
 

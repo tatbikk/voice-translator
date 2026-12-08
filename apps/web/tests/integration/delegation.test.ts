@@ -57,13 +57,15 @@ async function delegation(deputy: TestUser, startsAt: Date, endsAt: Date, endedA
   return id;
 }
 
-/** Whether the judge is the president's deputy for the file, in the snapshot and in the query alike. */
+/** Whether the judge is the president's deputy for the file, now, in the snapshot and in the query alike. */
 async function deputyFor(user: TestUser): Promise<boolean> {
-  const snapshot = await caseSnapshot(fileId, NOW);
+  // The time of the question: an end the platform stamped is behind it.
+  const now = new Date();
+  const snapshot = await caseSnapshot(fileId, now);
   if (!snapshot) throw new Error('no file');
   const subject = await subjectOf(user);
-  const core = snapshot.presidentDeputyUserIds.includes(user.id) && authorize(subject, 'case.view', { kind: 'case', snapshot }, { mode: 'demo', demoToolsEnabled: false, now: NOW }).allowed;
-  const listed = (await getDb().caseFile.count({ where: { AND: [scopesWhere(subject, NOW), { id: fileId }] } })) === 1;
+  const core = snapshot.presidentDeputyUserIds.includes(user.id) && authorize(subject, 'case.view', { kind: 'case', snapshot }, { mode: 'demo', demoToolsEnabled: false, now }).allowed;
+  const listed = (await getDb().caseFile.count({ where: { AND: [scopesWhere(subject, now), { id: fileId }] } })) === 1;
   expect(listed, 'the query and the core agree').toBe(core);
   return core;
 }

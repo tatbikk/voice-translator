@@ -224,6 +224,20 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     sideEffects: true,
   },
   {
+    id: 'court.delegations.grant',
+    method: 'POST',
+    path: '/api/v1/court/delegations',
+    access: { kind: 'action', action: 'court.delegation.grant' },
+    module: '@/app/api/v1/court/delegations/route',
+  },
+  {
+    id: 'court.delegations.end',
+    method: 'POST',
+    path: '/api/v1/court/delegations/:delegationId/end',
+    access: { kind: 'action', action: 'court.delegation.end' },
+    module: '@/app/api/v1/court/delegations/[delegationId]/end/route',
+  },
+  {
     id: 'demo.outbox',
     method: 'GET',
     path: '/api/demo/outbox',

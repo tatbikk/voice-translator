@@ -11,6 +11,7 @@ import {
   type PartyFact,
   type UserSubject,
 } from '@mahkama/core';
+import { deputiesOf } from '../assignment/delegations';
 import { getDb } from '../db';
 
 // Builds the snapshot of a case file from the database, for one request: what
@@ -207,7 +208,7 @@ export async function caseSnapshot(
     // The written procedure is the rule before first-degree courts (art. 95); the oral
     // procedure of art. 96 and its articles come with the case types that follow it (IR-53).
     procedure: 'WRITTEN',
-    // No delegation is recorded before Phase 3, lot 3 (decision 87).
-    presidentDeputyUserIds: [],
+    // The judges the president delegated to assign, while in force at the platform's time (decision 87).
+    presidentDeputyUserIds: await deputiesOf(file.courtId, now, db),
   };
 }

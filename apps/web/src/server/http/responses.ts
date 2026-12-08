@@ -50,7 +50,10 @@ export type ErrorCode =
   | 'ACTION_NO_LONGER_AVAILABLE'
   | 'NO_RULE_IN_FORCE'
   // Phase 3
-  | 'NO_TIME_LIMIT_RULE_IN_FORCE';
+  | 'NO_TIME_LIMIT_RULE_IN_FORCE'
+  | 'DEPUTY_NOT_ELIGIBLE'
+  | 'DELEGATION_PERIOD_INVALID'
+  | 'DELEGATION_ENDED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

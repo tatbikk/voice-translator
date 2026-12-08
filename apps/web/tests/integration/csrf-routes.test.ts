@@ -12,6 +12,7 @@
 // 1 and 2 it succeeds and changes the database (the positive witness).
 import { randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { moroccoDay } from '@mahkama/core';
 import { accountDraft, adminSession, createAccount } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor } from '../helpers/auth';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
@@ -100,6 +101,15 @@ async function signedApplication(): Promise<{ client: Client; caseFileId: string
   const documentId = rows[0]?.id;
   if (!documentId) throw new Error('the filed case has no signed document');
   return { client: lawyer.client, caseFileId: filed.caseFileId, documentId };
+}
+
+/** A president of the court with a signing secret, and a judge of that court to delegate to. */
+async function delegatingPresident(): Promise<{ client: Client; secret: string; judge: TestUser }> {
+  const court = await theCourt();
+  const president = await createUser({ roles: [{ role: 'COURT_PRESIDENT', courtId: court.id }], label: 'delegating-president' });
+  const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }], label: 'deputy' });
+  const secret = await giveSigningSecret(president.id, `Signing-${randomBytes(6).toString('hex')}`);
+  return { client: await login(president), secret, judge };
 }
 
 const pdfBody = (note: string): RequestOptions => ({
@@ -256,6 +266,19 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const draftId = await prepareDraft(c, { exhibits: 1 });
     await payDraft(c, draftId);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/filings/${draftId}/submit`, { secret }, o) };
+  },
+  // Phase 3: the president's delegation (decision 87).
+  'court.delegations.grant': async () => {
+    const { client: c, secret, judge } = await delegatingPresident();
+    const today = moroccoDay(new Date());
+    return { witness: 'changes', send: (o) => c.post('/api/v1/court/delegations', { deputyUserId: judge.id, startsOn: today, endsOn: today, secret }, o) };
+  },
+  'court.delegations.end': async () => {
+    const { client: c, secret, judge } = await delegatingPresident();
+    const today = moroccoDay(new Date());
+    const granted = await c.post<{ delegationId: string }>('/api/v1/court/delegations', { deputyUserId: judge.id, startsOn: today, endsOn: today, secret });
+    if (granted.status !== 200) throw new Error(`no delegation: ${describeResponse(granted)}`);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/court/delegations/${granted.data!.delegationId}/end`, { secret }, o) };
   },
 };
 

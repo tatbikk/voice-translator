@@ -82,6 +82,8 @@ export const SECURITY_POLICY = {
     writesPerSession: { max: 600, windowMs: HOUR },
     pastesPerSession: { max: 60, windowMs: HOUR },
   },
+  /** the president's delegation to assign (decision 87): at most this many days, from today on */
+  delegation: { maxDays: 366 },
   /** a payment opened on the simulated gateway expires after this time */
   paymentIntent: { ttlMs: 30 * MINUTE },
   registerLookup: { perSession: { max: 60, windowMs: 15 * MINUTE } },

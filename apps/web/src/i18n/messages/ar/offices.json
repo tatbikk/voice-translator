@@ -91,6 +91,8 @@
   "case.docType.DELIVERY_CERTIFICATE": "شهادة التسليم",
   "case.docType.SERVICE_MINUTES": "محضر تعذر التبليغ",
   "case.docType.HEARING_ROLL": "جدول الجلسة",
+  "notifications.court.delegation.granted": "فوضك رئيس المحكمة في تعيين القاضي المقرر وتغييره من {startsOn} إلى {endsOn}.",
+  "notifications.court.delegation.ended": "أنهى رئيس المحكمة تفويضك في تعيين القاضي المقرر.",
   "notifications.case.registered": "قيد الملف رقم {number} في السجل الإلكتروني للمحكمة.",
   "notifications.case.referred": "أحيل عليكم الملف رقم {number} بمجرد تقييده.",
   "notifications.case.referred-reclassified": "أحيل عليكم الملف رقم {number} بعد تصحيح تصنيفه.",
@@ -111,5 +113,11 @@
   "actions.registry.incoming.list.label": "الملفات الواردة",
   "actions.cashier.ledger.view.label": "الأداءات الواردة",
   "actions.prosecution.referrals.list.label": "الإحالات",
-  "actions.cases.list.label": "لائحة الملفات"
+  "actions.cases.list.label": "لائحة الملفات",
+  "actions.court.delegation.grant.label": "تفويض قاض بالتعيين",
+  "actions.court.delegation.grant.effect": "ينوب القاضي المختار عن رئيس المحكمة في تعيين القاضي المقرر وتغييره من تاريخ البدء إلى تاريخ الانتهاء، ويوقع التفويض بالرمز السري للتوقيع، ويدون في سجل الأحداث.",
+  "actions.court.delegation.grant.notified": "القاضي المفوض.",
+  "actions.court.delegation.end.label": "إنهاء التفويض",
+  "actions.court.delegation.end.effect": "ينتهي التفويض في الحال، فلا يملك القاضي بعده التعيين ولا التغيير، ويوقع الإنهاء بالرمز السري للتوقيع، ويدون في سجل الأحداث.",
+  "actions.court.delegation.end.notified": "القاضي الذي كان مفوضا."
 }

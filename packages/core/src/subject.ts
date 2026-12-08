@@ -78,7 +78,11 @@ export type Resource =
       readonly status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
     }
   /** the litigant's own contact details (Phase 3) */
-  | { readonly kind: 'own-contact'; readonly userId: string };
+  | { readonly kind: 'own-contact'; readonly userId: string }
+  /** a court, for what its president does in it outside any file (Phase 3, decision 87) */
+  | { readonly kind: 'court'; readonly courtId: string }
+  /** a delegation of the court's president to a judge (decision 87) */
+  | { readonly kind: 'court-delegation'; readonly courtId: string; readonly ended: boolean };
 
 export type ResourceKind = Resource['kind'];
 

@@ -16,7 +16,9 @@ export type ConditionCode =
   | 'DRAFT_PAID'
   | 'DRAFT_NOT_PAID'
   | 'INTENT_OWNED_BY_SUBJECT'
-  | 'INTENT_PENDING';
+  | 'INTENT_PENDING'
+  | 'COURT_OF_SUBJECT'
+  | 'DELEGATION_NOT_ENDED';
 
 export type ConditionFailure = 'NOT_FOUND' | 'CONDITION_NOT_MET' | 'MODE_NOT_PERMITTED';
 
@@ -88,5 +90,18 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
   INTENT_PENDING: {
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'payment-intent' && resource.status === 'PENDING',
+  },
+  COURT_OF_SUBJECT: {
+    // The president acts in his own court only: another court, or its delegation, does not exist for him.
+    onFail: 'NOT_FOUND',
+    test: (subject, resource) =>
+      subject.kind === 'user' &&
+      (resource?.kind === 'court' || resource?.kind === 'court-delegation') &&
+      subject.courtId !== null &&
+      subject.courtId === resource.courtId,
+  },
+  DELEGATION_NOT_ENDED: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource) => resource?.kind === 'court-delegation' && !resource.ended,
   },
 };

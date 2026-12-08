@@ -16,6 +16,7 @@ import {
   type UserSubject,
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
+import { inForce } from '../assignment/delegations';
 import { DERIVED_CASE_FACTS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
@@ -142,7 +143,7 @@ function nextSignerCircle(userId: string): Prisma.SignatureCircleWhereInput {
 }
 
 /** The files in which the subject holds each relation, from what the snapshot reads; the record names every relation of the core. */
-const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject) => Where>> = {
+const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) => Where>> = {
   COUNSEL: ({ userId }) => ({ parties: { some: { representations: { some: { lawyerUserId: userId, endedAt: null } } } } }),
   RAPPORTEUR: ({ userId, courtId }) => (courtId ? { AND: [{ rapporteurUserId: { not: null } }, { rapporteurUserId: userId }, { courtId }] } : NOTHING),
   PANEL: ({ courtId, panelId }) => (courtId && panelId ? { AND: [{ panelId: { not: null } }, { panelId }, { courtId }] } : NOTHING),
@@ -164,9 +165,9 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject) => Where>
   // the core grants neither, and the query selects neither (snapshot.ts).
   MINUTES_SIGNER: () => NOTHING,
   CASSATION_ACCREDITED: () => NOTHING,
-  // No delegation of the president is recorded before the assignment screen builds them (Phase 3,
-  // lot 3): the snapshot reads none, and the query selects none (decision 87).
-  PRESIDENT_DEPUTY: () => NOTHING,
+  // The judge the president delegated to assign, in the file's court, while the delegation is in
+  // force at the platform's time: the snapshot's predicate (assignment/delegations.ts, decision 87).
+  PRESIDENT_DEPUTY: ({ userId, courtId }, t) => (courtId ? { courtId, court: { delegations: { some: { deputyUserId: userId, ...inForce(t.now) } } } } : NOTHING),
 };
 
 /**
@@ -247,7 +248,7 @@ function conditionWhere(condition: Condition, subject: UserSubject, t: At): Wher
 
 function branchWhere(subject: UserSubject, branch: ScopeBranch, t: At): Where {
   if (!branch.relations.every((relation) => subjectMayHold(subject, relation))) return NOTHING;
-  const relations = branch.relations.map((relation) => RELATION_WHERE[relation](subject));
+  const relations = branch.relations.map((relation) => RELATION_WHERE[relation](subject, t));
   if (relations.includes(NOTHING)) return NOTHING;
   return {
     AND: [
