@@ -1,9 +1,7 @@
 import 'server-only';
 import {
   authorize,
-  judicialAgentChecks,
   preliminaryReview,
-  seesJudicialAgentAlert,
   seesPreliminaryReview,
   seesRelatedFiles,
   type CaseSnapshot,
@@ -19,11 +17,11 @@ import { caseSnapshot } from './snapshot';
 // «الفحص الأولي» of a registered file (Phase 3, lot 4c), read from the file's data, each part to whom the
 // core gives it:
 //   - the checklist (art. 77, the signature of the application, the court fee of art. 619, art. 605): the
-//     rapporteur (seesPreliminaryReview);
+//     rapporteur alone (seesPreliminaryReview); the defects of the application and the warning to cure are
+//     the court's, not the registry office's (decision 115);
 //   - the related files (arts. 179 and 180; decision 64): files of the platform with a party of the same
 //     identifier, its spaces and case aside; of each only its number, its court and its status, and a link
 //     only to whoever the core lets open it (seesRelatedFiles);
-//   - the alert of art. 605: the rapporteur and the registry office (seesJudicialAgentAlert).
 // A warning decides nothing: the warning to cure is the judge's (decision 55).
 
 export interface RelatedFile {
@@ -37,7 +35,6 @@ export interface RelatedFile {
 export interface CaseReview {
   readonly checks: readonly FilingCheck[] | null;
   readonly related: readonly RelatedFile[] | null;
-  readonly judicialAgent: readonly FilingCheck[] | null;
 }
 
 /** How many related files are named at most. */
@@ -48,8 +45,8 @@ const normalized = (id: string | null) => (id ?? '').replace(/\s+/g, '').toUpper
 const ADDRESS_FIELDS = { DOMICILE: 'domicile', RESIDENCE: 'residence', REGISTERED_OFFICE: 'registeredOffice', BRANCH: 'branch' } as const;
 
 export async function reviewOf(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<CaseReview> {
-  const sees = { checks: seesPreliminaryReview(subject, snapshot), related: seesRelatedFiles(subject, snapshot), agent: seesJudicialAgentAlert(subject, snapshot) };
-  if (!sees.checks && !sees.related && !sees.agent) return { checks: null, related: null, judicialAgent: null };
+  const sees = { checks: seesPreliminaryReview(subject, snapshot), related: seesRelatedFiles(subject, snapshot) };
+  if (!sees.checks && !sees.related) return { checks: null, related: null };
   const db = getDb();
   const file = await db.caseFile.findUnique({
     where: { id: caseFileId },
@@ -86,7 +83,7 @@ export async function reviewOf(caseFileId: string, subject: UserSubject, snapsho
       fees: { select: { totalCents: true } },
     },
   });
-  if (!file) return { checks: null, related: null, judicialAgent: null };
+  if (!file) return { checks: null, related: null };
 
   const parties: ReviewParty[] = file.parties.map((p) => {
     const party: Record<string, unknown> = {
@@ -124,9 +121,8 @@ export async function reviewOf(caseFileId: string, subject: UserSubject, snapsho
     const courtFee = file.payments.length > 0 ? 'PAID' : file.fees.length > 0 && file.fees.every((f) => f.totalCents === 0n) ? 'NONE_DUE' : 'NOT_PAID';
     checks = preliminaryReview({ parties, summary: file.subject ?? '', claims, caseType, referrals, applicationSignature, courtFee });
   }
-  const judicialAgent = sees.agent ? judicialAgentChecks({ parties, claims, caseType, referrals }) : null;
   const related = sees.related ? await relatedFiles(caseFileId, file.parties.map((p) => normalized(p.idNumber)).filter((id) => id !== ''), subject, now) : null;
-  return { checks, related, judicialAgent };
+  return { checks, related };
 }
 
 /** The related files of one file, to whom the core gives them (the assignment screen, lot 4c); otherwise none. */

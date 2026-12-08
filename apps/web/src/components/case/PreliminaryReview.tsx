@@ -4,12 +4,11 @@ import { CaseNumber } from '@/components/ui/CaseNumber';
 import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 import type { CaseReview } from '@/server/cases/review';
 
-// «الفحص الأولي» on the case page (Phase 3, lot 4c): the checklist for the rapporteur, the related files
-// for him and the president, the alert of art. 605 for him and the registry office. Warnings that decide
-// nothing: the warning to cure is the judge's.
+// «الفحص الأولي» on the case page (Phase 3, lot 4c): the checklist, art. 605 included, for the rapporteur;
+// the related files for him and the president; nothing for the registry office (decision 115). Warnings
+// that decide nothing: the warning to cure is the judge's.
 export function PreliminaryReview({ t, review, numberLabel, partyName }: { t: Translator; review: CaseReview; numberLabel: string; partyName: (id: string) => string | null }) {
-  const agent = review.judicialAgent ?? [];
-  if (review.checks === null && review.related === null && agent.length === 0) return null;
+  if (review.checks === null && review.related === null) return null;
   const article = (n: number | null) => (n === null ? null : <span className="text-text-muted"> — {t('review.article', { article: n })}</span>);
   return (
     <section aria-labelledby="review-title" className="card mb-8 px-5 py-5">
@@ -35,20 +34,6 @@ export function PreliminaryReview({ t, review, numberLabel, partyName }: { t: Tr
               })}
             </ul>
           )}
-        </div>
-      ) : null}
-      {agent.length > 0 ? (
-        <div className="mt-4">
-          <h3 className="text-lg font-semibold">{t('review.judicialAgent')}</h3>
-          <ul className="mt-2 list-disc space-y-1 ps-6 text-sm text-approaching">
-            {agent.map((c) => (
-              <li key={c.code}>
-                {t(`filing.check.${c.code}`)}
-                {article(c.article)}
-                {c.uncertain ? <ProvisionalMark text={t('common.provisionalValue')} /> : null}
-              </li>
-            ))}
-          </ul>
         </div>
       ) : null}
       {review.related !== null ? (

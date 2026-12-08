@@ -58,7 +58,8 @@ export function onCourtSide(subject: UserSubject, snapshot: CaseSnapshot): boole
 }
 
 /**
- * «الفحص الأولي» (Phase 3, lot 4c): its checklist is the file's rapporteur's, who warns to cure.
+ * «الفحص الأولي» (Phase 3, lot 4c): its checklist, art. 605 included, is the file's rapporteur's, who
+ * warns to cure. The defects of the application are the court's, not the registry office's (decision 115).
  */
 export function seesPreliminaryReview(subject: UserSubject, snapshot: CaseSnapshot): boolean {
   return holdsRelation(subject, snapshot, 'RAPPORTEUR');
@@ -73,14 +74,6 @@ const presidesFileCourt = (subject: UserSubject, snapshot: CaseSnapshot) => subj
  */
 export function seesRelatedFiles(subject: UserSubject, snapshot: CaseSnapshot): boolean {
   return seesPreliminaryReview(subject, snapshot) || presidesFileCourt(subject, snapshot) || holdsRelation(subject, snapshot, 'PRESIDENT_DEPUTY');
-}
-
-/**
- * The alert of art. 605, a judicial agent not brought in: to the rapporteur and the registry office of
- * the file's court (the conception, line 409). Never counsel's.
- */
-export function seesJudicialAgentAlert(subject: UserSubject, snapshot: CaseSnapshot): boolean {
-  return seesPreliminaryReview(subject, snapshot) || (subject.role === 'CLERK_REGISTRATION' && subject.courtId === snapshot.courtId);
 }
 
 /**
