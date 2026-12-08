@@ -17,6 +17,7 @@ import {
   emailIds,
   expectedLinkPrefix,
   reissueActivation,
+  type AccountDraft,
   type AdminSession,
 } from '../helpers/admin';
 import { login, reauthenticate, startLogin, visitor } from '../helpers/auth';
@@ -217,6 +218,29 @@ describe('account administration (memo rows 10, 25, 26)', () => {
       expect(await count('SELECT count(*) FROM "User"')).toBe(usersBefore);
       // The database refuses it too, whatever writes it.
       await expect(sql(`UPDATE "User" SET "nationalIdNumber" = 'ZZ-990101' WHERE lower(email) = lower($1)`, [secondAdmin.email])).rejects.toThrow();
+    });
+
+    it('NEW-2: an account refuses the phone and the e-mail a case card would refuse, so what a litigant signs and what is registered for him never differ', async () => {
+      const usersBefore = await userCount();
+      // A space after the plus sign; 21 characters without it; an e-mail the card's format refuses.
+      const refused: Partial<AccountDraft>[] = [
+        { phone: '+ 212 600 000 000' },
+        { phone: '0612 345 678 901 2345' },
+        { phone: '+212 6123 4567 8901 2345' },
+        { email: `new-2.${randomBytes(3).toString('hex')}@example.c` },
+      ];
+      let n = 0;
+      for (const override of refused) {
+        n += 1;
+        if (override.phone) trackSensitive('phone', override.phone);
+        const draft = accountDraft({ role: 'LITIGANT', nationalIdNumber: `ZZ-99020${String(n)}`, ...override });
+        const res = await createAccount(primary.client, draft);
+        expect({ status: res.status, code: res.code }, `${JSON.stringify(override)}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'INVALID_INPUT' });
+      }
+      expect(await userCount()).toBe(usersBefore);
+      // The same values the card takes are taken here.
+      trackSensitive('phone', '+212 600 000 009');
+      expectCreated(await createAccount(primary.client, accountDraft({ role: 'LITIGANT', nationalIdNumber: 'ZZ-990209', phone: '+212 600 000 009' })));
     });
 
     it('SEC-115-01: the identity provider is asked with the identity number it is to check, beside the name', async () => {

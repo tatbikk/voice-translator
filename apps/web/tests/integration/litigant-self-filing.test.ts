@@ -571,6 +571,34 @@ describe('the review of decision 115: what a litigant files and what he sees', (
     ]);
   });
 
+  it('NEW-2: the e-mail and phone registered for him are those of the card he signed, even when his account holds a phone the card refuses', async () => {
+    // An account made before the account and the card shared one format: a space after the plus sign.
+    const odd = await createUser({ roles: ['LITIGANT'], label: 'odd-phone-litigant' });
+    const number = 'ITEST-CIN-2002';
+    trackSensitive('name', number);
+    trackSensitive('phone', '+ 212 600 000 009');
+    await sql(`UPDATE "User" SET "nationalIdNumber" = $2, phone = '+ 212 600 000 009' WHERE id = $1`, [odd.id, number]);
+    const oddSecret = await giveSigningSecret(odd.id);
+    const client = await login(odd);
+    const draftId = await prepareSelfDraft(client);
+    const signedCard = (await getDraft(client, draftId)).draft.card.parties.find((p) => p.representedByFiler === true);
+    expect(signedCard?.email).toBe(odd.email);
+    expectOk(await signSelf(client, draftId, oddSecret), 'sign');
+    const { intentId } = await openPayment(client, draftId);
+    const settled = await settle(client, intentId, 'SUCCEEDED');
+    expectOk(settled, 'pay');
+    const addresses = await sql<{ kind: string; value: string }>(
+      `SELECT a.kind::text AS kind, a.value FROM "PartyAddress" a JOIN "CaseParty" p ON p.id = a."partyId"
+        WHERE p."caseFileId" = $1 AND p."litigantUserId" = $2 AND a.kind IN ('ELECTRONIC', 'PHONE') ORDER BY a.kind`,
+      [settled.data!.registered!.caseFileId, odd.id],
+    );
+    const fromCard = [
+      ...(signedCard?.email ? [{ kind: 'ELECTRONIC', value: signedCard.email }] : []),
+      ...(signedCard?.phone ? [{ kind: 'PHONE', value: signedCard.phone }] : []),
+    ];
+    expect(addresses).toEqual(fromCard);
+  });
+
   it('C115-05: the first screen names the types of art. 30 the table lists, not every case before a first-instance court', async () => {
     const client = await asReviewer();
     const created = await client.post<{ draftId: string }>('/api/v1/filings', {});

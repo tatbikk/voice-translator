@@ -22,6 +22,7 @@
 //     a draft already paid registers it (row 42).
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserSubject } from '@mahkama/core';
+import { clock } from '@/server/clock';
 import { documentStore } from '@/server/documents/store';
 import { basisOf } from '@/server/events/basis';
 import { loadDraft } from '@/server/filings/drafts';
@@ -46,7 +47,7 @@ import {
   upload,
 } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
-import { useFreshDatabase } from '../helpers/reset';
+import { forgetAppClockCache, useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
 
@@ -114,6 +115,14 @@ async function subjectOf(user: TestUser): Promise<UserSubject> {
   };
 }
 const actorOf = (user: TestUser) => ({ userId: user.id, roleAssignmentId: user.roleAssignmentId, role: 'LAWYER', viaDemoSwitch: false });
+
+const HOUR = 3_600_000;
+/** Advances the platform clock by `ms` (the demo clock; it never moves back). */
+async function advance(ms: number): Promise<void> {
+  await sql(`UPDATE "PlatformClock" SET "offsetSeconds" = "offsetSeconds" + $1, "updatedAt" = now() WHERE id = 1`, [Math.round(ms / 1000)]);
+  await forgetAppClockCache();
+  await clock.refresh();
+}
 
 const caseFiles = () => count('SELECT count(*) FROM "CaseFile"');
 const filesOf = (draftId: string) => count(`SELECT count(*) FROM "CaseFile" f JOIN "FilingDraft" d ON d."caseFileId" = f.id WHERE d.id = $1`, [draftId]);
@@ -699,5 +708,57 @@ describe('the review of decision 115: the sweep is not held back by the drafts i
     expect(reasons.map((r) => r.reason)).toEqual(['DRAFT_CHANGED', 'DOCUMENT_CHANGED']);
     expect(await statusOf(draftId)).toBe('DRAFT');
   });
-});
 
+  // The check after the fixes (NEW-1): a copy lost for good is retried silently for a bounded time only
+  // (one hour of platform time since the later of the settlement and the signature), then recorded
+  // once with a notification, and the draft no longer holds back the newer ones.
+  it('NEW-1: a copy the store never returns is recorded once, with one notification, past the bound, and no longer starves a newer draft', async () => {
+    await registerPaidSignedDrafts();
+    const lawyer = await as('lawyer');
+    const lost: { draftId: string; signatureId: string }[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const signed = await signedDraft(lawyer);
+      const { intentId } = await openPayment(lawyer, signed.draftId);
+      await settledByThePreviousVersion(intentId);
+      lost.push(signed);
+    }
+    const keys = new Set(
+      (await sql<{ storageKey: string }>(`SELECT "storageKey" FROM "FilingDocument" WHERE "draftId" = ANY($1::uuid[]) AND kind = 'APPLICATION_COPY' AND "removedAt" IS NULL`, [lost.map((d) => d.draftId)])).map(
+        (r) => r.storageKey,
+      ),
+    );
+    expect(keys.size).toBe(2);
+    const store = documentStore();
+    const get = store.get.bind(store);
+    const spy = vi.spyOn(store, 'get').mockImplementation(async (key: string) => (keys.has(key) ? null : get(key)));
+    const failures = (signatureId: string) =>
+      sql<{ reason: string }>(`SELECT details->>'reason' AS reason FROM "Event" WHERE action = 'filing.registration.failed' AND details->>'signatureId' = $1`, [signatureId]);
+    const notices = (draftId: string) =>
+      count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "templateKey" = 'notifications.filing.registrationFailed' AND "targetPath" = $2`, [cast.lawyer.id, `/filings/${draftId}`]);
+    try {
+      // Within the bound: retried silently, nothing recorded, nobody told.
+      await registerPaidSignedDrafts(2);
+      await registerPaidSignedDrafts(2);
+      for (const { draftId, signatureId } of lost) {
+        expect(await failures(signatureId)).toEqual([]);
+        expect(await notices(draftId)).toBe(0);
+      }
+      // Past the bound: each is recorded once, told once, however many runs meet it.
+      await advance(2 * HOUR);
+      await registerPaidSignedDrafts(2);
+      await registerPaidSignedDrafts(2);
+      const { draftId } = await signedDraft(lawyer);
+      const { intentId } = await openPayment(lawyer, draftId);
+      await settledByThePreviousVersion(intentId);
+      await registerPaidSignedDrafts(2);
+      expect(await statusOf(draftId)).toBe('FILED');
+    } finally {
+      spy.mockRestore();
+    }
+    for (const { draftId, signatureId } of lost) {
+      expect(await statusOf(draftId)).toBe('DRAFT');
+      expect(await failures(signatureId)).toEqual([{ reason: 'DOCUMENT_MISSING' }]);
+      expect(await notices(draftId)).toBe(1);
+    }
+  });
+});
