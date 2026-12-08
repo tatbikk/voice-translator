@@ -14,7 +14,7 @@
   "notifications.empty": "لا توجد إشعارات.",
   "notifications.markRead": "اعتبار الإشعار مقروءا",
   "notifications.read": "مقروء",
-  "notifications.unread": "لم يفتح بعد",
+  "notifications.unread": "غير مقروء",
   "notifications.open": "فتح الموضع المعني",
   "notifications.accountCreated": "أنشئ حسابكم في منصة المحكمة الرقمية بصفة {role}.",
   "notifications.roleGranted": "أسندت إليكم صفة {role} في منصة المحكمة الرقمية، من طرف مدبر النظام بناء على طلب موثق.",

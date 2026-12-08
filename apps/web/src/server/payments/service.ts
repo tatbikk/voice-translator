@@ -114,7 +114,7 @@ export async function settlePayment(intentId: string, subject: UserSubject, chos
     if (row.status !== 'PENDING') return null;
     if (row.expiresAt.getTime() <= now.getTime()) {
       await tx.paymentIntent.update({ where: { id: intentId }, data: { status: 'EXPIRED', completedAt: now } });
-      await appendEvent(tx, { action: 'payment.expired', details: { intentId }, actor, legalBasis });
+      await appendEvent(tx, { action: 'payment.expired', details: { intentId, reason: 'TIME_RUN_OUT' }, actor, legalBasis });
       return 'LAPSED' as const;
     }
     const intent = await tx.paymentIntent.findUniqueOrThrow({ where: { id: intentId }, select: { draftId: true, amountCents: true, method: true, breakdown: true, inputsDigest: true, ruleSetId: true } });
@@ -132,10 +132,12 @@ export async function settlePayment(intentId: string, subject: UserSubject, chos
     // and 67; findings «IR-02 (الأداء بعد المنع)», V-23). Read again under the draft's lock, as at filing.
     const fresh = draft.status === 'DRAFT' ? await loadDraft(intent.draftId, tx) : null;
     const blocked = fresh !== null && !filingReady(await checksOf(fresh, now));
-    if (draft.status !== 'DRAFT' || paidBefore > 0 || stale || nobodyPays || blocked) {
+    const reason =
+      draft.status !== 'DRAFT' ? 'DRAFT_FILED' : paidBefore > 0 ? 'ALREADY_PAID' : stale ? 'DRAFT_CHANGED' : nobodyPays ? 'NO_DEPOSITOR' : blocked ? 'DRAFT_BLOCKED' : null;
+    if (reason !== null) {
       // The intent lapses: nothing is asked of the gateway, nothing is recorded as paid.
       await tx.paymentIntent.update({ where: { id: intentId }, data: { status: 'EXPIRED', completedAt: now } });
-      await appendEvent(tx, { action: 'payment.expired', details: { intentId }, actor, legalBasis });
+      await appendEvent(tx, { action: 'payment.expired', details: { intentId, reason }, actor, legalBasis });
       return 'LAPSED' as const;
     }
     const result = await paymentGateway().settle({ intentId, amountCents: intent.amountCents, chosen, at: now });

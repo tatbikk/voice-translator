@@ -44,7 +44,7 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
 };
 
 // «صفحة الملف» (interface book, «العناصر المشتركة»): the header, the eight
-// tabs, read-only in Phase 1, and beside them the actions the subject's role
+// tabs and «الإشعارات» of the conception (decision 114), read-only in Phase 1, and beside them the actions the subject's role
 // may take in the file's state, each with the three lines of its confirmation
 // window. Everything shown was filtered on the server for this subject.
 export default async function CasePage({ params }: { params: Promise<{ caseId: string }> }) {

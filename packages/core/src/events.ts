@@ -206,7 +206,11 @@ export const EVENT_TYPES = {
   'payment.succeeded': { outcome: 'DONE', details: detailsOf({ intentId: id, paymentId: id, amountCents: count, operationRef: code }) },
   'payment.failed': { outcome: 'DONE', details: detailsOf({ intentId: id, paymentId: id }) },
   'payment.cancelled': { outcome: 'DONE', details: detailsOf({ intentId: id, paymentId: id }) },
-  'payment.expired': { outcome: 'DONE', details: detailsOf({ intentId: id }) },
+  /** reason: why a pending payment lapsed (review of the conformance, L2); absent on the events written before it */
+  'payment.expired': {
+    outcome: 'DONE',
+    details: detailsOf({ intentId: id, reason: z.enum(['TIME_RUN_OUT', 'DRAFT_CHANGED', 'ALREADY_PAID', 'DRAFT_FILED', 'NO_DEPOSITOR', 'DRAFT_BLOCKED']).exactOptional() }),
+  },
   // documentId: the draft's document; caseDocumentId: the file's, when the draft was a file already (P2-A-11, IR-29).
   'payment.receipt.issued': { outcome: 'DONE', details: detailsOf({ draftId: id, paymentId: id, documentId: id, caseDocumentId: id.exactOptional() }) },
   'registers.commercial.looked-up': { outcome: 'DONE', details: detailsOf({ found: z.boolean() }) },

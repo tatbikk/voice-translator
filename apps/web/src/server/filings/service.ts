@@ -336,7 +336,7 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
       const pending = await tx.paymentIntent.findMany({ where: { draftId: draft.id, status: 'PENDING' }, select: { id: true } });
       for (const intent of pending) {
         await tx.paymentIntent.update({ where: { id: intent.id }, data: { status: 'EXPIRED', completedAt: now } });
-        await appendEvent(tx, { action: 'payment.expired', details: { intentId: intent.id }, actor, legalBasis });
+        await appendEvent(tx, { action: 'payment.expired', details: { intentId: intent.id, reason: 'DRAFT_CHANGED' }, actor, legalBasis });
       }
     }
     return true;

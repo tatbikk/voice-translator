@@ -357,6 +357,7 @@ model Notification {
   readAt      DateTime?        @db.Timestamptz(3)
 
   @@index([userId, createdAt])
+  @@index([userId, caseFileId, createdAt])
 }
 
 enum MessageChannel {
