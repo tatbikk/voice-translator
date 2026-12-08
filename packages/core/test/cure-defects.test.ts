@@ -83,6 +83,12 @@ describe('the defects the warning names', () => {
     expect(CURE_DEFECT_CODES).not.toContain('STATE_JUDICIAL_AGENT_MISSING');
     expect(CURE_DEFECT_CODES).not.toContain('FILER_DATA_MISSING');
   });
+
+  it('names no claim amount: art. 77 does not list the claims’ amounts «تحت طائلة عدم القبول» (review of lot 4d, C-1)', () => {
+    expect(CURE_DEFECT_CODES).not.toContain('CLAIM_AMOUNT_MISSING');
+    expect(cureDefectChecks([check('CLAIM_AMOUNT_MISSING'), check('NO_CLAIM')]).map((c) => c.code)).toEqual(['NO_CLAIM']);
+    expect(cureDefectsAddressees([check('CLAIM_AMOUNT_MISSING')], parties)).toEqual([]);
+  });
 });
 
 describe('whom it addresses by default', () => {
@@ -111,7 +117,7 @@ describe('whom it addresses by default', () => {
 describe('the original channel of an addressee (plan decision 5, memo row 45)', () => {
   const base = { counselUserIds: [] as string[], litigantUserId: null, eServiceAccepted: false, organizationId: null, publicEntityKind: null };
 
-  it('counsel’s account when the party is represented (arts. 628 and 629)', () => {
+  it('counsel’s account when the party is represented (arts. 78, 625 and 629)', () => {
     expect(originalServiceChannel({ ...base, counselUserIds: [someone], litigantUserId: ME, eServiceAccepted: true })).toBe('COUNSEL_ACCOUNT');
   });
 
@@ -123,6 +129,11 @@ describe('the original channel of an addressee (plan decision 5, memo row 45)', 
   it('the institutional account of an administration (art. 626), never of a local authority (decision 106)', () => {
     expect(originalServiceChannel({ ...base, organizationId: someone, publicEntityKind: 'STATE' })).toBe('INSTITUTION_ACCOUNT');
     expect(originalServiceChannel({ ...base, organizationId: someone, publicEntityKind: 'LOCAL_AUTHORITY' })).toBe('BAILIFF');
+  });
+
+  it('no institutional account for a party linked to an organisation that is not a public-law person (review of lot 4d, S-1)', () => {
+    expect(originalServiceChannel({ ...base, organizationId: someone, publicEntityKind: null })).toBe('BAILIFF');
+    expect(originalServiceChannel({ ...base, organizationId: null, publicEntityKind: 'STATE' })).toBe('BAILIFF');
   });
 
   it('otherwise the bailiff (art. 83)', () => {

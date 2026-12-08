@@ -19,10 +19,12 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { UserSubject } from '@mahkama/core';
 import { translator } from '@/i18n/translate';
 import { cureDraftOf } from '@/server/cases/cure-defects';
+import { printOrderCopy } from '@/server/cases/order-print';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
 import { documentHtml } from '@/server/documents/generate';
+import { sha256Hex } from '@/server/documents/service';
 import { documentStore } from '@/server/documents/store';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
@@ -417,5 +419,123 @@ describe('the template of the printed order (memo row 46)', () => {
     expect(html).not.toContain('<script>alert');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&#123;&#123;judgeName&#125;&#125;');
+  });
+});
+
+// Review of lot 4d (C-1, medium): the print's guards of integrity and its once-only path, each proven.
+describe('the print prints the signed order alone, and once (review of lot 4d, C-1)', () => {
+  const copiesOf = (documentId: string) => count(`SELECT count(*) FROM "Document" WHERE "attestsDocumentId" = $1 AND "docType" = 'ORDER_COPY'`, [documentId]);
+  const printedOf = async (documentId: string) => (await events('case.order.printed')).filter((e) => e.details.attestsDocumentId === documentId).length;
+
+  /** A warning given on a fresh file, its print queued and not yet run. */
+  async function warned(): Promise<{ fileId: string; documentId: string; storageKey: string }> {
+    const fileId = await freshFile();
+    const res = await asRapporteur.post<{ documentId: string }>(path(fileId), { text: TEXT, days: 7, secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    const documentId = (res.data as { documentId: string }).documentId;
+    const { storageKey } = await one<{ storageKey: string }>(`SELECT "storageKey" FROM "Document" WHERE id = $1`, [documentId]);
+    return { fileId, documentId, storageKey };
+  }
+
+  /**
+   * An order of the file written by hand, its stored bytes matching its hash: with no signing circle,
+   * with a completed circle signed over another hash, or with one signed over its own hash.
+   */
+  async function handWrittenOrder(circle: 'none' | 'other-hash' | 'own-hash'): Promise<string> {
+    const fileId = await freshFile();
+    const id = randomUUID();
+    const key = `cases/${fileId}/${id}`;
+    const bytes = new TextEncoder().encode(`${JSON.stringify({ act: 'CURE_DEFECTS', caseFileId: fileId, days: 7, partyIds: [], partyNames: [], text: TEXT })}\n`);
+    const digest = sha256Hex(bytes);
+    await documentStore().put(key, bytes, 'application/json');
+    await sql(
+      `INSERT INTO "Document" (id, "caseFileId", "storageKey", sha256, "byteSize", "mediaType", "docType", channel, "depositedAt", visibility, generated)
+       VALUES ($1, $2, $3, $4, $5, 'application/json', 'ORDER', 'ELECTRONIC', now(), 'DEPOSITOR_AND_COURT', true)`,
+      [id, fileId, key, digest, bytes.byteLength],
+    );
+    if (circle !== 'none') {
+      const signedHash = circle === 'own-hash' ? digest : 'f'.repeat(64);
+      const circleId = randomUUID();
+      const rapporteur = scenario.users.rapporteur;
+      await sql(
+        `INSERT INTO "SignatureCircle" (id, "documentId", purpose, signers, "documentSha256", status, "openedAt", "completedAt")
+         VALUES ($1, $2, 'RAPPORTEUR_ORDER', $3, $4, 'COMPLETED', now(), now())`,
+        [circleId, id, JSON.stringify([{ userId: rapporteur.id, roleAssignmentId: rapporteur.roleAssignmentId, role: 'JUDGE_RAPPORTEUR' }]), signedHash],
+      );
+      await sql(
+        `INSERT INTO "Signature" (id, "circleId", position, "signerUserId", "signerRoleAssignmentId", "signerRole", "documentSha256", "signedAt", provider, "providerRef")
+         VALUES ($1, $2, 0, $3, $4, 'JUDGE_RAPPORTEUR', $5, now(), 'SIMULATED', $6)`,
+        [randomUUID(), circleId, rapporteur.id, rapporteur.roleAssignmentId, signedHash, `sim-${circleId}`],
+      );
+    }
+    return id;
+  }
+
+  it('prints nothing of an order whose stored bytes no longer match the hash that was signed', async () => {
+    const w = await warned();
+    const other = new TextEncoder().encode(`${JSON.stringify({ act: 'CURE_DEFECTS', caseFileId: w.fileId, days: 7, partyIds: [], partyNames: [], text: 'نص غير الذي وقع' })}\n`);
+    await documentStore().put(w.storageKey, other, 'application/json');
+    await runJobs();
+    expect(await copiesOf(w.documentId)).toBe(0);
+    expect(await printedOf(w.documentId)).toBe(0);
+  });
+
+  it('prints nothing of an order with no signing circle, or whose circle signed another hash', async () => {
+    for (const circle of ['none', 'other-hash'] as const) {
+      const documentId = await handWrittenOrder(circle);
+      await printOrderCopy(documentId);
+      expect(await copiesOf(documentId), circle).toBe(0);
+      expect(await printedOf(documentId), circle).toBe(0);
+    }
+    // The same order, signed over its own hash, is printed: the refusals above are the guards'.
+    const signed = await handWrittenOrder('own-hash');
+    await printOrderCopy(signed);
+    expect(await copiesOf(signed)).toBe(1);
+    expect(await printedOf(signed)).toBe(1);
+  });
+
+  it('prints one copy when two prints of the same order run at once (the lock and the check inside it)', async () => {
+    const w = await warned();
+    await Promise.all([printOrderCopy(w.documentId), printOrderCopy(w.documentId)]);
+    expect(await copiesOf(w.documentId)).toBe(1);
+    expect(await printedOf(w.documentId)).toBe(1);
+    // The queued job, run after, prints nothing more.
+    await runJobs();
+    expect(await copiesOf(w.documentId)).toBe(1);
+  });
+});
+
+// Review of lot 4d (C-3, low): the ready text kept as given is recorded as kept, whatever invisible
+// marks a party's name holds.
+describe('the ready text kept (review of lot 4d, C-3)', () => {
+  it('records readyTextKept when the judge sends the ready text unchanged, a party’s name holding a mark of direction', async () => {
+    const fileId = await freshFile();
+    await sql(`UPDATE "CaseParty" SET "displayName" = $2 WHERE "caseFileId" = $1`, [fileId, `شركة${String.fromCodePoint(0x200f)} جيم`]);
+    const snapshot = await caseSnapshot(fileId, clock.now());
+    const draft = await cureDraftOf(fileId, await subjectOf(scenario.users.rapporteur), snapshot!, clock.now());
+    expect(draft?.text).toContain(String.fromCodePoint(0x200f));
+    const res = await asRapporteur.post(path(fileId), { text: draft?.text, days: 6, secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    const ordered = (await events('case.cure-defects.ordered')).filter((e) => e.caseFileId === fileId);
+    expect(ordered.map((e) => e.details.readyTextKept)).toEqual([true]);
+  });
+});
+
+// Review of lot 4d (C-6, low): the database refuses an envelope of the warning without its days.
+describe('the days of an envelope of the warning, in the database (review of lot 4d, C-6)', () => {
+  it('refuses a CURE_DEFECTS envelope without fixedDays, and lets another purpose go without', async () => {
+    const fileId = await freshFile();
+    const [party] = await partiesOf(fileId);
+    const insert = (purpose: string, days: number | null) =>
+      sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "fixedDays", "createdAt") VALUES ($1, $2, $3, $4, 'BAILIFF', 'READY', $5, now())`, [
+        randomUUID(),
+        fileId,
+        party?.id,
+        purpose,
+        days,
+      ]);
+    await expect(insert('CURE_DEFECTS', null)).rejects.toThrow(/check constraint/i);
+    await expect(insert('CURE_DEFECTS', 5)).resolves.toBeDefined();
+    await expect(insert('SUMMONS', null)).resolves.toBeDefined();
   });
 });

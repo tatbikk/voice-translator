@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { moroccoDay } from '@mahkama/core';
 import { accountDraft, adminSession, createAccount } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor } from '../helpers/auth';
+import { caseScenario } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, payDraft, prepareDraft, upload } from '../helpers/filings';
@@ -266,6 +267,12 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const draftId = await prepareDraft(c, { exhibits: 1 });
     await payDraft(c, draftId);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/filings/${draftId}/submit`, { secret }, o) };
+  },
+  // Phase 3, lot 4a: «فتح» in «ملفات جديدة» (review of lot 4d, S-3).
+  'cases.open': async () => {
+    const scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    const c = await login(scenario.users.rapporteur);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/cases/${scenario.caseFileId}/open`, {}, o) };
   },
   // Phase 3: the president's delegation (decision 87).
   'court.delegations.grant': async () => {
