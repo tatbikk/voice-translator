@@ -127,7 +127,10 @@ const rolesOnly = (roles: readonly RoleCode[]) => (s: Subject): Expectation =>
 /** a draft or a payment of someone else: unknown to the holders of the action, refused to the others */
 const someoneElses = (holders: readonly RoleCode[]) => (s: Subject): Expectation =>
   none(s) ? GATE : !active(s) ? SESSION : s.is.kind === 'active' && s.is.roleCount === 1 && holders.includes(s.is.role) ? UNRELATED : FORBIDDEN;
-const FILERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
+// Decision 115: the litigant without a lawyer files from his own account; the register lookup stays
+// the lawyer's and the registry office's (phase-2 memo, row 40).
+const FILERS: readonly RoleCode[] = ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'];
+const REGISTER_READERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
 
 const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /healthz': () => HEALTHY,
@@ -158,7 +161,7 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /api/v1/cases/:caseId/documents/:documentId/file': caseRead,
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
-  'POST /api/v1/filings': rolesOnly(['LAWYER']),
+  'POST /api/v1/filings': rolesOnly(['LAWYER', 'LITIGANT']),
   'POST /api/v1/filings/paper': rolesOnly(['CLERK_REGISTRATION']),
   'GET /api/v1/filings/:draftId': someoneElses(FILERS),
   'POST /api/v1/filings/:draftId': someoneElses(FILERS),
@@ -169,7 +172,7 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/filings/:draftId/payment': someoneElses(FILERS),
   'POST /api/v1/filings/:draftId/submit': someoneElses(FILERS),
   'POST /api/v1/payments/:intentId/outcome': someoneElses(FILERS),
-  'GET /api/v1/registers/commercial': rolesOnly(FILERS),
+  'GET /api/v1/registers/commercial': rolesOnly(REGISTER_READERS),
   // Phase 3: the president's delegation (decision 87). The probe names a deputy who is no judge
   // (422 past every check); the delegation to end is of another court, unknown to the president.
   'POST /api/v1/court/delegations': rolesOnly(['COURT_PRESIDENT']),

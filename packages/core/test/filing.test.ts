@@ -64,6 +64,7 @@ function subject(role: RoleCode, options: { userId?: string; courtId?: string | 
 const draft = (overrides: Partial<Extract<Resource, { kind: 'filing-draft' }>> = {}): Resource => ({
   kind: 'filing-draft',
   ownerUserId: USER,
+  ownerRoleAssignmentId: '33333333-3333-4333-8333-333333333333',
   channel: 'ELECTRONIC',
   courtId: COURT,
   status: 'DRAFT',
@@ -75,6 +76,7 @@ const draft = (overrides: Partial<Extract<Resource, { kind: 'filing-draft' }>> =
 const intent = (overrides: Partial<Extract<Resource, { kind: 'payment-intent' }>> = {}): Resource => ({
   kind: 'payment-intent',
   ownerUserId: USER,
+  ownerRoleAssignmentId: '33333333-3333-4333-8333-333333333333',
   status: 'PENDING',
   ...overrides,
 });
@@ -581,14 +583,16 @@ describe('a draft belongs to its author (memo row 2)', () => {
     expect(authorize(subject('LAWYER'), 'filing.draft.read', draft({ status: 'FILED', paid: true, signed: true }), context).allowed).toBe(true);
   });
 
-  it('opens a new draft to a lawyer, and a paper draft to a registry clerk only', () => {
+  it('opens a new draft to a lawyer and to a litigant (decision 115), and a paper draft to a registry clerk only', () => {
     expect(authorize(subject('LAWYER'), 'filing.new', { kind: 'new-filing' }, context).allowed).toBe(true);
+    expect(authorize(subject('LITIGANT'), 'filing.new', { kind: 'new-filing' }, context).allowed).toBe(true);
     expect(authorize(subject('CLERK_REGISTRATION'), 'filing.paper', { kind: 'new-filing' }, context).allowed).toBe(true);
-    for (const role of ['LAWYER_ASSISTANT', 'CLERK_CASHIER', 'SYSTEM_ADMIN', 'LITIGANT'] as const) {
+    for (const role of ['LAWYER_ASSISTANT', 'CLERK_CASHIER', 'SYSTEM_ADMIN'] as const) {
       expect(authorize(subject(role), 'filing.new', { kind: 'new-filing' }, context).allowed, role).toBe(false);
       expect(authorize(subject(role), 'filing.paper', { kind: 'new-filing' }, context).allowed, role).toBe(false);
     }
     expect(authorize(subject('LAWYER'), 'filing.paper', { kind: 'new-filing' }, context).allowed).toBe(false);
+    expect(authorize(subject('LITIGANT'), 'filing.paper', { kind: 'new-filing' }, context).allowed).toBe(false);
   });
 });
 
