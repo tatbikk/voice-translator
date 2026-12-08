@@ -7,7 +7,8 @@ import { intentResource, settlePayment } from '@/server/payments/service';
 
 // The page «أداء (محاكاة)»: the payer chooses the gateway's answer. The amount
 // is the one the platform fixed when the payment was opened; the outcome is
-// recorded once (memo rows 4 and 5).
+// recorded once (memo rows 4 and 5). The payment that succeeds for a signed
+// electronic draft registers the file, and the answer names it (decision 115).
 export const POST = defineEndpoint({
   id: 'payments.outcome',
   method: 'POST',
@@ -25,6 +26,6 @@ export const POST = defineEndpoint({
     if (!caller) return notFound();
     const settled = await settlePayment(p.intentId, caller.subject, body.outcome, caller.session.actor);
     if (!settled.ok) return fail(409, settled.code);
-    return ok({ status: settled.status, operationRef: settled.operationRef, paymentId: settled.paymentId, amountCents: settled.amountCents });
+    return ok({ status: settled.status, operationRef: settled.operationRef, paymentId: settled.paymentId, amountCents: settled.amountCents, registered: settled.registered });
   },
 });

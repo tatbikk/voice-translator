@@ -42,6 +42,7 @@ import {
   type DraftWithParts,
 } from './drafts';
 import { paragraphsDigest } from './generated';
+import { voidSignatureIfChanged } from './signature-voiding';
 
 // The operations on a draft. Each is authorized by the core before it runs
 // (filing.draft.edit on the draft's resource); here the content is checked: a
@@ -339,6 +340,8 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
         await appendEvent(tx, { action: 'payment.expired', details: { intentId: intent.id, reason: 'DRAFT_CHANGED' }, actor, legalBasis });
       }
     }
+    // The lawyer's signature no longer holds for a draft changed in what it is bound to (decision 115).
+    await voidSignatureIfChanged(tx, draft.id, actor, legalBasis);
     return true;
   });
   if (applied === 'LOCKED') return refused(draft.id, actor, 409, 'CLAIMS_LOCKED');
@@ -372,6 +375,7 @@ export async function pasteApplication(draft: DraftWithParts, text: string, acto
       actor,
       legalBasis: basisOf('filing.draft.edit', now),
     });
+    await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
   if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');
@@ -484,6 +488,7 @@ export async function uploadDocument(
       actor,
       legalBasis: basisOf('filing.draft.edit', now),
     });
+    await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
   if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');
@@ -529,6 +534,7 @@ export async function updateDocument(draft: DraftWithParts, documentId: string, 
       });
     }
     await appendEvent(tx, { action: 'filing.document.updated', details: { draftId: draft.id, documentId, removed: body.remove === true }, actor, legalBasis: basisOf('filing.draft.edit', now) });
+    await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
   if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');

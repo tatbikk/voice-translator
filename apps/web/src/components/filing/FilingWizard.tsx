@@ -1,6 +1,6 @@
 'use client';
 
-import { SECURITY_POLICY } from '@mahkama/core';
+import { SECURITY_POLICY, formatMoroccoDate, formatMoroccoTime } from '@mahkama/core';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CardSection, FilingCard } from '@mahkama/core';
 import { apiGet, apiPost, apiPostBytes, navigate } from '@/components/client/api';
@@ -13,15 +13,16 @@ import { CardStep } from './CardStep';
 import { DocumentsStep } from './DocumentsStep';
 import { FeeStep } from './FeeStep';
 import { CONTROL, Choice, Field, LabeledInput, StepFrame, type StepProps } from './parts';
+import { stepKeys, stepNumber, stepTitleKey } from './steps';
 
 // «دعوى جديدة» (study, «واجهة المحامي» and «المرحلة الأولى»): six screens the
 // lawyer moves between freely, each saving its own part of the draft. The
-// server decides everything (the court suggested, the fee, the checks); the
-// screens only show what it answered. The registry clerk walks the same screens
-// for a paper filing (decision 59), the signature replaced by the clerk's
-// authentication of the card.
-
-export const STEP_KEYS = ['court', 'application', 'card', 'documents', 'fee', 'sign'] as const;
+// server decides everything (the court suggested, the fee, the checks, whether
+// the signature stands); the screens only show what it answered. The lawyer
+// signs on screen 5, «فحص المقال والتوقيع», then pays on screen 6, and the
+// payment that succeeds registers the file (decision 115). The registry clerk
+// walks the same screens for a paper filing (decision 59), the counter payment
+// first, the signature replaced by the clerk's authentication of the card.
 
 export interface WizardProps {
   readonly initial: DraftView;
@@ -34,7 +35,8 @@ export interface WizardProps {
 
 export function FilingWizard({ initial, dict, initialStep, demo, submitLines }: WizardProps) {
   const [view, setView] = useState<DraftView>(initial);
-  const [step, setStep] = useState(Math.min(Math.max(initialStep, 0), STEP_KEYS.length - 1));
+  const keys = stepKeys(initial.draft.channel);
+  const [step, setStep] = useState(Math.min(Math.max(initialStep, 0), keys.length - 1));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export function FilingWizard({ initial, dict, initialStep, demo, submitLines }: 
       ) : null}
       <nav aria-label={t('filing.steps.label')} className="mb-8">
         <ol className="flex flex-wrap gap-2">
-          {STEP_KEYS.map((key, index) => (
+          {keys.map((key, index) => (
             <li key={key}>
               {/* Links, not buttons: a screen's name never doubles the name of the button that acts on it. */}
               <a
@@ -100,7 +102,7 @@ export function FilingWizard({ initial, dict, initialStep, demo, submitLines }: 
                 }
                 aria-current={index === step ? 'step' : undefined}
               >
-                {t('filing.steps.position', { n: index + 1 })} {t(`filing.steps.${key}`)}
+                {t('filing.steps.position', { n: index + 1 })} {t(stepTitleKey(view.draft.channel, key))}
               </a>
             </li>
           ))}
@@ -109,24 +111,24 @@ export function FilingWizard({ initial, dict, initialStep, demo, submitLines }: 
 
       <StepFrame
         headingRef={headingRef}
-        title={t(`filing.steps.${STEP_KEYS[step] ?? 'court'}`)}
-        region={STEP_KEYS[step] === 'fee'}
+        title={t(stepTitleKey(view.draft.channel, keys[step] ?? 'court'))}
+        region={keys[step] === 'fee'}
       >
-        {step === 0 ? <CourtStep {...props} /> : null}
-        {step === 1 ? <ApplicationStep {...props} /> : null}
+        {keys[step] === 'court' ? <CourtStep {...props} /> : null}
+        {keys[step] === 'application' ? <ApplicationStep {...props} /> : null}
         {/* Remounted when the stored card changes: the form shows what the server kept (an address it
             no longer holds «from the register», an attestation it dropped), never only what was typed. */}
-        {step === 2 ? <CardStep key={contentKey(view.draft.card, view.draft.attestations)} {...props} /> : null}
-        {step === 3 ? <DocumentsStep {...props} /> : null}
-        {step === 4 ? <FeeStep {...props} /> : null}
-        {step === 5 ? <SignStep {...props} submitLines={submitLines} paper={paper} /> : null}
+        {keys[step] === 'card' ? <CardStep key={contentKey(view.draft.card, view.draft.attestations)} {...props} /> : null}
+        {keys[step] === 'documents' ? <DocumentsStep {...props} /> : null}
+        {keys[step] === 'fee' ? <FeeStep {...props} /> : null}
+        {keys[step] === 'sign' ? <SignStep {...props} submitLines={submitLines} paper={paper} /> : null}
       </StepFrame>
 
       <p aria-live="polite" className={error ? 'mt-4 text-elapsed' : saved ? 'mt-4 text-text-muted' : 'sr-only'}>
         {error ?? saved ?? ''}
       </p>
 
-      {step < STEP_KEYS.length - 1 ? (
+      {step < keys.length - 1 ? (
         <div className="mt-8 border-t border-line pt-5">
           <Button
             variant="secondary"
@@ -332,7 +334,8 @@ function ApplicationStep({ view, t, busy, run, refresh, base }: StepProps) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. The check before signature, the signature and the filing
+// «فحص المقال والتوقيع»: the check before signature, the bailiff and the signature (screen 5,
+// decision 115); on paper, the clerk's authentication of the card after the counter payment (screen 6)
 
 function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, dict }: StepProps & { submitLines: WizardProps['submitLines']; paper: boolean }) {
   const d = view.draft;
@@ -347,6 +350,8 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
   const blocking = view.checks.filter((c) => c.level === 'BLOCKING');
   const warnings = view.checks.filter((c) => c.level === 'WARNING');
   const paid = view.payment.status === 'SUCCEEDED';
+  // On paper the fee is paid at the counter before the authentication; online the lawyer signs first.
+  const needsPayment = paper && !paid;
 
   // The receipt of a counter payment names the depositor: once paid, the recorded one stays (fix review L4).
   const depositorLocked = paid && (d.paperDepositor?.name ?? '').trim() !== '';
@@ -382,10 +387,15 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
       setOpen(false);
       return;
     }
-    const res = await apiPost<{ caseFileId: string }>(`${base}/submit`, paper ? {} : { secret });
+    const res = await apiPost<{ caseFileId?: string; registered?: { caseFileId: string } | null }>(`${base}/submit`, paper ? {} : { secret });
     setWorking(false);
     if (!res.ok) {
       setDialogError(errorText(dict, res.error.messageKey));
+      return;
+    }
+    // Signed online: on to «الرسم القضائي», unless the fee was paid already and the file is registered.
+    if (!paper && !res.data.registered) {
+      navigate(`/filings/${d.id}?step=${String(stepNumber('ELECTRONIC', 'fee'))}`);
       return;
     }
     navigate(`/filings/${d.id}/receipt`);
@@ -423,8 +433,19 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
             </ul>
           </>
         ) : null}
-        {!paid ? <p className="mt-4 text-elapsed">{t('filing.checks.notPaid')}</p> : null}
+        {needsPayment ? <p className="mt-4 text-elapsed">{t('filing.checks.notPaid')}</p> : null}
       </section>
+
+      {!paper ? (
+        <div className="mb-6">
+          {/* Whether the lawyer's signature stands, as the server read it again (decision 115). */}
+          <Notice tone={view.signature.status === 'VOID' ? 'warning' : 'info'}>
+            {view.signature.status === 'VALID' && view.signature.signedAt
+              ? t('filing.sign.status.VALID', { at: t('common.dateTime', { date: formatMoroccoDate(new Date(view.signature.signedAt)), time: formatMoroccoTime(new Date(view.signature.signedAt)) }) })
+              : t(`filing.sign.status.${view.signature.status}`)}
+          </Notice>
+        </div>
+      ) : null}
 
       <Field id="bailiff" label={t('filing.sign.bailiff')} hint={t('filing.sign.bailiffHint')}>
         <select id="bailiff" className={CONTROL} value={bailiff} onChange={(e) => { setBailiff(e.target.value); }}>
@@ -481,7 +502,7 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
           {t('filing.save')}
         </Button>
         <Button
-          disabled={busy || working || holding.length > 0 || !paid || (!paper && secret === '')}
+          disabled={busy || working || holding.length > 0 || needsPayment || (!paper && secret === '')}
           onClick={() => {
             setDialogError(null);
             setOpen(true);

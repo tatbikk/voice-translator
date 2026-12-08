@@ -7,6 +7,7 @@ import { GatewayButtons } from '@/components/payment/GatewayButtons';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
+import { stepNumber } from '@/components/filing/steps';
 import { clock } from '@/server/clock';
 import { intentResource } from '@/server/payments/service';
 import { intentView } from '@/server/filings/receipt';
@@ -20,7 +21,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 // «أداء (محاكاة)» (prompt, «الأداء»): the page of the simulated gateway, with
 // its three answers; once paid, «وصل الأداء» with the operation reference. The
 // amount carries «قيمة مؤقتة غير مؤكدة» while the fee it was opened for rests
-// on an unsettled rule (prompt, rule 5; independent review IR-26).
+// on an unsettled rule (prompt, rule 5; independent review IR-26). Online, the
+// page says before the choice that a successful payment registers the file, and
+// after it leads to «وصل الإيداع» (decision 115).
 export default async function PaymentPage({ params }: { params: Promise<{ intentId: string }> }) {
   const context = await requirePage('payment', 'payment.view', async () => {
     const { intentId } = await params;
@@ -30,7 +33,8 @@ export default async function PaymentPage({ params }: { params: Promise<{ intent
   const { intentId } = await params;
   const intent = await intentView(intentId, clock.now());
   if (!intent) return null;
-  const back = `/filings/${intent.draftId}?step=${intent.status === 'SUCCEEDED' ? '6' : '5'}`;
+  // Back to «الرسم القضائي»; on paper, once paid, to the clerk's authentication.
+  const back = `/filings/${intent.draftId}?step=${String(stepNumber(intent.channel, intent.channel === 'PAPER' && intent.status === 'SUCCEEDED' ? 'sign' : 'fee'))}`;
   return (
     <Frame context={context}>
       <PageHeader title={t('payment.simulatedTitle')} {...(intent.courtName ? { kicker: intent.courtName } : {})} />
@@ -56,6 +60,11 @@ export default async function PaymentPage({ params }: { params: Promise<{ intent
       </dl>
       {intent.status === 'PENDING' ? (
         <section aria-labelledby="gateway-title">
+          {intent.channel === 'ELECTRONIC' ? (
+            <div className="mb-6">
+              <Notice tone="info">{t('payment.registersOnSuccess')}</Notice>
+            </div>
+          ) : null}
           <h2 id="gateway-title" className="mb-4 text-xl">{t('payment.choose')}</h2>
           <GatewayButtons
             intentId={intent.id}
@@ -65,6 +74,13 @@ export default async function PaymentPage({ params }: { params: Promise<{ intent
         </section>
       ) : intent.status === 'SUCCEEDED' && intent.payment ? (
         <section aria-labelledby="receipt-title" className="card px-5 py-5">
+          {intent.channel === 'ELECTRONIC' && intent.filed ? (
+            <div className="mb-5">
+              <Notice tone="info">
+                {t('payment.registered')} <a href={`/filings/${intent.draftId}/receipt`}>{t('screens.filings-:draftId-receipt')}</a>
+              </Notice>
+            </div>
+          ) : null}
           <h2 id="receipt-title" className="text-xl">{t('payment.receipt')}</h2>
           <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
             <div>

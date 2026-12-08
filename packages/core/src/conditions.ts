@@ -14,8 +14,9 @@ export type ConditionCode =
   | 'DEMO_MODE'
   | 'DRAFT_OWNED_BY_SUBJECT'
   | 'DRAFT_OPEN'
-  | 'DRAFT_PAID'
+  | 'PAPER_DRAFT_PAID'
   | 'DRAFT_NOT_PAID'
+  | 'ELECTRONIC_DRAFT_SIGNED'
   | 'INTENT_OWNED_BY_SUBJECT'
   | 'INTENT_PENDING'
   | 'COURT_OF_SUBJECT'
@@ -76,14 +77,22 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'filing-draft' && resource.status === 'DRAFT',
   },
-  DRAFT_PAID: {
-    // «لا يتم الإيداع بلا أداء» (prompt, «الأداء»; Phase 2 memo, row 3).
+  PAPER_DRAFT_PAID: {
+    // «لا يتم الإيداع بلا أداء» (prompt, «الأداء»; Phase 2 memo, row 3). On paper the clerk's
+    // «المصادقة على البطاقة وتسليم الوصل» follows the counter payment (decisions 59 and 60). On the
+    // electronic channel the lawyer signs before «أداء الرسوم القضائية», and the payment that succeeds
+    // registers the file (decision 115): signing needs no payment.
     onFail: 'CONDITION_NOT_MET',
-    test: (_subject, resource) => resource?.kind === 'filing-draft' && resource.paid,
+    test: (_subject, resource) => resource?.kind === 'filing-draft' && (resource.channel === 'ELECTRONIC' || resource.paid),
   },
   DRAFT_NOT_PAID: {
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'filing-draft' && !resource.paid,
+  },
+  ELECTRONIC_DRAFT_SIGNED: {
+    // No payment opens for an electronic draft whose signature does not stand (decision 115; memo row 30).
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource) => resource?.kind === 'filing-draft' && (resource.channel === 'PAPER' || resource.signed),
   },
   INTENT_OWNED_BY_SUBJECT: {
     onFail: 'NOT_FOUND',

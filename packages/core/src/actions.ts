@@ -314,8 +314,10 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
   }),
 
   // -------------------------------------------------------------------------
-  // Phase 2. A draft is its author's alone (memo row 2); filing it needs its
-  // fee paid (row 3); a filed draft changes no more (row 26).
+  // Phase 2. A draft is its author's alone (memo row 2); no file is registered
+  // without its fee paid (row 3); a filed draft changes no more (row 26). On the
+  // electronic channel the lawyer signs before «أداء الرسوم القضائية», and the
+  // payment that succeeds registers the file (decision 115, rows 30 and 31).
   'filing.drafts.list': rule('filing.drafts.list', {
     level: 'SCRIPT',
     legalBasis: lawArticles(76, 628),
@@ -349,18 +351,19 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: false,
     button: false,
     holders: FILERS,
-    requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN', 'DRAFT_NOT_PAID'],
+    requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN', 'DRAFT_NOT_PAID', 'ELECTRONIC_DRAFT_SIGNED'],
     resourceKind: 'filing-draft',
   }),
   'filing.draft.submit': rule('filing.draft.submit', {
-    // The electronic filing is signed with the lawyer's secret (art. 76); the
-    // paper filing bears the handwritten signature of its paper original.
+    // The electronic filing is signed with the lawyer's secret (art. 76), before
+    // its fee (decision 115); the paper filing bears the handwritten signature of
+    // its paper original, and is authenticated after the counter payment.
     level: 'HUMAN_DECISION',
     legalBasis: lawArticles(76, 77, 628),
     confirm: true,
     button: false,
     holders: FILERS,
-    requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN', 'DRAFT_PAID'],
+    requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN', 'PAPER_DRAFT_PAID'],
     resourceKind: 'filing-draft',
   }),
   'payment.view': rule('payment.view', {

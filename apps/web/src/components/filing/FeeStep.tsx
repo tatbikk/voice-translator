@@ -6,15 +6,18 @@ import { apiPost, navigate } from '@/components/client/api';
 import { errorText, money } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
 import { CONTROL, LabeledInput, type StepProps } from './parts';
+import { stepNumber } from './steps';
 
-// 5. «الرسم القضائي»: computed by the platform from the claims (rule 5 of the
+// «الرسم القضائي»: computed by the platform from the claims (rule 5 of the
 // prompt), detailed with its basis, marked «قيمة مؤقتة غير مؤكدة» while a
 // rate, the way the rates apply or the fee of a claim without a fixed amount is
 // an open question, and paid through the gateway. A claim without a fixed
 // amount that the table does not put outside the base has a line of its own.
 // The amount is never sent by the browser. A rate is written with the decimal
 // comma, the dot being the thousands separator of the platform (glossary,
-// rule 7; review P2-L-20).
+// rule 7; review P2-L-20). Online it is screen 6: «أداء الرسوم القضائية» opens
+// once the lawyer signed, and its success registers the file (decision 115);
+// on paper it is screen 5, before the clerk's authentication.
 
 export function FeeStep({ view, dict, t, busy, update }: StepProps) {
   const [opening, setOpening] = useState(false);
@@ -22,6 +25,8 @@ export function FeeStep({ view, dict, t, busy, update }: StepProps) {
   const fee = view.fee;
   const paper = view.draft.channel === 'PAPER';
   const paid = view.payment.status === 'SUCCEEDED';
+  // Online, no payment opens before the signature, nor after a change voided it (memo row 30).
+  const unsigned = !paper && view.signature.status !== 'VALID';
   const d = view.draft;
   // On paper, the depositor pays at the counter and the receipt names him: he is recorded before payment.
   const [depositor, setDepositor] = useState({ name: d.paperDepositor?.name ?? '', idNumber: d.paperDepositor?.idNumber ?? '', quality: d.paperDepositor?.quality ?? '' });
@@ -120,7 +125,13 @@ export function FeeStep({ view, dict, t, busy, update }: StepProps) {
                 </Button>
               </fieldset>
             ) : null}
-            <Button disabled={busy || opening || depositorMissing} onClick={() => void pay()}>
+            {unsigned ? (
+              <p className="mb-3 text-elapsed">
+                {t('filing.fee.notSigned')} <a href={`/filings/${d.id}?step=${String(stepNumber('ELECTRONIC', 'sign'))}`}>{t('filing.steps.sign')}</a>
+              </p>
+            ) : null}
+            {!paper ? <p className="mb-3">{t('filing.fee.registersOnSuccess')}</p> : null}
+            <Button disabled={busy || opening || depositorMissing || unsigned} onClick={() => void pay()}>
               {t('filing.fee.pay')}
             </Button>
           </>

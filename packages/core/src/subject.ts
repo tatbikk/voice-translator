@@ -61,7 +61,9 @@ export type Resource =
   /**
    * A filing draft (Phase 2): its author alone may see it. Electronic drafts
    * belong to a lawyer, paper drafts to a registry clerk of the draft's court.
-   * `paid` is true when a successful payment covers the draft's current claims.
+   * `paid` is true when a successful payment covers the draft's current claims;
+   * `signed`, when the lawyer's signature of an electronic draft stands, bound to
+   * the draft as it is now (decision 115).
    */
   | {
       readonly kind: 'filing-draft';
@@ -70,6 +72,7 @@ export type Resource =
       readonly courtId: string | null;
       readonly status: 'DRAFT' | 'FILED';
       readonly paid: boolean;
+      readonly signed: boolean;
     }
   /** a payment opened on the simulated gateway (Phase 2), by its owner */
   | {

@@ -5,10 +5,14 @@ import { fail, ok } from '@/server/http/responses';
 import { draftResource } from '@/server/filings/drafts';
 import { withDraft } from '@/server/filings/http';
 import { submitDraft } from '@/server/filings/registration';
+import { signDraft } from '@/server/filings/signing';
 
-// «توقيع وإيداع»: the lawyer signs the fixed copy with the signing secret, and
-// the file is registered in the same transaction (decision 58). A paper filing
-// carries no electronic signature (decision 59).
+// «التوقيع والإيداع». On the electronic channel the lawyer signs the fixed copy
+// with the signing secret before «أداء الرسوم القضائية», and the payment that
+// succeeds registers the file; a draft whose fee is paid already is registered
+// in the transaction of its signature (decision 115). On paper,
+// «المصادقة على البطاقة وتسليم الوصل» after the counter payment registers the
+// file, with no electronic signature (decisions 59 and 60).
 export const POST = defineEndpoint({
   id: 'filings.submit',
   method: 'POST',
@@ -20,7 +24,12 @@ export const POST = defineEndpoint({
   body: z.strictObject({ secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() }),
   handler: ({ params: p, body, session }) =>
     withDraft(p.draftId, session, async (draft, caller) => {
-      const filed = await submitDraft(draft.id, caller.subject, body.secret ?? null, caller.session.actor);
+      if (draft.channel === 'ELECTRONIC') {
+        const signed = await signDraft(draft.id, caller.subject, body.secret ?? null, caller.session.actor);
+        if (!signed.ok) return fail(signed.status, signed.code);
+        return ok({ signatureId: signed.signatureId, registered: signed.registered });
+      }
+      const filed = await submitDraft(draft.id, caller.session.actor);
       if (!filed.ok) return fail(filed.status, filed.code);
       return ok({ caseFileId: filed.caseFileId, number: filed.number, code: filed.code, year: filed.year, nationalRef: filed.nationalRef });
     }),

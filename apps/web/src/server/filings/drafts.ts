@@ -13,6 +13,7 @@ import {
   preSignatureChecks,
   principalValueCents,
   sectionContent,
+  signatureBindingDigest,
   suggestCourt,
   type CardSection,
   type CaseTypeRule,
@@ -21,10 +22,11 @@ import {
   type FilingCard,
   type FilingCheck,
   type Resource,
+  type SignatureBindingInput,
   type Specialty,
   type UserSubject,
 } from '@mahkama/core';
-import type { FilingDraft, FilingDocument, Prisma } from '@/generated/prisma/client';
+import type { FilingDraft, FilingDocument, FilingSignature, Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { asJson } from '../json';
@@ -128,6 +130,9 @@ export function paymentStatus(intents: readonly IntentLike[], covering: IntentLi
 export type DraftWithParts = FilingDraft & {
   documents: FilingDocument[];
   intents: { id: string; status: string; inputsDigest: string; breakdown: Prisma.JsonValue; expiresAt: Date; createdAt: Date; amountCents: bigint; payment: { operationRef: string; paidAt: Date; id: string } | null }[];
+  /** the draft's signature not voided, if any (at most one: a partial unique index) */
+  signatures: FilingSignature[];
+  _count: { signatures: number };
 };
 
 export async function loadDraft(draftId: string, db: Db = getDb()): Promise<DraftWithParts | null> {
@@ -139,8 +144,62 @@ export async function loadDraft(draftId: string, db: Db = getDb()): Promise<Draf
         orderBy: { createdAt: 'asc' },
         select: { id: true, status: true, inputsDigest: true, breakdown: true, expiresAt: true, createdAt: true, amountCents: true, payment: { select: { id: true, operationRef: true, paidAt: true } } },
       },
+      signatures: { where: { voidedAt: null }, take: 1 },
+      _count: { select: { signatures: true } },
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// The lawyer's signature of an electronic draft (decision 115)
+
+/** What the signature of a draft is bound to, as the core's one binding function reads it. */
+export function bindingInputOf(draft: Pick<FilingDraft, 'channel' | 'courtId' | 'caseType' | 'card' | 'designatedBailiffUserId'> & { documents: readonly FilingDocument[] }): SignatureBindingInput {
+  return {
+    channel: draft.channel,
+    courtId: draft.courtId,
+    caseType: draft.caseType,
+    card: parseCard(draft.card),
+    designatedBailiffUserId: draft.designatedBailiffUserId,
+    documents: draft.documents
+      .filter((d) => d.removedAt === null)
+      .map((d) => ({
+        id: d.id,
+        kind: d.kind,
+        sha256: d.sha256,
+        declaredNature: d.declaredNature,
+        pageCount: d.pageCount,
+        title: d.title,
+        paperOriginalLocation: d.paperOriginalLocation,
+      })),
+  };
+}
+
+export const draftBindingDigest = (draft: Parameters<typeof bindingInputOf>[0]) => signatureBindingDigest(bindingInputOf(draft));
+
+/**
+ * The signature that stands for the draft as it is now: not voided, not yet linked to a file, made on
+ * the copy the draft holds, and bound to the draft's present digest. The digest is read again on every
+ * read: a change made behind the platform's back voids it as surely as a voiding (memo row 31).
+ */
+export function standingSignature(draft: DraftWithParts): FilingSignature | null {
+  if (draft.channel !== 'ELECTRONIC' || draft.status !== 'DRAFT') return null;
+  const row = draft.signatures.find((s) => s.voidedAt === null && s.caseFileId === null) ?? null;
+  if (!row) return null;
+  const copy = draft.documents.find((d) => d.kind === 'APPLICATION_COPY');
+  if (!copy || copy.id !== row.filingDocumentId || copy.sha256 !== row.documentSha256) return null;
+  return row.bindingDigest === draftBindingDigest(draft) ? row : null;
+}
+
+/** The signature's state as the wizard shows it: none made, one standing, or none standing any more. */
+export function signatureStatus(draft: DraftWithParts): { status: 'NONE' | 'VALID' | 'VOID'; signedAt: string | null } {
+  if (draft.status === 'FILED') {
+    const linked = draft.signatures.find((s) => s.caseFileId !== null);
+    return linked ? { status: 'VALID', signedAt: linked.signedAt.toISOString() } : { status: 'NONE', signedAt: null };
+  }
+  const standing = standingSignature(draft);
+  if (standing) return { status: 'VALID', signedAt: standing.signedAt.toISOString() };
+  return { status: draft._count.signatures > 0 ? 'VOID' : 'NONE', signedAt: null };
 }
 
 /** The resource the core decides a draft's actions on. */
@@ -153,6 +212,7 @@ export function draftResourceOf(draft: DraftWithParts): Extract<Resource, { kind
     courtId: draft.courtId,
     status: draft.status,
     paid: coveringIntent(draft, card, draft.intents) !== null,
+    signed: standingSignature(draft) !== null,
   };
 }
 
@@ -309,6 +369,8 @@ export interface DraftView {
     readonly amountCents: number | null;
     readonly paidAt: string | null;
   };
+  /** the lawyer's signature of the electronic draft, made before its fee (decision 115) */
+  readonly signature: { readonly status: 'NONE' | 'VALID' | 'VOID'; readonly signedAt: string | null };
   readonly claimsLocked: boolean;
   readonly checks: readonly FilingCheck[];
   readonly suggestion: (CourtSuggestion & { readonly courtName: string | null }) | null;
@@ -392,6 +454,7 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
       amountCents: shown ? Number(shown.amountCents) : null,
       paidAt: covering?.payment?.paidAt.toISOString() ?? null,
     },
+    signature: signatureStatus(draft),
     claimsLocked: claimsLocked(draft.intents),
     checks,
     suggestion: { ...suggestion, courtName: suggestedName },

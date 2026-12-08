@@ -1,15 +1,16 @@
 // Phase 2 demo data, filed through the platform's own path (no shortcut into
-// the tables): the plaintiff's lawyer files a case against a public
-// establishment, pays the fee on the simulated gateway, signs and files; the
-// file is registered and referred to the prosecution (art. 20). The registry
-// office then finds it among «الملفات الواردة», the cashier among its payments.
-// Idempotent: nothing is filed again once the case exists.
+// the tables): the plaintiff's lawyer prepares a case against a public
+// establishment, signs it («التوقيع والإيداع»), then pays the fee on the
+// simulated gateway, which registers the file and refers it to the prosecution
+// (art. 20; decision 115). The registry office then finds it among «الملفات
+// الواردة», the cashier among its payments. Idempotent: nothing is filed again
+// once the case exists.
 import { CARD_SECTIONS, type UserSubject } from '@mahkama/core';
 import { getDb } from '@/server/db';
 import type { EventActor } from '@/server/events/append';
 import { loadDraft, type DraftWithParts } from '@/server/filings/drafts';
 import { createDraft, pasteApplication, updateDraft, uploadDocument } from '@/server/filings/service';
-import { submitDraft } from '@/server/filings/registration';
+import { signDraft } from '@/server/filings/signing';
 import { JOB_HANDLERS } from '@/server/jobs/handlers';
 import { runDueJobs } from '@/server/jobs/queue';
 import { openPayment, settlePayment } from '@/server/payments/service';
@@ -103,17 +104,20 @@ export async function seedReferredFiling(signingSecret: string): Promise<boolean
   return fileDraft(draftId, subject, actor, signingSecret);
 }
 
-/** Pays the fee of the demo draft on the simulated gateway (once), signs and files it. */
+/**
+ * Signs the demo draft, then pays its fee on the simulated gateway, which registers it (decision 115).
+ * A draft an earlier run left paid (or paid in the order before decision 115) is registered by its signature.
+ */
 async function fileDraft(draftId: string, subject: UserSubject, actor: EventActor, signingSecret: string): Promise<boolean> {
-  const draft = await fresh(draftId);
-  if (!draft.intents.some((i) => i.status === 'SUCCEEDED')) {
-    const opened = await openPayment(draft, subject, actor);
+  const signed = await signDraft(draftId, subject, signingSecret, actor);
+  if (!signed.ok) throw new Error(`seed-filings: signature refused (${signed.code})`);
+  if (!signed.registered) {
+    const opened = await openPayment(await fresh(draftId), subject, actor);
     if (!opened.ok) throw new Error(`seed-filings: payment refused (${opened.code})`);
-    expectOk(await settlePayment(opened.intentId, subject, 'SUCCEEDED', actor), 'payment');
-    await drainJobs();
+    const settled = await settlePayment(opened.intentId, subject, 'SUCCEEDED', actor);
+    expectOk(settled, 'payment');
+    if (settled.ok && !settled.registered) throw new Error('seed-filings: the payment registered no file');
   }
-  const filed = await submitDraft(draftId, subject, signingSecret, actor);
-  if (!filed.ok) throw new Error(`seed-filings: filing refused (${filed.code})`);
   await drainJobs();
   return true;
 }

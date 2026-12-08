@@ -32,3 +32,4 @@ export * from './filing/card';
 export * from './filing/checks';
 export * from './filing/court';
 export * from './filing/referrals';
+export * from './filing/signature-binding';

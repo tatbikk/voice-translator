@@ -283,6 +283,73 @@ export async function signAloneInTransaction(
   return { circleId };
 }
 
+/**
+ * Builds, inside the caller's transaction, the completed circle of a document from a signature made
+ * earlier for it (decision 115: the lawyer signs his application before its fee, and the file is born
+ * when the fee is paid). The circle takes the identifier the provider signed for, and the signature its
+ * signer, role, time and reference, so that it verifies as it was made. The caller verified the
+ * signature with its provider before its transaction (memo row 33); no secret is asked here.
+ */
+export async function completeCircleFromPriorSignature(
+  tx: Prisma.TransactionClient,
+  input: {
+    documentId: string;
+    caseFileId: string;
+    purpose: string;
+    prior: {
+      readonly circleId: string;
+      readonly signerUserId: string;
+      readonly signerRoleAssignmentId: string;
+      readonly signerRole: RoleCode;
+      readonly documentSha256: string;
+      readonly signedAt: Date;
+      readonly provider: string;
+      readonly providerRef: string;
+    };
+    actor: EventActor | null;
+    legalBasis?: LegalBasis | null;
+  },
+): Promise<{ circleId: string }> {
+  const legalBasis = input.legalBasis ?? null;
+  const { prior } = input;
+  const signers: StoredSigner[] = [{ userId: prior.signerUserId, roleAssignmentId: prior.signerRoleAssignmentId, role: prior.signerRole }];
+  openCircle({ documentSha256: prior.documentSha256, signers: signers.map((s) => ({ userId: s.userId, role: s.role })) });
+  const now = clock.now();
+  await tx.signatureCircle.create({
+    data: { id: prior.circleId, documentId: input.documentId, purpose: input.purpose, signers: asJson(signers), documentSha256: prior.documentSha256, openedAt: prior.signedAt },
+  });
+  await appendEvent(tx, {
+    action: 'signature.circle.opened',
+    details: { circleId: prior.circleId, documentId: input.documentId, documentSha256: prior.documentSha256, signers: 1, purpose: input.purpose },
+    caseFileId: input.caseFileId,
+    actor: input.actor,
+    legalBasis,
+  });
+  await tx.signature.create({
+    data: {
+      circleId: prior.circleId,
+      position: 0,
+      signerUserId: prior.signerUserId,
+      signerRoleAssignmentId: prior.signerRoleAssignmentId,
+      signerRole: prior.signerRole,
+      documentSha256: prior.documentSha256,
+      signedAt: prior.signedAt,
+      provider: prior.provider,
+      providerRef: prior.providerRef,
+    },
+  });
+  await tx.signatureCircle.update({ where: { id: prior.circleId }, data: { status: 'COMPLETED', completedAt: now } });
+  await appendEvent(tx, {
+    action: 'signature.signed',
+    details: { circleId: prior.circleId, documentId: input.documentId, position: 0, documentSha256: prior.documentSha256, provider: prior.provider },
+    caseFileId: input.caseFileId,
+    actor: input.actor,
+    legalBasis,
+  });
+  await appendEvent(tx, { action: 'signature.circle.completed', details: { circleId: prior.circleId, documentId: input.documentId }, caseFileId: input.caseFileId, actor: input.actor, legalBasis });
+  return { circleId: prior.circleId };
+}
+
 async function lastEndedLockForSigning(identifierHash: string): Promise<Date | null> {
   const row = await getDb().lockout.findFirst({
     where: { identifierHash, bucket: DEFAULT_BUCKET.storage, cause: 'SIGNING_SECRET', until: { lte: clock.systemNow() } },

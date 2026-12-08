@@ -10,12 +10,15 @@ import {
   shownForKind,
   type CardAddress,
   type CardParty,
+  type CaseTypeRule,
+  type DistrictRuleSet,
   type LegalBasis,
   type Referral,
   type ReferralRuleSet,
-  type UserSubject,
+  type RoleCode,
+  type Specialty,
 } from '@mahkama/core';
-import type { Prisma } from '@/generated/prisma/client';
+import type { FilingSignature, Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
@@ -25,29 +28,48 @@ import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor }
 import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { enqueue } from '../jobs/queue';
+import { log, errorFields } from '../log';
 import { createNotification } from '../notifications/service';
 import { districtRules, referralRules, ruleSetId } from '../rules/store';
-import { checkSigningSecret, signAloneInTransaction } from '../signature/service';
-import { caseTypeOf, checksOf, coveringIntent, loadDraft, parseCard, type DraftWithParts } from './drafts';
+import { completeCircleFromPriorSignature } from '../signature/service';
+import { signatureProvider } from '../signature/provider';
+import { caseTypeOf, checksOf, coveringIntent, loadDraft, parseCard, standingSignature, type DraftWithParts } from './drafts';
 
-// Filing and registration in one transaction (study, «المرحلة الثانية»: «في
-// اللحظة التي يكتمل فيها الإيداع والأداء، يقيد النظام القضية في السجل
-// الإلكتروني ويمنحها رقما»; decision 58). The signing secret is checked first,
-// outside the transaction (its attempts count even if the filing fails); then,
-// under the draft's lock, the platform checks again that the draft is open and
-// paid, gives the next number of the court's register for the year (decision
-// 53) and the national identifier, creates the file at «مقيد» with its parties,
-// claims, documents, fee and payment, signs the fixed copy, decides and records
-// the referrals (even when none is due), informs whoever must be informed, and
-// asks the worker for «وصل الإيداع» and, for the signed application, «شهادة توقيع».
+// The registration of a file (study, «المرحلة الثانية»: «في اللحظة التي يكتمل
+// فيها الإيداع والأداء، يقيد النظام القضية في السجل الإلكتروني ويمنحها رقما»;
+// decisions 53 and 58, amended by decision 115). Under the draft's lock, the
+// platform checks again that the draft is open, gives the next number of the
+// court's register for the year and the national identifier, creates the file at
+// «مقيد» with its parties, claims, documents, fee and payment, decides and
+// records the referrals (even when none is due), informs whoever must be
+// informed, and asks the worker for «وصل الإيداع». Its pieces serve every path
+// that registers:
+//   - on paper, the clerk's «المصادقة على البطاقة وتسليم الوصل» after the counter
+//     payment (decisions 59 and 60): submitDraft;
+//   - on the electronic channel, the payment that succeeds, in the transaction
+//     that records it (payments/service.ts), the lawyer having signed before; the
+//     signature of a draft already paid (filings/signing.ts); and the worker's
+//     sweep of the drafts paid and signed that were not registered (below). The
+//     file's circle is built from the lawyer's earlier signature, whose provider
+//     reference was verified first (memo row 33), and «شهادة توقيع» is asked for.
+// Nothing slow runs inside the transaction: the store, the rule tables and the
+// provider are read before it.
 
 type Tx = Prisma.TransactionClient;
 
-export type SubmitOutcome =
-  | { readonly ok: true; readonly caseFileId: string; readonly number: number; readonly code: number; readonly year: number; readonly nationalRef: string }
-  | { readonly ok: false; readonly status: number; readonly code: ErrorCode };
+/** A file registered: its number in the court's register for the year, its code and its national identifier. */
+export interface Registered {
+  readonly caseFileId: string;
+  readonly number: number;
+  readonly code: number;
+  readonly year: number;
+  readonly nationalRef: string;
+}
 
-async function refused(draftId: string, actor: EventActor, status: number, code: ErrorCode): Promise<SubmitOutcome> {
+export type Refusal = { readonly ok: false; readonly status: number; readonly code: ErrorCode };
+export type SubmitOutcome = ({ readonly ok: true } & Registered) | Refusal;
+
+export async function refusedFiling(draftId: string, actor: EventActor | null, status: number, code: ErrorCode): Promise<Refusal> {
   await appendStandaloneEvent({ action: 'filing.refused', details: { draftId, reason: code }, actor });
   return { ok: false, status, code };
 }
@@ -132,278 +154,473 @@ export function referralArticles(rules: ReferralRuleSet): LegalBasis {
 export const groundsText = (referrals: readonly Referral[]) =>
   referrals.length === 0 ? 'NONE' : referrals.map((r) => [r.target, r.ground, r.article, r.item ?? 0].join('/')).join(':');
 
-export async function submitDraft(draftId: string, subject: UserSubject, secret: string | null, actor: EventActor): Promise<SubmitOutcome> {
-  const draft = await loadDraft(draftId);
-  if (!draft) return refused(draftId, actor, 404, 'NOT_FOUND');
-  const now = clock.now();
 
-  // 1. Nothing blocks the filing (the fee itself was checked by the core).
-  const checks = await checksOf(draft, now);
-  if (!filingReady(checks)) return refused(draftId, actor, 409, 'DRAFT_INCOMPLETE');
+// ---------------------------------------------------------------------------
+// What registration reads before its transaction
+
+/** What a registration rests on, read outside any lock: the copy, the court, the case type, the rule tables in force. */
+export interface Prepared {
+  readonly copy: { readonly id: string; readonly sha256: string };
+  readonly caseTypeCode: string;
+  readonly caseType: CaseTypeRule;
+  readonly rules: ReferralRuleSet;
+  readonly districts: DistrictRuleSet;
+  readonly court: { readonly id: string; readonly code: string; readonly specialty: Specialty };
+  readonly referralRuleSetId: string;
+  /** every event of the filing and the registration carries the basis of «التوقيع والإيداع» (IR-12, decision 74) */
+  readonly legalBasis: LegalBasis;
+  readonly year: number;
+}
+
+/**
+ * The reads of a registration, before its transaction: the copy is there and its bytes in the store
+ * still have its hash (memo row 20), the case type and the rule tables in force, the court.
+ */
+export async function prepareRegistration(draft: DraftWithParts, now: Date): Promise<{ readonly ok: true; readonly prepared: Prepared } | Refusal> {
+  const incomplete: Refusal = { ok: false, status: 409, code: 'DRAFT_INCOMPLETE' };
   const copy = draft.documents.find((d) => d.kind === 'APPLICATION_COPY');
-  if (!copy || !draft.courtId || !draft.caseType) return refused(draftId, actor, 409, 'DRAFT_INCOMPLETE');
-
-  // 2. The signature of the electronic filing (art. 76): the secret before anything else.
-  if (draft.channel === 'ELECTRONIC') {
-    if (!secret) return refused(draftId, actor, 422, 'SIGNING_SECRET_INVALID');
-    const checked = await checkSigningSecret(subject.userId, secret);
-    if (checked === 'LOCKED') return refused(draftId, actor, 423, 'SIGNING_LOCKED');
-    if (checked === 'NO_SECRET') return refused(draftId, actor, 409, 'NO_SIGNING_SECRET');
-    if (checked === 'INVALID_SECRET') return refused(draftId, actor, 422, 'SIGNING_SECRET_INVALID');
-  }
-
-  // 3. The copy signed is the one the lawyer saw: its bytes still have their hash (memo row 20).
+  if (!copy || !draft.courtId || !draft.caseType) return incomplete;
   const stored = await documentStore().get(copy.storageKey);
-  if (!stored || sha256Hex(stored) !== copy.sha256) return refused(draftId, actor, 409, 'DOCUMENT_CHANGED');
-
+  if (!stored || sha256Hex(stored) !== copy.sha256) return { ok: false, status: 409, code: 'DOCUMENT_CHANGED' };
   const card = parseCard(draft.card);
+  if (card.parties.length === 0) return incomplete;
   const [caseType, rules, districts, court] = await Promise.all([
     caseTypeOf(draft.caseType, now),
     referralRules(now),
     districtRules(now),
     getDb().court.findUniqueOrThrow({ where: { id: draft.courtId }, select: { id: true, code: true, specialty: true } }),
   ]);
-  const within: WithinDistrict = (address) => addressWithinDistrict({ districts, courtCode: court.code, address });
-  if (!caseType) return refused(draftId, actor, 409, 'DRAFT_INCOMPLETE');
-  if (card.parties.length === 0) return refused(draftId, actor, 409, 'DRAFT_INCOMPLETE');
-  const referralRuleSetId = await ruleSetId('REFERRALS', rules.version);
-  // Every event of the filing and the registration carries the basis of the filing (IR-12, decision 74),
-  // save the review of referrals, which carries the articles its rule set applies.
-  const legalBasis = basisOf('filing.draft.submit', now);
+  if (!caseType) return incomplete;
+  return {
+    ok: true,
+    prepared: {
+      copy: { id: copy.id, sha256: copy.sha256 },
+      caseTypeCode: draft.caseType,
+      caseType,
+      rules,
+      districts,
+      court,
+      referralRuleSetId: await ruleSetId('REFERRALS', rules.version),
+      legalBasis: basisOf('filing.draft.submit', now),
+      year: Number(moroccoDay(now).slice(0, 4)),
+    },
+  };
+}
+
+/**
+ * The signature standing for the draft, verified with its provider against the copy it signed (memo
+ * row 33): who signed, with which role, for which circle and when, read from the row, never from the
+ * reference. Outside any transaction: a qualified provider answers over the network.
+ */
+export async function verifiedSignature(draft: DraftWithParts): Promise<FilingSignature | null> {
+  const standing = standingSignature(draft);
+  if (!standing) return null;
+  const status = await signatureProvider().verify(
+    {
+      documentSha256: standing.documentSha256,
+      providerRef: standing.providerRef,
+      signedAt: standing.signedAt,
+      signerUserId: standing.signerUserId,
+      signerRole: standing.signerRole,
+      circleId: standing.circleId,
+      position: 0,
+    },
+    draft.documents.find((d) => d.id === standing.filingDocumentId)?.sha256 ?? '0'.repeat(64),
+  );
+  return status === 'VALID' ? standing : null;
+}
+
+/** The same signature row, field for field, as the one verified before the transaction. */
+const sameSignature = (a: FilingSignature, b: FilingSignature) =>
+  a.id === b.id &&
+  a.circleId === b.circleId &&
+  a.providerRef === b.providerRef &&
+  a.signedAt.getTime() === b.signedAt.getTime() &&
+  a.signerUserId === b.signerUserId &&
+  a.signerRoleAssignmentId === b.signerRoleAssignmentId &&
+  a.signerRole === b.signerRole &&
+  a.documentSha256 === b.documentSha256 &&
+  a.bindingDigest === b.bindingDigest;
+
+/** What stops a registration, read again under the draft's lock. */
+export type Blocker = 'ALREADY_FILED' | 'UNSIGNED' | 'DRAFT_CHANGED' | 'DOCUMENT_CHANGED' | 'DRAFT_INCOMPLETE';
+
+/**
+ * Everything the file is built from, read again under the draft's lock (review P2-A-01): still open;
+ * on the electronic channel, the signature verified before the transaction still stands, unchanged, by
+ * the draft's owner whose role is still in force; the court and the case type the number and the
+ * referrals rest on; the copy; the checks; the bailiff still one of the court's district (art. 87,
+ * review P2-S-08); on paper, the lawyer the clerk picked still on the roster (fix review L1).
+ */
+export async function registrationBlocker(tx: Tx, fresh: DraftWithParts, prepared: Prepared, now: Date, signature: FilingSignature | null): Promise<Blocker | null> {
+  if (fresh.status !== 'DRAFT') return 'ALREADY_FILED';
+  if (signature) {
+    const standing = standingSignature(fresh);
+    if (!standing || !sameSignature(standing, signature) || standing.signerUserId !== fresh.ownerUserId) return 'UNSIGNED';
+    const signer = await tx.roleAssignment.findFirst({
+      where: { id: standing.signerRoleAssignmentId, userId: standing.signerUserId, role: standing.signerRole as RoleCode, revokedAt: null, user: { disabledAt: null } },
+      select: { id: true },
+    });
+    if (!signer) return 'UNSIGNED';
+  }
+  if (fresh.courtId !== prepared.court.id || fresh.caseType !== prepared.caseTypeCode) return 'DRAFT_CHANGED';
+  const freshCopy = fresh.documents.find((d) => d.kind === 'APPLICATION_COPY');
+  if (!freshCopy || freshCopy.id !== prepared.copy.id || freshCopy.sha256 !== prepared.copy.sha256) return 'DOCUMENT_CHANGED';
+  if (!filingReady(await checksOf(fresh, now))) return 'DRAFT_INCOMPLETE';
+  if (fresh.designatedBailiffUserId) {
+    const bailiff = await tx.roleAssignment.findFirst({
+      where: { userId: fresh.designatedBailiffUserId, role: 'BAILIFF', courtId: fresh.courtId, revokedAt: null, user: { disabledAt: null } },
+      select: { id: true },
+    });
+    if (!bailiff) return 'DRAFT_CHANGED';
+  }
+  if (fresh.channel === 'PAPER' && fresh.paperLawyerUserId) {
+    const lawyer = await tx.roleAssignment.findFirst({
+      where: { userId: fresh.paperLawyerUserId, role: 'LAWYER', revokedAt: null, user: { disabledAt: null } },
+      select: { id: true },
+    });
+    if (!lawyer) return 'DRAFT_CHANGED';
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// The registration itself
+
+/**
+ * Registers the draft, inside the caller's transaction, which holds the draft's lock and found no
+ * blocker: the number, the file at «مقيد», its parties, claims and documents, on the electronic channel
+ * the circle built from the lawyer's earlier signature and «شهادة توقيع», the money linked to the file,
+ * the referrals, the events, the notifications and «وصل الإيداع». A failure rolls the whole transaction
+ * back: no number is consumed.
+ */
+export async function registerInTransaction(
+  tx: Tx,
+  input: {
+    readonly fresh: DraftWithParts;
+    readonly prepared: Prepared;
+    /** the successful payment of the fee, and the digest it was paid on */
+    readonly payment: { readonly id: string; readonly inputsDigest: string };
+    /** the lawyer's signature the file's circle is built from (electronic channel) */
+    readonly signature: FilingSignature | null;
+    /** the person whose act registers; none when the platform's sweep does */
+    readonly actor: EventActor | null;
+    readonly now: Date;
+  },
+): Promise<Registered> {
+  const { fresh, prepared, payment, signature, actor, now } = input;
+  const { court, rules, districts, legalBasis, year } = prepared;
+  const draftId = fresh.id;
   const env = getEnv();
-  const year = Number(moroccoDay(now).slice(0, 4));
+  const freshCard = parseCard(fresh.card);
+  const within: WithinDistrict = (address) => addressWithinDistrict({ districts, courtCode: court.code, address });
+  const referrals = referralsFor({ courtSpecialty: court.specialty, caseType: prepared.caseType, parties: freshCard.parties, rules });
 
-  const result = await eventTransaction(async (tx): Promise<SubmitOutcome> => {
-    // 4. Under the draft's lock: still open, still paid (memo rows 3 and 6).
-    const locked = await tx.$queryRaw<{ status: string }[]>`SELECT status::text AS status FROM "FilingDraft" WHERE id = ${draftId}::uuid FOR UPDATE`;
-    if (locked[0]?.status !== 'DRAFT') return { ok: false, status: 409, code: 'ALREADY_FILED' };
-    const fresh = (await loadDraft(draftId, tx)) as DraftWithParts;
-    const freshCard = parseCard(fresh.card);
-    const intent = coveringIntent(fresh, freshCard, fresh.intents);
-    const payment = intent?.payment ?? null;
-    if (!intent || !payment) return { ok: false, status: 409, code: 'DRAFT_INCOMPLETE' };
-    // Everything the file is built from is read again under the lock (review P2-A-01): the
-    // court and the case type the number and the referrals rest on, the copy signed, the checks.
-    if (fresh.courtId !== draft.courtId || fresh.caseType !== draft.caseType) return { ok: false, status: 409, code: 'DRAFT_CHANGED' };
-    const freshCopy = fresh.documents.find((d) => d.kind === 'APPLICATION_COPY');
-    if (!freshCopy || freshCopy.id !== copy.id || freshCopy.sha256 !== copy.sha256) return { ok: false, status: 409, code: 'DOCUMENT_CHANGED' };
-    if (!filingReady(await checksOf(fresh, now))) return { ok: false, status: 409, code: 'DRAFT_INCOMPLETE' };
-    // The bailiff designated is still one of the court's district (art. 87, review P2-S-08).
-    if (fresh.designatedBailiffUserId) {
-      const bailiff = await tx.roleAssignment.findFirst({
-        where: { userId: fresh.designatedBailiffUserId, role: 'BAILIFF', courtId: fresh.courtId, revokedAt: null, user: { disabledAt: null } },
-        select: { id: true },
-      });
-      if (!bailiff) return { ok: false, status: 409, code: 'DRAFT_CHANGED' };
-    }
-    // The lawyer the clerk picked is still on the roster: he becomes counsel of the plaintiffs (fix review L1).
-    if (fresh.channel === 'PAPER' && fresh.paperLawyerUserId) {
-      const lawyer = await tx.roleAssignment.findFirst({
-        where: { userId: fresh.paperLawyerUserId, role: 'LAWYER', revokedAt: null, user: { disabledAt: null } },
-        select: { id: true },
-      });
-      if (!lawyer) return { ok: false, status: 409, code: 'DRAFT_CHANGED' };
-    }
-    const referrals = referralsFor({ courtSpecialty: court.specialty, caseType, parties: freshCard.parties, rules });
+  // The register: the next number, the national identifier (decision 53).
+  const number = await nextNumber(tx, court.id, year);
+  const code = Number(fresh.caseType);
+  const nationalRef = nationalRefOf(env.mode, year, court.code, number);
+  const caseFileId = randomUUID();
+  const prosecution = referrals.some((r) => r.target === 'PROSECUTION');
+  const commissioner = referrals.some((r) => r.target === 'ROYAL_COMMISSIONER');
+  const paperLawyer = fresh.channel === 'PAPER' ? fresh.paperLawyerUserId : null;
+  const filer = fresh.channel === 'ELECTRONIC' ? fresh.ownerUserId : paperLawyer;
+  const marksCounsel = freshCard.parties.some((p) => p.side === 'PLAINTIFF' && p.representedByFiler === true);
+  await tx.caseFile.create({
+    data: {
+      id: caseFileId,
+      nationalRef,
+      courtId: court.id,
+      number,
+      code,
+      year,
+      status: 'REGISTERED',
+      isDemo: env.mode === 'demo',
+      createdAt: now,
+      kind: 'FIRST_INSTANCE',
+      caseType: fresh.caseType,
+      subject: subjectOf(freshCard.summary),
+      procedure: fresh.procedure,
+      registeredAt: now,
+      referredToProsecutionAt: prosecution ? now : null,
+      referredToCommissionerAt: commissioner ? now : null,
+      filingChannel: fresh.channel,
+      filedByUserId: fresh.ownerUserId,
+      designatedBailiffUserId: fresh.designatedBailiffUserId,
+    },
+  });
 
-    // 5. The register: the next number, the national identifier (decision 53).
-    const number = await nextNumber(tx, court.id, year);
-    const code = Number(fresh.caseType);
-    const nationalRef = nationalRefOf(env.mode, year, court.code, number);
-    const caseFileId = randomUUID();
-    const prosecution = referrals.some((r) => r.target === 'PROSECUTION');
-    const commissioner = referrals.some((r) => r.target === 'ROYAL_COMMISSIONER');
-    const paperLawyer = fresh.channel === 'PAPER' ? fresh.paperLawyerUserId : null;
-    const filer = fresh.channel === 'ELECTRONIC' ? fresh.ownerUserId : paperLawyer;
-    const marksCounsel = freshCard.parties.some((p) => p.side === 'PLAINTIFF' && p.representedByFiler === true);
-    await tx.caseFile.create({
+  // The parties with their quality, their addresses with their source and place, counsel, the claims.
+  // Each party with what the card shows for its kind of person only: an address, a legal form or a
+  // number a draft kept hidden is not registered (review of IR-08).
+  const partyIds = new Map<string, string>();
+  for (const [position, party] of freshCard.parties.map(shownForKind).entries()) {
+    const id = randomUUID();
+    partyIds.set(party.key, id);
+    await tx.caseParty.create({
       data: {
-        id: caseFileId,
-        nationalRef,
-        courtId: court.id,
-        number,
-        code,
-        year,
-        status: 'REGISTERED',
-        isDemo: env.mode === 'demo',
-        createdAt: now,
-        kind: 'FIRST_INSTANCE',
-        caseType: fresh.caseType,
-        subject: subjectOf(freshCard.summary),
-        procedure: fresh.procedure,
-        registeredAt: now,
-        referredToProsecutionAt: prosecution ? now : null,
-        referredToCommissionerAt: commissioner ? now : null,
-        filingChannel: fresh.channel,
-        filedByUserId: fresh.ownerUserId,
-        designatedBailiffUserId: fresh.designatedBailiffUserId,
+        id,
+        caseFileId,
+        side: party.side,
+        personKind: party.personKind,
+        displayName: party.name,
+        quality: party.quality ?? null,
+        legalForm: party.legalForm ?? null,
+        legalRepresentative: party.legalRepresentative ?? null,
+        idNumber: party.idNumber ?? null,
+        publicEntityKind: party.publicEntityKind ?? null,
+        capacityStatus: party.capacityStatus ?? null,
+        agentName: party.agent?.name ?? null,
+        agentAddress: party.agent?.address ?? null,
+        position: position + 1,
+        addresses: { create: addressesOf(party, now, within) },
       },
     });
-
-    // 6. The parties with their quality, their addresses with their source and place, counsel, the claims.
-    // Each party with what the card shows for its kind of person only: an address, a legal form or a
-    // number a draft kept hidden is not registered (review of IR-08).
-    const partyIds = new Map<string, string>();
-    for (const [position, party] of freshCard.parties.map(shownForKind).entries()) {
-      const id = randomUUID();
-      partyIds.set(party.key, id);
-      await tx.caseParty.create({
-        data: {
-          id,
-          caseFileId,
-          side: party.side,
-          personKind: party.personKind,
-          displayName: party.name,
-          quality: party.quality ?? null,
-          legalForm: party.legalForm ?? null,
-          legalRepresentative: party.legalRepresentative ?? null,
-          idNumber: party.idNumber ?? null,
-          publicEntityKind: party.publicEntityKind ?? null,
-          capacityStatus: party.capacityStatus ?? null,
-          agentName: party.agent?.name ?? null,
-          agentAddress: party.agent?.address ?? null,
-          position: position + 1,
-          addresses: { create: addressesOf(party, now, within) },
-        },
-      });
-      // Counsel of the filing is a plaintiff's only (review P2-S-02; the card's schema refuses it on another side).
-      // On the electronic channel the filing lawyer acts for the plaintiffs the card marks: one at least,
-      // which the check before signature, read again under the lock above, holds (decision 67).
-      // On paper, the lawyer the clerk picked from the roster acts for the plaintiffs the card marks,
-      // or for every plaintiff when it marks none (decision 59).
-      if (filer && party.side === 'PLAINTIFF' && (party.representedByFiler === true || (paperLawyer !== null && !marksCounsel))) {
-        await tx.representation.create({ data: { partyId: id, lawyerUserId: filer, startedAt: now } });
-      }
+    // Counsel of the filing is a plaintiff's only (review P2-S-02; the card's schema refuses it on another side).
+    // On the electronic channel the filing lawyer acts for the plaintiffs the card marks: one at least,
+    // which the check before signature, read again under the lock, holds (decision 67).
+    // On paper, the lawyer the clerk picked from the roster acts for the plaintiffs the card marks,
+    // or for every plaintiff when it marks none (decision 59).
+    if (filer && party.side === 'PLAINTIFF' && (party.representedByFiler === true || (paperLawyer !== null && !marksCounsel))) {
+      await tx.representation.create({ data: { partyId: id, lawyerUserId: filer, startedAt: now } });
     }
-    // The party who deposits the application. On the electronic channel, the first plaintiff the filing
-    // lawyer acts for: he signs the application as that plaintiff's lawyer (decision 67), and a plaintiff
-    // he unticked has counsel of his own. On paper, the first plaintiff of the card.
-    const plaintiffs = freshCard.parties.filter((p) => p.side === 'PLAINTIFF');
-    const depositing = fresh.channel === 'ELECTRONIC' ? plaintiffs.find((p) => p.representedByFiler === true) : plaintiffs[0];
-    const plaintiffId = (depositing && partyIds.get(depositing.key)) ?? null;
-    // Each claim with the plaintiffs who make it: those the card names, or every plaintiff, jointly
-    // (independent review IR-25, decision 92). partyId keeps the one plaintiff of a claim made by one,
-    // for the version still running (expand, then contract).
-    for (const claim of freshCard.claims) {
-      const makers = claimPlaintiffs(freshCard, claim).map((key) => partyIds.get(key)).filter((id): id is string => id !== undefined);
-      await tx.claim.create({
-        data: {
-          caseFileId,
-          partyId: makers.length === 1 ? (makers[0] ?? null) : null,
-          category: 'PRINCIPAL',
-          nature: claim.nature,
-          amountCents: claim.amountCents === null ? null : BigInt(claim.amountCents),
-          basis: claim.description ?? null,
-          filedAt: now,
-          claimants: { create: makers.map((partyId) => ({ partyId })) },
-        },
-      });
-    }
-
-    // 7. The documents join the file under the same stored objects.
-    let applicationDocumentId: string | null = null;
-    let receiptDocumentId: string | null = null;
-    let applicationSha: string | null = null;
-    for (const doc of fresh.documents) {
-      const documentId = randomUUID();
-      const docType = DOC_TYPES[doc.kind];
-      await createCaseDocument(
-        tx,
-        {
-          id: documentId,
-          caseFileId,
-          storageKey: doc.storageKey,
-          sha256: doc.sha256,
-          byteSize: doc.byteSize,
-          mediaType: doc.mediaType,
-          docType,
-          title: doc.title,
-          declaredNature: doc.declaredNature,
-          channel: fresh.channel,
-          paperOriginalLocation: doc.paperOriginalLocation,
-          pageCount: doc.pageCount,
-          depositedByUserId: fresh.ownerUserId,
-          depositedByPartyId: plaintiffId,
-          depositedAt: doc.uploadedAt,
-          generated: doc.generated,
-          simulated: doc.kind === 'PAYMENT_RECEIPT',
-          visibility: VISIBILITY[doc.kind],
-        },
-        { actor, legalBasis },
-      );
-      await tx.filingDocument.update({ where: { id: doc.id }, data: { documentId } });
-      if (doc.kind === 'APPLICATION_COPY') {
-        applicationDocumentId = documentId;
-        applicationSha = doc.sha256;
-        const paragraphs = Array.isArray(fresh.applicationParagraphs) ? fresh.applicationParagraphs.filter((p): p is string => typeof p === 'string') : [];
-        if (doc.generated && paragraphs.length > 0) {
-          await tx.documentParagraph.createMany({ data: paragraphs.map((text, i) => ({ documentId, position: i + 1, text })) });
-        }
-      }
-      if (doc.kind === 'PAYMENT_RECEIPT') receiptDocumentId = documentId;
-    }
-    if (!applicationDocumentId || !applicationSha) throw new Error('registration: no application copy');
-
-    // 8. The signature of the electronic application (art. 76), and «شهادة توقيع» the worker prints beside it:
-    // the stamp, the signer and the hash go on a document of their own, never into the bytes signed (decision 72).
-    if (fresh.channel === 'ELECTRONIC') {
-      await signAloneInTransaction(tx, {
-        documentId: applicationDocumentId,
-        documentSha256: applicationSha,
+  }
+  // The party who deposits the application. On the electronic channel, the first plaintiff the filing
+  // lawyer acts for: he signs the application as that plaintiff's lawyer (decision 67), and a plaintiff
+  // he unticked has counsel of his own. On paper, the first plaintiff of the card.
+  const plaintiffs = freshCard.parties.filter((p) => p.side === 'PLAINTIFF');
+  const depositing = fresh.channel === 'ELECTRONIC' ? plaintiffs.find((p) => p.representedByFiler === true) : plaintiffs[0];
+  const plaintiffId = (depositing && partyIds.get(depositing.key)) ?? null;
+  // Each claim with the plaintiffs who make it: those the card names, or every plaintiff, jointly
+  // (independent review IR-25, decision 92). partyId keeps the one plaintiff of a claim made by one,
+  // for the version still running (expand, then contract).
+  for (const claim of freshCard.claims) {
+    const makers = claimPlaintiffs(freshCard, claim).map((key) => partyIds.get(key)).filter((id): id is string => id !== undefined);
+    await tx.claim.create({
+      data: {
         caseFileId,
-        purpose: 'APPLICATION_FILING',
-        signer: { userId: subject.userId, roleAssignmentId: subject.roleAssignmentId, role: subject.role },
-        actor,
-        legalBasis,
-      });
-      await enqueue(tx, 'filing.signature-certificate', { documentId: applicationDocumentId, legalBasis });
+        partyId: makers.length === 1 ? (makers[0] ?? null) : null,
+        category: 'PRINCIPAL',
+        nature: claim.nature,
+        amountCents: claim.amountCents === null ? null : BigInt(claim.amountCents),
+        basis: claim.description ?? null,
+        filedAt: now,
+        claimants: { create: makers.map((partyId) => ({ partyId })) },
+      },
+    });
+  }
+
+  // The documents join the file under the same stored objects.
+  let applicationDocumentId: string | null = null;
+  let receiptDocumentId: string | null = null;
+  let applicationSha: string | null = null;
+  for (const doc of fresh.documents) {
+    const documentId = randomUUID();
+    const docType = DOC_TYPES[doc.kind];
+    await createCaseDocument(
+      tx,
+      {
+        id: documentId,
+        caseFileId,
+        storageKey: doc.storageKey,
+        sha256: doc.sha256,
+        byteSize: doc.byteSize,
+        mediaType: doc.mediaType,
+        docType,
+        title: doc.title,
+        declaredNature: doc.declaredNature,
+        channel: fresh.channel,
+        paperOriginalLocation: doc.paperOriginalLocation,
+        pageCount: doc.pageCount,
+        depositedByUserId: fresh.ownerUserId,
+        depositedByPartyId: plaintiffId,
+        depositedAt: doc.uploadedAt,
+        generated: doc.generated,
+        simulated: doc.kind === 'PAYMENT_RECEIPT',
+        visibility: VISIBILITY[doc.kind],
+      },
+      { actor, legalBasis },
+    );
+    await tx.filingDocument.update({ where: { id: doc.id }, data: { documentId } });
+    if (doc.kind === 'APPLICATION_COPY') {
+      applicationDocumentId = documentId;
+      applicationSha = doc.sha256;
+      const paragraphs = Array.isArray(fresh.applicationParagraphs) ? fresh.applicationParagraphs.filter((p): p is string => typeof p === 'string') : [];
+      if (doc.generated && paragraphs.length > 0) {
+        await tx.documentParagraph.createMany({ data: paragraphs.map((text, i) => ({ documentId, position: i + 1, text })) });
+      }
     }
+    if (doc.kind === 'PAYMENT_RECEIPT') receiptDocumentId = documentId;
+  }
+  if (!applicationDocumentId || !applicationSha) throw new Error('registration: no application copy');
 
-    // 9. The fee, its payment and the treasury entry are linked to the file.
-    await tx.payment.update({ where: { id: payment.id }, data: { caseFileId, ...(receiptDocumentId ? { receiptDocumentId } : {}) } });
-    await tx.treasuryEntry.updateMany({ where: { paymentId: payment.id, caseFileId: null }, data: { caseFileId } });
-    await tx.feeAssessment.updateMany({ where: { draftId, inputsDigest: intent.inputsDigest, caseFileId: null }, data: { caseFileId } });
-
-    // 10. The referrals, recorded even when none is due.
-    for (const referral of referrals) {
-      await tx.caseReferral.create({
-        data: { caseFileId, target: referral.target, ground: referral.ground, article: referral.article, item: referral.item, reasonCode: referral.reasonCode, ruleSetId: referralRuleSetId, createdAt: now },
-      });
-    }
-
-    await tx.filingDraft.update({ where: { id: draftId }, data: { status: 'FILED', filedAt: now, caseFileId, updatedAt: now } });
-    await appendEvent(tx, { action: 'filing.submitted', details: { draftId, caseFileId, channel: fresh.channel }, caseFileId, actor, legalBasis });
-    await appendEvent(tx, {
-      action: 'case.registered',
-      details: { caseFileId, draftId, number, code, year, channel: fresh.channel, districtsVersion: districts.version },
+  // The signature of the electronic application (art. 76), made by the lawyer before the fee (decision 115):
+  // the file's circle is built from it, with the circle, the signer and the time the provider signed, and
+  // «شهادة توقيع» the worker prints beside it carries them (decision 72).
+  if (fresh.channel === 'ELECTRONIC') {
+    if (!signature || signature.documentSha256 !== applicationSha) throw new Error('registration: no signature of the copy');
+    await completeCircleFromPriorSignature(tx, {
+      documentId: applicationDocumentId,
       caseFileId,
+      purpose: 'APPLICATION_FILING',
+      prior: {
+        circleId: signature.circleId,
+        signerUserId: signature.signerUserId,
+        signerRoleAssignmentId: signature.signerRoleAssignmentId,
+        signerRole: signature.signerRole as RoleCode,
+        documentSha256: signature.documentSha256,
+        signedAt: signature.signedAt,
+        provider: signature.provider,
+        providerRef: signature.providerRef,
+      },
       actor,
       legalBasis,
     });
-    await appendEvent(tx, {
-      action: 'case.referrals.reviewed',
-      details: { caseFileId, ruleVersion: rules.version, referrals: referrals.length, grounds: groundsText(referrals) },
-      caseFileId,
-      legalBasis: referralArticles(rules),
-    });
+    await tx.filingSignature.update({ where: { id: signature.id }, data: { caseFileId } });
+    await enqueue(tx, 'filing.signature-certificate', { documentId: applicationDocumentId, legalBasis });
+  }
 
-    // 11. Who is informed: the filer, and whoever the file is referred to.
-    const params = { number: `${String(number)}/${String(code)}/${String(year)}` };
-    const target = `/cases/${caseFileId}`;
-    const informed = new Set<string>([fresh.ownerUserId, ...(paperLawyer ? [paperLawyer] : [])]);
-    for (const userId of informed) {
-      await createNotification(tx, { userId, kind: 'INFORMATION', templateKey: 'notifications.case.registered', params, targetPath: target, caseFileId });
-    }
-    const referredRoles = [...(prosecution ? (['PUBLIC_PROSECUTOR'] as const) : []), ...(commissioner ? (['ROYAL_COMMISSIONER'] as const) : [])];
-    if (referredRoles.length > 0) {
-      const holders = await tx.roleAssignment.findMany({ where: { role: { in: [...referredRoles] }, courtId: court.id, revokedAt: null }, select: { userId: true } });
-      for (const userId of new Set(holders.map((h) => h.userId))) {
-        await createNotification(tx, { userId, kind: 'INFORMATION', templateKey: 'notifications.case.referred', params, targetPath: target, caseFileId });
-      }
-    }
-    await enqueue(tx, 'filing.receipt', { caseFileId, legalBasis });
-    return { ok: true, caseFileId, number, code, year, nationalRef };
+  // The fee, its payment and the treasury entry are linked to the file.
+  await tx.payment.update({ where: { id: payment.id }, data: { caseFileId, ...(receiptDocumentId ? { receiptDocumentId } : {}) } });
+  await tx.treasuryEntry.updateMany({ where: { paymentId: payment.id, caseFileId: null }, data: { caseFileId } });
+  await tx.feeAssessment.updateMany({ where: { draftId, inputsDigest: payment.inputsDigest, caseFileId: null }, data: { caseFileId } });
+
+  // The referrals, recorded even when none is due.
+  for (const referral of referrals) {
+    await tx.caseReferral.create({
+      data: { caseFileId, target: referral.target, ground: referral.ground, article: referral.article, item: referral.item, reasonCode: referral.reasonCode, ruleSetId: prepared.referralRuleSetId, createdAt: now },
+    });
+  }
+
+  await tx.filingDraft.update({ where: { id: draftId }, data: { status: 'FILED', filedAt: now, caseFileId, updatedAt: now } });
+  await appendEvent(tx, { action: 'filing.submitted', details: { draftId, caseFileId, channel: fresh.channel }, caseFileId, actor, legalBasis });
+  await appendEvent(tx, {
+    action: 'case.registered',
+    details: { caseFileId, draftId, number, code, year, channel: fresh.channel, districtsVersion: districts.version },
+    caseFileId,
+    actor,
+    legalBasis,
   });
-  if (!result.ok) return refused(draftId, actor, result.status, result.code);
+  await appendEvent(tx, {
+    action: 'case.referrals.reviewed',
+    details: { caseFileId, ruleVersion: rules.version, referrals: referrals.length, grounds: groundsText(referrals) },
+    caseFileId,
+    legalBasis: referralArticles(rules),
+  });
+
+  // Who is informed: the filer, and whoever the file is referred to.
+  const params = { number: `${String(number)}/${String(code)}/${String(year)}` };
+  const target = `/cases/${caseFileId}`;
+  const informed = new Set<string>([fresh.ownerUserId, ...(paperLawyer ? [paperLawyer] : [])]);
+  for (const userId of informed) {
+    await createNotification(tx, { userId, kind: 'INFORMATION', templateKey: 'notifications.case.registered', params, targetPath: target, caseFileId });
+  }
+  const referredRoles = [...(prosecution ? (['PUBLIC_PROSECUTOR'] as const) : []), ...(commissioner ? (['ROYAL_COMMISSIONER'] as const) : [])];
+  if (referredRoles.length > 0) {
+    const holders = await tx.roleAssignment.findMany({ where: { role: { in: [...referredRoles] }, courtId: court.id, revokedAt: null }, select: { userId: true } });
+    for (const userId of new Set(holders.map((h) => h.userId))) {
+      await createNotification(tx, { userId, kind: 'INFORMATION', templateKey: 'notifications.case.referred', params, targetPath: target, caseFileId });
+    }
+  }
+  await enqueue(tx, 'filing.receipt', { caseFileId, legalBasis });
+  return { caseFileId, number, code, year, nationalRef };
+}
+
+// ---------------------------------------------------------------------------
+// The paper filing: «المصادقة على البطاقة وتسليم الوصل» after the counter payment (decisions 59 and 60)
+
+export async function submitDraft(draftId: string, actor: EventActor): Promise<SubmitOutcome> {
+  const draft = await loadDraft(draftId);
+  if (!draft) return refusedFiling(draftId, actor, 404, 'NOT_FOUND');
+  // The electronic draft is signed before its fee and registered by the payment (filings/signing.ts).
+  if (draft.channel !== 'PAPER') return refusedFiling(draftId, actor, 409, 'DRAFT_INCOMPLETE');
+  const now = clock.now();
+  // Nothing blocks the filing (the fee itself was checked by the core).
+  if (!filingReady(await checksOf(draft, now))) return refusedFiling(draftId, actor, 409, 'DRAFT_INCOMPLETE');
+  const preparation = await prepareRegistration(draft, now);
+  if (!preparation.ok) return refusedFiling(draftId, actor, preparation.status, preparation.code);
+  const { prepared } = preparation;
+
+  const result = await eventTransaction(async (tx): Promise<SubmitOutcome> => {
+    // Under the draft's lock: still open, still paid (memo rows 3 and 6).
+    await tx.$queryRaw`SELECT id FROM "FilingDraft" WHERE id = ${draftId}::uuid FOR UPDATE`;
+    const fresh = (await loadDraft(draftId, tx)) as DraftWithParts;
+    const blocker = await registrationBlocker(tx, fresh, prepared, now, null);
+    if (blocker) return { ok: false, status: 409, code: blocker === 'UNSIGNED' ? 'DRAFT_INCOMPLETE' : blocker };
+    const intent = coveringIntent(fresh, parseCard(fresh.card), fresh.intents);
+    if (!intent?.payment) return { ok: false, status: 409, code: 'DRAFT_INCOMPLETE' };
+    const registered = await registerInTransaction(tx, { fresh, prepared, payment: { id: intent.payment.id, inputsDigest: intent.inputsDigest }, signature: null, actor, now });
+    return { ok: true, ...registered };
+  });
+  if (!result.ok) return refusedFiling(draftId, actor, result.status, result.code);
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// The worker's sweep (decision 115; memo row 42)
+
+/**
+ * Registers the electronic drafts paid and signed that are not registered: paid by the previous version
+ * of the code during a deployment, or left so by any failure. Under the draft's lock, with the blockers
+ * of every registration; no person acts (actor none, level «سكريبت»), the basis is that of the filing.
+ * A registration it cannot make is recorded once for the signature, with a notification to the lawyer,
+ * who changes the draft and signs again (signing a paid draft registers it). Run on the worker's tick,
+ * never as a job: the previous worker would not know such a job (findings V-13).
+ */
+export async function registerPaidSignedDrafts(limit = 25): Promise<number> {
+  const candidates = await getDb().filingDraft.findMany({
+    where: { status: 'DRAFT', channel: 'ELECTRONIC', intents: { some: { status: 'SUCCEEDED' } }, signatures: { some: { voidedAt: null, caseFileId: null } } },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+  });
+  let registered = 0;
+  for (const { id } of candidates) {
+    try {
+      if ((await registerPaidSigned(id)) === 'REGISTERED') registered += 1;
+    } catch (error) {
+      log.error('registration sweep failed for a draft', { draftId: id, ...errorFields(error) });
+    }
+  }
+  return registered;
+}
+
+async function registerPaidSigned(draftId: string): Promise<'REGISTERED' | 'SKIPPED' | 'FAILED'> {
+  const draft = await loadDraft(draftId);
+  const row = draft?.signatures.find((s) => s.voidedAt === null && s.caseFileId === null) ?? null;
+  if (!draft || draft.status !== 'DRAFT' || draft.channel !== 'ELECTRONIC' || !row) return 'SKIPPED';
+  const now = clock.now();
+  let reason: Blocker;
+  const signature = await verifiedSignature(draft);
+  const preparation = signature ? await prepareRegistration(draft, now) : null;
+  if (!signature) reason = 'UNSIGNED';
+  else if (!preparation?.ok) reason = preparation?.code === 'DOCUMENT_CHANGED' ? 'DOCUMENT_CHANGED' : 'DRAFT_INCOMPLETE';
+  else {
+    const prepared = preparation.prepared;
+    const outcome = await eventTransaction(async (tx): Promise<Blocker | Registered> => {
+      await tx.$queryRaw`SELECT id FROM "FilingDraft" WHERE id = ${draftId}::uuid FOR UPDATE`;
+      const fresh = (await loadDraft(draftId, tx)) as DraftWithParts;
+      const blocker = await registrationBlocker(tx, fresh, prepared, now, signature);
+      if (blocker) return blocker;
+      const intent = coveringIntent(fresh, parseCard(fresh.card), fresh.intents);
+      if (!intent?.payment) return 'DRAFT_CHANGED';
+      return registerInTransaction(tx, { fresh, prepared, payment: { id: intent.payment.id, inputsDigest: intent.inputsDigest }, signature, actor: null, now });
+    });
+    if (typeof outcome !== 'string') return 'REGISTERED';
+    if (outcome === 'ALREADY_FILED') return 'SKIPPED';
+    reason = outcome;
+  }
+  await recordRegistrationFailure(draft, row.id, reason, now);
+  return 'FAILED';
+}
+
+/** Recorded once for a signature, under the event log's lock: a blocker that lasts does not repeat itself. */
+async function recordRegistrationFailure(draft: DraftWithParts, signatureId: string, reason: Blocker, now: Date): Promise<void> {
+  await eventTransaction(async (tx) => {
+    const recorded = await tx.$queryRaw<{ n: bigint }[]>`
+      SELECT count(*) AS n FROM "Event" WHERE action = 'filing.registration.failed' AND details->>'signatureId' = ${signatureId}`;
+    if (Number(recorded[0]?.n ?? 0) > 0) return;
+    await appendEvent(tx, { action: 'filing.registration.failed', details: { draftId: draft.id, signatureId, reason }, actor: null, legalBasis: basisOf('filing.draft.submit', now) });
+    await createNotification(tx, { userId: draft.ownerUserId, kind: 'INFORMATION', templateKey: 'notifications.filing.registrationFailed', targetPath: `/filings/${draft.id}` });
+  });
 }
