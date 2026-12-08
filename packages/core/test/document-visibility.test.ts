@@ -165,7 +165,9 @@ describe('the president’s deputy, while his delegation is in force (review R5)
   const DEPUTY = '40000000-0000-4000-8000-000000000009';
   const OTHER_PANEL = '20000000-0000-4000-8000-000000000002';
   const deputy = holder('PANEL_MEMBER', DEPUTY, { panelId: OTHER_PANEL });
-  const delegated: CaseSnapshot = { ...snapshot, presidentDeputyUserIds: [DEPUTY] };
+  // A file waiting for its rapporteur: the only files the deputy reads (owner's decision, review S-02, decision 114).
+  const waiting: CaseSnapshot = { ...snapshot, status: 'REGISTERED', rapporteurUserId: null, panelId: null };
+  const delegated: CaseSnapshot = { ...waiting, presidentDeputyUserIds: [DEPUTY] };
 
   it('reads the application as deposited, as the president does', () => {
     expect(documentVisible(deputy, delegated, 'DEPOSITOR_AND_COURT', ORIGINAL, DEPOSITOR)).toBe(true);
@@ -173,7 +175,13 @@ describe('the president’s deputy, while his delegation is in force (review R5)
   });
 
   it('reads nothing of it once the delegation ended', () => {
-    expect(documentVisible(deputy, snapshot, 'DEPOSITOR_AND_COURT', ORIGINAL, DEPOSITOR)).toBe(false);
+    expect(documentVisible(deputy, waiting, 'DEPOSITOR_AND_COURT', ORIGINAL, DEPOSITOR)).toBe(false);
+  });
+
+  it('reads nothing of a file once its rapporteur is assigned (decision 114)', () => {
+    const assigned: CaseSnapshot = { ...snapshot, presidentDeputyUserIds: [DEPUTY] };
+    expect(documentVisible(deputy, assigned, 'DEPOSITOR_AND_COURT', ORIGINAL, DEPOSITOR)).toBe(false);
+    expect(read(deputy, { ...original(), snapshot: assigned } as Resource)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
   });
 
   it('never reads the documents of the rapporteur or of the panel', () => {

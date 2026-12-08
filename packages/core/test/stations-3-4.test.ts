@@ -93,6 +93,18 @@ describe('station 3: the president or his deputy by a dated delegation (decision
     expect(CASE_VIEW_HOLDERS.some((h) => h.relations.includes('PRESIDENT_DEPUTY'))).toBe(true);
   });
 
+  it('relates the deputy to a file only while it waits for its rapporteur: an assigned file, and «تغيير القاضي المقرر», are not his (owner\'s decision, review S-02, decision 114)', () => {
+    const assigned = { kind: 'case' as const, snapshot: snapshotWith({ presidentDeputyUserIds: [DEPUTY], status: 'RAPPORTEUR_ASSIGNED', rapporteurUserId: 'judge-a' }) };
+    expect(authorize(judge(DEPUTY), 'case.view', assigned, CONTEXT)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize(judge(DEPUTY), 'case.rapporteur.change', assigned, CONTEXT).allowed).toBe(false);
+    expect(action('case.rapporteur.change').holders.some((h) => h.relations.includes('PRESIDENT_DEPUTY'))).toBe(false);
+    // A file registered whose rapporteur is assigned is not waiting either.
+    const registeredAssigned = { kind: 'case' as const, snapshot: snapshotWith({ presidentDeputyUserIds: [DEPUTY], rapporteurUserId: 'judge-a' }) };
+    expect(authorize(judge(DEPUTY), 'case.view', registeredAssigned, CONTEXT)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    const waiting = { kind: 'case' as const, snapshot: snapshotWith({ presidentDeputyUserIds: [DEPUTY] }) };
+    expect(authorize(judge(DEPUTY), 'case.view', waiting, CONTEXT).allowed).toBe(true);
+  });
+
   it('tells the judge assigned and the registry; a change, the former rapporteur too, never the parties (conception, lines 202 and 213)', () => {
     expect(action('case.rapporteur.confirm').notifies).toEqual(['RAPPORTEUR', 'REGISTRY']);
     expect(action('case.rapporteur.assign-other').notifies).toEqual(['RAPPORTEUR', 'REGISTRY']);
