@@ -661,21 +661,22 @@ enforcementAction('case.enforcement.confirm-release', {
 });
 
 // The bailiff's enforcement envelope (station 11).
-const enforcementEnvelope = (code: string, articles: number[], extra: readonly EnvelopeCondition[] = []) =>
+// Each call states its level (decision 95): the helper passes it on, and gives none of its own.
+const enforcementEnvelope = (code: string, level: ProcedureAction['level'], articles: number[], extra: readonly EnvelopeCondition[] = []) =>
   at(11, code, {
     resource: 'envelope', statuses: [], holders: [bailiff],
-    envelopeWhen: [{ purpose: 'ENFORCEMENT' }, { envelopeStatus: 'IN_PROGRESS' }, ...extra], articles, awaited: true, level: 'HUMAN_DECISION',
+    envelopeWhen: [{ purpose: 'ENFORCEMENT' }, { envelopeStatus: 'IN_PROGRESS' }, ...extra], articles, awaited: true, level,
   });
 for (const outcome of ['complied', 'asked-delay', 'refused', 'unable'] as const) {
-  enforcementEnvelope(`envelope.demand.${outcome}`, [486], [{ notEnvelopeFact: 'DEMAND_RECORDED' }]);
+  enforcementEnvelope(`envelope.demand.${outcome}`, 'HUMAN_DECISION', [486], [{ notEnvelopeFact: 'DEMAND_RECORDED' }]);
 }
-enforcementEnvelope('envelope.collect', [487]);
-enforcementEnvelope('envelope.executory-seizure', [489], [
+enforcementEnvelope('envelope.collect', 'HUMAN_DECISION', [487]);
+enforcementEnvelope('envelope.executory-seizure', 'HUMAN_DECISION', [489], [
   { envelopeFact: 'DEBTOR_REFUSED' },
   { envelopeDeadline: 'EXECUTORY_SEIZURE', state: 'OPEN' },
 ]);
-enforcementEnvelope('envelope.garnishment', [575, 576], [{ envelopeFact: 'DEBTOR_REFUSED' }]);
-enforcementEnvelope('envelope.raise-difficulty', [492]);
+enforcementEnvelope('envelope.garnishment', 'HUMAN_DECISION', [575, 576], [{ envelopeFact: 'DEBTOR_REFUSED' }]);
+enforcementEnvelope('envelope.raise-difficulty', 'HUMAN_DECISION', [492]);
 
 // ---------------------------------------------------------------------------
 // The litigant (interface book, «واجهة المتقاضي»)

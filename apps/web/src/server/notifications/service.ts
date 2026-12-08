@@ -94,7 +94,7 @@ export async function notificationPage(userId: string, asked: number, caseFileId
 export async function listNotifications(userId: string, limit = 50): Promise<NotificationView[]> {
   const rows = await getDb().notification.findMany({
     where: { userId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit,
   });
   return rows.map(toView);
