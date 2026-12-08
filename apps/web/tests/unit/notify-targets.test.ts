@@ -12,7 +12,7 @@ describe('the recipients of an act', () => {
   });
 
   it('finds nothing unresolved in the acts executed since Phase 2, nor in the three acts of station 3', () => {
-    expect(unresolvedNotifyTargets(['case.registration.stamp', 'case.registration.reclassify', 'case.registration.note-to-judge', 'case.prosecution.conclusions', 'case.commissioner.opinion'])).toEqual([]);
+    expect(unresolvedNotifyTargets(['case.registration.stamp', 'case.registration.note-to-judge', 'case.prosecution.conclusions', 'case.commissioner.opinion'])).toEqual([]);
     expect(unresolvedNotifyTargets(['case.rapporteur.confirm', 'case.rapporteur.assign-other', 'case.rapporteur.change'])).toEqual([]);
   });
 

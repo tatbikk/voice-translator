@@ -206,7 +206,7 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await expect(page.locator('main')).toContainText('مراجعة الإحالات الواجبة: لم يوجد موجب للإحالة');
   });
 
-  test('the registry finds three buttons and none to reject, stamps the file, and files a paper application', async ({ page, context }) => {
+  test('the registry finds two buttons and none to reject nor to reclassify, stamps the file, and files a paper application', async ({ page, context }) => {
     test.skip(test.info().project.name !== 'desktop', 'one registry run per suite (code issuance cap)');
     await useOwnAddress(context);
     await passGateUi(page, '/login');
@@ -222,9 +222,10 @@ test.describe('the filing and the registration (Phase 2)', () => {
     // The fee paid rests on rates not checked on the official text: the card says so (independent review IR-26).
     await expect(first).toContainText(FILING.uncertain);
     await expect(first.getByRole('button', { name: OFFICES.stamp })).toBeVisible();
-    await expect(first.getByRole('button', { name: OFFICES.reclassify })).toBeVisible();
     await expect(first.getByRole('button', { name: OFFICES.noteToJudge })).toBeVisible();
-    await expect(first.getByRole('button')).toHaveCount(3);
+    // «تصحيح التصنيف» was removed by decision 115: the code of a numbered file never changes.
+    await expect(page.getByRole('button', { name: OFFICES.reclassify })).toHaveCount(0);
+    await expect(first.getByRole('button')).toHaveCount(2);
     await expect(page.getByRole('button', { name: /رد المقال|رفض المقال|رد|رفض/ })).toHaveCount(0);
 
     await first.getByRole('button', { name: OFFICES.stamp }).click();

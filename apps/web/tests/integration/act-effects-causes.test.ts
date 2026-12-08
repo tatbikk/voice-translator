@@ -10,9 +10,10 @@
 //     fails the act with the cause NO_RULE_IN_FORCE, which the route answers as a
 //     declared refusal (409 NO_TIME_LIMIT_RULE_IN_FORCE), recorded; nothing of the
 //     act stays.
-// For this file only, the core's table makes «تصحيح التصنيف» open a limit its
-// executor never states; and the time-limit store answers «no table in force»
-// when the test asks it to.
+// For this file only, the core's table makes «ملاحظة إلى القاضي» open a limit
+// its executor never states (it was «تصحيح التصنيف» until decision 115 removed
+// that act); and the time-limit store answers «no table in force» when the test
+// asks it to.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ACTIONS, type ProcedureAction } from '@mahkama/core';
 import { applyDeclaredEffects, DeclaredEffectError } from '@/server/cases/effects';
@@ -32,11 +33,11 @@ const store = vi.hoisted(() => ({ noTable: false }));
 
 vi.mock('@mahkama/core', async (importOriginal) => {
   const core = await importOriginal<typeof import('@mahkama/core')>();
-  const rule = core.ACTIONS['case.registration.reclassify'];
-  if (!rule?.procedure) throw new Error('no declaration of case.registration.reclassify');
+  const rule = core.ACTIONS['case.registration.note-to-judge'];
+  if (!rule?.procedure) throw new Error('no declaration of case.registration.note-to-judge');
   return {
     ...core,
-    ACTIONS: { ...core.ACTIONS, 'case.registration.reclassify': { ...rule, procedure: { ...rule.procedure, opens: ['CURE_DEFECTS'] } } },
+    ACTIONS: { ...core.ACTIONS, 'case.registration.note-to-judge': { ...rule, procedure: { ...rule.procedure, opens: ['CURE_DEFECTS'] } } },
   };
 });
 
@@ -77,7 +78,9 @@ describe('the cause of a failure of the applier (V-09)', () => {
   it('records an act whose declared limit was not stated with its own cause', async () => {
     const { caseFileId } = await fileCase(await login(lawyerUser), secret, { exhibits: 1 });
     const registry = await login(registryUser);
-    const { result, events } = await capturingEvents(() => registry.post(`/api/v1/cases/${caseFileId}/actions/case.registration.reclassify`, { caseType: '8203' }));
+    const { result, events } = await capturingEvents(() =>
+      registry.post(`/api/v1/cases/${caseFileId}/actions/case.registration.note-to-judge`, { reason: 'CLASSIFICATION', text: 'note for the test' }),
+    );
     expect(result.status, describeResponse(result)).toBe(500);
     expect(events.filter((e) => e.caseFileId === caseFileId).map((e) => ({ action: e.action, reason: e.details.reason }))).toEqual([
       { action: 'case.action.refused', reason: 'LIMIT_NOT_STATED' },

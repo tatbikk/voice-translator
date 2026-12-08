@@ -647,17 +647,25 @@ const registered = (overrides: Partial<CaseSnapshot> = {}): CaseSnapshot => ({
   ...overrides,
 });
 
-describe('the registry office has three buttons and none to reject (acceptance criterion)', () => {
-  it('offers exactly «تأشير» «تصحيح التصنيف» «ملاحظة إلى القاضي» on a registered file', () => {
+describe('the registry office has two buttons and none to reject (acceptance criterion; decision 115)', () => {
+  it('offers exactly «تأشير» «ملاحظة إلى القاضي» on a registered file', () => {
     const codes = availableActions(subject('CLERK_REGISTRATION'), { kind: 'case', snapshot: registered() }, context).map((r) => r.code).sort();
-    expect(codes).toEqual(['case.registration.note-to-judge', 'case.registration.reclassify', 'case.registration.stamp']);
+    expect(codes).toEqual(['case.registration.note-to-judge', 'case.registration.stamp']);
+  });
+
+  it('has no action changing a numbered file’s case type: «تصحيح التصنيف» is no act of the table (decision 115)', () => {
+    expect(ACTIONS['case.registration.reclassify']).toBeUndefined();
+    expect(authorize(subject('CLERK_REGISTRATION'), 'case.registration.reclassify', { kind: 'case', snapshot: registered() }, context)).toEqual({
+      allowed: false,
+      reason: 'UNKNOWN_ACTION',
+    });
+    expect(Object.keys(ACTIONS).filter((code) => /reclassif|case-?type|recode/.test(code))).toEqual([]);
   });
 
   it('has no action rejecting an application anywhere in the table', () => {
-    // The registry office's actions are the three of the interface book, no more.
+    // The registry office's actions are those of the interface book, less the one decision 115 removed.
     expect(Object.keys(ACTIONS).filter((code) => code.startsWith('case.registration.')).sort()).toEqual([
       'case.registration.note-to-judge',
-      'case.registration.reclassify',
       'case.registration.stamp',
     ]);
     // No action of any holder returns, rejects or refuses an application.

@@ -165,7 +165,6 @@ const proposedFor = async (caseFileId: string): Promise<string> => {
 };
 
 const RUNS: Readonly<Record<string, ActRun>> = {
-  'case.registration.reclassify': { file: registeredCase, as: () => login(registryUser), run: json('case.registration.reclassify', { caseType: '8203' }) },
   'case.registration.stamp': { file: registeredCase, as: () => login(registryUser), run: json('case.registration.stamp') },
   'case.registration.note-to-judge': {
     file: registeredCase,

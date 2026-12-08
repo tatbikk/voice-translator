@@ -7,17 +7,16 @@
 //   - the lawyer the registry clerk picks on a paper filing is counsel of the
 //     plaintiffs and opens the file (G063);
 //   - a download of a draft's document is recorded (G100);
-//   - «تصحيح التصنيف» offers the case types of the court's specialty only (G067);
+//   - (G067, the case types «تصحيح التصنيف» offered, closed with the act by decision 115);
 //   - the signed application carries the stamp «توقيع تجريبي» (G046).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARD_SECTIONS, SECURITY_POLICY, type UserSubject } from '@mahkama/core';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { cashierLedger } from '@/server/offices/cashier';
-import { caseTypesOfCourt } from '@/server/offices/registry';
 import { loadDraft } from '@/server/filings/drafts';
 import { updateDraft as updateDraftDirectly } from '@/server/filings/service';
-import { COMMERCIAL_PAYMENT, MODEL_CASE, PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acceptance/model-case-filing.fixture';
+import { COMMERCIAL_PAYMENT, MODEL_CASE } from '../acceptance/model-case-filing.fixture';
 import { login } from '../helpers/auth';
 import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createCourt, createUser, theCourt, type TestUser } from '../helpers/factories';
@@ -39,7 +38,6 @@ interface Cast {
 
 let cast: Cast;
 let secret: string;
-let courtId: string;
 const clients = new Map<string, Client>();
 async function as(name: keyof Cast): Promise<Client> {
   let client = clients.get(name);
@@ -77,7 +75,6 @@ const withDebt = (cents: number) => ({ ...MODEL_CASE, claims: MODEL_CASE.claims.
 
 beforeAll(async () => {
   const court = await theCourt();
-  courtId = court.id;
   loadRuleTables();
   await makeModelCourt(court.id);
   const otherCourt = await createCourt();
@@ -202,16 +199,6 @@ describe('every download of a draft’s document is recorded (audit G100, decisi
   });
 });
 
-describe('«تصحيح التصنيف» offers the case types of the court’s specialty only (audit G067)', () => {
-  it('lists commercial types for the commercial model court, and none of another specialty', async () => {
-    const types = (await caseTypesOfCourt(courtId, new Date())) as readonly { code: string; specialty?: string }[];
-    expect(types.length).toBeGreaterThan(0);
-    expect(types.map((t) => t.code)).toContain(COMMERCIAL_PAYMENT);
-    expect(types.every((t) => t.specialty === 'COMMERCIAL')).toBe(true);
-    expect(await caseTypesOfCourt(null, new Date())).toEqual([]);
-  });
-});
-
 describe('the signed application carries the stamp «توقيع تجريبي» (audit G046)', () => {
   it('marks the application signed by the simulated provider', async () => {
     const lawyer = await as('lawyer');
@@ -270,19 +257,6 @@ describe('the fixes hold under the review that followed them', () => {
     );
     const created = await client.post('/api/v1/filings', {});
     expect(created.status, describeResponse(created)).toBe(200);
-  });
-
-  it('records after a reclassification every referral the file has, not only the new ones (M4)', async () => {
-    const referred = await fileCase(await as('lawyer'), secret, { card: withParties(PUBLIC_DEFENDANT_CASE, [PUBLIC_ESTABLISHMENT]), exhibits: 1 });
-    const standing = await count('SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1', [referred.caseFileId]);
-    expect(standing).toBeGreaterThan(0);
-    const res = await (await as('clerk')).post(`/api/v1/cases/${referred.caseFileId}/actions/case.registration.reclassify`, { caseType: '8203' });
-    expect(res.status, describeResponse(res)).toBe(200);
-    const last = await one<{ referrals: number }>(
-      `SELECT (details->>'referrals')::int AS referrals FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.referrals.reviewed' ORDER BY seq DESC LIMIT 1`,
-      [referred.caseFileId],
-    );
-    expect(last.referrals).toBe(standing);
   });
 
   it('refuses the paper filing when the lawyer picked has left the roster since (L1)', async () => {

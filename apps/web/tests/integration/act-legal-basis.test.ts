@@ -8,8 +8,10 @@
 //     filing.draft.edit, filing.draft.read, filing.draft.pay, payment.simulate,
 //     filing.draft.submit), the review of referrals keeping the articles its
 //     own rule set applies;
-//   - the registry corrects the classification, stamps and adds a note, the
-//     prosecution files its conclusions: each act's events carry its basis;
+//   - the registry stamps and adds a note, the prosecution files its
+//     conclusions: each act's events carry its basis («تصحيح التصنيف», which
+//     the registry also did, was removed by decision 115; its old events keep
+//     the basis they were written with: reclassification-removed.test.ts);
 //   - the case timeline shows those articles under «السند».
 // The review of the fix added, before its code: what the worker prints for an
 // act (the fixed copy, the two receipts, the signature certificate) carries the
@@ -237,14 +239,13 @@ describe('the acts of the registry office and of the prosecution carry the basis
   const act = (client: Client, action: string, body: Record<string, unknown> = {}) =>
     step(action, () => client.post(`/api/v1/cases/${caseFileId}/actions/${action}`, body));
 
-  it('records the correction of the classification, the stamp and the note with their articles', async () => {
+  it('records the stamp and the note with their articles', async () => {
     steps.length = 0;
-    await act(registry, 'case.registration.reclassify', { caseType: '8203' });
     await act(registry, 'case.registration.stamp');
-    await act(registry, 'case.registration.note-to-judge', { reason: 'CLASSIFICATION', text: 'رمز نوع القضية صحح قبل التأشير.' });
+    await act(registry, 'case.registration.note-to-judge', { reason: 'CLASSIFICATION', text: 'note for the test' });
     for (const s of steps) expectBasisOfStep(s);
     const written = steps.flatMap((s) => s.events.map((e) => e.action));
-    for (const action of ['case.registration.reclassified', 'case.referrals.reviewed', 'case.registration.stamped', 'case.note.added']) {
+    for (const action of ['case.registration.stamped', 'case.note.added']) {
       expect(written, action).toContain(action);
     }
   });
@@ -255,7 +256,6 @@ describe('the acts of the registry office and of the prosecution carry the basis
     const view = await caseView(caseFileId, await subjectOf(registryUser), snapshot);
     const articlesOf = (action: string) => view?.timeline.find((e) => e.action === action)?.articles;
     expect(articlesOf('case.registration.stamped')).toEqual(articlesOfAction('case.registration.stamp'));
-    expect(articlesOf('case.registration.reclassified')).toEqual(articlesOfAction('case.registration.reclassify'));
     expect(articlesOf('case.note.added')).toEqual(articlesOfAction('case.registration.note-to-judge'));
     expect(articlesOf('case.registered')).toEqual(articlesOfAction('filing.draft.submit'));
     expect(articlesOf('filing.submitted')).toEqual(articlesOfAction('filing.draft.submit'));

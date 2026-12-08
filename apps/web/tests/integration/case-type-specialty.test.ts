@@ -4,8 +4,8 @@
 // than the court chosen is a blocking check before signing, so no payment is
 // opened and nothing is filed, and the depositor chooses a type of the court or
 // a court of the type. At the counter, the court is the clerk's own: only its
-// types are offered, and another is refused. «تصحيح التصنيف» stays within the
-// court's specialty (review P2-S-05): every file is already of it.
+// types are offered, and another is refused. Once numbered, no one changes the
+// file's type (decision 115): this check before signing is the only guard.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARD_SECTIONS } from '@mahkama/core';
 import { MODEL_CASE } from '../acceptance/model-case-filing.fixture';

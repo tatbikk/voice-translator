@@ -91,7 +91,7 @@ export const FILING = {
 export const OFFICES = {
   incoming: 'الملفات الواردة', // study
   stamp: 'تأشير', // study
-  reclassify: 'تصحيح التصنيف', // study
+  reclassify: 'تصحيح التصنيف', // study; removed by decision 115, its absence is checked
   noteToJudge: 'ملاحظة إلى القاضي', // study
   paperFiling: 'إيداع ورقي', // study
   caseCard: 'بطاقة الدعوى', // study
