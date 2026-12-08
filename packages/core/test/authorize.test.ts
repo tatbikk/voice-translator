@@ -84,11 +84,12 @@ const passingResource: Partial<Record<string, Resource>> = {
   'case.actions.list': counselledCase,
   'case.document.read': { ...counselledCase, kind: 'case-document', visibility: 'CASE', documentId: OTHER_ID, depositorUserId: null },
   'demo.account.switch': { kind: 'demo-account', userId: OTHER_ID, isDemo: true },
-  // Phase 2: a draft of the subject's own, not yet paid (filing it needs a paid one), and its payment.
-  'filing.draft.read': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false },
-  'filing.draft.edit': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false },
-  'filing.draft.pay': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false },
-  'filing.draft.submit': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: true },
+  // Phase 2: a draft of the subject's own, not yet paid, and its payment. Since decision 115 it is signed
+  // before its fee: paying it needs a live signature, signing it needs no payment.
+  'filing.draft.read': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false, signed: false },
+  'filing.draft.edit': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false, signed: false },
+  'filing.draft.pay': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false, signed: true },
+  'filing.draft.submit': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false, signed: false },
   'payment.simulate': { kind: 'payment-intent', ownerUserId: USER_ID, status: 'PENDING' },
   'payment.view': { kind: 'payment-intent', ownerUserId: USER_ID, status: 'SUCCEEDED' },
   // Phase 3: the subject's own court, of which he is the president's deputy, and a delegation of it not ended (decision 87).

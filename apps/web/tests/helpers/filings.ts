@@ -50,6 +50,8 @@ export interface DraftView {
   readonly documents: readonly DraftDocumentView[];
   readonly fee: { readonly totalCents: number; readonly uncertain: boolean; readonly lines: readonly { kind: string; amountCents: number; basis: string; uncertain: boolean; claimNature?: string | null }[]; readonly excluded: readonly string[] } | null;
   readonly payment: { readonly status: 'NONE' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED'; readonly intentId: string | null; readonly operationRef: string | null };
+  /** the lawyer's signature of the electronic draft, made before the fee is paid (decision 115) */
+  readonly signature: { readonly status: 'NONE' | 'VALID' | 'VOID'; readonly signedAt: string | null };
   readonly claimsLocked: boolean;
   readonly checks: readonly CheckView[];
   readonly suggestion: { readonly courtId: string | null; readonly thresholdExceeded: boolean | null } | null;
@@ -150,12 +152,21 @@ export async function openPayment(client: Client, draftId: string): Promise<{ in
   return res.data!;
 }
 
-export function settle(client: Client, intentId: string, outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED'): Promise<ApiResponse<{ status: string; operationRef: string | null }>> {
+export function settle(
+  client: Client,
+  intentId: string,
+  outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED',
+): Promise<ApiResponse<{ status: string; operationRef: string | null; registered: FiledCase | null }>> {
   return client.post(`/api/v1/payments/${intentId}/outcome`, { outcome });
 }
 
 export function submit(client: Client, draftId: string, body: Record<string, unknown> = {}): Promise<ApiResponse<FiledCase>> {
   return client.post<FiledCase>(`/api/v1/filings/${draftId}/submit`, body);
+}
+
+/** «التوقيع والإيداع» of an electronic draft: the signature, and the registration when the fee is paid already (decision 115). */
+export function sign(client: Client, draftId: string, secret: string): Promise<ApiResponse<{ signatureId: string; registered: FiledCase | null }>> {
+  return client.post<{ signatureId: string; registered: FiledCase | null }>(`/api/v1/filings/${draftId}/submit`, { secret });
 }
 
 export async function attestAll(client: Client, draftId: string): Promise<void> {

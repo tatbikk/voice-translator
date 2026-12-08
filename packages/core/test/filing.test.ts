@@ -68,6 +68,7 @@ const draft = (overrides: Partial<Extract<Resource, { kind: 'filing-draft' }>> =
   courtId: COURT,
   status: 'DRAFT',
   paid: false,
+  signed: false,
   ...overrides,
 });
 
@@ -523,10 +524,11 @@ describe('«فحص المقال», the check before signature: it warns, it does
 describe('a draft belongs to its author (memo row 2)', () => {
   const reading = ['filing.draft.read', 'filing.draft.edit', 'filing.draft.pay', 'filing.draft.submit'] as const;
 
-  it('lets the lawyer who opened it read, edit and pay it', () => {
-    for (const action of ['filing.draft.read', 'filing.draft.edit', 'filing.draft.pay'] as const) {
+  it('lets the lawyer who opened it read, edit, sign and, signed, pay it', () => {
+    for (const action of ['filing.draft.read', 'filing.draft.edit', 'filing.draft.submit'] as const) {
       expect(authorize(subject('LAWYER'), action, draft(), context).allowed, action).toBe(true);
     }
+    expect(authorize(subject('LAWYER'), 'filing.draft.pay', draft({ signed: true }), context).allowed).toBe(true);
   });
 
   it('answers another lawyer as for a draft that does not exist', () => {
@@ -553,17 +555,30 @@ describe('a draft belongs to its author (memo row 2)', () => {
     expect(authorize(subject('CLERK_REGISTRATION'), 'filing.draft.read', draft(), context)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
   });
 
-  it('files nothing without payment, and pays nothing twice (memo rows 3 and 5)', () => {
-    expect(authorize(subject('LAWYER'), 'filing.draft.submit', draft({ paid: false }), context)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+  it('files nothing on paper without payment, and pays nothing twice (memo rows 3 and 5)', () => {
+    const paper = (overrides: Partial<Extract<Resource, { kind: 'filing-draft' }>>) => draft({ channel: 'PAPER', ...overrides });
+    expect(authorize(subject('CLERK_REGISTRATION'), 'filing.draft.submit', paper({ paid: false }), context)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+    expect(authorize(subject('CLERK_REGISTRATION'), 'filing.draft.submit', paper({ paid: true }), context).allowed).toBe(true);
+    expect(authorize(subject('LAWYER'), 'filing.draft.pay', draft({ paid: true, signed: true }), context)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+    expect(authorize(subject('CLERK_REGISTRATION'), 'filing.draft.pay', paper({ paid: true }), context)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+  });
+
+  it('signs an electronic draft before its fee, and opens no payment for it unsigned (decision 115; memo row 30)', () => {
+    // «التوقيع والإيداع» first: signing needs no payment; signing a draft already paid registers it.
+    expect(authorize(subject('LAWYER'), 'filing.draft.submit', draft({ paid: false }), context).allowed).toBe(true);
     expect(authorize(subject('LAWYER'), 'filing.draft.submit', draft({ paid: true }), context).allowed).toBe(true);
-    expect(authorize(subject('LAWYER'), 'filing.draft.pay', draft({ paid: true }), context)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+    // «أداء الرسوم القضائية» only for a draft whose signature stands.
+    expect(authorize(subject('LAWYER'), 'filing.draft.pay', draft({ signed: false }), context)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+    expect(authorize(subject('LAWYER'), 'filing.draft.pay', draft({ signed: true }), context).allowed).toBe(true);
+    // The paper channel keeps its order (decisions 59 and 60): the counter payment needs no electronic signature.
+    expect(authorize(subject('CLERK_REGISTRATION'), 'filing.draft.pay', draft({ channel: 'PAPER', signed: false }), context).allowed).toBe(true);
   });
 
   it('changes nothing once filed (memo row 26)', () => {
     for (const action of ['filing.draft.edit', 'filing.draft.pay', 'filing.draft.submit'] as const) {
-      expect(authorize(subject('LAWYER'), action, draft({ status: 'FILED', paid: true }), context), action).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+      expect(authorize(subject('LAWYER'), action, draft({ status: 'FILED', paid: true, signed: true }), context), action).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
     }
-    expect(authorize(subject('LAWYER'), 'filing.draft.read', draft({ status: 'FILED', paid: true }), context).allowed).toBe(true);
+    expect(authorize(subject('LAWYER'), 'filing.draft.read', draft({ status: 'FILED', paid: true, signed: true }), context).allowed).toBe(true);
   });
 
   it('opens a new draft to a lawyer, and a paper draft to a registry clerk only', () => {
