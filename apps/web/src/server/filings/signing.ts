@@ -1,6 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { filingReady, signatureBinding, type UserSubject } from '@mahkama/core';
+import { filesForHimself, filingReady, lawArticles, signatureBinding, type UserSubject } from '@mahkama/core';
 import { clock } from '../clock';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import { asJson } from '../json';
@@ -10,7 +10,8 @@ import { bindingInputOf, checksOf, coveringIntent, draftBindingDigest, loadDraft
 import { prepareRegistration, refusedFiling, registerInTransaction, registrationBlocker, type Refusal, type Registered } from './registration';
 
 // «التوقيع والإيداع» on the electronic channel (decision 115): on screen 5,
-// «فحص المقال والتوقيع», the lawyer signs the fixed copy of his application
+// «فحص المقال والتوقيع», the lawyer (or the litigant who files for himself, with
+// his declaration of art. 627) signs the fixed copy of his application
 // with his signing secret, before «أداء الرسوم القضائية». The signature is an
 // act of its own, kept in "FilingSignature" with the digest of what it is bound
 // to (core signatureBinding): the copy, the court, the case type, the whole
@@ -30,11 +31,16 @@ import { prepareRegistration, refusedFiling, registerInTransaction, registration
 
 export type SignOutcome = { readonly ok: true; readonly signatureId: string; readonly registered: Registered | null } | Refusal;
 
-export async function signDraft(draftId: string, subject: UserSubject, secret: string | null, actor: EventActor): Promise<SignOutcome> {
+export async function signDraft(draftId: string, subject: UserSubject, secret: string | null, actor: EventActor, eServiceAccepted = false): Promise<SignOutcome> {
   const draft = await loadDraft(draftId);
   if (!draft) return refusedFiling(draftId, actor, 404, 'NOT_FOUND');
   if (draft.channel !== 'ELECTRONIC' || draft.status !== 'DRAFT') return refusedFiling(draftId, actor, 409, draft.status === 'DRAFT' ? 'DRAFT_INCOMPLETE' : 'ALREADY_FILED');
   const now = clock.now();
+  // A litigant who files for himself declares, with his signature, that he accepts electronic service
+  // (art. 627; decision 115, lot 3; memo row 39): explicit in the request, never assumed. Asked before
+  // the secret, which a refused declaration does not spend.
+  const litigant = filesForHimself(subject.role);
+  if (litigant && !eServiceAccepted) return refusedFiling(draftId, actor, 422, 'ESERVICE_DECLARATION_REQUIRED');
 
   // 1. Nothing blocks the filing: «فحص المقال» says so first.
   if (!filingReady(await checksOf(draft, now))) return refusedFiling(draftId, actor, 409, 'DRAFT_INCOMPLETE');
@@ -93,6 +99,7 @@ export async function signDraft(draftId: string, subject: UserSubject, secret: s
         provider: providerName,
         providerRef: record.providerRef,
         signedAt: record.signedAt,
+        eServiceAcceptedAt: litigant ? now : null,
       },
     });
     await appendEvent(tx, {
@@ -101,6 +108,10 @@ export async function signDraft(draftId: string, subject: UserSubject, secret: s
       actor,
       legalBasis,
     });
+    if (litigant) {
+      // The declaration, dated by its own event, with identifiers only (memo row 41).
+      await appendEvent(tx, { action: 'filing.eservice.declared', details: { draftId, signatureId }, actor, legalBasis: lawArticles(627) });
+    }
 
     // 6. A draft whose fee is paid already is registered now, from this signature.
     const intent = coveringIntent(fresh, parseCard(fresh.card), fresh.intents);

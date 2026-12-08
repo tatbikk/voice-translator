@@ -9,6 +9,7 @@ import {
   SECURITY_POLICY,
   canonicalJson,
   claimsWithoutClaimants,
+  filesForHimself,
   shownForKind,
   type CardAddress,
   type CardSection,
@@ -34,11 +35,13 @@ import {
   bailiffsOf,
   claimsLocked,
   documentLimitReached,
+  draftFiler,
   draftStorageKey,
   lawyersRoster,
   newDraftData,
   parseCard,
   suggestionFor,
+  withLitigantIdentity,
   type DraftWithParts,
 } from './drafts';
 import { paragraphsDigest } from './generated';
@@ -102,7 +105,17 @@ export async function createDraft(subject: UserSubject, channel: 'ELECTRONIC' | 
     const since = new Date(clock.now().getTime() - SECURITY_POLICY.filing.openDraftWindowMs);
     const open = await tx.filingDraft.count({ where: { ownerUserId: subject.userId, status: 'DRAFT', updatedAt: { gte: since } } });
     if (open >= SECURITY_POLICY.filing.maxOpenDrafts) return false;
-    await tx.filingDraft.create({ data: { id, ...newDraftData(subject, channel) } });
+    // A litigant files for himself (decision 115): fewer drafts under his litigant role, each opening
+    // with him as the plaintiff, from what his account says of him (memo row 35).
+    const data = { id, ...newDraftData(subject, channel) };
+    if (filesForHimself(subject.role)) {
+      const own = await tx.filingDraft.count({ where: { ownerRoleAssignmentId: subject.roleAssignmentId, status: 'DRAFT', updatedAt: { gte: since } } });
+      if (own >= SECURITY_POLICY.filing.maxOpenDraftsLitigant) return false;
+      const filer = await draftFiler({ channel, ownerRoleAssignmentId: subject.roleAssignmentId }, tx);
+      const self: FilingCard['parties'][number] = { key: 'self', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'x', representedByFiler: true };
+      data.card = asJson(withLitigantIdentity({ parties: [self], summary: '', claims: [] }, filer));
+    }
+    await tx.filingDraft.create({ data });
     await appendEvent(tx, { action: 'filing.draft.created', details: { draftId: id, channel }, actor, legalBasis: basisOf(channel === 'PAPER' ? 'filing.paper' : 'filing.new', clock.now()) });
     return true;
   });
@@ -238,8 +251,9 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
     if (!parsed.success) return refused(draft.id, actor, 422, 'INVALID_INPUT', cardFieldErrors(parsed.error));
     const unknown = unknownLocalities(parsed.data, (await districtRules(now)).localities);
     if (Object.keys(unknown).length > 0) return refused(draft.id, actor, 422, 'INVALID_INPUT', unknown);
-    // What the card shows for each party's kind of person, and nothing hidden with it (review of IR-08).
-    card = await withRegisterSources({ ...parsed.data, parties: parsed.data.parties.map(shownForKind) });
+    // What the card shows for each party's kind of person, and nothing hidden with it (review of IR-08);
+    // a litigant's own plaintiff with the name and the identity number of his account (memo row 35).
+    card = withLitigantIdentity(await withRegisterSources({ ...parsed.data, parties: parsed.data.parties.map(shownForKind) }), await draftFiler(draft));
     // A section the server rewrote (a field the card does not show for the party, an address no
     // longer «from the register») is not attested in this request: the depositor attests what he
     // sees, and sees it again first.

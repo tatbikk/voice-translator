@@ -63,6 +63,10 @@
     {
       "name": "20261208140000_filing_signature",
       "sha256": "4aff2905f803b0aa64454757f973c422130607517686121df6e4404fdc48e79e"
+    },
+    {
+      "name": "20261208160000_litigant_self_filing",
+      "sha256": "9f94be3270b9263c85561b172de68da056ee56e362f0fc8047b3a59272aa896f"
     }
   ]
 }

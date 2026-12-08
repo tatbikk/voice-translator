@@ -19,6 +19,7 @@ export type ConditionCode =
   | 'ELECTRONIC_DRAFT_SIGNED'
   | 'INTENT_OWNED_BY_SUBJECT'
   | 'INTENT_PENDING'
+  | 'FILER_IDENTITY_VERIFIED'
   | 'COURT_OF_SUBJECT'
   | 'PRESIDENT_OR_DEPUTY'
   | 'DELEGATION_NOT_ENDED';
@@ -67,9 +68,13 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     // electronic draft, or a registry clerk's paper draft at the clerk's court.
     // Anyone else meets a draft that does not exist.
     onFail: 'NOT_FOUND',
+    // Bound to the role assignment that opened it (decision 115; memo row 36): a user who holds two
+    // roles meets, under the other, a draft that does not exist, so that a litigant's draft is never
+    // signed as a lawyer's, nor the reverse.
     test: (subject, resource) => {
       if (subject.kind !== 'user' || resource?.kind !== 'filing-draft' || resource.ownerUserId !== subject.userId) return false;
-      if (resource.channel === 'ELECTRONIC') return subject.role === 'LAWYER';
+      if (resource.ownerRoleAssignmentId !== subject.roleAssignmentId) return false;
+      if (resource.channel === 'ELECTRONIC') return subject.role === 'LAWYER' || subject.role === 'LITIGANT';
       return subject.role === 'CLERK_REGISTRATION' && subject.courtId !== null && subject.courtId === resource.courtId;
     },
   },
@@ -95,12 +100,23 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     test: (_subject, resource) => resource?.kind === 'filing-draft' && (resource.channel === 'PAPER' || resource.signed),
   },
   INTENT_OWNED_BY_SUBJECT: {
+    // Whoever opened it, under the role assignment that owns its draft (decision 115; memo row 36).
     onFail: 'NOT_FOUND',
-    test: (subject, resource) => subject.kind === 'user' && resource?.kind === 'payment-intent' && resource.ownerUserId === subject.userId,
+    test: (subject, resource) =>
+      subject.kind === 'user' &&
+      resource?.kind === 'payment-intent' &&
+      resource.ownerUserId === subject.userId &&
+      resource.ownerRoleAssignmentId === subject.roleAssignmentId,
   },
   INTENT_PENDING: {
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'payment-intent' && resource.status === 'PENDING',
+  },
+  FILER_IDENTITY_VERIFIED: {
+    // A litigant whose identity is not verified neither signs nor pays (decision 115; memo row 38): he
+    // would file in a name he does not prove. The lawyer's and the clerk's roles are verified when granted.
+    onFail: 'CONDITION_NOT_MET',
+    test: (subject) => subject.kind === 'user' && (subject.role !== 'LITIGANT' || subject.verificationStatus !== 'UNVERIFIED'),
   },
   COURT_OF_SUBJECT: {
     // The president acts in his own court only: another court, or its delegation, does not exist for him.

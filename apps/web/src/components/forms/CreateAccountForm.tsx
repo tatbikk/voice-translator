@@ -33,6 +33,8 @@ export function CreateAccountForm({
     court: string;
     courtNone: string;
     organization: string;
+    nationalIdNumber: string;
+    nationalIdNumberHint: string;
     requestReference: string;
     requestReferenceHint: string;
     submit: string;
@@ -74,6 +76,8 @@ export function CreateAccountForm({
     if (courtId) body.courtId = courtId;
     const organizationName = formText(data, 'organizationName');
     if (organizationName) body.organizationName = organizationName;
+    const nationalIdNumber = formText(data, 'nationalIdNumber');
+    if (roleCode === 'LITIGANT' && nationalIdNumber) body.nationalIdNumber = nationalIdNumber;
     const r = await form.submit<{ activationSent: boolean }>('/api/v1/admin/accounts', body);
     if (r.ok) {
       setResult(r.data.activationSent ? 'created' : 'added');
@@ -129,6 +133,12 @@ export function CreateAccountForm({
       {role?.requiresOrganization ? (
         <Field id="organizationName" label={labels.organization} error={form.fields.organizationName}>
           <TextInput id="organizationName" autoComplete="off" maxLength={120} />
+        </Field>
+      ) : null}
+      {/* A litigant files for himself bound by the national identity number of his account (decision 115). */}
+      {roleCode === 'LITIGANT' ? (
+        <Field id="nationalIdNumber" label={labels.nationalIdNumber} hint={labels.nationalIdNumberHint} error={form.fields.nationalIdNumber}>
+          <TextInput id="nationalIdNumber" dir="ltr" autoComplete="off" required maxLength={20} describedBy="nationalIdNumber-hint nationalIdNumber-error" />
         </Field>
       ) : null}
       <Field id="requestReference" label={labels.requestReference} hint={labels.requestReferenceHint} error={form.fields.requestReference}>

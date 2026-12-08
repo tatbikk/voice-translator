@@ -94,6 +94,8 @@ export interface IntentRow {
   readonly id: string;
   readonly draftId: string;
   readonly createdByUserId: string;
+  /** the role assignment that owns the intent's draft (decision 115; memo row 36) */
+  readonly draft: { readonly ownerRoleAssignmentId: string };
   readonly status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
   readonly expiresAt: Date;
   readonly amountCents: bigint;
@@ -103,7 +105,7 @@ export interface IntentRow {
 export async function loadIntent(intentId: string): Promise<IntentRow | null> {
   return getDb().paymentIntent.findUnique({
     where: { id: intentId },
-    select: { id: true, draftId: true, createdByUserId: true, status: true, expiresAt: true, amountCents: true, method: true },
+    select: { id: true, draftId: true, createdByUserId: true, status: true, expiresAt: true, amountCents: true, method: true, draft: { select: { ownerRoleAssignmentId: true } } },
   });
 }
 
@@ -114,7 +116,7 @@ const effectiveStatus = (intent: Pick<IntentRow, 'status' | 'expiresAt'>, now: D
 export async function intentResource(intentId: string): Promise<Resource | null> {
   const intent = await loadIntent(intentId);
   if (!intent) return null;
-  return { kind: 'payment-intent', ownerUserId: intent.createdByUserId, status: effectiveStatus(intent, clock.now()) };
+  return { kind: 'payment-intent', ownerUserId: intent.createdByUserId, ownerRoleAssignmentId: intent.draft.ownerRoleAssignmentId, status: effectiveStatus(intent, clock.now()) };
 }
 
 export type SettleOutcome =

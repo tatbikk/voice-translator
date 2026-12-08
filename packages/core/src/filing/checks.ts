@@ -13,9 +13,13 @@
 // from it, and the parties of a registered file are not amended. And, on the
 // electronic channel, the filing lawyer as counsel of one plaintiff at least
 // (decision 67): he signs their application (art. 76), and the register holds
-// the parties' lawyers.
+// the parties' lawyers. A litigant who files without a lawyer (decision 115,
+// lot 3) files for himself only, the single natural-person plaintiff, bound to
+// his account by its national identity number; and only where a lawyer is not
+// mandatory (Law 66.23, art. 38; Law 58.25, arts. 30 and 96): LAWYER_REQUIRED.
 import { CARD_SECTIONS, type CardParty, type CardSection, type FilingCard } from './card';
 import { principalValueCents, type CaseTypeRule, type JurisdictionRuleSet, type ReferralRuleSet, type Specialty } from './rules';
+import { selfFilingGround } from './self-filing';
 
 export const CHECK_CODES = [
   // blocking
@@ -31,6 +35,12 @@ export const CHECK_CODES = [
   'FILER_REPRESENTS_NO_PLAINTIFF',
   'PUBLIC_ENTITY_KIND_MISSING',
   'CASE_TYPE_OF_ANOTHER_SPECIALTY',
+  // blocking, a litigant filing without a lawyer (decision 115, lot 3)
+  'LITIGANT_NOT_PLAINTIFF',
+  'LITIGANT_OTHER_PLAINTIFF',
+  'LITIGANT_NOT_NATURAL_PERSON',
+  'LITIGANT_IDENTITY_MISSING',
+  'LAWYER_REQUIRED',
   // warnings (art. 77)
   'NO_DEFENDANT',
   'PARTY_QUALITY_MISSING',
@@ -71,6 +81,20 @@ export interface CheckDocument {
   readonly paperOriginalLocation: string | null;
 }
 
+export interface LawyerFiler {
+  readonly kind?: 'LAWYER';
+  readonly professionalNumber: string | null;
+  readonly professionalBody: string | null;
+  readonly email: string | null;
+}
+
+export interface LitigantFiler {
+  readonly kind: 'LITIGANT';
+  readonly fullName: string;
+  /** the national identity number recorded on the account, the one binding of the plaintiff to it */
+  readonly identityNumber: string | null;
+}
+
 export interface CheckInput {
   readonly channel: 'ELECTRONIC' | 'PAPER';
   readonly card: FilingCard;
@@ -78,8 +102,12 @@ export interface CheckInput {
   readonly attested: readonly CardSection[];
   readonly application: { readonly present: boolean; readonly fixedCopyReady: boolean };
   readonly documents: readonly CheckDocument[];
-  /** the filing lawyer's statements from the account (art. 77), null on paper */
-  readonly filer: { readonly professionalNumber: string | null; readonly professionalBody: string | null; readonly email: string | null } | null;
+  /**
+   * Who files electronically, from the account (null on paper): the lawyer with his statements of
+   * art. 77 (the kind may be left out), or the litigant who files for himself with his name and his
+   * national identity number (decision 115, lot 3).
+   */
+  readonly filer: LawyerFiler | LitigantFiler | null;
   readonly caseType: CaseTypeRule | null;
   readonly courtSpecialty: Specialty | null;
   readonly referrals: ReferralRuleSet;
@@ -137,6 +165,23 @@ function judicialAgentChecks(input: CheckInput): FilingCheck[] {
   return out;
 }
 
+/**
+ * A litigant files for himself only (decision 115, lot 3; art. 76: «موقعا من قبل المدعي»): the card
+ * names one plaintiff, himself, ticked as the filer, a natural person. A company, a public-law person,
+ * an agent filing for another and several plaintiffs together are not built (open question س79).
+ */
+function litigantChecks(plaintiffs: readonly CardParty[]): FilingCheck[] {
+  const out: FilingCheck[] = [];
+  const self = plaintiffs.filter((p) => p.representedByFiler === true);
+  if (self.length === 0) out.push(check('LITIGANT_NOT_PLAINTIFF', 'BLOCKING', 76, { section: 'PLAINTIFFS' }));
+  const others = self.length === 0 ? plaintiffs.slice(1) : plaintiffs.filter((p) => p.key !== self[0]?.key);
+  for (const other of others) out.push(check('LITIGANT_OTHER_PLAINTIFF', 'BLOCKING', 76, { section: 'PLAINTIFFS', partyKey: other.key }));
+  for (const party of self.slice(0, 1)) {
+    if (party.personKind !== 'NATURAL') out.push(check('LITIGANT_NOT_NATURAL_PERSON', 'BLOCKING', null, { partyKey: party.key }));
+  }
+  return out;
+}
+
 export function preSignatureChecks(input: CheckInput): FilingCheck[] {
   const { card, channel } = input;
   const out: FilingCheck[] = [];
@@ -163,9 +208,22 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
   // Asked once, of the section. On paper the lawyer the clerk picks acts for the plaintiffs,
   // marked or not (decision 59): nothing is asked of the card.
   const plaintiffs = card.parties.filter((p) => p.side === 'PLAINTIFF');
+  const litigant = channel === 'ELECTRONIC' && input.filer?.kind === 'LITIGANT' ? input.filer : null;
   if (plaintiffs.length === 0) out.push(check('NO_PLAINTIFF', 'BLOCKING', 77));
+  else if (litigant) out.push(...litigantChecks(plaintiffs));
   else if (channel === 'ELECTRONIC' && !plaintiffs.some((p) => p.representedByFiler === true)) {
     out.push(check('FILER_REPRESENTS_NO_PLAINTIFF', 'BLOCKING', 76, { section: 'PLAINTIFFS' }));
+  }
+  if (litigant) {
+    // The plaintiff is bound to the account by the national identity number it records: without one,
+    // the server has nothing to write into the card and nothing to bind him by.
+    if (blank(litigant.identityNumber)) out.push(check('LITIGANT_IDENTITY_MISSING', 'BLOCKING', null));
+    // A lawyer is mandatory but in the cases of the oral procedure (Law 66.23, art. 38; Law 58.25,
+    // art. 96), read from the dated tables. Asked once the case type and the court are chosen: the
+    // checks above already block without them.
+    if (input.caseType && input.courtSpecialty && selfFilingGround({ caseType: input.caseType, courtSpecialty: input.courtSpecialty, claims: card.claims, jurisdiction: input.jurisdiction }) === null) {
+      out.push(check('LAWYER_REQUIRED', 'BLOCKING', null));
+    }
   }
   // The one statement of a party that blocks (decision 66): which public-law person it is. Art. 20
   // communicates the case whatever the answer; the warning of art. 605 below cannot be given without it.
@@ -191,7 +249,9 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
       out.push(check('CLAIM_AMOUNT_MISSING', 'WARNING', 77, { section: 'CLAIMS' }));
     }
   }
-  if (channel === 'ELECTRONIC' && input.filer && (blank(input.filer.professionalNumber) || blank(input.filer.professionalBody) || blank(input.filer.email))) {
+  // The lawyer's statements, «في حالة تقديم الدعوى بواسطة محام» (art. 77): never a litigant's.
+  const lawyer = input.filer && input.filer.kind !== 'LITIGANT' ? input.filer : null;
+  if (channel === 'ELECTRONIC' && lawyer && (blank(lawyer.professionalNumber) || blank(lawyer.professionalBody) || blank(lawyer.email))) {
     out.push(check('FILER_DATA_MISSING', 'WARNING', 77));
   }
 

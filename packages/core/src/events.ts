@@ -203,6 +203,11 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ draftId: id, signatureId: id, circleId: id, documentSha256: hash, bindingDigest: hash, provider: z.enum(['SIMULATED', 'QUALIFIED']) }),
   },
+  /**
+   * The litigant's declaration of art. 627 accepting electronic service, made with his signature
+   * (decision 115, lot 3): the event's own time is its date and time; identifiers only (memo row 41).
+   */
+  'filing.eservice.declared': { outcome: 'DONE', details: detailsOf({ draftId: id, signatureId: id }) },
   /** a signature of a draft voided: what it is bound to changed, or the lawyer signed again */
   'filing.signature.voided': { outcome: 'DONE', details: detailsOf({ draftId: id, signatureId: id, reason: z.enum(['DRAFT_CHANGED', 'SUPERSEDED']) }) },
   /** a draft paid and signed that the platform's sweep could not register, recorded once for its signature (memo row 42) */

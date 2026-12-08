@@ -1,5 +1,5 @@
 import 'server-only';
-import { ROLES, accountCreationBasis, canCombineRoles, isRoleCode, roleLabelKey, type CourtDegree, type RoleCode } from '@mahkama/core';
+import { ROLES, accountCreationBasis, canCombineRoles, filesForHimself, isRoleCode, roleLabelKey, type CourtDegree, type RoleCode } from '@mahkama/core';
 import type { OrganizationKind } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -65,6 +65,8 @@ export interface CreateAccountInput {
   readonly role: string;
   readonly courtId?: string | undefined;
   readonly organizationName?: string | undefined;
+  /** the national identity number of a litigant's account (decision 115); refused for any other role */
+  readonly nationalIdNumber?: string | undefined;
   readonly requestReference: string;
 }
 
@@ -104,6 +106,15 @@ export async function createAccount(
   if (existing && !canCombineRoles(existing.roles.map((r) => r.role), role)) {
     return { kind: 'not-combinable' };
   }
+  // A litigant files for himself bound by the national identity number of his account (decision 115,
+  // lot 3): required for the role, never kept for another, and never changed on an existing account.
+  const nationalIdNumber = input.nationalIdNumber?.trim() || null;
+  const selfFiler = filesForHimself(role);
+  if (!selfFiler && nationalIdNumber) return { kind: 'invalid', fields: { nationalIdNumber: 'errors.field.invalid' } };
+  if (selfFiler) {
+    if (!nationalIdNumber && !existing?.nationalIdNumber) return { kind: 'invalid', fields: { nationalIdNumber: 'errors.field.required' } };
+    if (nationalIdNumber && existing?.nationalIdNumber && existing.nationalIdNumber !== nationalIdNumber) return { kind: 'invalid', fields: { nationalIdNumber: 'errors.field.invalid' } };
+  }
 
   const verification = await professionalIdentity().verify({
     role,
@@ -125,8 +136,12 @@ export async function createAccount(
           createdByUserId: admin.actor.userId,
           createdInSessionId: admin.sessionId,
           createdAt: clock.now(),
+          nationalIdNumber: selfFiler ? nationalIdNumber : null,
         },
       }));
+    if (existing && selfFiler && !existing.nationalIdNumber && nationalIdNumber) {
+      await tx.user.update({ where: { id: existing.id }, data: { nationalIdNumber } });
+    }
     const organization =
       organizationKind && input.organizationName
         ? await tx.organization.create({ data: { kind: organizationKind, name: input.organizationName.trim(), createdAt: clock.now() } })

@@ -692,7 +692,8 @@ at(0, 'case.litigant.pay', {
 // Actions outside a file: built with their screens (filing, Phase 2; the
 // litigant's account, Phase 3). Declared here so that the table is complete.
 
-at(1, 'filing.new', { resource: 'new-filing', statuses: [], holders: [h(['LAWYER'])], articles: [76, 77, 628], signature: true, level: 'HUMAN_DECISION', });
+// The litigant files for himself without a lawyer (decision 115): «موقعا من قبل المدعي» (art. 76).
+at(1, 'filing.new', { resource: 'new-filing', statuses: [], holders: [h(['LAWYER', 'LITIGANT'])], articles: [76, 77, 628], signature: true, level: 'HUMAN_DECISION', });
 at(1, 'filing.paper', { resource: 'new-filing', statuses: [], holders: [h(['CLERK_REGISTRATION'])], articles: [76, 631], level: 'HUMAN_DECISION', });
 at(0, 'litigant.accept-e-service', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });
 at(0, 'litigant.change-contact', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });

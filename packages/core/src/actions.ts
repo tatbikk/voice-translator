@@ -153,8 +153,13 @@ export const CASE_VIEW_HOLDERS: readonly Holder[] = [
   PRESIDENT_DEPUTY_HOLDER,
 ];
 
-/** The two who file: the lawyer electronically, the registry office on paper. */
-const FILERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
+/**
+ * Who files: the lawyer electronically, and the litigant without a lawyer for himself (decision 115);
+ * the registry office on paper.
+ */
+const FILERS: readonly RoleCode[] = ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'];
+/** The commercial register is looked up by the lawyer and the registry office only: no harvesting with a litigant's account (memo rows 22 and 40). */
+const REGISTER_READERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
 
 const keys = (code: ActionCode) => ({
   labelKey: `actions.${code}.label`,
@@ -351,19 +356,19 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: false,
     button: false,
     holders: FILERS,
-    requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN', 'DRAFT_NOT_PAID', 'ELECTRONIC_DRAFT_SIGNED'],
+    requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN', 'DRAFT_NOT_PAID', 'ELECTRONIC_DRAFT_SIGNED', 'FILER_IDENTITY_VERIFIED'],
     resourceKind: 'filing-draft',
   }),
   'filing.draft.submit': rule('filing.draft.submit', {
-    // The electronic filing is signed with the lawyer's secret (art. 76), before
-    // its fee (decision 115); the paper filing bears the handwritten signature of
+    // The electronic filing is signed with the filer's secret (art. 76), the lawyer's
+    // or the litigant's who files for himself, before its fee (decision 115); the paper filing bears the handwritten signature of
     // its paper original, and is authenticated after the counter payment.
     level: 'HUMAN_DECISION',
     legalBasis: lawArticles(76, 77, 628),
     confirm: true,
     button: false,
     holders: FILERS,
-    requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN', 'PAPER_DRAFT_PAID'],
+    requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN', 'PAPER_DRAFT_PAID', 'FILER_IDENTITY_VERIFIED'],
     resourceKind: 'filing-draft',
   }),
   'payment.view': rule('payment.view', {
@@ -381,7 +386,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: false,
     button: false,
     holders: FILERS,
-    requires: ['INTENT_OWNED_BY_SUBJECT', 'INTENT_PENDING'],
+    requires: ['INTENT_OWNED_BY_SUBJECT', 'INTENT_PENDING', 'FILER_IDENTITY_VERIFIED'],
     resourceKind: 'payment-intent',
   }),
   'registers.commercial.lookup': rule('registers.commercial.lookup', {
@@ -389,7 +394,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: lawArticles(77, 613),
     confirm: false,
     button: false,
-    holders: FILERS,
+    holders: REGISTER_READERS,
     requires: [],
     resourceKind: null,
   }),

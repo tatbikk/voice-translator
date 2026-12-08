@@ -21,11 +21,13 @@ export const POST = defineEndpoint({
   params: z.strictObject({ draftId: z.uuid() }),
   resource: (p) => draftResource(p.draftId),
   rateLimit: (_client, session) => ({ key: `filing-writes:session:${session?.session.id ?? 'none'}`, rule: SECURITY_POLICY.filing.writesPerSession }),
-  body: z.strictObject({ secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() }),
+  // A litigant who files for himself declares, with his signature, that he accepts electronic service
+  // (art. 627; decision 115): the box he ticks himself sends it; the service refuses his signature without it.
+  body: z.strictObject({ secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(), eServiceAccepted: z.boolean().optional() }),
   handler: ({ params: p, body, session }) =>
     withDraft(p.draftId, session, async (draft, caller) => {
       if (draft.channel === 'ELECTRONIC') {
-        const signed = await signDraft(draft.id, caller.subject, body.secret ?? null, caller.session.actor);
+        const signed = await signDraft(draft.id, caller.subject, body.secret ?? null, caller.session.actor, body.eServiceAccepted === true);
         if (!signed.ok) return fail(signed.status, signed.code);
         return ok({ signatureId: signed.signatureId, registered: signed.registered });
       }

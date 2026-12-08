@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   addressWithinDistrict,
   claimPlaintiffs,
+  filesForHimself,
   filingReady,
   lawArticles,
   moroccoDay,
@@ -33,7 +34,7 @@ import { createNotification } from '../notifications/service';
 import { districtRules, referralRules, ruleSetId } from '../rules/store';
 import { completeCircleFromPriorSignature } from '../signature/service';
 import { signatureProvider } from '../signature/provider';
-import { caseTypeOf, checksOf, coveringIntent, loadDraft, parseCard, standingSignature, type DraftWithParts } from './drafts';
+import { caseTypeOf, checksOf, coveringIntent, draftFiler, loadDraft, parseCard, standingSignature, withLitigantIdentity, type DraftWithParts } from './drafts';
 
 // The registration of a file (study, «المرحلة الثانية»: «في اللحظة التي يكتمل
 // فيها الإيداع والأداء، يقيد النظام القضية في السجل الإلكتروني ويمنحها رقما»;
@@ -240,7 +241,8 @@ const sameSignature = (a: FilingSignature, b: FilingSignature) =>
   a.signerRoleAssignmentId === b.signerRoleAssignmentId &&
   a.signerRole === b.signerRole &&
   a.documentSha256 === b.documentSha256 &&
-  a.bindingDigest === b.bindingDigest;
+  a.bindingDigest === b.bindingDigest &&
+  (a.eServiceAcceptedAt?.getTime() ?? null) === (b.eServiceAcceptedAt?.getTime() ?? null);
 
 /** What stops a registration, read again under the draft's lock. */
 export type Blocker = 'ALREADY_FILED' | 'UNSIGNED' | 'DRAFT_CHANGED' | 'DOCUMENT_CHANGED' | 'DRAFT_INCOMPLETE';
@@ -256,12 +258,24 @@ export async function registrationBlocker(tx: Tx, fresh: DraftWithParts, prepare
   if (fresh.status !== 'DRAFT') return 'ALREADY_FILED';
   if (signature) {
     const standing = standingSignature(fresh);
-    if (!standing || !sameSignature(standing, signature) || standing.signerUserId !== fresh.ownerUserId) return 'UNSIGNED';
+    // Signed by the draft's owner under the role that opened it (decision 115; memo row 36).
+    if (!standing || !sameSignature(standing, signature) || standing.signerUserId !== fresh.ownerUserId || standing.signerRoleAssignmentId !== fresh.ownerRoleAssignmentId) return 'UNSIGNED';
+    const litigant = filesForHimself(standing.signerRole);
     const signer = await tx.roleAssignment.findFirst({
-      where: { id: standing.signerRoleAssignmentId, userId: standing.signerUserId, role: standing.signerRole as RoleCode, revokedAt: null, user: { disabledAt: null } },
+      where: {
+        id: standing.signerRoleAssignmentId,
+        userId: standing.signerUserId,
+        role: standing.signerRole as RoleCode,
+        revokedAt: null,
+        user: { disabledAt: null },
+        // A litigant whose identity is no longer verified registers nothing (memo row 38).
+        ...(litigant ? { verificationStatus: { not: 'UNVERIFIED' as const } } : {}),
+      },
       select: { id: true },
     });
     if (!signer) return 'UNSIGNED';
+    // A litigant's signature carries his declaration of art. 627, or it registers nothing (memo row 39).
+    if (litigant && standing.eServiceAcceptedAt === null) return 'UNSIGNED';
   }
   if (fresh.courtId !== prepared.court.id || fresh.caseType !== prepared.caseTypeCode) return 'DRAFT_CHANGED';
   const freshCopy = fresh.documents.find((d) => d.kind === 'APPLICATION_COPY');
@@ -312,7 +326,11 @@ export async function registerInTransaction(
   const { court, rules, districts, legalBasis, year } = prepared;
   const draftId = fresh.id;
   const env = getEnv();
-  const freshCard = parseCard(fresh.card);
+  // A litigant who files for himself (decision 115, lot 3): his plaintiff carries the name and the identity
+  // number of his account, written again here from the account (memo row 35), and no lawyer acts.
+  const owner = await draftFiler(fresh, tx);
+  const litigant = owner?.kind === 'LITIGANT' ? owner : null;
+  const freshCard = withLitigantIdentity(parseCard(fresh.card), litigant);
   const within: WithinDistrict = (address) => addressWithinDistrict({ districts, courtCode: court.code, address });
   const referrals = referralsFor({ courtSpecialty: court.specialty, caseType: prepared.caseType, parties: freshCard.parties, rules });
 
@@ -324,7 +342,9 @@ export async function registerInTransaction(
   const prosecution = referrals.some((r) => r.target === 'PROSECUTION');
   const commissioner = referrals.some((r) => r.target === 'ROYAL_COMMISSIONER');
   const paperLawyer = fresh.channel === 'PAPER' ? fresh.paperLawyerUserId : null;
-  const filer = fresh.channel === 'ELECTRONIC' ? fresh.ownerUserId : paperLawyer;
+  // The lawyer who acts for the plaintiffs: the electronic filer when he is a lawyer, never a litigant
+  // filing for himself, who is not his own counsel (memo row 37); on paper, the lawyer the clerk picked.
+  const filer = fresh.channel === 'ELECTRONIC' ? (litigant ? null : fresh.ownerUserId) : paperLawyer;
   const marksCounsel = freshCard.parties.some((p) => p.side === 'PLAINTIFF' && p.representedByFiler === true);
   await tx.caseFile.create({
     data: {
@@ -357,6 +377,17 @@ export async function registerInTransaction(
   for (const [position, party] of freshCard.parties.map(shownForKind).entries()) {
     const id = randomUUID();
     partyIds.set(party.key, id);
+    // The litigant's own party is linked to his account, with his acceptance of electronic service made
+    // when he signed, and the account's e-mail and phone, the ones his declaration names (art. 627; memo
+    // rows 37 and 39), in place of any the card states.
+    const self = litigant !== null && party.side === 'PLAINTIFF' && party.representedByFiler === true;
+    const addresses = self
+      ? [
+          ...addressesOf(party, now, within).filter((a) => a.kind !== 'ELECTRONIC' && a.kind !== 'PHONE'),
+          { kind: 'ELECTRONIC' as const, value: litigant.email, source: 'PLATFORM' as const, validFrom: now },
+          { kind: 'PHONE' as const, value: litigant.phone, source: 'PLATFORM' as const, validFrom: now },
+        ]
+      : addressesOf(party, now, within);
     await tx.caseParty.create({
       data: {
         id,
@@ -373,7 +404,8 @@ export async function registerInTransaction(
         agentName: party.agent?.name ?? null,
         agentAddress: party.agent?.address ?? null,
         position: position + 1,
-        addresses: { create: addressesOf(party, now, within) },
+        ...(self ? { litigantUserId: litigant.userId, eServiceAcceptedAt: signature?.eServiceAcceptedAt ?? null } : {}),
+        addresses: { create: addresses },
       },
     });
     // Counsel of the filing is a plaintiff's only (review P2-S-02; the card's schema refuses it on another side).

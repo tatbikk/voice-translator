@@ -77,6 +77,11 @@ export const SECURITY_POLICY = {
    */
   filing: {
     maxOpenDrafts: 50,
+    /**
+     * A litigant files for himself (decision 115): his account holds fewer open drafts than a
+     * lawyer's, each of which may store its documents (a platform parameter, not law).
+     */
+    maxOpenDraftsLitigant: 10,
     /** a draft untouched for this long no longer counts toward the cap: no account is locked out for good */
     openDraftWindowMs: 30 * DAY,
     writesPerSession: { max: 600, windowMs: HOUR },

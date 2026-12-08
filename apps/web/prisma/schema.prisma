@@ -140,6 +140,10 @@ model User {
   /// key, because sessions are cleaned up.
   createdInSessionId String?   @db.Uuid
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  /// Decision 115, lot 3: the national identity number of a litigant's account, captured by the
+  /// system administrator (fictitious in the demo); the server writes it into the plaintiff the
+  /// litigant files as. Personal data: never in an event or a log.
+  nationalIdNumber   String?
 
   roles              RoleAssignment[]
   sessions           Session[]
@@ -1243,6 +1247,9 @@ model FilingSignature {
   voidReason             String?
   caseFileId             String?        @db.Uuid
   caseFile               CaseFile?      @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  /// decision 115, lot 3: the litigant's declaration of art. 627 accepting electronic service, made
+  /// when he signs (a litigant's signature only: a check), carried to his party at registration
+  eServiceAcceptedAt     DateTime?      @db.Timestamptz(3)
 
   @@index([draftId])
 }

@@ -4,7 +4,7 @@ import { SECURITY_POLICY, formatMoroccoDate, formatMoroccoTime } from '@mahkama/
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CardSection, FilingCard } from '@mahkama/core';
 import { apiGet, apiPost, apiPostBytes, navigate } from '@/components/client/api';
-import { errorText, tr, type Dict } from '@/components/client/messages';
+import { errorText, money, tr, type Dict } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Notice } from '@/components/ui/Notice';
@@ -147,8 +147,9 @@ export function FilingWizard({ initial, dict, initialStep, demo, submitLines }: 
 // ---------------------------------------------------------------------------
 // 1. The case type and the court
 
-function CourtStep({ view, t, busy, update }: StepProps) {
+function CourtStep({ view, dict, t, busy, update }: StepProps) {
   const d = view.draft;
+  const filer = view.filer;
   const paper = d.channel === 'PAPER';
   const [caseType, setCaseType] = useState(d.caseType ?? '');
   const [locality, setLocality] = useState(d.defendantLocality ?? '');
@@ -173,12 +174,25 @@ function CourtStep({ view, t, busy, update }: StepProps) {
   return (
     <div>
       <p className="mb-5 text-text-muted">{t(paper ? 'filing.court.introPaper' : 'filing.court.intro')}</p>
+      {filer.kind === 'LITIGANT' ? (
+        // What a litigant may file himself (decision 115, lot 3), read from the dated tables the server sent:
+        // the types of the oral procedure, and the ceiling of art. 30 before the first-instance court.
+        <section role="region" title={t('filing.court.selfFiling.title')} className="mb-6 rounded border border-line bg-ink-50 px-4 py-4">
+          <h3 className="text-lg font-semibold">{t('filing.court.selfFiling.title')}</h3>
+          <p className="mt-2">{t('filing.court.selfFiling.intro')}</p>
+          <ul className="mt-2 list-disc space-y-1 ps-6">
+            <li>{t('filing.court.selfFiling.oral', { types: view.caseTypes.filter((c) => c.oral).map((c) => t(`case.type.${c.code}`)).join(t('filing.listSeparator')) })}</li>
+            {filer.lastInstanceCeilingCents !== null ? <li>{t('filing.court.selfFiling.lastInstance', { ceiling: money(dict, filer.lastInstanceCeilingCents) })}</li> : null}
+          </ul>
+          <p className="mt-2">{t('filing.court.selfFiling.otherwise')}</p>
+        </section>
+      ) : null}
       <Field id="caseType" label={t('filing.court.caseType')}>
         <select id="caseType" className={CONTROL} value={caseType} onChange={(e) => { setCaseType(e.target.value); }}>
           <option value="">{t('filing.choose')}</option>
           {view.caseTypes.map((c) => (
             <option key={c.code} value={c.code}>
-              {t('filing.court.caseTypeOption', { code: c.code, name: t(`case.type.${c.code}`) })}
+              {t(filer.kind === 'LITIGANT' && c.oral ? 'filing.court.caseTypeOptionOral' : 'filing.court.caseTypeOption', { code: c.code, name: t(`case.type.${c.code}`) })}
             </option>
           ))}
         </select>
@@ -342,6 +356,9 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
   // A choice no longer on its list (a bailiff or a lawyer who left) starts empty, so that saving clears it.
   const [bailiff, setBailiff] = useState(view.bailiffs.some((b) => b.userId === d.designatedBailiffUserId) ? (d.designatedBailiffUserId ?? '') : '');
   const [secret, setSecret] = useState('');
+  // The declaration of art. 627 of a litigant who files for himself: never ticked beforehand (memo row 39).
+  const litigant = view.filer.kind === 'LITIGANT' ? view.filer : null;
+  const [eServiceAccepted, setEServiceAccepted] = useState(false);
   const [depositor, setDepositor] = useState({ name: d.paperDepositor?.name ?? '', idNumber: d.paperDepositor?.idNumber ?? '', quality: d.paperDepositor?.quality ?? '' });
   const [lawyer, setLawyer] = useState(view.lawyers.some((l) => l.userId === d.paperLawyerUserId) ? (d.paperLawyerUserId ?? '') : '');
   const [open, setOpen] = useState(false);
@@ -387,7 +404,7 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
       setOpen(false);
       return;
     }
-    const res = await apiPost<{ caseFileId?: string; registered?: { caseFileId: string } | null }>(`${base}/submit`, paper ? {} : { secret });
+    const res = await apiPost<{ caseFileId?: string; registered?: { caseFileId: string } | null }>(`${base}/submit`, paper ? {} : litigant ? { secret, eServiceAccepted } : { secret });
     setWorking(false);
     if (!res.ok) {
       setDialogError(errorText(dict, res.error.messageKey));
@@ -485,9 +502,29 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
           <p className="-mt-3 mb-2 text-sm text-text-muted">{t('registers.simulatedSource')}</p>
         </fieldset>
       ) : (
-        <LabeledInput id="signingSecret" label={t('filing.sign.secret')} hint={t('filing.sign.secretHint')}>
-          <input id="signingSecret" type="password" autoComplete="off" className={CONTROL} value={secret} onChange={(e) => { setSecret(e.target.value); }} />
-        </LabeledInput>
+        <>
+          {litigant ? (
+            <fieldset className="mb-6 rounded border border-line px-4 py-4">
+              <legend className="px-1 font-semibold">{t('filing.sign.eService.legend')}</legend>
+              <p className="mb-3 text-sm">{t('filing.sign.eService.effects')}</p>
+              <p className="mb-3 text-sm text-text-muted">
+                {t('filing.sign.eService.uncertain')} — {t('common.provisionalValue')}
+              </p>
+              <label className="flex items-start gap-2">
+                <input id="eServiceAccepted" type="checkbox" className="mt-1" checked={eServiceAccepted} onChange={(e) => { setEServiceAccepted(e.target.checked); }} />
+                <span>{t('filing.sign.eService.label')}</span>
+              </label>
+            </fieldset>
+          ) : null}
+          {litigant && !litigant.verified ? (
+            <div className="mb-4">
+              <Notice tone="warning">{t('filing.sign.unverified')}</Notice>
+            </div>
+          ) : null}
+          <LabeledInput id="signingSecret" label={t('filing.sign.secret')} hint={t('filing.sign.secretHint')}>
+            <input id="signingSecret" type="password" autoComplete="off" className={CONTROL} value={secret} onChange={(e) => { setSecret(e.target.value); }} />
+          </LabeledInput>
+        </>
       )}
 
       <div className="flex flex-wrap items-center gap-4">
@@ -502,7 +539,7 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
           {t('filing.save')}
         </Button>
         <Button
-          disabled={busy || working || holding.length > 0 || needsPayment || (!paper && secret === '')}
+          disabled={busy || working || holding.length > 0 || needsPayment || (!paper && secret === '') || (litigant !== null && (!eServiceAccepted || !litigant.verified))}
           onClick={() => {
             setDialogError(null);
             setOpen(true);

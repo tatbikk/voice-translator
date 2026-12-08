@@ -2,7 +2,7 @@
   {
     "version": "2026-08-23.1",
     "validFrom": "2026-08-23",
-    "validTo": null,
+    "validTo": "2026-12-08",
     "source": "رموز أنواع القضايا مفترضة لبيئة العرض (docs/open-questions.md، س21)؛ تخصص المحاكم الابتدائية التجارية من المادة 35 من القانون رقم 58.25، وما تكون فيه النيابة العامة طرفا أصليا من المادة 18، وما يستثنى من إدخال الوكيل القضائي للمملكة من المادة 605 (القضايا الضريبية وإدارة أملاك الدولة)",
     "types": [
       { "code": "8201", "specialty": "COMMERCIAL", "articles": [35], "flags": [], "prosecution": null },
@@ -17,6 +17,30 @@
       { "code": "4001", "specialty": "ADMINISTRATIVE", "articles": [], "flags": [], "prosecution": null },
       { "code": "9101", "specialty": "ADMINISTRATIVE", "articles": [605], "flags": ["TAX"], "prosecution": null },
       { "code": "9102", "specialty": "ADMINISTRATIVE", "articles": [605], "flags": ["STATE_DOMAIN"], "prosecution": null }
+    ]
+  },
+  {
+    "version": "2026-12-08.1",
+    "validFrom": "2026-12-08",
+    "validTo": null,
+    "source": "رموز أنواع القضايا مفترضة لبيئة العرض (docs/open-questions.md، س21)؛ تخصص المحاكم الابتدائية التجارية من المادة 35 من القانون رقم 58.25، والقضايا الاجتماعية من المادة 33، وما تكون فيه النيابة العامة طرفا أصليا من المادة 18، وما يستثنى من إدخال الوكيل القضائي للمملكة من المادة 605 (القضايا الضريبية وإدارة أملاك الدولة). ومسطرة كل نوع من المادتين 95 و96: شفوية في الزواج والنفقة وإعداد بيت الزوجية والرجوع إليه والطلاق الاتفاقي وأجرة الحضانة وزيارة المحضون (البند 2)، والحالة المدنية (البند 3)، والقضايا الاجتماعية (البند 4)، واستيفاء وجيبة الكراء ومراجعتها (البند 5)؛ وكتابية في غيرها، والبند 1 (المادة 30) يقرأ من قيمة الطلبات في rules/jurisdiction.json. وفصل هذا الإصدار ما كان يجمع المسطرتين: النوع 1601 (الأسرة) إلى 1602 و1603، والنوع 1701 (الحالة المدنية والجنسية وكفالة الأطفال المهملين) إلى 1702 و1703؛ وأضاف 1301 و1501. وتقرأ منه المادة 38 من القانون رقم 66.23 المتعلق بتنظيم مهنة المحاماة (docs/sources/law-66-23-art-38.md): لا يلزم المحامي في القضايا التي تطبق في شأنها المسطرة الشفوية (القرار 115)",
+    "types": [
+      { "code": "8201", "specialty": "COMMERCIAL", "articles": [35], "flags": [], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "8202", "specialty": "COMMERCIAL", "articles": [35], "flags": [], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "8203", "specialty": "COMMERCIAL", "articles": [35], "flags": [], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "8204", "specialty": "COMMERCIAL", "articles": [35], "flags": [], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "8205", "specialty": "COMMERCIAL", "articles": [35], "flags": [], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "1201", "specialty": "GENERAL", "articles": [], "flags": [], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "1301", "specialty": "GENERAL", "articles": [], "flags": [], "prosecution": null, "procedure": { "kind": "ORAL", "article": 96, "item": 5 } },
+      { "code": "1501", "specialty": "GENERAL", "articles": [33], "flags": [], "prosecution": null, "procedure": { "kind": "ORAL", "article": 96, "item": 4 } },
+      { "code": "1602", "specialty": "GENERAL", "articles": [18], "flags": [], "prosecution": { "ground": "PRINCIPAL_PARTY", "article": 18, "item": 2 }, "procedure": { "kind": "ORAL", "article": 96, "item": 2 } },
+      { "code": "1603", "specialty": "GENERAL", "articles": [18], "flags": [], "prosecution": { "ground": "PRINCIPAL_PARTY", "article": 18, "item": 2 }, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "1702", "specialty": "GENERAL", "articles": [18], "flags": [], "prosecution": { "ground": "PRINCIPAL_PARTY", "article": 18, "item": 3 }, "procedure": { "kind": "ORAL", "article": 96, "item": 3 } },
+      { "code": "1703", "specialty": "GENERAL", "articles": [18], "flags": [], "prosecution": { "ground": "PRINCIPAL_PARTY", "article": 18, "item": 3 }, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "1801", "specialty": "GENERAL", "articles": [18], "flags": [], "prosecution": { "ground": "PRINCIPAL_PARTY", "article": 18, "item": 4 }, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "4001", "specialty": "ADMINISTRATIVE", "articles": [], "flags": [], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "9101", "specialty": "ADMINISTRATIVE", "articles": [605], "flags": ["TAX"], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } },
+      { "code": "9102", "specialty": "ADMINISTRATIVE", "articles": [605], "flags": ["STATE_DOMAIN"], "prosecution": null, "procedure": { "kind": "WRITTEN", "article": 95 } }
     ]
   }
 ]

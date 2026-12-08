@@ -59,8 +59,9 @@ export type Resource =
   /** a filing not yet made (Phase 2) */
   | { readonly kind: 'new-filing' }
   /**
-   * A filing draft (Phase 2): its author alone may see it. Electronic drafts
-   * belong to a lawyer, paper drafts to a registry clerk of the draft's court.
+   * A filing draft (Phase 2): its author alone may see it, under the role he opened
+   * it with. Electronic drafts belong to a lawyer or to a litigant filing for
+   * himself (decision 115), paper drafts to a registry clerk of the draft's court.
    * `paid` is true when a successful payment covers the draft's current claims;
    * `signed`, when the lawyer's signature of an electronic draft stands, bound to
    * the draft as it is now (decision 115).
@@ -68,16 +69,19 @@ export type Resource =
   | {
       readonly kind: 'filing-draft';
       readonly ownerUserId: string;
+      /** the role assignment that opened the draft: its owner under another role meets no draft (decision 115) */
+      readonly ownerRoleAssignmentId: string;
       readonly channel: 'ELECTRONIC' | 'PAPER';
       readonly courtId: string | null;
       readonly status: 'DRAFT' | 'FILED';
       readonly paid: boolean;
       readonly signed: boolean;
     }
-  /** a payment opened on the simulated gateway (Phase 2), by its owner */
+  /** a payment opened on the simulated gateway (Phase 2), by its owner, under the role assignment that owns its draft */
   | {
       readonly kind: 'payment-intent';
       readonly ownerUserId: string;
+      readonly ownerRoleAssignmentId: string;
       readonly status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
     }
   /** the litigant's own contact details (Phase 3) */

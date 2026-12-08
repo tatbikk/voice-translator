@@ -8,6 +8,7 @@ import {
   assessCourtFee,
   canonicalJson,
   feeAssessmentUncertain,
+  filesForHimself,
   feeClaims,
   moroccoDay,
   preSignatureChecks,
@@ -208,6 +209,7 @@ export function draftResourceOf(draft: DraftWithParts): Extract<Resource, { kind
   return {
     kind: 'filing-draft',
     ownerUserId: draft.ownerUserId,
+    ownerRoleAssignmentId: draft.ownerRoleAssignmentId,
     channel: draft.channel,
     courtId: draft.courtId,
     status: draft.status,
@@ -282,13 +284,62 @@ export async function lawyersRoster(db: Db = getDb()): Promise<{ userId: string;
 // ---------------------------------------------------------------------------
 // The check before signature
 
-async function filerOf(draft: FilingDraft): Promise<{ professionalNumber: string | null; professionalBody: string | null; email: string | null } | null> {
+/**
+ * Who files an electronic draft, read from the role assignment that opened it (null on paper): the
+ * lawyer with his statements of art. 77, or the litigant who files for himself (decision 115, lot 3)
+ * with the name, the national identity number, the e-mail address and the phone of his account. Personal data:
+ * never written to an event or a log.
+ */
+export type DraftFiler =
+  | { readonly kind: 'LAWYER'; readonly professionalNumber: string | null; readonly professionalBody: string | null; readonly email: string | null }
+  | {
+      readonly kind: 'LITIGANT';
+      readonly userId: string;
+      readonly fullName: string;
+      readonly identityNumber: string | null;
+      readonly email: string;
+      readonly phone: string;
+      readonly verified: boolean;
+    };
+
+export async function draftFiler(draft: Pick<FilingDraft, 'channel' | 'ownerRoleAssignmentId'>, db: Db = getDb()): Promise<DraftFiler | null> {
   if (draft.channel === 'PAPER') return null;
-  const assignment = await getDb().roleAssignment.findUnique({
+  const assignment = await db.roleAssignment.findUnique({
     where: { id: draft.ownerRoleAssignmentId },
-    select: { professionalNumber: true, professionalBody: true, user: { select: { email: true } } },
+    select: { role: true, professionalNumber: true, professionalBody: true, verificationStatus: true, user: { select: { id: true, email: true, phone: true, fullName: true, nationalIdNumber: true } } },
   });
-  return { professionalNumber: assignment?.professionalNumber ?? null, professionalBody: assignment?.professionalBody ?? null, email: assignment?.user.email ?? null };
+  if (assignment && filesForHimself(assignment.role)) {
+    return {
+      kind: 'LITIGANT',
+      userId: assignment.user.id,
+      fullName: assignment.user.fullName,
+      identityNumber: assignment.user.nationalIdNumber,
+      email: assignment.user.email,
+      phone: assignment.user.phone,
+      verified: assignment.verificationStatus !== 'UNVERIFIED',
+    };
+  }
+  return { kind: 'LAWYER', professionalNumber: assignment?.professionalNumber ?? null, professionalBody: assignment?.professionalBody ?? null, email: assignment?.user.email ?? null };
+}
+
+/** The filer as the check before signature reads him. */
+const checkFiler = (filer: DraftFiler | null) =>
+  filer === null ? null : filer.kind === 'LITIGANT' ? { kind: 'LITIGANT' as const, fullName: filer.fullName, identityNumber: filer.identityNumber } : filer;
+
+/**
+ * The card as a litigant files it (decision 115, lot 3; memo row 35): the plaintiff he ticks as himself
+ * carries the name and the national identity number of his account, never what the browser sent.
+ */
+export function withLitigantIdentity(card: FilingCard, filer: DraftFiler | null): FilingCard {
+  if (filer?.kind !== 'LITIGANT') return card;
+  return {
+    ...card,
+    parties: card.parties.map((party) => {
+      if (party.side !== 'PLAINTIFF' || party.representedByFiler !== true) return party;
+      const { idNumber: _typed, ...rest } = party;
+      return { ...rest, name: filer.fullName, ...(filer.identityNumber && party.personKind !== 'PUBLIC' ? { idNumber: filer.identityNumber } : {}) };
+    }),
+  };
 }
 
 export async function checksOf(draft: DraftWithParts, at: Date): Promise<FilingCheck[]> {
@@ -298,7 +349,7 @@ export async function checksOf(draft: DraftWithParts, at: Date): Promise<FilingC
     referralRules(at),
     jurisdictionRules(at),
     draft.courtId ? getDb().court.findUnique({ where: { id: draft.courtId }, select: { specialty: true } }) : Promise.resolve(null),
-    filerOf(draft),
+    draftFiler(draft),
   ]);
   const application = draft.documents.find((d) => d.kind === 'APPLICATION_COPY') ?? null;
   const present = draft.applicationMode === 'PASTE' ? (draft.applicationText ?? '') !== '' : draft.documents.some((d) => d.kind === 'APPLICATION_ORIGINAL' || d.kind === 'APPLICATION_COPY');
@@ -317,7 +368,7 @@ export async function checksOf(draft: DraftWithParts, at: Date): Promise<FilingC
         pageCount: d.pageCount,
         paperOriginalLocation: d.paperOriginalLocation,
       })),
-    filer,
+    filer: checkFiler(filer),
     caseType,
     courtSpecialty: court?.specialty ?? null,
     referrals,
@@ -376,7 +427,14 @@ export interface DraftView {
   readonly suggestion: (CourtSuggestion & { readonly courtName: string | null }) | null;
   readonly bailiffs: readonly { readonly userId: string; readonly name: string }[];
   readonly courts: readonly { readonly id: string; readonly name: string }[];
-  readonly caseTypes: readonly { readonly code: string; readonly specialty: Specialty }[];
+  /** each type with whether its procedure is oral (arts. 95 and 96), for the first screen of a litigant */
+  readonly caseTypes: readonly { readonly code: string; readonly specialty: Specialty; readonly oral: boolean }[];
+  /**
+   * Who files: a lawyer (or the registry clerk on paper), or the litigant who files for himself with
+   * what his account says of him, and the ceiling of art. 30 under which he files a general case alone
+   * (decision 115, lot 3).
+   */
+  readonly filer: { readonly kind: 'LAWYER' | 'CLERK' } | { readonly kind: 'LITIGANT'; readonly fullName: string; readonly identityNumber: string | null; readonly verified: boolean; readonly lastInstanceCeilingCents: number | null };
   readonly localities: readonly string[];
   readonly lawyers: readonly { readonly userId: string; readonly name: string }[];
 }
@@ -384,7 +442,7 @@ export interface DraftView {
 export async function draftView(draft: DraftWithParts, subject: UserSubject): Promise<DraftView> {
   const now = clock.now();
   const card = parseCard(draft.card);
-  const [checks, suggestion, bailiffs, courts, caseTypes, districts, fee, lawyers] = await Promise.all([
+  const [checks, suggestion, bailiffs, courts, caseTypes, districts, fee, lawyers, filer, jurisdiction] = await Promise.all([
     checksOf(draft, now),
     suggestionFor(draft, card, now),
     bailiffsOf(draft.courtId),
@@ -395,6 +453,8 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
     districtRules(now),
     draftFee(card, draft.courtId, now).catch(() => null),
     draft.channel === 'PAPER' ? lawyersRoster() : Promise.resolve([]),
+    draftFiler(draft),
+    jurisdictionRules(now),
   ]);
   // At the counter the court is the clerk's own: only the types of its register (IR-24, decision 91).
   const counterSpecialty =
@@ -460,7 +520,11 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
     suggestion: { ...suggestion, courtName: suggestedName },
     bailiffs,
     courts,
-    caseTypes: offeredTypes.map((t) => ({ code: t.code, specialty: t.specialty })),
+    caseTypes: offeredTypes.map((t) => ({ code: t.code, specialty: t.specialty, oral: t.procedure?.kind === 'ORAL' })),
+    filer:
+      filer?.kind === 'LITIGANT'
+        ? { kind: 'LITIGANT', fullName: filer.fullName, identityNumber: filer.identityNumber, verified: filer.verified, lastInstanceCeilingCents: jurisdiction.lastInstance?.ceilingCents ?? null }
+        : { kind: draft.channel === 'PAPER' ? 'CLERK' : 'LAWYER' },
     localities: districts.localities,
     lawyers,
   };
