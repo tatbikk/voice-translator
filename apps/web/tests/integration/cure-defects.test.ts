@@ -1,0 +1,418 @@
+// Phase 3, lot 4d, written before the code: «إنذار بتدارك البيانات» (case.order.cure-defects, art. 77;
+// plan of lot 4, decisions 1, 2, 5 and 13; memo rows 10, 26, 28, 29, 40, 41, 44, 45 and 46).
+//   - the rapporteur of the file alone warns, in the statuses of the core's table, signed with his
+//     signing secret checked before anything is written;
+//   - the warning carries its text (the ready text generated from the checklist, edited or replaced by
+//     the judge), the days the judge fixes (a whole number within a bound) and its addressees, each a
+//     party of this very file; by default the claimants the checklist names;
+//   - it files a fixed order of the file, for the court alone, signed by the rapporteur alone in the
+//     same transaction; and one envelope «جاهز» per addressee, by the channel the law gives him,
+//     keeping the days for the service that will open the limit (lots 5 and 6): the act itself opens
+//     no limit (memo row 41);
+//   - the envelope and the order are seen by the court's side alone until «تنفيذ» (memo row 40);
+//   - the free text is in the order alone, never in the event log (memo row 46);
+//   - the order's copy is printed by the worker, once.
+// A refusal writes nothing.
+import { randomUUID } from 'node:crypto';
+import { isValidElement, type ReactNode } from 'react';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { UserSubject } from '@mahkama/core';
+import { translator } from '@/i18n/translate';
+import { cureDraftOf } from '@/server/cases/cure-defects';
+import { caseSnapshot } from '@/server/cases/snapshot';
+import { caseView } from '@/server/cases/view';
+import { clock } from '@/server/clock';
+import { documentHtml } from '@/server/documents/generate';
+import { documentStore } from '@/server/documents/store';
+import { login } from '../helpers/auth';
+import { caseScenario, type CaseScenario } from '../helpers/cases';
+import { capturingEvents, count, events, one, sql } from '../helpers/db';
+import { createCaseFile, createUser, type TestUser } from '../helpers/factories';
+import { giveSigningSecret, runJobs } from '../helpers/filings';
+import { describeResponse, type Client } from '../helpers/http';
+import { renderPage, type PageOutcome } from '../helpers/page-request';
+import { containsRightToLeft, pdfPages } from '../helpers/pdf-text';
+import { useFreshDatabase } from '../helpers/reset';
+import { loadRuleTables } from '../helpers/rules';
+
+vi.mock('next/headers', async () => (await import('../helpers/page-request')).NEXT_HEADERS);
+const CASE_PAGE = () => import('@/app/(app)/cases/[caseId]/page');
+
+useFreshDatabase();
+
+const t = translator('ar');
+const ACT = 'case.order.cure-defects';
+const TEXT = 'بيان الموطن الكامل للمدعى عليه والإدلاء بنسختين من المقال الافتتاحي';
+const HOSTILE = '<script>alert(1)</script>{{judgeName}}';
+
+let scenario: CaseScenario;
+let secret: string;
+let asRapporteur: Client;
+let notificationClerk: TestUser;
+let litigant: TestUser;
+/** A party with neither counsel nor account: served by a bailiff. */
+let unrepresented: string;
+/** A party whose litigant accepted electronic service. */
+let electronic: string;
+
+const path = (fileId: string) => `/api/v1/cases/${fileId}/actions/${ACT}`;
+
+async function subjectOf(user: TestUser): Promise<UserSubject> {
+  const row = await one<{ role: UserSubject['role']; courtId: string | null; panelId: string | null; organizationId: string | null }>(
+    `SELECT role, "courtId", "panelId", "organizationId" FROM "RoleAssignment" WHERE id = $1`,
+    [user.roleAssignmentId],
+  );
+  return {
+    kind: 'user',
+    userId: user.id,
+    role: row.role,
+    roleAssignmentId: user.roleAssignmentId,
+    courtId: row.courtId,
+    panelId: row.panelId,
+    organizationId: row.organizationId,
+    isDemoAccount: false,
+    roleCount: 1,
+    verificationStatus: 'VERIFIED_SIMULATED',
+  };
+}
+
+async function viewFor(user: TestUser, fileId = scenario.caseFileId) {
+  const snapshot = await caseSnapshot(fileId, clock.now());
+  if (!snapshot) throw new Error('no snapshot');
+  const view = await caseView(fileId, await subjectOf(user), snapshot);
+  if (!view) throw new Error('no view');
+  return view;
+}
+
+/** Everything the act writes on a file, to check that a refusal wrote none of it. */
+async function trace(fileId: string): Promise<unknown> {
+  return {
+    status: (await one<{ status: string }>(`SELECT status::text AS status FROM "CaseFile" WHERE id = $1`, [fileId])).status,
+    orders: await count(`SELECT count(*) FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'ORDER'`, [fileId]),
+    envelopes: await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1`, [fileId]),
+    limits: await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [fileId]),
+    circles: await count(`SELECT count(*) FROM "SignatureCircle" WHERE "caseFileId" = $1`, [fileId]),
+    ordered: await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.cure-defects.ordered'`, [fileId]),
+    jobs: await count(`SELECT count(*) FROM "Job" WHERE type = 'case.order.print' AND payload->>'documentId' IN (SELECT id::text FROM "Document" WHERE "caseFileId" = $1)`, [fileId]),
+  };
+}
+
+interface EnvelopeRow {
+  id: string;
+  partyId: string;
+  purpose: string;
+  channel: string;
+  status: string;
+  agentUserId: string | null;
+  documentId: string | null;
+  fixedDays: number | null;
+  dispatchedAt: Date | null;
+}
+const envelopesOf = (fileId: string) =>
+  sql<EnvelopeRow>(
+    `SELECT id, "partyId", purpose, channel::text AS channel, status::text AS status, "agentUserId", "documentId", "fixedDays", "dispatchedAt"
+       FROM "Envelope" WHERE "caseFileId" = $1 ORDER BY "createdAt", id`,
+    [fileId],
+  );
+
+/** A file of the rapporteur, fresh: the scenario's parties with their counsel, assigned to him. */
+async function freshFile(status = 'RAPPORTEUR_ASSIGNED'): Promise<string> {
+  const f = await createCaseFile({ courtId: scenario.courtId, status });
+  await sql(
+    `UPDATE "CaseFile" SET kind = 'FIRST_INSTANCE', "caseType" = '8201', subject = 'دعوى أداء', "panelId" = $2, "rapporteurUserId" = $3, procedure = 'WRITTEN', "registeredAt" = now() WHERE id = $1`,
+    [f.id, scenario.panelId, scenario.users.rapporteur.id],
+  );
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'PLAINTIFF', 'LEGAL', 'شركة جيم', 1)`, [randomUUID(), f.id]);
+  return f.id;
+}
+
+const partiesOf = (fileId: string) => sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 ORDER BY position`, [fileId]);
+
+beforeAll(async () => {
+  loadRuleTables();
+  scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+  secret = await giveSigningSecret(scenario.users.rapporteur.id, 'Rapporteur-secret-2026');
+  asRapporteur = await login(scenario.users.rapporteur);
+  notificationClerk = await createUser({ roles: ['CLERK_NOTIFICATION'], label: 'notification-clerk' });
+  litigant = await createUser({ roles: ['LITIGANT'], label: 'litigant' });
+  unrepresented = randomUUID();
+  electronic = randomUUID();
+  await sql(
+    `INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'NATURAL', 'مدعى عليه بلا محام', 3)`,
+    [unrepresented, scenario.caseFileId],
+  );
+  await sql(
+    `INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position, "litigantUserId", "eServiceAcceptedAt") VALUES ($1, $2, 'DEFENDANT', 'NATURAL', 'متقاض قبل التبليغ الإلكتروني', 4, $3, now())`,
+    [electronic, scenario.caseFileId, litigant.id],
+  );
+});
+
+describe('who warns (memo row 10)', () => {
+  it('is refused to another rapporteur, the panel, the registry, counsel, the bailiff and the prosecution, and the refusal is logged', async () => {
+    const fileId = await freshFile();
+    const before = await trace(fileId);
+    const [party] = await partiesOf(fileId);
+    const { users } = scenario;
+    for (const user of [users.otherRapporteur, users.panelPresident, users.registrationClerk, users.plaintiffLawyer, users.bailiff, users.prosecutor, notificationClerk]) {
+      const userSecret = await giveSigningSecret(user.id, `Other-secret-${user.id.slice(0, 8)}`);
+      const { result: res, events: written } = await capturingEvents(async () =>
+        (await login(user)).post(path(fileId), { text: TEXT, days: 10, partyIds: [party?.id], secret: userSecret }),
+      );
+      expect([403, 404], `${user.email}: ${describeResponse(res)}`).toContain(res.status);
+      expect(written.some((e) => e.action === 'access.denied' || e.action === 'case.action.refused'), user.email).toBe(true);
+    }
+    expect(await trace(fileId)).toEqual(before);
+  });
+
+  it('is refused in a status the table does not list', async () => {
+    for (const status of ['REGISTERED', 'IN_DELIBERATION']) {
+      const fileId = await freshFile(status);
+      const before = await trace(fileId);
+      const [party] = await partiesOf(fileId);
+      const res = await asRapporteur.post(path(fileId), { text: TEXT, days: 10, partyIds: [party?.id], secret });
+      expect([403, 404, 409], `${status}: ${describeResponse(res)}`).toContain(res.status);
+      expect(await trace(fileId), status).toEqual(before);
+    }
+  });
+});
+
+describe('the input of the warning', () => {
+  it('is refused without the secret or with a wrong one, and nothing is written', async () => {
+    const fileId = await freshFile();
+    const before = await trace(fileId);
+    const [party] = await partiesOf(fileId);
+    for (const s of [undefined, 'Wrong-secret-2026']) {
+      const res = await asRapporteur.post(path(fileId), { text: TEXT, days: 10, partyIds: [party?.id], secret: s });
+      expect({ status: res.status, code: res.code }, `${String(s)}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'SIGNING_SECRET_INVALID' });
+    }
+    expect(await trace(fileId)).toEqual(before);
+  });
+
+  it('is refused without days, or with days that are not a whole number within the bound', async () => {
+    const fileId = await freshFile();
+    const before = await trace(fileId);
+    const [party] = await partiesOf(fileId);
+    for (const days of [undefined, null, 0, -3, 1.5, '10', 91, 100000]) {
+      const res = await asRapporteur.post(path(fileId), { text: TEXT, days, partyIds: [party?.id], secret });
+      expect({ status: res.status, code: res.code }, `${String(days)}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'INVALID_INPUT' });
+    }
+    expect(await trace(fileId)).toEqual(before);
+  });
+
+  it('is refused with an empty text, a text of blanks or invisible marks, or a text past its bound', async () => {
+    const fileId = await freshFile();
+    const before = await trace(fileId);
+    const [party] = await partiesOf(fileId);
+    for (const text of [undefined, '', '   \n  ', '‏‎⁦', 'ب'.repeat(6001)]) {
+      const res = await asRapporteur.post(path(fileId), { text, days: 10, partyIds: [party?.id], secret });
+      expect({ status: res.status, code: res.code }, `${JSON.stringify(text)?.slice(0, 20) ?? 'undefined'}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'INVALID_INPUT' });
+    }
+    expect(await trace(fileId)).toEqual(before);
+  });
+
+  it('is refused for no addressee, an addressee twice, or a party of another file (memo row 44)', async () => {
+    const fileId = await freshFile();
+    const before = await trace(fileId);
+    const [party] = await partiesOf(fileId);
+    for (const partyIds of [[], [party?.id, party?.id], [scenario.plaintiffPartyId], [party?.id, scenario.defendantPartyId], [randomUUID()], ['not-a-uuid']]) {
+      const res = await asRapporteur.post(path(fileId), { text: TEXT, days: 10, partyIds, secret });
+      expect({ status: res.status, code: res.code }, `${JSON.stringify(partyIds)}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'INVALID_INPUT' });
+    }
+    expect(await trace(fileId)).toEqual(before);
+  });
+
+  it('refuses an unknown field', async () => {
+    const fileId = await freshFile();
+    const [party] = await partiesOf(fileId);
+    const res = await asRapporteur.post(path(fileId), { text: TEXT, days: 10, partyIds: [party?.id], secret, opensLimit: true });
+    expect(res.status, describeResponse(res)).toBe(422);
+  });
+});
+
+describe('the ready text (decision 13, conception rows ت-045 and ت-254)', () => {
+  it('is generated for the rapporteur from the checklist: one line per defect of art. 77, by party; not the court fee', async () => {
+    const snapshot = await caseSnapshot(scenario.caseFileId, clock.now());
+    const draft = await cureDraftOf(scenario.caseFileId, await subjectOf(scenario.users.rapporteur), snapshot!, clock.now());
+    expect(draft).not.toBeNull();
+    expect(draft?.text).toContain(t('case.cure.ready.line.PARTY_QUALITY_MISSING', { party: 'شركة ألف للتوريدات' }));
+    expect(draft?.text).toContain(t('case.cure.ready.line.APPLICATION_NOT_SIGNED'));
+    expect(draft?.text).not.toContain(t('filing.check.COURT_FEE_NOT_PAID'));
+    // The claimant is chosen by default; every party of the file may be chosen.
+    expect(draft?.addressees.filter((a) => a.chosen).map((a) => a.id)).toEqual([scenario.plaintiffPartyId]);
+    expect(draft?.addressees.map((a) => a.id)).toEqual(expect.arrayContaining([scenario.plaintiffPartyId, scenario.defendantPartyId, unrepresented, electronic]));
+  });
+
+  it('is given to nobody else', async () => {
+    const snapshot = await caseSnapshot(scenario.caseFileId, clock.now());
+    for (const user of [scenario.users.plaintiffLawyer, scenario.users.registrationClerk, scenario.users.panelMember, notificationClerk]) {
+      expect(await cureDraftOf(scenario.caseFileId, await subjectOf(user), snapshot!, clock.now()), user.email).toBeNull();
+    }
+  });
+
+  it('prefills the warning button of the rapporteur on the case page, with its addressees', async () => {
+    const outcome: PageOutcome = await renderPage(CASE_PAGE, asRapporteur, `/cases/${scenario.caseFileId}`, { caseId: scenario.caseFileId });
+    if (outcome.kind !== 'rendered') throw new Error(outcome.kind);
+    const found: Record<string, unknown>[] = [];
+    const seen = new Set<unknown>();
+    const visit = (node: unknown): void => {
+      if (node === null || typeof node !== 'object' || seen.has(node)) return;
+      seen.add(node);
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (isValidElement(node)) {
+        const props = node.props as Record<string, unknown>;
+        if (props.code === ACT) found.push(props);
+        Object.values(props).forEach(visit);
+        return;
+      }
+      Object.values(node as Record<string, unknown>).forEach((v) => typeof v === 'object' && visit(v));
+    };
+    visit(outcome.tree as ReactNode);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ kind: 'cure-defects' });
+    expect(String(found[0]?.readyText)).toContain(t('case.cure.ready.line.APPLICATION_NOT_SIGNED'));
+    expect((found[0]?.addressees as { id: string; chosen: boolean }[]).filter((a) => a.chosen).map((a) => a.id)).toEqual([scenario.plaintiffPartyId]);
+  });
+});
+
+describe('the warning given', () => {
+  let documentId: string;
+  let envelopes: EnvelopeRow[];
+  let before: { limits: number; status: string };
+
+  beforeAll(async () => {
+    before = {
+      limits: await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [scenario.caseFileId]),
+      status: (await one<{ status: string }>(`SELECT status::text AS status FROM "CaseFile" WHERE id = $1`, [scenario.caseFileId])).status,
+    };
+    const res = await asRapporteur.post<{ documentId: string; envelopeIds: string[] }>(path(scenario.caseFileId), {
+      text: `${TEXT}\n${HOSTILE}`,
+      days: 15,
+      partyIds: [scenario.plaintiffPartyId, unrepresented, electronic],
+      secret,
+    });
+    expect(res.status, describeResponse(res)).toBe(200);
+    documentId = (res.data as { documentId: string }).documentId;
+    envelopes = await envelopesOf(scenario.caseFileId);
+  });
+
+  it('files a fixed order of the file for the court alone, signed by the rapporteur alone', async () => {
+    expect(await one(`SELECT "docType", visibility::text AS visibility, "depositedByUserId", generated FROM "Document" WHERE id = $1`, [documentId])).toEqual({
+      docType: 'ORDER',
+      visibility: 'DEPOSITOR_AND_COURT',
+      depositedByUserId: scenario.users.rapporteur.id,
+      generated: true,
+    });
+    const signers = await sql<{ signerUserId: string; purpose: string }>(
+      `SELECT s."signerUserId", c.purpose::text AS purpose FROM "Signature" s JOIN "SignatureCircle" c ON c.id = s."circleId" WHERE c."documentId" = $1`,
+      [documentId],
+    );
+    expect(signers).toEqual([{ signerUserId: scenario.users.rapporteur.id, purpose: 'RAPPORTEUR_ORDER' }]);
+    // The order holds the text the judge gave, as he gave it, and the days.
+    const row = await one<{ storageKey: string }>(`SELECT "storageKey" FROM "Document" WHERE id = $1`, [documentId]);
+    const bytes = new TextDecoder().decode((await documentStore().get(row.storageKey)) ?? new Uint8Array());
+    const content = JSON.parse(bytes) as { act: string; text: string; days: number; partyIds: string[] };
+    expect(content).toMatchObject({ act: 'CURE_DEFECTS', text: `${TEXT}\n${HOSTILE}`, days: 15 });
+    expect(content.partyIds).toEqual([scenario.plaintiffPartyId, unrepresented, electronic]);
+  });
+
+  it('leaves one envelope «جاهز» per addressee, by the channel of the law, with the days for its service, dispatched to nobody', () => {
+    expect(envelopes.map((e) => e.partyId)).toEqual([scenario.plaintiffPartyId, unrepresented, electronic]);
+    for (const e of envelopes) {
+      expect(e).toMatchObject({ purpose: 'CURE_DEFECTS', status: 'READY', documentId, fixedDays: 15, agentUserId: null, dispatchedAt: null });
+    }
+    expect(envelopes.map((e) => e.channel)).toEqual(['ELECTRONIC', 'BAILIFF', 'ELECTRONIC']);
+  });
+
+  it('opens no limit and leaves the status as it was; the file now has envelopes ready (memo row 41)', async () => {
+    expect(await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [scenario.caseFileId])).toBe(before.limits);
+    expect((await events('case.time-limit.opened')).filter((e) => e.caseFileId === scenario.caseFileId)).toEqual([]);
+    const snapshot = await caseSnapshot(scenario.caseFileId, clock.now());
+    expect(snapshot?.status).toBe(before.status);
+    expect(snapshot?.deadlines.some((d) => d.code === 'CURE_DEFECTS')).toBe(false);
+    expect(snapshot?.facts).toContain('ENVELOPES_READY');
+  });
+
+  it('records the act and each envelope with identifiers and counts, never the text (memo rows 26 and 46)', async () => {
+    const ordered = (await events('case.cure-defects.ordered')).filter((e) => e.caseFileId === scenario.caseFileId);
+    expect(ordered.map((e) => e.details)).toEqual([{ caseFileId: scenario.caseFileId, documentId, days: 15, envelopes: 3, readyTextKept: false }]);
+    const prepared = (await events('case.envelope.prepared')).filter((e) => e.caseFileId === scenario.caseFileId);
+    expect(prepared.map((e) => e.details)).toEqual(
+      envelopes.map((e) => ({ caseFileId: scenario.caseFileId, envelopeId: e.id, partyId: e.partyId, purpose: 'CURE_DEFECTS', channel: e.channel })),
+    );
+    expect(await count(`SELECT count(*) FROM "Event" WHERE details::text LIKE $1`, [`%${TEXT.slice(0, 20)}%`])).toBe(0);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE details::text LIKE '%script%'`)).toBe(0);
+  });
+
+  it('shows the order and the ready envelopes to the court’s side: the rapporteur and the notification office', async () => {
+    for (const user of [scenario.users.rapporteur, notificationClerk]) {
+      const view = await viewFor(user);
+      expect(view.documents.some((d) => d.id === documentId), user.email).toBe(true);
+      expect(view.services.filter((s) => s.purpose === 'CURE_DEFECTS'), user.email).toHaveLength(3);
+    }
+  });
+
+  it('shows neither the order, nor an envelope, nor the act on the timeline to counsel or a litigant before «تنفيذ» (memo row 40)', async () => {
+    for (const user of [scenario.users.plaintiffLawyer, scenario.users.defenseLawyer, litigant]) {
+      const view = await viewFor(user);
+      expect(view.documents.some((d) => d.id === documentId), user.email).toBe(false);
+      expect(view.services.some((s) => s.status === 'READY'), user.email).toBe(false);
+      expect(view.timeline.some((e) => e.detailAction === ACT || e.action === 'case.cure-defects.ordered' || e.action === 'case.envelope.prepared'), user.email).toBe(false);
+      const download = await (await login(user)).get(`/api/v1/cases/${scenario.caseFileId}/documents/${documentId}/file`);
+      expect(download.status, user.email).toBe(404);
+    }
+  });
+
+  it('gives the bailiff nothing: no file, no envelope assigned to him (memo row 40)', async () => {
+    expect(envelopes.every((e) => e.agentUserId === null)).toBe(true);
+    const bailiff = await login(scenario.users.bailiff);
+    expect((await bailiff.get(`/api/v1/cases/${scenario.caseFileId}/available-actions`)).status).toBe(404);
+    expect((await bailiff.get(`/api/v1/cases/${scenario.caseFileId}/documents/${documentId}/file`)).status).toBe(404);
+  });
+
+  it('queues the print of the order, which the worker prints once, attested, for the court alone', async () => {
+    const jobs = await sql<{ payload: { documentId: string } }>(`SELECT payload FROM "Job" WHERE type = 'case.order.print'`);
+    expect(jobs.map((j) => j.payload.documentId)).toContain(documentId);
+    await runJobs();
+    const copies = await sql<{ id: string; storageKey: string; visibility: string; generated: boolean; mediaType: string }>(
+      `SELECT id, "storageKey", visibility::text AS visibility, generated, "mediaType" FROM "Document" WHERE "attestsDocumentId" = $1 AND "docType" = 'ORDER_COPY'`,
+      [documentId],
+    );
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatchObject({ visibility: 'DEPOSITOR_AND_COURT', generated: true, mediaType: 'application/pdf' });
+    const pages = pdfPages((await documentStore().get(copies[0]!.storageKey)) ?? new Uint8Array());
+    expect(containsRightToLeft(pages.flat(), 'الإدلاء بنسختين')).toBe(true);
+    const printed = (await events('case.order.printed')).filter((e) => e.details.attestsDocumentId === documentId);
+    expect(printed.map((e) => e.details)).toEqual([{ caseFileId: scenario.caseFileId, documentId: copies[0]!.id, attestsDocumentId: documentId }]);
+    // A second run prints nothing more.
+    await sql(`INSERT INTO "Job" (id, type, payload, "runAt", "createdAt", "updatedAt") VALUES ($1, 'case.order.print', $2, now(), now(), now())`, [randomUUID(), JSON.stringify({ documentId })]);
+    await runJobs();
+    expect(await count(`SELECT count(*) FROM "Document" WHERE "attestsDocumentId" = $1 AND "docType" = 'ORDER_COPY'`, [documentId])).toBe(1);
+  });
+});
+
+describe('the default addressees', () => {
+  it('are the claimants the checklist names, when the judge names nobody', async () => {
+    const fileId = await freshFile();
+    const [party] = await partiesOf(fileId);
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'LEGAL', 'شركة دال', 2)`, [randomUUID(), fileId]);
+    const res = await asRapporteur.post(path(fileId), { text: TEXT, days: 8, secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect((await envelopesOf(fileId)).map((e) => e.partyId)).toEqual([party?.id]);
+  });
+});
+
+describe('the template of the printed order (memo row 46)', () => {
+  it('escapes the judge’s text and every value, placeholders included', () => {
+    const html = documentHtml({
+      template: 'order-copy',
+      header: { logoSlot: '', headerLines: [], title: HOSTILE, caseNumberLabel: '', caseNumber: '1/8201/2026', nationalRefLabel: '', nationalRef: '', dateLabel: '', date: '' },
+      data: { intro: HOSTILE, paragraphs: [{ text: HOSTILE }], rows: [{ label: HOSTILE, value: HOSTILE }], closing: HOSTILE, hashLabel: '', hash: '' },
+      signatures: [{ role: HOSTILE, name: HOSTILE, stamp: null, when: null, pendingText: '' }],
+      environmentLine: null,
+      pageLabel: '{page}/{pages}',
+    });
+    expect(html).not.toContain('<script>alert');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('&#123;&#123;judgeName&#125;&#125;');
+  });
+});
