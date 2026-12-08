@@ -41,6 +41,9 @@ useFreshDatabase();
 
 interface Cast {
   readonly litigant: TestUser;
+  /** a litigant for the refusals of his own card, and one for LAWYER_REQUIRED: each holds few open drafts */
+  readonly ownLitigant: TestUser;
+  readonly requiredLitigant: TestUser;
   readonly otherLitigant: TestUser;
   readonly dual: TestUser;
   readonly unverified: TestUser;
@@ -74,13 +77,15 @@ beforeAll(async () => {
   await sql(`UPDATE "Court" SET specialty = 'GENERAL' WHERE id = $1`, [general.id]);
   cast = {
     litigant: await createUser({ roles: ['LITIGANT'], label: 'self-litigant' }),
+    ownLitigant: await createUser({ roles: ['LITIGANT'], label: 'own-card-litigant' }),
+    requiredLitigant: await createUser({ roles: ['LITIGANT'], label: 'required-litigant' }),
     otherLitigant: await createUser({ roles: ['LITIGANT'], label: 'other-litigant' }),
     dual: await createUser({ roles: ['LITIGANT', 'LAWYER'], label: 'dual-role' }),
     unverified: await createUser({ roles: ['LITIGANT'], label: 'unverified-litigant' }),
     lawyer: await createUser({ roles: ['LAWYER'], label: 'self-lawyer' }),
   };
   let n = 0;
-  for (const user of Object.values(cast)) {
+  for (const user of [cast.litigant, cast.ownLitigant, cast.requiredLitigant, cast.otherLitigant, cast.dual, cast.unverified, cast.lawyer]) {
     n += 1;
     const number = `ITEST-CIN-${String(1000 + n)}`;
     trackSensitive('name', number);
@@ -106,7 +111,7 @@ type Card = DraftView['draft']['card'];
 type Party = Card['parties'][number];
 type Claim = Card['claims'][number];
 
-const SELF: Party = { key: 'self', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'اسم كتبه المتصفح', idNumber: 'TYPED-0000', quality: 'مدعية', representedByFiler: true } as Party;
+const SELF: Party = { key: 'self', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'اسم كتبه المتصفح', idNumber: 'TYPED-0000', quality: 'مدعية', representedByFiler: true };
 const DEFENDANT: Party = {
   key: 'defendant',
   side: 'DEFENDANT',
@@ -114,10 +119,10 @@ const DEFENDANT: Party = {
   name: 'السيد المدعى عليه',
   quality: 'مدعى عليه',
   domicile: { value: 'الدار البيضاء، حي المثال، رقم 9', locality: 'casablanca', source: 'DECLARED' },
-} as Party;
-const NO_AMOUNT: Claim = { key: 'alimony', nature: 'OTHER', amountCents: null, description: 'نفقة' } as Claim;
+};
+const NO_AMOUNT: Claim = { key: 'alimony', nature: 'OTHER', amountCents: null, description: 'نفقة' };
 
-const card = (parties: readonly Party[] = [SELF, DEFENDANT], claims: readonly Claim[] = [NO_AMOUNT]): Card => ({ parties: [...parties], summary: 'طلب نفقة.', claims: [...claims] }) as Card;
+const card = (parties: readonly Party[] = [SELF, DEFENDANT], claims: readonly Claim[] = [NO_AMOUNT]): Card => ({ parties: [...parties], summary: 'طلب نفقة.', claims: [...claims] });
 
 function expectOk(res: ApiResponse, what: string): void {
   expect(res.status, `${what}: ${describeResponse(res)}`).toBe(200);
@@ -233,11 +238,11 @@ describe('a litigant files for himself in a case of the oral procedure', () => {
 
 describe('a litigant files for nobody but himself (memo rows 35 and 37)', () => {
   async function expectBlockedAtSigning(draftId: string, code: string): Promise<void> {
-    const client = await as('litigant');
+    const client = await as('ownLitigant');
     expect(blockingCodes(await getDraft(client, draftId))).toContain(code);
     const files = await caseFiles();
     const numbers = await sequences();
-    await expectRefused(() => signSelf(client, draftId, secrets.get(cast.litigant.id)!), 409, 'DRAFT_INCOMPLETE');
+    await expectRefused(() => signSelf(client, draftId, secrets.get(cast.ownLitigant.id)!), 409, 'DRAFT_INCOMPLETE');
     expect(await signaturesOf(draftId)).toBe(0);
     expect(await caseFiles()).toBe(files);
     expect(await sequences()).toBe(numbers);
@@ -245,22 +250,22 @@ describe('a litigant files for nobody but himself (memo rows 35 and 37)', () => 
 
   it('refuses a card with another plaintiff beside him', async () => {
     const other = { ...SELF, key: 'other', name: 'مدع آخر', idNumber: 'OTHER-0001', representedByFiler: false } as Party;
-    await expectBlockedAtSigning(await prepareSelfDraft(await as('litigant'), { card: card([SELF, other, DEFENDANT]) }), 'LITIGANT_OTHER_PLAINTIFF');
+    await expectBlockedAtSigning(await prepareSelfDraft(await as('ownLitigant'), { card: card([SELF, other, DEFENDANT]) }), 'LITIGANT_OTHER_PLAINTIFF');
   });
 
   it('refuses a card where he does not tick himself as the plaintiff', async () => {
-    await expectBlockedAtSigning(await prepareSelfDraft(await as('litigant'), { card: card([{ ...SELF, representedByFiler: false } as Party, DEFENDANT]) }), 'LITIGANT_NOT_PLAINTIFF');
+    await expectBlockedAtSigning(await prepareSelfDraft(await as('ownLitigant'), { card: card([{ ...SELF, representedByFiler: false }, DEFENDANT]) }), 'LITIGANT_NOT_PLAINTIFF');
   });
 
   it('refuses a plaintiff who is not a natural person', async () => {
     const company = { key: 'self', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة', idNumber: 'RC-0001', representedByFiler: true } as Party;
-    await expectBlockedAtSigning(await prepareSelfDraft(await as('litigant'), { card: card([company, DEFENDANT]) }), 'LITIGANT_NOT_NATURAL_PERSON');
+    await expectBlockedAtSigning(await prepareSelfDraft(await as('ownLitigant'), { card: card([company, DEFENDANT]) }), 'LITIGANT_NOT_NATURAL_PERSON');
   });
 
   it('refuses to tick a defendant as himself: the card’s schema refuses it', async () => {
-    const client = await as('litigant');
+    const client = await as('ownLitigant');
     const draftId = await prepareSelfDraft(client);
-    await expectRefused(() => updateDraft(client, draftId, { card: card([SELF, { ...DEFENDANT, representedByFiler: true } as Party]) }), 422, 'INVALID_INPUT');
+    await expectRefused(() => updateDraft(client, draftId, { card: card([SELF, { ...DEFENDANT, representedByFiler: true }]) }), 422, 'INVALID_INPUT');
   });
 });
 
@@ -364,16 +369,17 @@ describe('the commercial register stays closed to litigants (memo row 40)', () =
 });
 
 describe('LAWYER_REQUIRED: a litigant files alone only where a lawyer is not mandatory (memo rows 43 to 45)', () => {
-  const valued = (...amounts: number[]): Claim[] => amounts.map((amountCents, i) => ({ key: `c${String(i)}`, nature: 'DEBT', amountCents }) as Claim);
+  const valued = (...amounts: number[]): Claim[] => amounts.map((amountCents, i) => ({ key: `c${String(i)}`, nature: 'DEBT', amountCents }));
 
   async function expectLawyerRequired(draftId: string): Promise<void> {
-    const client = await as('litigant');
+    const client = await as('requiredLitigant');
     const view = await getDraft(client, draftId);
     expect(view.checks.find((c) => c.code === 'LAWYER_REQUIRED')?.level).toBe('BLOCKING');
     const files = await caseFiles();
     const numbers = await sequences();
-    await expectRefused(() => signSelf(client, draftId, secrets.get(cast.litigant.id)!), 409, 'DRAFT_INCOMPLETE');
-    await expectRefused(() => client.post(`/api/v1/filings/${draftId}/payment`, {}), 409);
+    await expectRefused(() => signSelf(client, draftId, secrets.get(cast.requiredLitigant.id)!), 409, 'DRAFT_INCOMPLETE');
+    // Unsigned, the draft opens no payment: the core refuses it (decision 115, memo row 30).
+    await expectRefused(() => client.post(`/api/v1/filings/${draftId}/payment`, {}), 403);
     expect(await signaturesOf(draftId)).toBe(0);
     expect(await intentsOf(draftId)).toBe(0);
     expect(await caseFiles()).toBe(files);
@@ -381,31 +387,31 @@ describe('LAWYER_REQUIRED: a litigant files alone only where a lawyer is not man
   }
 
   it('refuses a case of the written procedure', async () => {
-    await expectLawyerRequired(await prepareSelfDraft(await as('litigant'), { caseType: '1603' }));
-    await expectLawyerRequired(await prepareSelfDraft(await as('litigant'), { caseType: '1703' }));
+    await expectLawyerRequired(await prepareSelfDraft(await as('requiredLitigant'), { caseType: '1603' }));
+    await expectLawyerRequired(await prepareSelfDraft(await as('requiredLitigant'), { caseType: '1703' }));
   });
 
   it('refuses a general case above the ceiling of art. 30, and one with a claim not valued', async () => {
-    await expectLawyerRequired(await prepareSelfDraft(await as('litigant'), { caseType: '1201', card: card([SELF, DEFENDANT], valued(600_000, 400_001)) }));
-    await expectLawyerRequired(await prepareSelfDraft(await as('litigant'), { caseType: '1201', card: card([SELF, DEFENDANT], [...valued(500_000), NO_AMOUNT]) }));
+    await expectLawyerRequired(await prepareSelfDraft(await as('requiredLitigant'), { caseType: '1201', card: card([SELF, DEFENDANT], valued(600_000, 400_001)) }));
+    await expectLawyerRequired(await prepareSelfDraft(await as('requiredLitigant'), { caseType: '1201', card: card([SELF, DEFENDANT], [...valued(500_000), NO_AMOUNT]) }));
   });
 
   it('refuses a commercial case before a commercial court, whatever its value', async () => {
     const court = await theCourt();
-    await expectLawyerRequired(await prepareSelfDraft(await as('litigant'), { caseType: '8201', courtId: court.id, card: card([SELF, DEFENDANT], valued(500_000)) }));
+    await expectLawyerRequired(await prepareSelfDraft(await as('requiredLitigant'), { caseType: '8201', courtId: court.id, card: card([SELF, DEFENDANT], valued(500_000)) }));
   });
 
   it('allows a general case within the ceiling, every claim valued', async () => {
-    const client = await as('litigant');
+    const client = await as('requiredLitigant');
     const draftId = await prepareSelfDraft(client, { caseType: '1201', card: card([SELF, DEFENDANT], valued(600_000, 400_000)) });
     expect((await getDraft(client, draftId)).checks.map((c) => c.code)).not.toContain('LAWYER_REQUIRED');
-    expectOk(await signSelf(client, draftId, secrets.get(cast.litigant.id)!), 'sign');
+    expectOk(await signSelf(client, draftId, secrets.get(cast.requiredLitigant.id)!), 'sign');
   });
 
   it('checks again at payment and at settlement: a table in force that no longer allows it stops both, and nothing is registered', async () => {
-    const client = await as('litigant');
+    const client = await as('requiredLitigant');
     const draftId = await prepareSelfDraft(client, { caseType: '1201', card: card([SELF, DEFENDANT], valued(900_000)) });
-    expectOk(await signSelf(client, draftId, secrets.get(cast.litigant.id)!), 'sign');
+    expectOk(await signSelf(client, draftId, secrets.get(cast.requiredLitigant.id)!), 'sign');
     // The ceiling of the table in force lowered behind the draft's back: nothing the signature is bound to changes.
     const lower = async (ceilingCents: number) => {
       await sql(

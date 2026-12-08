@@ -25,6 +25,7 @@ import { appUrl } from '../helpers/env';
 import { createUser, newPassword, theCourt, userIdByEmail, type TestUser } from '../helpers/factories';
 import { COOKIE, describeResponse, type ApiResponse } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
+import { trackSensitive } from '../helpers/sensitive';
 
 let primary!: AdminSession;
 let secondAdmin!: TestUser;
@@ -183,6 +184,21 @@ describe('account administration (memo rows 10, 25, 26)', () => {
         [user.id],
       );
       expect(role).toEqual({ role: 'BAILIFF', verificationStatus: 'VERIFIED_SIMULATED' });
+    });
+
+    it('decision 115: a litigant’s account carries the national identity number the administrator records, required for the role and refused for another, never in an event', async () => {
+      const missing = await createAccount(primary.client, accountDraft({ role: 'LITIGANT' }));
+      expect(missing.status, describeResponse(missing)).toBe(422);
+      expect(missing.error?.fields?.nationalIdNumber).toBe('errors.field.required');
+      const lawyer = await createAccount(primary.client, accountDraft({ role: 'LAWYER', nationalIdNumber: 'ZZ-990001' }));
+      expect(lawyer.status, describeResponse(lawyer)).toBe(422);
+      const draft = accountDraft({ role: 'LITIGANT', nationalIdNumber: 'zz-990002' });
+      trackSensitive('name', 'ZZ-990002');
+      const { result, events } = await capturingEvents(() => createAccount(primary.client, draft));
+      expectCreated(result);
+      const user = await one<{ nationalIdNumber: string | null }>('SELECT "nationalIdNumber" FROM "User" WHERE lower(email) = lower($1)', [draft.email]);
+      expect(user.nationalIdNumber).toBe('ZZ-990002');
+      expect(JSON.stringify(events.map((e) => e.details))).not.toContain('990002');
     });
 
     it('the accounts list shows the accounts and never a password hash', async () => {

@@ -91,6 +91,11 @@ export const FILING = {
   paperFile: 'المصادقة على البطاقة وتسليم الوصل', // proposed (study: «ويصادق الموظف على البطاقة بحضور المودع، ويسلمه الوصل»)
   pages: 'عدد الصفحات', // study
   originalLocation: 'مكان حفظ الأصل', // study
+  // Decision 115, lot 3: the litigant who files for himself
+  selfFiling: 'ما يجوز لكم إيداعه دون محام', // proposed (Law 66.23, art. 38; Law 58.25, art. 96)
+  selfPlaintiff: 'أنا هذا المدعي، وأودع المقال لنفسي', // proposed
+  eServiceDeclaration: /أصرح بقبول تبليغي جميع مساطر وإجراءات الدعوى/, // art. 627
+  generalCourt: 'المحكمة الابتدائية النموذجية', // the demo's general court (decision 115)
 } as const;
 
 /** The registry office, the cashier and the prosecution (study «دفتر الواجهات»). */
