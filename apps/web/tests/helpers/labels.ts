@@ -52,6 +52,9 @@ export const FILING = {
   court: 'المحكمة', // study
   uploadFile: 'تحميل ملف', // study
   pasteText: 'لصق النص', // study
+  applicationMode: 'طريقة تقديم المقال', // proposed
+  applicationPreferred: /بلصق نصه أو بتحميل وثيقة معالج نصوص، وهما المفضلان/, // the conception, lines 117, 153 and 161
+  applicationPdfAsIs: /المستند المحمول يودع كما هو دون أن تستخرج منه فقرات/, // what is built: paragraphs come from pasted text or a Word document only
   applicationText: 'نص المقال', // proposed
   fixedCopyReady: /النسخة الثابتة جاهزة/, // proposed (study: «نسخة ثابتة غير قابلة للتعديل»)
   conforms: 'مطابق للمقال', // study

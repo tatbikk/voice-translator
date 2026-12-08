@@ -76,7 +76,14 @@ async function fileModelCase(page: Page): Promise<string> {
   await expect(page.getByLabel(FILING.court)).toHaveValue(/[0-9a-f-]{36}/);
   await next(page, 1);
 
-  // 2. The application, pasted; the platform prepares its fixed copy.
+  // 2. The application, pasted; the platform prepares its fixed copy. Pasting and a Word document come first, as the
+  // conception prefers them, and pasting is the default; a PDF is filed as it is (project plan, «مطابقة ما بني»).
+  await expect(page.getByText(FILING.applicationPreferred)).toBeVisible();
+  await expect(page.getByText(FILING.applicationPdfAsIs)).toBeVisible();
+  const modes = page.getByRole('group', { name: FILING.applicationMode }).getByRole('radio');
+  await expect(modes).toHaveCount(2);
+  await expect(modes.first()).toHaveAccessibleName(FILING.pasteText);
+  await expect(modes.first()).toBeChecked();
   await page.getByRole('radio', { name: FILING.pasteText }).check();
   await page.getByLabel(FILING.applicationText).fill(MODEL_CASE_APPLICATION_TEXT);
   await page.getByRole('button', { name: FILING.save }).click();
