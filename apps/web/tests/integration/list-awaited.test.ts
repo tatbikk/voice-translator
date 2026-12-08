@@ -28,7 +28,7 @@
 // only one is marked per file.
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { actionScope, addDays, authorize, availableActions, awaitedScope, moroccoDay, startOfMoroccoDay, type UserSubject } from '@mahkama/core';
+import { actionScope, addDays, authorize, availableActions, awaitedScope, awaitsHolder, moroccoDay, startOfMoroccoDay, type UserSubject } from '@mahkama/core';
 import { getDb } from '@/server/db';
 import * as scope from '@/server/cases/scope';
 import { caseSnapshot } from '@/server/cases/snapshot';
@@ -380,7 +380,7 @@ describe('what every page of «ينتظر إجراء مني» shows is what the 
         if (!snapshot) continue;
         const resource = { kind: 'case', snapshot } as const;
         if (!authorize(subject, 'case.view', resource, context()).allowed) continue;
-        const acts = availableActions(subject, resource, context()).filter((rule) => rule.procedure?.awaited).map((rule) => rule.labelKey);
+        const acts = availableActions(subject, resource, context()).filter((rule) => rule.procedure !== undefined && awaitsHolder(rule.procedure, resource, NOW)).map((rule) => rule.labelKey);
         if (acts.length > 0) granted.set(id, acts);
       }
       const pages = await allPages(subject);

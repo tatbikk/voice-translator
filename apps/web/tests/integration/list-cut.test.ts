@@ -17,7 +17,7 @@
 //   - what the query selects is what the core grants (case.view), row for row.
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { authorize, availableActions, type UserSubject } from '@mahkama/core';
+import { authorize, availableActions, awaitsHolder, type UserSubject } from '@mahkama/core';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { dashboardFor } from '@/server/dashboard/service';
 import { casesOf, draftsOf } from '@/server/filings/lists';
@@ -387,7 +387,7 @@ describe('what the query selects is what the core grants', () => {
         if (!snapshot) continue;
         const resource = { kind: 'case', snapshot } as const;
         if (!authorize(subject, 'case.view', resource, context()).allowed) continue;
-        if (availableActions(subject, resource, context()).some((rule) => rule.procedure?.awaited)) awaited.push(id);
+        if (availableActions(subject, resource, context()).some((rule) => rule.procedure !== undefined && awaitsHolder(rule.procedure, resource, NOW))) awaited.push(id);
       }
       const shown = await allPages(async (page) => (await dashboardFor(subject, null, context(), { awaiting: page, deadlines: 1 })).waiting);
       expect(new Set(ids(shown))).toEqual(new Set(awaited));

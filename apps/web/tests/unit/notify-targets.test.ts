@@ -23,6 +23,10 @@ describe('the recipients of an act', () => {
     ]);
   });
 
+  it('names too the targets of the automatic transitions that follow the acts', () => {
+    expect(unresolvedNotifyTargets(['case.hearing.set'])).toEqual([{ code: 'auto.hearing.roll', target: 'PROSECUTION_OF_COURT' }]);
+  });
+
   it('knows every target the table uses', () => {
     for (const a of PROCEDURE_ACTIONS) for (const target of a.notifies) expect(NOTIFY_TARGETS, `${a.code}: ${target}`).toContain(target);
   });

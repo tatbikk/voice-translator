@@ -151,10 +151,10 @@ describe('station 4: hearing, summons and service', () => {
   });
 
   it('has the bailiff accept or decline an envelope before he starts (conception, line 297; decision 101)', () => {
-    for (const code of ['envelope.accept', 'envelope.decline']) {
-      expect(action(code), code).toMatchObject({ resource: 'envelope', articles: [87, 634] });
-      expect(action(code).envelopeWhen, code).toEqual([{ envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }]);
-    }
+    for (const code of ['envelope.accept', 'envelope.decline']) expect(action(code), code).toMatchObject({ resource: 'envelope', articles: [87, 634] });
+    expect(action('envelope.accept').envelopeWhen).toEqual([{ envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }]);
+    // Declining sends the envelope back to whoever designated the bailiff for service (art. 87); enforcement is Phase 7's.
+    expect(action('envelope.decline').envelopeWhen).toEqual([{ purpose: 'SERVICE' }, { envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }]);
     expect(action('envelope.start').envelopeWhen).toEqual([{ envelopeStatus: 'DISPATCHED' }, { envelopeFact: 'ACCEPTED' }]);
   });
 
@@ -257,6 +257,19 @@ describe('impossible service leads, from declared effects alone, to the look-up,
     expect(automaticTransitionsAfter('case.service.exhausted', exhausted, NOW).map((t) => t.code)).toEqual(['auto.service.complete']);
   });
 
+  it('establishes exhaustion only after the minutes of the procedures (art. 86, paras 3 and 4)', () => {
+    const lookedUp = snapshotWith({ status: 'IN_NOTIFICATION', rapporteurUserId: RAPPORTEUR, facts: ['REGISTRATION_STAMPED', 'HEARING_SET'], b: ['SERVED'], j: ['SERVICE_FAILED', 'ADDRESS_LOOKED_UP'] });
+    expect(authorize(rapporteurJudge, 'case.service.exhausted', onCase(lookedUp), CONTEXT).allowed).toBe(false);
+    expect(authorize(rapporteurJudge, 'case.service.exhausted', onCase(afterAct('case.service.failure-minutes', lookedUp, J)), CONTEXT).allowed).toBe(true);
+  });
+
+  it('looks up no address for a party served or deemed served since, nor for one whose service was exhausted', () => {
+    for (const later of ['SERVED', 'DEEMED_SERVED', 'SERVICE_EXHAUSTED'] as const) {
+      const snapshot = snapshotWith({ status: 'IN_NOTIFICATION', rapporteurUserId: RAPPORTEUR, facts: ['REGISTRATION_STAMPED', 'HEARING_SET'], b: ['SERVED'], j: ['SERVICE_FAILED', later] });
+      expect(authorize(rapporteurJudge, 'case.address.lookup', onCase(snapshot), CONTEXT).allowed, later).toBe(false);
+    }
+  });
+
   it('reads the ground of impossible service on the party, not on the file', () => {
     const conditions = JSON.stringify(action('case.address.lookup').when);
     expect(conditions).not.toContain('SERVICE_FAILED_ADDRESS');
@@ -315,7 +328,8 @@ describe('the bailiff accepts or declines an envelope with a declared effect (re
 
   it('declares what each answer does to the envelope and to the file', () => {
     expect(action('envelope.accept')).toMatchObject({ setsEnvelope: ['ACCEPTED'], envelopeNext: null, releasesAgent: false, sets: [] });
-    expect(action('envelope.decline')).toMatchObject({ setsEnvelope: [], envelopeNext: 'READY', releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'] });
+    // The clerk signed the summons once (art. 84, decision 104): a declined envelope stays dispatched, without its bailiff.
+    expect(action('envelope.decline')).toMatchObject({ setsEnvelope: [], envelopeNext: null, releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'] });
     expect(action('envelope.start')).toMatchObject({ envelopeNext: 'IN_PROGRESS', releasesAgent: false });
     for (const outcome of ['served', 'refused', 'failed']) expect(action(`envelope.certificate.${outcome}`), outcome).toMatchObject({ envelopeNext: 'DONE', releasesAgent: false });
   });
@@ -329,9 +343,9 @@ describe('the bailiff accepts or declines an envelope with a declared effect (re
     expect(may('envelope.certificate.failed', started)).toBe(true);
   });
 
-  it('sends a declined envelope back without its bailiff, who can neither accept it nor decline it again', () => {
+  it('sends a declined envelope back without its bailiff, who can neither accept it nor decline it again, and asks no new signature', () => {
     const declined = afterEnvelope(action('envelope.decline'), envelope());
-    expect(declined).toMatchObject({ status: 'READY', agentUserId: null });
+    expect(declined).toMatchObject({ status: 'DISPATCHED', agentUserId: null });
     for (const code of ['envelope.accept', 'envelope.decline', 'envelope.start']) expect(may(code, declined), code).toBe(false);
   });
 
@@ -339,9 +353,17 @@ describe('the bailiff accepts or declines an envelope with a declared effect (re
     const before = envelope();
     expect(envelopeEffectViolations(action('envelope.accept'), before, afterEnvelope(action('envelope.accept'), before))).toEqual([]);
     expect(envelopeEffectViolations(action('envelope.accept'), before, before)).toEqual([{ kind: 'ENVELOPE_FACT', fact: 'ACCEPTED' }]);
-    expect(envelopeEffectViolations(action('envelope.decline'), before, { ...before, status: 'READY' })).toEqual([{ kind: 'AGENT', expected: null, actual: BAILIFF }]);
+    expect(envelopeEffectViolations(action('envelope.decline'), before, before)).toEqual([{ kind: 'AGENT', expected: null, actual: BAILIFF }]);
+    expect(envelopeEffectViolations(action('envelope.decline'), before, { ...before, status: 'READY', agentUserId: null })).toEqual([{ kind: 'ENVELOPE_STATUS', expected: 'DISPATCHED', actual: 'READY' }]);
     expect(envelopeEffectViolations(action('envelope.start'), before, before)).toEqual([{ kind: 'ENVELOPE_STATUS', expected: 'IN_PROGRESS', actual: 'DISPATCHED' }]);
     expect(envelopeEffectViolations(action('envelope.accept'), before, { ...before, facts: ['ACCEPTED'], agentUserId: null })).toEqual([{ kind: 'AGENT', expected: BAILIFF, actual: null }]);
+  });
+
+  it('lets the bailiff accept an enforcement envelope and start it, and not decline it before Phase 7 says to whom it goes back', () => {
+    const enforcement = envelope({ purpose: 'ENFORCEMENT' });
+    expect(may('envelope.accept', enforcement)).toBe(true);
+    expect(may('envelope.decline', enforcement)).toBe(false);
+    expect(may('envelope.start', afterEnvelope(action('envelope.accept'), enforcement))).toBe(true);
   });
 
   it('gives a file act no envelope effect', () => {
