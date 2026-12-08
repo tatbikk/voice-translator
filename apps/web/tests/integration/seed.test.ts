@@ -158,12 +158,37 @@ describe('seed (memo row 21)', () => {
     expect(places.filter((p) => p.locality !== 'rabat').map((p) => p.within)).not.toContain(null);
   });
 
+  it('station 3 (lot 3e): the demo court has rapporteurs in both panels, a file waiting for its rapporteur with a proposal, and the president\'s delegation in force', async () => {
+    const court = await one<{ id: string }>(`SELECT id FROM "Court" WHERE code = 'demo-fi-commercial'`);
+    const candidates = await sql<{ email: string; panel: string | null }>(
+      `SELECT u.email, p.name AS panel FROM "RoleAssignment" r JOIN "User" u ON u.id = r."userId" LEFT JOIN "Panel" p ON p.id = r."panelId"
+        WHERE r."courtId" = $1 AND r.role IN ('JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE') AND r."revokedAt" IS NULL ORDER BY u.email`,
+      [court.id],
+    );
+    expect(candidates.length, 'four rapporteurs of the court').toBeGreaterThanOrEqual(4);
+    expect(candidates.some((c) => c.panel === 'الهيئة التجارية الثانية'), 'a rapporteur of the panel the rule specializes').toBe(true);
+    const waiting = await one<{ id: string; rapporteurUserId: string | null; status: string }>(
+      `SELECT id, "rapporteurUserId", status::text AS status FROM "CaseFile" WHERE "courtId" = $1 AND number = 1201`,
+      [court.id],
+    );
+    expect(waiting).toMatchObject({ status: 'REGISTERED', rapporteurUserId: null });
+    const { proposalFor } = await import('@/server/assignment/proposal');
+    expect((await proposalFor(waiting.id, new Date()))?.proposal.userId, 'the rule proposes a judge for the waiting file').toBeTruthy();
+    const delegations = await sql<{ email: string }>(
+      `SELECT u.email FROM "CourtDelegation" d JOIN "User" u ON u.id = d."deputyUserId"
+        WHERE d."courtId" = $1 AND d."startsAt" <= now() AND d."endsAt" > now() AND d."endedAt" IS NULL`,
+      [court.id],
+    );
+    expect(delegations.map((d) => d.email)).toEqual(['panel.president@demo.mahkama.example']);
+  });
+
   it('row 21: running the seed again changes nothing', async () => {
     const before = {
       users: await users(),
       roles: await count('SELECT count(*)::text AS n FROM "RoleAssignment"'),
       cases: await count('SELECT count(*)::text AS n FROM "CaseFile"'),
       notifications: await count('SELECT count(*)::text AS n FROM "Notification"'),
+      delegations: await count('SELECT count(*)::text AS n FROM "CourtDelegation"'),
     };
     const result = await seed();
     expect(result.status, result.output.slice(-2000)).toBe(0);
@@ -172,6 +197,7 @@ describe('seed (memo row 21)', () => {
       roles: await count('SELECT count(*)::text AS n FROM "RoleAssignment"'),
       cases: await count('SELECT count(*)::text AS n FROM "CaseFile"'),
       notifications: await count('SELECT count(*)::text AS n FROM "Notification"'),
+      delegations: await count('SELECT count(*)::text AS n FROM "CourtDelegation"'),
     }).toEqual(before);
   }, 300_000);
 
