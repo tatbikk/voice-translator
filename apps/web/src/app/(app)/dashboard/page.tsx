@@ -11,6 +11,9 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Frame } from '@/components/shell/Frames';
 import { notificationText } from '@/components/shell/notification-text';
 import { dashboardFor } from '@/server/dashboard/service';
+import { newFilesOf } from '@/server/assignment/new-files';
+import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
+import { OpenFileButton } from '@/components/case/OpenFileButton';
 import { requirePage } from '@/server/permissions/guard';
 import { clock } from '@/server/clock';
 import { CaseNumber } from '@/components/ui/CaseNumber';
@@ -25,7 +28,7 @@ import { pageHref, pagesFrom, type Page } from '@/server/lists/paging';
 export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens.dashboard');
 
 /** The lists of the start page, each with its page in the address (independent review IR-11). */
-const LISTS = ['awaiting', 'deadlines', 'principal', 'communication'] as const;
+const LISTS = ['newFiles', 'awaiting', 'deadlines', 'principal', 'communication'] as const;
 
 // «لوحة البداية»: what is expected of the user before the list of files, in
 // three boxes common to every role (study, «العناصر المشتركة»). The first two
@@ -37,12 +40,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const { subject, session } = context;
   const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() };
   const asked = pagesFrom(await searchParams, LISTS);
-  const [data, referrals] = await Promise.all([
+  const [data, referrals, newFiles] = await Promise.all([
     dashboardFor(subject, session.session.previousLoginAt, authContext, asked),
     prosecutionReferrals(subject, authContext, asked),
+    newFilesOf(subject, authContext, asked.newFiles),
   ]);
   // The pages shown, so that a link to another page of one list keeps the others where they are.
   const shown: Record<(typeof LISTS)[number], number> = {
+    newFiles: newFiles?.page ?? 1,
     awaiting: data.waiting.page,
     deadlines: data.deadlines.page,
     principal: referrals?.principalParty.page ?? 1,
@@ -74,6 +79,35 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       {data.chainStatus === 'BROKEN' ? (
         <div className="mb-6">
           <Notice tone="error">{t('dashboard.chain.broken')}</Notice>
+        </div>
+      ) : null}
+      {newFiles ? (
+        // «ملفات جديدة» (the conception, line 345; lot 4b): the rapporteur's, before the three common boxes.
+        <div className="mb-6">
+          <Box
+            id="new-files"
+            title={t('dashboard.boxes.newFiles')}
+            count={newFiles.rows.length}
+            headingLabel={t('dashboard.box.headingLabel', { title: t('dashboard.boxes.newFiles'), count: newFiles.rows.length })}
+            emptyText={t(emptyKeyOf(newFiles, { empty: 'dashboard.empty.newFiles', changed: 'lists.changedOnPage' }))}
+            footer={<ListCut lines={cutOfList('newFiles', newFiles, t('dashboard.boxes.newFiles'), 'dashboard.newFiles.cutSummary')} />}
+          >
+            <ul className="space-y-4">
+              {newFiles.rows.map((f) => (
+                <li key={f.caseFileId} className="text-sm">
+                  <span className="font-semibold">
+                    <CaseNumber value={{ number: f.number, code: f.code, year: f.year }} labelTemplate={numberLabel} />
+                  </span>
+                  <span className="block text-approaching">{t('dashboard.newFiles.notOpened')}</span>
+                  <span className="block text-text-muted">{t('dashboard.newFiles.assignedAt', { date: dateTime(f.assignedAt) })}</span>
+                  {f.indicative ? <IndicativeDeadline t={t} value={f.indicative} compact /> : null}
+                  <div className="mt-2">
+                    <OpenFileButton caseFileId={f.caseFileId} label={t('actions.case.file.open.label')} dict={dictionary(context.locale, ['errors.'])} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Box>
         </div>
       ) : null}
       <div className="grid gap-6 lg:grid-cols-3">

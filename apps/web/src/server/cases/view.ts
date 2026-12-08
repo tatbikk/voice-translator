@@ -9,10 +9,13 @@ import {
   type CaseTab,
   storedFeeUncertain,
   type CaseSnapshot,
+  type IndicativeDeadline,
   type TimeLimitRuleSet,
   type UserSubject,
 } from '@mahkama/core';
+import { clock } from '../clock';
 import { getDb } from '../db';
+import { indicativeOf } from './indicative';
 import { paidAmountUncertain } from '../payments/uncertainty';
 import { timeLimitRulesById } from '../rules/store';
 
@@ -35,6 +38,8 @@ export interface CaseHeader {
   readonly status: string;
   readonly nextHearing: Date | null;
   readonly rapporteurName: string | null;
+  /** the indicative deadline (decision 109), to the court's side only (lot 4b) */
+  readonly indicative: IndicativeDeadline | null;
 }
 
 export interface CaseView {
@@ -183,6 +188,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       status: file.status,
       nextHearing: file.nextHearing?.startsAt ?? null,
       rapporteurName: file.rapporteur?.fullName ?? null,
+      indicative: courtSide ? await indicativeOf(file, clock.now()) : null,
     },
     timeline: events
       .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide))

@@ -295,5 +295,10 @@
   "fees.basis.surcharge": "الزيادة الثابتة فيما زاد على عشرين ألف درهم",
   "fees.basis.appealSurcharge": "زيادة رسم الاستئناف",
   "fees.basis.unvaluedClaim": "رسم الطلب غير المحدد القيمة: {claim}",
-  "fees.basis.pleading": "رسم المرافعة"
+  "fees.basis.pleading": "رسم المرافعة",
+  "case.indicative.title": "الأجل الاسترشادي بالأيام",
+  "case.indicative.running": "الأجل: {days}. المنقضي: {elapsed}. الباقي: {remaining}.",
+  "case.indicative.reached": "الأجل: {days}. انقضى كله اليوم.",
+  "case.indicative.overdue": "الأجل: {days}. الزائد عليه: {overdue}.",
+  "case.indicative.note": "أجل استرشادي لا أثر قانونيا له."
 }

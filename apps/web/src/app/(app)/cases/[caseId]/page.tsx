@@ -21,6 +21,7 @@ import { changeOptions, proposalChoices } from '@/server/assignment/screen';
 import { caseResource } from '@/server/cases/resources';
 import { caseView, type CaseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
+import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
 
@@ -111,6 +112,11 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
           </Fact>
           <Fact label={t('case.header.nextHearing')}>{h.nextHearing ? dateTime(t, h.nextHearing) : t('case.header.noHearing')}</Fact>
           <Fact label={t('case.header.rapporteur')}>{h.rapporteurName ?? t('case.header.noRapporteur')}</Fact>
+          {h.indicative ? (
+            <Fact label={t('case.indicative.title')}>
+              <IndicativeDeadline t={t} value={h.indicative} titled={false} />
+            </Fact>
+          ) : null}
         </dl>
       </PageHeader>
       {view.notes.length > 0 ? (

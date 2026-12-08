@@ -46,8 +46,8 @@ async function subjectOf(user: TestUser): Promise<UserSubject> {
 async function assigned(user: TestUser, at: Date, by: TestUser): Promise<void> {
   await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [scenario.caseFileId, user.id]);
   await sql(
-    `INSERT INTO "RapporteurAssignment" (id, "caseFileId", "courtId", kind, "assignedUserId", "actorUserId", "actorRoleAssignmentId", "createdAt")
-     SELECT gen_random_uuid(), f.id, f."courtId", 'CHANGE', $2, $3, $4, $5 FROM "CaseFile" f WHERE f.id = $1`,
+    `INSERT INTO "RapporteurAssignment" (id, "caseFileId", "courtId", kind, "assignedUserId", reason, "actorUserId", "actorRoleAssignmentId", "createdAt")
+     SELECT gen_random_uuid(), f.id, f."courtId", 'OTHER', $2, 'تعليل الاختبار', $3, $4, $5 FROM "CaseFile" f WHERE f.id = $1`,
     [scenario.caseFileId, user.id, by.id, by.roleAssignmentId, at],
   );
 }

@@ -136,6 +136,19 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
   return { allowed: true, rule };
 }
 
+/**
+ * Whether the subject's role may hold the action at all, before any resource: a list or a box
+ * shown to the holders of an act asks the core, never compares roles itself (review A-04; the
+ * rapporteur's «ملفات جديدة», Phase 3, lot 4b). Each entry of it is then decided by authorize.
+ */
+export function holdsActionRole(subject: Subject, action: string): boolean {
+  if (subject.kind !== 'user' || !isActionCode(action)) return false;
+  const rule = ACTIONS[action];
+  if (!rule) return false;
+  if (rule.holders === 'ANY_VISITOR' || rule.holders === 'ANY_ACTIVE_USER') return true;
+  return rule.holders.includes(subject.role);
+}
+
 export function authorize(
   subject: Subject,
   action: string,

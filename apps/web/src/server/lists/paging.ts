@@ -22,6 +22,8 @@ export const PAGE_SIZE = {
   referrals: 10,
   /** «ينتظر إجراء مني», in files */
   awaiting: 10,
+  /** «ملفات جديدة» of the rapporteur (Phase 3, lot 4b) */
+  newFiles: 10,
   /** «آجال تقترب» */
   deadlines: 10,
   /** «تعيين القاضي المقرر»: the files waiting for their rapporteur */

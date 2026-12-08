@@ -6,6 +6,7 @@ import {
   ROLE_CODES,
   ROLES,
   authorize,
+  holdsActionRole,
   availableActions,
   knowsCase,
   resolveLegalBasis,
@@ -433,5 +434,17 @@ describe('stored time-limit status (review P1-S-02)', () => {
   it('treats a limit met or closed as neither open nor absent', () => {
     expect(deadlineState([{ code: 'APPEAL', partyId: 'p', endsAt: future, status: 'MET' }], 'APPEAL', 'p', now)).toBe('CLOSED');
     expect(deadlineState([], 'APPEAL', 'p', now)).toBe('ABSENT');
+  });
+});
+
+describe('holdsActionRole (lot 4b)', () => {
+  it('answers whether the role may hold the action, the resource aside, and refuses an unknown action and a visitor', () => {
+    expect(holdsActionRole(userSubject('JUDGE_RAPPORTEUR'), 'case.file.open')).toBe(true);
+    expect(holdsActionRole(userSubject('COUNSELLOR_RAPPORTEUR'), 'case.file.open')).toBe(true);
+    for (const role of ['LAWYER', 'PANEL_PRESIDENT', 'CLERK_REGISTRATION', 'SYSTEM_ADMIN'] as const) {
+      expect(holdsActionRole(userSubject(role), 'case.file.open'), role).toBe(false);
+    }
+    expect(holdsActionRole(userSubject('JUDGE_RAPPORTEUR'), 'no.such.action')).toBe(false);
+    expect(holdsActionRole({ kind: 'anonymous' }, 'case.file.open')).toBe(false);
   });
 });
