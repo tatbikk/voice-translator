@@ -12,6 +12,8 @@
   "dashboard.chain.broken": "كشف التحقق الدوري خللا في سلسلة سجل الأحداث. يتعين فحصه قبل أي إجراء آخر.",
   "screens.notifications": "الإشعارات",
   "notifications.empty": "لا توجد إشعارات.",
+  "notifications.everyFile": "الاطلاع على إشعارات كل الملفات",
+  "notifications.filtered": "تعرض إشعارات ملف واحد.",
   "notifications.markRead": "اعتبار الإشعار مقروءا",
   "notifications.read": "مقروء",
   "notifications.unread": "غير مقروء",

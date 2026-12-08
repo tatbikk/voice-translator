@@ -5,6 +5,7 @@ import { getEnv } from '../config/env';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { appendEvent, type EventActor, eventTransaction } from '../events/append';
+import { PAGE_SIZE, readPage, type Page } from '../lists/paging';
 
 // Notifications inside the user's space. Three kinds, never confused: a legal
 // notification (opens a time limit, acknowledged), information, a reminder.
@@ -73,10 +74,26 @@ function toView(row: {
   };
 }
 
-/** The user's notifications, the newest first; those about one file only when it is given (the case page's tab). */
-export async function listNotifications(userId: string, limit = 50, caseFileId?: string): Promise<NotificationView[]> {
+/**
+ * One page of the user's notifications, the newest first, with the number of
+ * all of them (independent review IR-11): of every file on «الإشعارات», or of
+ * one file only when it is given (the case page's tab, and «الإشعارات» filtered by it).
+ */
+export async function notificationPage(userId: string, asked: number, caseFileId?: string): Promise<Page<NotificationView>> {
+  const where = caseFileId === undefined ? { userId } : { userId, caseFileId };
+  const db = getDb();
+  return readPage(
+    PAGE_SIZE.notifications,
+    asked,
+    () => db.notification.count({ where }),
+    async ({ skip, take }) => (await db.notification.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take })).map(toView),
+  );
+}
+
+/** The user's newest notifications. */
+export async function listNotifications(userId: string, limit = 50): Promise<NotificationView[]> {
   const rows = await getDb().notification.findMany({
-    where: { userId, ...(caseFileId ? { caseFileId } : {}) },
+    where: { userId },
     orderBy: { createdAt: 'desc' },
     take: limit,
   });

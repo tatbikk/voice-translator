@@ -209,7 +209,7 @@ export const EVENT_TYPES = {
   /** reason: why a pending payment lapsed (review of the conformance, L2); absent on the events written before it */
   'payment.expired': {
     outcome: 'DONE',
-    details: detailsOf({ intentId: id, reason: z.enum(['TIME_RUN_OUT', 'DRAFT_CHANGED', 'ALREADY_PAID', 'DRAFT_FILED', 'NO_DEPOSITOR', 'DRAFT_BLOCKED']).exactOptional() }),
+    details: detailsOf({ intentId: id, reason: z.enum(['TIME_RUN_OUT', 'DRAFT_CHANGED', 'ALREADY_PAID', 'DRAFT_FILED', 'NO_DEPOSITOR', 'DRAFT_BLOCKED', 'REPLACED']).exactOptional() }),
   },
   // documentId: the draft's document; caseDocumentId: the file's, when the draft was a file already (P2-A-11, IR-29).
   'payment.receipt.issued': { outcome: 'DONE', details: detailsOf({ draftId: id, paymentId: id, documentId: id, caseDocumentId: id.exactOptional() }) },

@@ -13,7 +13,9 @@ import {
   type UserSubject,
 } from '@mahkama/core';
 import { getDb } from '../db';
-import { listNotifications, type NotificationView } from '../notifications/service';
+import type { Page } from '../lists/paging';
+import { emptyPage, PAGE_SIZE } from '../lists/paging';
+import { notificationPage, type NotificationView } from '../notifications/service';
 import { paidAmountUncertain } from '../payments/uncertainty';
 import { timeLimitRulesById } from '../rules/store';
 
@@ -42,8 +44,8 @@ export interface CaseView {
   readonly header: CaseHeader;
   /** the tabs the subject sees, from the table of the core (decision 93); the others are left empty */
   readonly tabs: readonly CaseTab[];
-  /** the viewer's own notifications about this file, the newest first (the conception, line 164) */
-  readonly notifications: readonly NotificationView[];
+  /** the first page of the viewer's own notifications about this file, the newest first, with their number (the conception, line 164) */
+  readonly notifications: Page<NotificationView>;
   readonly timeline: readonly { seq: string; action: string; detailAction: string | null; occurredAt: Date; actorRole: string | null; articles: readonly number[]; referrals: number | null }[];
   readonly documents: readonly {
     id: string;
@@ -173,7 +175,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   const visibleDocumentIds = new Set(visible.map((d) => d.id));
 
   // The viewer's own notifications about this file (the conception, line 164): never another user's.
-  const notifications = tabs.includes('notifications') ? await listNotifications(subject.userId, 50, caseFileId) : [];
+  const notifications = tabs.includes('notifications') ? await notificationPage(subject.userId, 1, caseFileId) : emptyPage<NotificationView>(PAGE_SIZE.notifications);
 
   return onlyTabs(tabs, {
     notifications,
@@ -327,7 +329,7 @@ function onlyTabs(tabs: readonly CaseTab[], view: Omit<CaseView, 'tabs'>): CaseV
     deadlines: shows('deadlines') ? view.deadlines : [],
     payments: shows('payments') ? view.payments : { fees: [], payments: [], treasury: [] },
     decisions: shows('decisions') ? view.decisions : [],
-    notifications: shows('notifications') ? view.notifications : [],
+    notifications: shows('notifications') ? view.notifications : emptyPage<NotificationView>(PAGE_SIZE.notifications),
   };
 }
 

@@ -102,7 +102,7 @@ describe('the tab «الإشعارات» of the case page (the conception, line 
 describe('the notifications of a long file: in pages, and the tab says it is cut (independent review IR-11; review of the conformance)', () => {
   it('shows the newest of them in the tab with the number of all, and the rest in pages of «الإشعارات» filtered by the file', async () => {
     await sql(`DELETE FROM "Notification" WHERE "templateKey" LIKE 'test.many.%'`);
-    for (let i = 0; i < 30; i += 1) await notify(lawyerUser.id, second.caseFileId, `test.many.${String(i).padStart(2, '0')}`, `2026-12-03T09:${String(i).padStart(2, '0')}:00Z`);
+    for (let i = 0; i < 30; i += 1) await notify(lawyerUser.id, second.caseFileId, `test.many.${String(i).padStart(2, '0')}`, `2099-01-01T09:${String(i).padStart(2, '0')}:00Z`);
     const view = await viewAs(lawyerUser, second.caseFileId);
     const total = await one<{ n: string }>(`SELECT count(*)::text AS n FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2`, [lawyerUser.id, second.caseFileId]);
     expect(view?.notifications.total).toBe(Number(total.n));
@@ -110,7 +110,9 @@ describe('the notifications of a long file: in pages, and the tab says it is cut
     expect(view?.notifications.rows[0]?.templateKey).toBe('test.many.29');
     const page2 = await notificationPage(lawyerUser.id, 2, second.caseFileId);
     expect(page2.rows.length).toBe(Number(total.n) - 25);
-    expect(page2.rows.every((n) => n.templateKey.startsWith('test.')), 'only the file\'s').toBe(true);
+    // Only the file's: none of the other file's, nor of no file.
+    expect(page2.total).toBe(Number(total.n));
+    expect(page2.rows.some((n) => n.templateKey.startsWith('test.notice.first') || n.templateKey === 'test.notice.no-file')).toBe(false);
     const everyFile = await notificationPage(lawyerUser.id, 1);
     expect(everyFile.total).toBeGreaterThan(Number(total.n));
   });

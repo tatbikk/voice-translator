@@ -26,6 +26,8 @@ export const PAGE_SIZE = {
   deadlines: 10,
   /** «تعيين القاضي المقرر»: the files waiting for their rapporteur */
   assignment: 10,
+  /** «الإشعارات», and the tab of the same name of a case page */
+  notifications: 25,
 } as const;
 
 const LAST_PAGE_ASKED = 10_000;

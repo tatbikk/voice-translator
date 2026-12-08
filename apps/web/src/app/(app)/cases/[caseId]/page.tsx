@@ -90,7 +90,21 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     { id: 'deadlines', label: t('case.tabs.deadlines'), content: <Deadlines t={t} view={view} now={clock.now()} /> },
     { id: 'payments', label: t('case.tabs.payments'), content: <Payments t={t} view={view} /> },
     { id: 'decisions', label: t('case.tabs.decisions'), content: <Decisions t={t} view={view} /> },
-    { id: 'notifications', label: t('case.tabs.notifications'), content: <NotificationList t={t} items={view.notifications} emptyKey="case.notifications.empty" /> },
+    {
+      id: 'notifications',
+      label: t('case.tabs.notifications'),
+      content: (
+        <>
+          <NotificationList t={t} items={view.notifications.rows} emptyKey="case.notifications.empty" />
+          {view.notifications.total > view.notifications.rows.length ? (
+            <p className="mt-4 text-sm">
+              {t('case.notifications.more', { shown: view.notifications.rows.length, total: view.notifications.total })}{' '}
+              <a href={`/notifications?file=${h.id}`}>{t('case.notifications.all')}</a>
+            </p>
+          ) : null}
+        </>
+      ),
+    },
   ];
   const tabs: TabItem[] = all.filter((tab) => view.tabs.includes(tab.id));
 

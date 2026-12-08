@@ -38,8 +38,12 @@ export async function openPayment(draft: DraftWithParts, subject: UserSubject, a
   const feeRuleSetId = await ruleSetId('FEES', fee.version);
   const id = randomUUID();
   await eventTransaction(async (tx) => {
-    // An earlier pending payment of the draft lapses: one page at a time.
-    await tx.paymentIntent.updateMany({ where: { draftId: draft.id, status: 'PENDING' }, data: { status: 'EXPIRED', completedAt: now } });
+    // An earlier pending payment of the draft lapses: one page at a time; each lapse is recorded (findings IR-29).
+    const replaced = await tx.paymentIntent.findMany({ where: { draftId: draft.id, status: 'PENDING' }, select: { id: true }, orderBy: { createdAt: 'asc' } });
+    for (const old of replaced) {
+      const changed = await tx.paymentIntent.updateMany({ where: { id: old.id, status: 'PENDING' }, data: { status: 'EXPIRED', completedAt: now } });
+      if (changed.count === 1) await appendEvent(tx, { action: 'payment.expired', details: { intentId: old.id, reason: 'REPLACED' }, actor, legalBasis: basisOf('filing.draft.pay', now) });
+    }
     await tx.paymentIntent.create({
       data: {
         id,

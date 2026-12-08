@@ -161,7 +161,7 @@
   "case.docType.FILING_RECEIPT": "وصل الإيداع",
   "case.docType.SIGNATURE_CERTIFICATE": "شهادة توقيع",
   "case.docType.PROSECUTION_CONCLUSIONS": "مستنتجات النيابة العامة",
-  "case.docType.COMMISSIONER_OPINION": "الرأي المكتوب للمفوض الملكي",
+  "case.docType.COMMISSIONER_OPINION": "الرأي المكتوب للمفوض الملكي للدفاع عن القانون والحق",
   "case.docType.DELIVERY_CERTIFICATE": "شهادة التسليم",
   "case.docType.SERVICE_MINUTES": "محضر تعذر التبليغ",
   "case.docType.HEARING_ROLL": "جدول الجلسة",
