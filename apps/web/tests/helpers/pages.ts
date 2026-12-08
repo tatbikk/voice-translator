@@ -47,6 +47,8 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/payments/:intentId', guards: ['page'], actions: ['payment.view'], title: PAGE_TITLES.payment, session: 'active' },
   { path: '/registry', guards: ['page'], actions: ['registry.incoming.list'], title: PAGE_TITLES.registry, session: 'active' },
   { path: '/cashier', guards: ['page'], actions: ['cashier.ledger.view'], title: PAGE_TITLES.cashier, session: 'active' },
+  // Phase 3, lot 3: the assignment of the rapporteur, for the court's president and his deputy (decision 113).
+  { path: '/court/assignment', guards: ['page'], actions: ['court.assignment.list'], title: PAGE_TITLES.assignment, session: 'active' },
   { path: '/reauth', guards: ['page'], actions: ['account.view-own'], title: PAGE_TITLES.reauth, session: 'active' },
   {
     path: '/admin/accounts',

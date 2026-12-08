@@ -91,8 +91,9 @@ const passingResource: Partial<Record<string, Resource>> = {
   'filing.draft.submit': { kind: 'filing-draft', ownerUserId: USER_ID, channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: true },
   'payment.simulate': { kind: 'payment-intent', ownerUserId: USER_ID, status: 'PENDING' },
   'payment.view': { kind: 'payment-intent', ownerUserId: USER_ID, status: 'SUCCEEDED' },
-  // Phase 3: the subject's own court, and a delegation of it not ended (decision 87).
-  'court.delegation.grant': { kind: 'court', courtId: COURT_ID },
+  // Phase 3: the subject's own court, of which he is the president's deputy, and a delegation of it not ended (decision 87).
+  'court.delegation.grant': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
+  'court.assignment.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
 };
 
@@ -159,6 +160,8 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // Phase 3: the president alone delegates in his court, and ends the delegation (decision 87).
   'court.delegation.grant': ['COURT_PRESIDENT'],
   'court.delegation.end': ['COURT_PRESIDENT'],
+  // The assignment screen: the president, and the judge he delegated (decision 113).
+  'court.assignment.list': ['COURT_PRESIDENT', 'JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER'],
 };
 
 describe('authorization matrix: every role against every action', () => {
@@ -180,17 +183,27 @@ describe('authorization matrix: every role against every action', () => {
 
 describe('the president\'s delegation (decision 87)', () => {
   const president = { ...(userSubject('COURT_PRESIDENT') as UserSubject), courtId: COURT_ID };
+  const court = (courtId: string, presidentDeputyUserIds: readonly string[] = []): Resource => ({ kind: 'court', courtId, presidentDeputyUserIds });
+  it('opens the assignment screen to the president and to the judge he delegated alone, in their court', () => {
+    const judge = { ...president, role: 'JUDGE_RAPPORTEUR' as const };
+    expect(authorize(president, 'court.assignment.list', court(COURT_ID), demo).allowed).toBe(true);
+    expect(authorize(judge, 'court.assignment.list', court(COURT_ID, [USER_ID]), demo).allowed).toBe(true);
+    expect(authorize(judge, 'court.assignment.list', court(COURT_ID, [OTHER_ID]), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize(judge, 'court.assignment.list', court(OTHER_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize(president, 'court.assignment.list', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize({ ...president, role: 'CLERK_REGISTRATION' }, 'court.assignment.list', court(COURT_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
+  });
   it('is granted and ended in his own court only: another court does not exist for him', () => {
-    expect(authorize(president, 'court.delegation.grant', { kind: 'court', courtId: OTHER_ID }, demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize(president, 'court.delegation.grant', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
     expect(authorize(president, 'court.delegation.end', { kind: 'court-delegation', courtId: OTHER_ID, ended: false }, demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
-    expect(authorize({ ...president, courtId: null }, 'court.delegation.grant', { kind: 'court', courtId: COURT_ID }, demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize({ ...president, courtId: null }, 'court.delegation.grant', court(COURT_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
   });
   it('is not ended twice', () => {
     expect(authorize(president, 'court.delegation.end', { kind: 'court-delegation', courtId: COURT_ID, ended: true }, demo)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
   });
   it('is refused to the judge of the court, whatever the resource', () => {
     const judge = { ...president, role: 'JUDGE_RAPPORTEUR' as const };
-    expect(authorize(judge, 'court.delegation.grant', { kind: 'court', courtId: COURT_ID }, demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
+    expect(authorize(judge, 'court.delegation.grant', court(COURT_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
     expect(authorize(judge, 'court.delegation.end', { kind: 'court-delegation', courtId: COURT_ID, ended: false }, demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
   });
 });

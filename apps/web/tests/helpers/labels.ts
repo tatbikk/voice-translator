@@ -39,6 +39,8 @@ export const PAGE_TITLES = {
   registry: 'مكتب التقييد', // study «واجهة كتابة الضبط», glossary roles.CLERK_REGISTRATION
   cashier: 'الصندوق', // study «واجهة كتابة الضبط»
   cases: 'لائحة الملفات', // study «واجهة المحامي»: «جلسات الأسبوع ولائحة الملفات»
+  // Phase 3 (docs/phases/phase-3.md, lot 3)
+  assignment: 'تعيين القاضي المقرر', // the conception, president's interface: «تعيين القاضي المقرر أو المكلف بالقضية»
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */
