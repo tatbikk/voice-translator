@@ -220,7 +220,7 @@ at(4, 'case.service.order-channel', {
 // is the party's, set by the failed certificate (review R1).
 at(4, 'case.address.lookup', {
   statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur],
-  when: [{ anyParty: { facts: ['SERVICE_FAILED'], notFacts: ['ADDRESS_LOOKED_UP'] } }],
+  when: [{ anyParty: { facts: ['SERVICE_FAILED'], notFacts: ['ADDRESS_LOOKED_UP', 'SERVED', 'DEEMED_SERVED', 'SERVICE_EXHAUSTED'] } }],
   articles: [86, 610], awaited: true, setsParty: ['ADDRESS_LOOKED_UP'], notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
 });
 // The clerk signs the summons before they are distributed (art. 84, decision 86); the script distributes them.
@@ -232,8 +232,9 @@ at(4, 'case.certificate.record-paper', {
   statuses: between('IN_NOTIFICATION', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')],
   when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], articles: [83, 85], awaited: true, files: 'DELIVERY_CERTIFICATE', level: 'HUMAN_DECISION',
 });
-// Art. 86: the minutes of the procedures done, signed by the clerk; then, service still impossible,
-// the rapporteur establishes it is exhausted, and the court rules (IR-48).
+// Art. 86: the minutes of the procedures done, signed by the clerk; then, service still impossible
+// «after the procedures above were exhausted», the minutes among them, the rapporteur establishes
+// it, and the court rules (IR-48; conception, «محضر تعذر التبليغ»).
 at(4, 'case.service.failure-minutes', {
   statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [staff('CLERK_NOTIFICATION')],
   when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP'], notFacts: ['SERVICE_MINUTED'] } }],
@@ -242,7 +243,7 @@ at(4, 'case.service.failure-minutes', {
 });
 at(4, 'case.service.exhausted', {
   statuses: ['IN_NOTIFICATION'], holders: [rapporteur],
-  when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP', 'SERVICE_FAILED'], notFacts: ['SERVICE_EXHAUSTED', 'SERVED', 'DEEMED_SERVED'] } }],
+  when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP', 'SERVICE_FAILED', 'SERVICE_MINUTED'], notFacts: ['SERVICE_EXHAUSTED', 'SERVED', 'DEEMED_SERVED'] } }],
   articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_EXHAUSTED'], notifies: ['REGISTRY', 'COUNSEL'], level: 'HUMAN_DECISION',
 });
 
@@ -254,20 +255,21 @@ at(4, 'case.bailiff.designate', {
   level: 'HUMAN_DECISION', awaited: true, clears: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATED_BAILIFF', 'REGISTRY'],
 });
 
-// The bailiff's envelope (station 4: service; station 11: enforcement). He accepts it or declines it,
-// a declined envelope going back, without him, to whoever designated him, who designates another;
-// then he starts (conception, line 297; decision 101). Each declares what it does to the envelope (review R4).
-const ANSWERS: Readonly<Record<'accept' | 'decline', Partial<Definition>>> = {
-  accept: { setsEnvelope: ['ACCEPTED'], notifies: ['DESIGNATOR', 'REGISTRY'] },
-  decline: { envelopeNext: 'READY', releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR'] },
-};
-for (const answer of ['accept', 'decline'] as const) {
-  at(4, `envelope.${answer}`, {
-    resource: 'envelope', statuses: [], holders: [bailiff],
-    envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }], articles: [87, 634],
-    level: 'HUMAN_DECISION', awaited: true, ...ANSWERS[answer],
-  });
-}
+// The bailiff's envelope (station 4: service; station 11: enforcement). He accepts it, then starts
+// (conception, line 297; decision 101). A service envelope he declines stays signed and dispatched,
+// without him (the clerk signed the summons once, art. 84, decision 104), and goes back to whoever
+// designated him, who designates another (art. 87); to whom a declined enforcement envelope goes back
+// is Phase 7's. Each declares what it does to the envelope (review R4, decision 112).
+at(4, 'envelope.accept', {
+  resource: 'envelope', statuses: [], holders: [bailiff],
+  envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }], articles: [87, 634],
+  level: 'HUMAN_DECISION', awaited: true, setsEnvelope: ['ACCEPTED'], notifies: ['DESIGNATOR', 'REGISTRY'],
+});
+at(4, 'envelope.decline', {
+  resource: 'envelope', statuses: [], holders: [bailiff],
+  envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }], articles: [87, 634],
+  level: 'HUMAN_DECISION', awaited: true, releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR'],
+});
 at(4, 'envelope.start', {
   resource: 'envelope', statuses: [], holders: [bailiff], envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { envelopeFact: 'ACCEPTED' }],
   articles: [83, 634], level: 'HUMAN_DECISION', awaited: true, envelopeNext: 'IN_PROGRESS',
