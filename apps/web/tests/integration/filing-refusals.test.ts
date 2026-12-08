@@ -664,6 +664,23 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE "draftId" = $1`, [draftId])).toBe(0);
   });
 
+  it('records no payment for a draft that became blocked after its payment was opened: the payment lapses (decisions 66 and 67, findings «IR-02 (الأداء بعد المنع)», V-23)', async () => {
+    const lawyer = await as('lawyer');
+    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const { intentId } = await openPayment(lawyer, draftId);
+    // The box unticked while the payment page is open: the claims and the court are unchanged, so the fee is the same.
+    const unticked = withCounselBox(MODEL_CASE, () => false);
+    const changed = await updateDraft(lawyer, draftId, { card: unticked, attest: [...CARD_SECTIONS] });
+    expect(changed.status, describeResponse(changed)).toBe(200);
+    expect(changed.data!.checks.some((c) => c.level === 'BLOCKING' && c.code === 'FILER_REPRESENTS_NO_PLAINTIFF')).toBe(true);
+    const { result, events } = await capturingEvents(() => settle(lawyer, intentId, 'SUCCEEDED'));
+    expect(result.status, describeResponse(result)).toBe(409);
+    expect(result.code).toBe('PAYMENT_LAPSED');
+    expect(events.some((e) => e.action === 'payment.expired' && e.details.intentId === intentId)).toBe(true);
+    expect(await count(`SELECT count(*) FROM "Payment" WHERE "draftId" = $1`, [draftId])).toBe(0);
+    expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE id = $1 AND status = 'EXPIRED'`, [intentId])).toBe(1);
+  });
+
   it('refuses to pay or to file an electronic draft whose lawyer acts for no plaintiff, lists the check that blocks, and files once he acts for one (independent review IR-02)', async () => {
     const lawyer = await as('lawyer');
     // The box «ينوب المحامي المودع عن هذا الطرف» never sent, and the box unticked.

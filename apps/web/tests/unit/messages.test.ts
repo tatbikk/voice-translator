@@ -185,6 +185,56 @@ describe('glossary', () => {
   });
 });
 
+describe('the abandoned terms of the glossary (decision 111: one word for each concept)', () => {
+  // Every row's last column names the words the glossary leaves for its term. A
+  // phrase of two words or more (or one with a colon) is a word of its own, so no
+  // message may use it; once every approved term is masked out of the message,
+  // since an abandoned phrase can be the first words of an approved term
+  // («القاضي المكلف» of «القاضي المكلف بالقضية»). Single words are left out: they
+  // are ordinary words elsewhere («الحساب», «الرئيس»).
+  const cells = readFileSync(join(REPO, 'docs', 'glossary.md'), 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('|') && !line.startsWith('| ---'))
+    .map((line) => line.replace(/^\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim()))
+    .filter((row) => row.length >= 5);
+  const approved = [...new Set(cells.map((row) => row[1] ?? '').filter((term) => term.length > 2))].sort((a, b) => b.length - a.length);
+  const abandoned = cells.flatMap((row) =>
+    (row[4] ?? '')
+      .replace(/\([^)]*\)/g, '')
+      .split(/[،,]/)
+      .map((w) => w.trim().replace(/[«»]/g, ''))
+      .filter((w) => w.includes(' ') || w.includes(':'))
+      .map((word) => ({ word, term: row[1] ?? '' })),
+  );
+  const ARABIC_OR_WORD = '[\\w\\u0600-\\u06FF]';
+
+  it('lists abandoned phrases', () => {
+    expect(abandoned.length).toBeGreaterThan(50);
+  });
+
+  it('are used by no message', () => {
+    const found: string[] = [];
+    for (const [key, value] of Object.entries(ar)) {
+      let masked = value;
+      for (const term of approved) masked = masked.split(term).join('\u0000');
+      for (const { word, term } of abandoned) {
+        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`(?<!${ARABIC_OR_WORD})${escaped}(?!${ARABIC_OR_WORD})`, 'u').test(masked)) found.push(`${key}: «${word}» → «${term}»`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it('word the two causes of a failed service as «تعذر التبليغ» with its cause (decision 105)', () => {
+    expect(ar['case.services.status.FAILED_UNKNOWN']?.startsWith('تعذر التبليغ')).toBe(true);
+    expect(ar['case.services.status.FAILED_MOVED']?.startsWith('تعذر التبليغ')).toBe(true);
+  });
+
+  it('name the tab of the notifications of a file as the glossary names the notifications', () => {
+    expect(ar['case.tabs.notifications']).toBe('الإشعارات');
+  });
+});
+
 describe('style of the Arabic texts', () => {
   const entries = Object.entries(ar);
 

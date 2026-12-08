@@ -40,7 +40,15 @@ describe('the table of the case page (review P1-S-14, decision 93)', () => {
     for (const role of ROLE_CODES.filter((r) => !viewers.has(r))) expect(caseTabsFor(subject(role)), role).toEqual([]);
   });
 
-  it('shows only the eight tabs of the interface book, in their order', () => {
+  it('holds the eight tabs of the interface book, then «الإشعارات» of the conception (line 164), in that order', () => {
+    expect([...CASE_TABS]).toEqual(['timeline', 'documents', 'parties', 'claims', 'services', 'deadlines', 'payments', 'decisions', 'notifications']);
+  });
+
+  it('gives every role that may open a file the tab «الإشعارات»: its own notifications about the file (the conception, line 164)', () => {
+    for (const [role, row] of Object.entries(CASE_PAGE)) expect(row.tabs, role).toContain('notifications');
+  });
+
+  it('shows only the tabs of the table, in their order', () => {
     for (const [role, row] of Object.entries(CASE_PAGE)) {
       expect(row.tabs.every((tab) => CASE_TABS.includes(tab)), role).toBe(true);
       expect([...row.tabs], role).toEqual(CASE_TABS.filter((tab) => row.tabs.includes(tab)));
