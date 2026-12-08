@@ -53,7 +53,10 @@ export type ErrorCode =
   | 'NO_TIME_LIMIT_RULE_IN_FORCE'
   | 'DEPUTY_NOT_ELIGIBLE'
   | 'DELEGATION_PERIOD_INVALID'
-  | 'DELEGATION_ENDED';
+  | 'DELEGATION_ENDED'
+  | 'NO_PROPOSAL'
+  | 'NOT_THE_PROPOSAL'
+  | 'JUDGE_NOT_ELIGIBLE';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

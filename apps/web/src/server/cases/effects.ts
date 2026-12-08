@@ -322,8 +322,11 @@ export interface ActResult {
 /** The executor of an act: what is particular to it. What the table declares is the applier's. */
 export interface ActExecutor<T> {
   readonly input: 'json' | 'upload';
-  /** validation outside the transaction; an upload's bytes are stored here, under a generated key */
-  prepare(input: ExecutorInput, caseFileId: string, now: Date): Promise<Prepared<T> | Invalid>;
+  /**
+   * Validation outside the transaction; an upload's bytes are stored here, under a generated key, and
+   * the actor's signing secret is checked here, before anything is written (as at the filing, art. 76).
+   */
+  prepare(input: ExecutorInput, caseFileId: string, now: Date, subject: UserSubject): Promise<Prepared<T> | Invalid>;
   run(context: ActContext<T>): Promise<ActResult>;
 }
 
@@ -331,7 +334,7 @@ export interface ActRegistry {
   /** the acts that have an executor */
   codes(): readonly string[];
   kind(code: string): 'json' | 'upload' | null;
-  prepare(code: string, input: ExecutorInput, caseFileId: string, now: Date): Promise<Prepared<unknown> | Invalid>;
+  prepare(code: string, input: ExecutorInput, caseFileId: string, now: Date, subject: UserSubject): Promise<Prepared<unknown> | Invalid>;
   /** the act's executor, then what the table declares for it, in the act's transaction */
   execute(code: string, context: ActContext<unknown>): Promise<Record<string, unknown>>;
 }
@@ -352,7 +355,7 @@ export function actExecutors(entries: Readonly<Record<string, ActExecutor<never>
   return {
     codes: () => [...table.keys()],
     kind: (code) => table.get(code)?.executor.input ?? null,
-    prepare: (code, input, caseFileId, now) => entry(code).executor.prepare(input, caseFileId, now),
+    prepare: (code, input, caseFileId, now, subject) => entry(code).executor.prepare(input, caseFileId, now, subject),
     async execute(code, context) {
       const { executor, action } = entry(code);
       const result = await executor.run(context);

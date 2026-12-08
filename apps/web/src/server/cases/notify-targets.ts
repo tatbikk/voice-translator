@@ -7,7 +7,14 @@ import { ACTIONS, AUTOMATIC_TRANSITIONS, type NotifyTarget } from '@mahkama/core
 // then an executor informing it is refused when the server loads, and a target
 // is never sent to the lawyers by default (review of the corrected table).
 
-export const RESOLVED_NOTIFY_TARGETS: ReadonlySet<NotifyTarget> = new Set<NotifyTarget>(['RAPPORTEUR', 'RAPPORTEUR_OR_PRESIDENT', 'COUNSEL']);
+export const RESOLVED_NOTIFY_TARGETS: ReadonlySet<NotifyTarget> = new Set<NotifyTarget>([
+  'RAPPORTEUR',
+  'RAPPORTEUR_OR_PRESIDENT',
+  'COUNSEL',
+  // Phase 3, lot 3c: the registry office of the file's court, and the rapporteur a change replaces.
+  'REGISTRY',
+  'FORMER_RAPPORTEUR',
+]);
 
 /**
  * The targets the given acts would inform and the server cannot resolve yet, act by act, then for

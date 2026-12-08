@@ -275,6 +275,14 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, timeLimitId: id, action: code, ruleCode: code }),
   },
+  /**
+   * «تعيين», «تغيير» or «تغيير القاضي المقرر» (decision 113): who was assigned, by which act, under which
+   * delegation, on which version of the distribution rule. The reason stays in the assignment log.
+   */
+  'case.rapporteur.assigned': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, assignmentId: id, kind: z.enum(['CONFIRM', 'OTHER', 'CHANGE']), assignedUserId: id, delegationId: id.nullable(), ruleVersion: code }),
+  },
   /** the president's delegation to a judge of his court to assign the rapporteur (decision 87) */
   'court.delegation.granted': {
     outcome: 'DONE',

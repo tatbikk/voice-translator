@@ -98,6 +98,8 @@
   "notifications.case.referred-reclassified": "أحيل عليكم الملف رقم {number} بعد تصحيح تصنيفه.",
   "notifications.case.reclassified": "صحح مكتب التقييد تصنيف الملف رقم {number}، فأصبح رمزه {code}.",
   "notifications.case.note-to-judge": "وجه إليكم مكتب التقييد ملاحظة بشأن الملف رقم {number}.",
+  "notifications.case.rapporteur-assigned": "عين القاضي المقرر في الملف رقم {number}.",
+  "notifications.case.rapporteur-changed": "غير القاضي المقرر في الملف رقم {number}.",
   "notifications.case.document-filed": "أودعت في الملف رقم {number} وثيقة: {docType}.",
   "actions.case.document.read.label": "الاطلاع على وثيقة",
   "actions.filing.drafts.list.label": "مشاريع الإيداع",

@@ -31,6 +31,8 @@ import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { createNotification } from '../notifications/service';
 import { caseTypeRules, referralRules, ruleSetId } from '../rules/store';
+import { checkSigningSecret } from '../signature/service';
+import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '../assignment/assign';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import { groundsText, referralArticles } from '../filings/registration';
 import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid } from './effects';
@@ -75,9 +77,16 @@ async function courtPresidentOf(tx: Tx, courtId: string): Promise<string | null>
   return holder?.userId ?? null;
 }
 
+/** What an act knows of its recipients beyond the snapshot: the rapporteur a change replaced. */
+interface InformFacts {
+  /** the snapshot after the act, when the act changed who is concerned (the rapporteur assigned) */
+  readonly snapshot?: CaseSnapshot;
+  readonly formerRapporteurUserId?: string | null;
+}
+
 // Every target is resolved by its own resolver; one without a resolver is refused, never sent to the
 // lawyers by default (notify-targets.ts; the executors are checked when this module loads, below).
-type Resolver = (tx: Tx, snapshot: CaseSnapshot) => Promise<string[]>;
+type Resolver = (tx: Tx, snapshot: CaseSnapshot, facts: InformFacts) => Promise<string[]>;
 const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
   RAPPORTEUR: (_tx, snapshot) => Promise.resolve(snapshot.rapporteurUserId ? [snapshot.rapporteurUserId] : []),
   RAPPORTEUR_OR_PRESIDENT: async (tx, snapshot) => {
@@ -85,18 +94,28 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
     return userId ? [userId] : [];
   },
   COUNSEL: (_tx, snapshot) => Promise.resolve([...new Set(snapshot.parties.flatMap((p) => p.counselUserIds))]),
+  // The registry office of the file's court: its clerks whose role stands and whose account is active (IR-42).
+  REGISTRY: async (tx, snapshot) => {
+    const clerks = await tx.roleAssignment.findMany({
+      where: { role: 'CLERK_REGISTRATION', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
+      select: { userId: true },
+    });
+    return [...new Set(clerks.map((c) => c.userId))];
+  },
+  // The rapporteur a change replaced, which the act states (the snapshot after it names the new one).
+  FORMER_RAPPORTEUR: (_tx, _snapshot, facts) => Promise.resolve(facts.formerRapporteurUserId ? [facts.formerRapporteurUserId] : []),
 };
 // The resolvers and the list the load check reads are one and the same set: refuse to load otherwise.
 if (Object.keys(RESOLVERS).sort().join() !== [...RESOLVED_NOTIFY_TARGETS].sort().join()) {
   throw new Error('executors: the notify resolvers differ from RESOLVED_NOTIFY_TARGETS');
 }
 
-async function recipientsOf(tx: Tx, snapshot: CaseSnapshot, targets: readonly NotifyTarget[]): Promise<Map<NotifyTarget, string[]>> {
+async function recipientsOf(tx: Tx, snapshot: CaseSnapshot, targets: readonly NotifyTarget[], facts: InformFacts): Promise<Map<NotifyTarget, string[]>> {
   const out = new Map<NotifyTarget, string[]>();
   for (const target of targets) {
     const resolve = RESOLVERS[target];
     if (!resolve) throw new Error(`recipientsOf: the target ${target} is not resolved yet`);
-    out.set(target, await resolve(tx, snapshot));
+    out.set(target, await resolve(tx, snapshot, facts));
   }
   return out;
 }
@@ -107,9 +126,10 @@ async function inform(
   code: string,
   templateKey: string,
   params: Record<string, string | number> = {},
+  facts: InformFacts = {},
 ): Promise<void> {
   const targets = ACTIONS[code]?.procedure?.notifies ?? [];
-  const recipients = await recipientsOf(tx, context.snapshot, targets);
+  const recipients = await recipientsOf(tx, facts.snapshot ?? context.snapshot, targets, facts);
   const users = new Set([...recipients.values()].flat());
   users.delete(context.subject.userId);
   if (users.size === 0) return;
@@ -344,6 +364,79 @@ function filedDocument(code: string): ActExecutor<StoredUpload> {
 
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Station 3: the assignment of the rapporteur (decisions 87 and 113). Each act is signed with the
+// actor's secret, checked here before the transaction; what it writes is server/assignment/assign.ts's.
+
+const signingSecret = z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional();
+/** A reason: no invisible or direction mark, not blank, within the log's bound (RapporteurAssignment_reason_check). */
+const assignmentReason = z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(2000));
+const ConfirmBody = z.strictObject({ proposedUserId: z.uuid(), secret: signingSecret });
+const NamedJudgeBody = z.strictObject({ judgeUserId: z.uuid(), reason: assignmentReason, secret: signingSecret });
+
+/** The signing secret of the actor (art. 76, decision 113): refused before anything is written. */
+async function signingRefusal(userId: string, secret: string | undefined): Promise<Invalid | null> {
+  if (!secret) return invalid('SIGNING_SECRET_MISSING', 422, 'SIGNING_SECRET_INVALID');
+  const checked = await checkSigningSecret(userId, secret);
+  if (checked === 'LOCKED') return invalid('SIGNING_LOCKED', 423, 'SIGNING_LOCKED');
+  if (checked === 'NO_SECRET') return invalid('NO_SIGNING_SECRET', 409, 'NO_SIGNING_SECRET');
+  if (checked === 'INVALID_SECRET') return invalid('SIGNING_SECRET_INVALID', 422, 'SIGNING_SECRET_INVALID');
+  return null;
+}
+
+const ASSIGNMENT_REFUSALS: Readonly<Record<AssignmentRefusal, { status: number; code: ErrorCode }>> = {
+  NO_PROPOSAL: { status: 409, code: 'NO_PROPOSAL' },
+  NOT_THE_PROPOSAL: { status: 422, code: 'NOT_THE_PROPOSAL' },
+  JUDGE_NOT_ELIGIBLE: { status: 422, code: 'JUDGE_NOT_ELIGIBLE' },
+};
+
+const ASSIGNMENT_ACTS: Readonly<Record<AssignmentKind, string>> = {
+  CONFIRM: 'case.rapporteur.confirm',
+  OTHER: 'case.rapporteur.assign-other',
+  CHANGE: 'case.rapporteur.change',
+};
+
+function assignment(kind: AssignmentKind): ActExecutor<{ judgeUserId: string; reason: string | null }> {
+  const code = ASSIGNMENT_ACTS[kind];
+  return {
+    input: 'json',
+    async prepare(input, _caseFileId, _now, subject) {
+      const parsed = kind === 'CONFIRM' ? ConfirmBody.safeParse(input.body) : NamedJudgeBody.safeParse(input.body);
+      if (!parsed.success) return invalid('BODY');
+      const refused = await signingRefusal(subject.userId, parsed.data.secret);
+      if (refused) return refused;
+      return 'proposedUserId' in parsed.data
+        ? { ok: true, value: { judgeUserId: parsed.data.proposedUserId, reason: null } }
+        : { ok: true, value: { judgeUserId: parsed.data.judgeUserId, reason: parsed.data.reason } };
+    },
+    async run(context) {
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+      const outcome = await assignRapporteur(tx, {
+        caseFileId,
+        snapshot,
+        subject,
+        actor,
+        now,
+        kind,
+        judgeUserId: value.judgeUserId,
+        reason: value.reason,
+        legalBasis: basisOfAct(code, context),
+      });
+      if (!outcome.ok) {
+        const answer = ASSIGNMENT_REFUSALS[outcome.refusal];
+        throw new InputRefused(outcome.refusal, answer.status, answer.code);
+      }
+      // Who is told: the judge now assigned and the registry office; on a change, the judge it replaced.
+      const after = await caseSnapshot(caseFileId, now, { db: tx });
+      await inform(tx, context, code, kind === 'CHANGE' ? 'notifications.case.rapporteur-changed' : 'notifications.case.rapporteur-assigned', {}, {
+        ...(after ? { snapshot: after } : {}),
+        formerRapporteurUserId: outcome.previousUserId,
+      });
+      return { data: { assignmentId: outcome.assignmentId, rapporteurUserId: outcome.assignedUserId, documentId: outcome.documentId } };
+    },
+  };
+}
+
 // Registered through the applier, which applies each act's declaration after it.
 const EXECUTORS = actExecutors({
   'case.registration.stamp': stamp as ActExecutor<never>,
@@ -351,6 +444,9 @@ const EXECUTORS = actExecutors({
   'case.registration.note-to-judge': noteToJudge as ActExecutor<never>,
   'case.prosecution.conclusions': filedDocument('case.prosecution.conclusions') as ActExecutor<never>,
   'case.commissioner.opinion': filedDocument('case.commissioner.opinion') as ActExecutor<never>,
+  'case.rapporteur.confirm': assignment('CONFIRM') as ActExecutor<never>,
+  'case.rapporteur.assign-other': assignment('OTHER') as ActExecutor<never>,
+  'case.rapporteur.change': assignment('CHANGE') as ActExecutor<never>,
 });
 
 // An executed act informing a target the server cannot resolve yet: refuse to load.
@@ -370,7 +466,11 @@ export function executableActs(): readonly string[] {
 
 /** A refusal raised by an executor once inside its transaction: nothing it wrote stays. */
 class InputRefused extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    readonly status = 422,
+    readonly code: ErrorCode = 'INVALID_INPUT',
+  ) {
     super(reason);
   }
 }
@@ -388,7 +488,7 @@ export async function executeCaseAction(
     return { ok: false, status, code: errorCode };
   };
 
-  const prepared = await EXECUTORS.prepare(code, input, caseFileId, clock.now());
+  const prepared = await EXECUTORS.prepare(code, input, caseFileId, clock.now(), subject);
   if (!prepared.ok) return refuse(prepared.reason, prepared.status, prepared.code);
 
   const env = getEnv();
@@ -402,7 +502,7 @@ export async function executeCaseAction(
     return { data: await EXECUTORS.execute(code, { tx, caseFileId, snapshot, subject, actor, now, value: prepared.value }) };
   }).catch(async (error: unknown) => {
     // A refusal raised inside the transaction rolls back whatever the act had written.
-    if (error instanceof InputRefused) return { invalid: error.reason };
+    if (error instanceof InputRefused) return { invalid: error.reason, status: error.status, code: error.code };
     // A declared effect that cannot be carried out: nothing of the act stays, and the failure is
     // recorded with its cause (V-09). A time-limit table not in force is a declared refusal.
     if (error instanceof DeclaredEffectError) {
@@ -415,6 +515,6 @@ export async function executeCaseAction(
   if ('refused' in outcome) {
     return outcome.refused === 'NOT_FOUND' ? { ok: false, status: 404, code: 'NOT_FOUND' } : refuse('STATE_CHANGED', 409, 'ACTION_NO_LONGER_AVAILABLE');
   }
-  if ('invalid' in outcome) return refuse(outcome.invalid, 422, 'INVALID_INPUT');
+  if ('invalid' in outcome) return refuse(outcome.invalid, outcome.status, outcome.code);
   return { ok: true, data: outcome.data };
 }
