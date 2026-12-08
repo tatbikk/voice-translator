@@ -119,7 +119,9 @@ beforeAll(async () => {
   waiting = await waitingFile(court.id);
   waitingElsewhere = await waitingFile(other.id);
   assigned = await waitingFile(court.id);
-  await sql(`UPDATE "CaseFile" SET status = 'RAPPORTEUR_ASSIGNED', "rapporteurUserId" = $2, "panelId" = $3 WHERE id = $1`, [assigned, judges[0]?.id, panel]);
+  // Of another panel than the deputy's, so that only his delegation could relate him to it (decision 114).
+  const otherPanel = await createPanel(court.id);
+  await sql(`UPDATE "CaseFile" SET status = 'RAPPORTEUR_ASSIGNED', "rapporteurUserId" = $2, "panelId" = $3 WHERE id = $1`, [assigned, judges[0]?.id, otherPanel]);
 });
 
 describe('who opens the assignment screen', () => {

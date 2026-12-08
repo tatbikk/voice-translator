@@ -167,7 +167,11 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
   CASSATION_ACCREDITED: () => NOTHING,
   // The judge the president delegated to assign, in the file's court, while the delegation is in
   // force at the platform's time: the snapshot's predicate (assignment/delegations.ts, decision 87).
-  PRESIDENT_DEPUTY: ({ userId, courtId }, t) => (courtId ? { courtId, court: { delegations: { some: { deputyUserId: userId, ...inForce(t.now) } } } } : NOTHING),
+  // Only a file waiting for its rapporteur (decision 114), as the core's relation reads it.
+  PRESIDENT_DEPUTY: ({ userId, courtId }, t) =>
+    courtId
+      ? { courtId, status: 'REGISTERED', rapporteurUserId: null, court: { delegations: { some: { deputyUserId: userId, ...inForce(t.now) } } } }
+      : NOTHING,
 };
 
 /**

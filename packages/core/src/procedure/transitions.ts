@@ -182,7 +182,8 @@ at(3, 'case.rapporteur.assign-other', {
   notifies: ['RAPPORTEUR', 'REGISTRY'], level: 'HUMAN_DECISION',
 });
 at(3, 'case.rapporteur.change', {
-  statuses: between('RAPPORTEUR_ASSIGNED', 'READY'), holders: [president, deputy], when: [{ rapporteur: 'ASSIGNED' }],
+  // The president's alone: the deputy is related only to a file waiting for its rapporteur (decision 114).
+  statuses: between('RAPPORTEUR_ASSIGNED', 'READY'), holders: [president], when: [{ rapporteur: 'ASSIGNED' }],
   articles: [101, 628], articlesFor: assignmentArticles, signature: true, reasonRequired: true,
   notifies: ['FORMER_RAPPORTEUR', 'RAPPORTEUR', 'REGISTRY'], level: 'HUMAN_DECISION',
 });
