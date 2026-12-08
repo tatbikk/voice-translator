@@ -82,6 +82,13 @@ export interface ProcedureAction {
   readonly changesState: boolean;
   readonly nextStatus: CaseStatus | null;
   readonly opens: readonly DeadlineCode[];
+  /**
+   * the time limits the service of the envelope the act leaves opens, not the act itself (Phase 3,
+   * lot 4a): a limit that runs from the service (art. 77: «داخل أجل يحدده», from the warning's
+   * service) cannot be opened before it happens. The act keeps the length the judge fixed; the
+   * service of its envelope opens the limit (lots 5 and 6).
+   */
+  readonly opensOnService: readonly DeadlineCode[];
   /** effects (review P1-A-05): the facts the act establishes */
   readonly sets: readonly CaseFact[];
   /** the facts the act establishes for the party its executor names (IR-10, decision 73) */
@@ -191,9 +198,11 @@ at(3, 'case.rapporteur.change', {
 // ---------------------------------------------------------------------------
 // Station 4: hearing, summons and service
 
+// The limit the judge fixes runs from the service of the warning (art. 77; rules/time-limits.json,
+// startsFrom: service): the act keeps its length, the service of its envelope opens it (lot 4a).
 at(4, 'case.order.cure-defects', {
   statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [77],
-  signature: true, opens: ['CURE_DEFECTS'], level: 'HUMAN_DECISION',
+  signature: true, opensOnService: ['CURE_DEFECTS'], level: 'HUMAN_DECISION',
 });
 // A hearing set once in notification or preparation moves the file to the new hearing (IR-46);
 // the roll is updated and told to the prosecution by the automatic transition below (IR-51).
@@ -718,6 +727,7 @@ export const PROCEDURE_ACTIONS: readonly ProcedureAction[] = table.map(([code, s
   changesState: d.changesState ?? true,
   nextStatus: d.nextStatus ?? null,
   opens: d.opens ?? [],
+  opensOnService: d.opensOnService ?? [],
   sets: d.sets ?? [],
   setsParty: d.setsParty ?? [],
   clears: d.clears ?? [],

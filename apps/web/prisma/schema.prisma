@@ -155,6 +155,7 @@ model User {
   representations    Representation[]
   signingCredential  SigningCredential?
   drafts             FilingDraft[]
+  caseOpenings       CaseOpening[]
 }
 
 model RoleAssignment {
@@ -525,6 +526,7 @@ model CaseFile {
   referrals      CaseReferral[]
   notes          CaseNote[]
   assignments    RapporteurAssignment[]
+  openings       CaseOpening[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -1387,4 +1389,19 @@ model RapporteurAssignment {
 
   @@index([courtId, createdAt])
   @@index([caseFileId])
+}
+
+/// Phase 3, lot 4a: the rapporteur opened a file assigned to him, from «ملفات جديدة» (the conception,
+/// line 345). A file is new to its rapporteur until he has an opening since his latest assignment.
+/// Written once per opening, never changed nor deleted.
+model CaseOpening {
+  id         String   @id @default(uuid()) @db.Uuid
+  caseFileId String   @db.Uuid
+  caseFile   CaseFile @relation(fields: [caseFileId], references: [id])
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id])
+  /// platform time
+  openedAt   DateTime @db.Timestamptz(3)
+
+  @@index([caseFileId, userId])
 }

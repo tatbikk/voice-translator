@@ -25,7 +25,7 @@ const factCodes = z.string().regex(/^[A-Z_]{2,40}(:[A-Z_]{2,40}){0,19}$/);
 const detailsOf = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape);
 
 /** The kinds of dated rule tables (rules/*.json). */
-export const RULE_KINDS = ['TIME_LIMITS', 'FEES', 'HOLIDAYS', 'INTEREST', 'CASE_TYPES', 'DISTRICTS', 'REFERRALS', 'JURISDICTION', 'DISTRIBUTION'] as const;
+export const RULE_KINDS = ['TIME_LIMITS', 'FEES', 'HOLIDAYS', 'INTEREST', 'CASE_TYPES', 'DISTRICTS', 'REFERRALS', 'JURISDICTION', 'DISTRIBUTION', 'INDICATIVE_DEADLINES'] as const;
 
 const channel = z.enum(['ELECTRONIC', 'PAPER']);
 const draftDocumentKind = z.enum(['APPLICATION_ORIGINAL', 'APPLICATION_COPY', 'EXHIBIT', 'PAYMENT_RECEIPT']);
@@ -297,6 +297,8 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, assignmentId: id, kind: z.enum(['CONFIRM', 'OTHER', 'CHANGE']), assignedUserId: id, delegationId: id.nullable(), ruleVersion: code }),
   },
+  /** the rapporteur opened a file assigned to him, from «ملفات جديدة» (Phase 3, lot 4a): once per assignment */
+  'case.file.opened': { outcome: 'DONE', details: detailsOf({ caseFileId: id }) },
   /** the president's delegation to a judge of his court to assign the rapporteur (decision 87) */
   'court.delegation.granted': {
     outcome: 'DONE',

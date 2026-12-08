@@ -52,6 +52,7 @@ export const ACTION_CODES = [
   'court.assignment.list',
   'court.distribution.view',
   'court.files.list',
+  'case.file.open',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -472,6 +473,18 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['COURT_PRESIDENT'],
     requires: ['COURT_OF_SUBJECT'],
     resourceKind: 'court',
+  }),
+  // «ملفات جديدة» (the conception, line 345): the rapporteur opens a file assigned to him from the box,
+  // which takes it out of the box; his relation to the file, as for his acts (Phase 3, lot 4a).
+  'case.file.open': rule('case.file.open', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(101, 628),
+    confirm: false,
+    button: false,
+    holders: [...JUDGES],
+    caseHolders: [{ roles: JUDGES, relations: ['RAPPORTEUR'] }],
+    requires: [],
+    resourceKind: 'case',
   }),
   'court.delegation.end': rule('court.delegation.end', {
     level: 'HUMAN_DECISION',

@@ -132,6 +132,13 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     sideEffects: true,
   },
   {
+    id: 'cases.open',
+    method: 'POST',
+    path: '/api/v1/cases/:caseId/open',
+    access: { kind: 'action', action: 'case.file.open' },
+    module: '@/app/api/v1/cases/[caseId]/open/route',
+  },
+  {
     id: 'cases.upload',
     method: 'POST',
     path: '/api/v1/cases/:caseId/uploads/:action',

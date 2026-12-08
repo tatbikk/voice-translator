@@ -59,6 +59,10 @@
     {
       "name": "20261208120000_application_source_visibility",
       "sha256": "4bf00343cec19fe67492509a3076a23c189b2073f6efe6e15996a892e3862f47"
+    },
+    {
+      "name": "20261208140000_case_opening_indicative_deadlines",
+      "sha256": "3f51daf71cd228d361e8327fbc37810fde6def2f1f70320ee647e61d6f85d0a5"
     }
   ]
 }
