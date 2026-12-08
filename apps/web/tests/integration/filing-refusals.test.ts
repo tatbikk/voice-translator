@@ -676,7 +676,8 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     const { result, events } = await capturingEvents(() => settle(lawyer, intentId, 'SUCCEEDED'));
     expect(result.status, describeResponse(result)).toBe(409);
     expect(result.code).toBe('PAYMENT_LAPSED');
-    expect(events.some((e) => e.action === 'payment.expired' && e.details.intentId === intentId)).toBe(true);
+    // The log says why it lapsed, apart from a time run out or claims changed (review of the conformance, L2).
+    expect(events.filter((e) => e.action === 'payment.expired' && e.details.intentId === intentId).map((e) => e.details.reason)).toEqual(['DRAFT_BLOCKED']);
     expect(await count(`SELECT count(*) FROM "Payment" WHERE "draftId" = $1`, [draftId])).toBe(0);
     expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE id = $1 AND status = 'EXPIRED'`, [intentId])).toBe(1);
   });
