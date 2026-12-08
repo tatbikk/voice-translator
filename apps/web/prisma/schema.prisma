@@ -843,6 +843,8 @@ model Envelope {
   servedAt       DateTime?       @db.Timestamptz(3)
   deemedServedAt DateTime?       @db.Timestamptz(3)
   documentId     String?         @db.Uuid
+  /// the days the judge fixed for a limit that the service of this envelope opens (art. 77: «داخل أجل يحدده»; lot 4d)
+  fixedDays      Int?
   createdAt      DateTime        @db.Timestamptz(3)
 
   certificate DeliveryCertificate?

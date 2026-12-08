@@ -5,6 +5,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, type EventActor } from '../events/append';
+import { enqueue } from '../jobs/queue';
 import { distributionRules } from '../rules/store';
 import { signAloneInTransaction } from '../signature/service';
 import { inForce } from './delegations';
@@ -67,8 +68,8 @@ async function delegationOf(tx: Tx, courtId: string, userId: string, now: Date):
 }
 
 /**
- * The order of the act, as the platform keeps it until its printed copy (lot 4): what was decided,
- * by whom, on which proposal and version of the rule, and why. Fixed bytes, whose hash is signed.
+ * The order of the act: what was decided, by whom, on which proposal and version of the rule, and why.
+ * Fixed bytes, whose hash is signed; the worker prints its copy (server/cases/order-print.ts).
  */
 function orderBytes(content: Record<string, string | null>): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(content, Object.keys(content).sort())}\n`);
@@ -159,6 +160,9 @@ export async function assignRapporteur(tx: Tx, input: AssignmentInput): Promise<
     actor,
     legalBasis,
   });
+
+  // Its copy is printed by the worker (decision 113, item 4; lot 4d).
+  await enqueue(tx, 'case.order.print', { documentId, legalBasis });
 
   await tx.caseFile.update({ where: { id: caseFileId }, data: { rapporteurUserId: judgeUserId, panelId } });
   await tx.rapporteurAssignment.create({

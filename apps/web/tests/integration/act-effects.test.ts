@@ -205,6 +205,19 @@ const RUNS: Readonly<Record<string, ActRun>> = {
       return json('case.rapporteur.change', { judgeUserId: judges[1].id, reason: 'تعليل للاختبار', secret: signing })(client, caseFileId);
     },
   },
+  // Station 4 (lot 4d): «إنذار بتدارك البيانات» by the rapporteur, to the claimant the checklist names.
+  'case.order.cure-defects': {
+    file: async () => {
+      const caseFileId = await waitingFile((await assigners()).judges[1]);
+      await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES (gen_random_uuid(), $1, 'PLAINTIFF', 'LEGAL', 'شركة للاختبار', 1)`, [caseFileId]);
+      return caseFileId;
+    },
+    as: async () => login((await assigners()).judges[1]),
+    run: async (client, caseFileId) => {
+      const judge = (await assigners()).judges[1];
+      return json('case.order.cure-defects', { text: 'نص الإنذار للاختبار', days: 10, secret: await giveSigningSecret(judge.id, 'Cure-secret-2026') })(client, caseFileId);
+    },
+  },
 };
 
 describe('every act that has an executor does what its declaration says (independent review IR-10)', () => {

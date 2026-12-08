@@ -58,6 +58,15 @@ export function onCourtSide(subject: UserSubject, snapshot: CaseSnapshot): boole
 }
 
 /**
+ * Whether the subject sees an envelope of the file in its services (memo row 40): one still «جاهز»
+ * is the court's alone until «تنفيذ» dispatches it (lot 5); once dispatched, whoever sees the
+ * services of the file reads it. The bailiff reads only his own envelopes, never the file.
+ */
+export function envelopeVisible(subject: UserSubject, snapshot: CaseSnapshot, status: string): boolean {
+  return status === 'READY' ? onCourtSide(subject, snapshot) : true;
+}
+
+/**
  * «الفحص الأولي» (Phase 3, lot 4c): its checklist, art. 605 included, is the file's rapporteur's, who
  * warns to cure. The defects of the application are the court's, not the registry office's (decision 115).
  */

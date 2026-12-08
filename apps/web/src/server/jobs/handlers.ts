@@ -1,4 +1,5 @@
 import 'server-only';
+import { printOrderCopy } from '../cases/order-print';
 import { verifyEventChain } from '../events/verify';
 import { issueFilingReceipt, issuePaymentReceipt, issueSignatureCertificate, prepareFixedCopy } from '../filings/generated';
 import { cleanupExpired } from '../security/maintenance';
@@ -19,4 +20,5 @@ export const JOB_HANDLERS: JobHandlers = {
   'payment.receipt': (payload, context) => issuePaymentReceipt(payload.paymentId, context, payload.legalBasis ?? null),
   'filing.receipt': (payload, context) => issueFilingReceipt(payload.caseFileId, context, payload.legalBasis ?? null),
   'filing.signature-certificate': (payload, context) => issueSignatureCertificate(payload.documentId, context, payload.legalBasis ?? null),
+  'case.order.print': (payload, context) => printOrderCopy(payload.documentId, context, payload.legalBasis ?? null),
 };

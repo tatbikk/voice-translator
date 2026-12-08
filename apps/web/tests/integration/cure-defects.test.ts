@@ -14,7 +14,7 @@
 //   - the order's copy is printed by the worker, once.
 // A refusal writes nothing.
 import { randomUUID } from 'node:crypto';
-import { isValidElement, type ReactNode } from 'react';
+import { isValidElement } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { UserSubject } from '@mahkama/core';
 import { translator } from '@/i18n/translate';
@@ -91,7 +91,7 @@ async function trace(fileId: string): Promise<unknown> {
     orders: await count(`SELECT count(*) FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'ORDER'`, [fileId]),
     envelopes: await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1`, [fileId]),
     limits: await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [fileId]),
-    circles: await count(`SELECT count(*) FROM "SignatureCircle" WHERE "caseFileId" = $1`, [fileId]),
+    circles: await count(`SELECT count(*) FROM "SignatureCircle" c JOIN "Document" d ON d.id = c."documentId" WHERE d."caseFileId" = $1`, [fileId]),
     ordered: await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.cure-defects.ordered'`, [fileId]),
     jobs: await count(`SELECT count(*) FROM "Job" WHERE type = 'case.order.print' AND payload->>'documentId' IN (SELECT id::text FROM "Document" WHERE "caseFileId" = $1)`, [fileId]),
   };
@@ -110,8 +110,8 @@ interface EnvelopeRow {
 }
 const envelopesOf = (fileId: string) =>
   sql<EnvelopeRow>(
-    `SELECT id, "partyId", purpose, channel::text AS channel, status::text AS status, "agentUserId", "documentId", "fixedDays", "dispatchedAt"
-       FROM "Envelope" WHERE "caseFileId" = $1 ORDER BY "createdAt", id`,
+    `SELECT e.id, e."partyId", e.purpose, e.channel::text AS channel, e.status::text AS status, e."agentUserId", e."documentId", e."fixedDays", e."dispatchedAt"
+       FROM "Envelope" e JOIN "CaseParty" p ON p.id = e."partyId" WHERE e."caseFileId" = $1 ORDER BY e."createdAt", p.position`,
     [fileId],
   );
 
@@ -203,9 +203,9 @@ describe('the input of the warning', () => {
     const fileId = await freshFile();
     const before = await trace(fileId);
     const [party] = await partiesOf(fileId);
-    for (const text of [undefined, '', '   \n  ', '‏‎⁦', 'ب'.repeat(6001)]) {
+    for (const text of [undefined, '', '   \n  ', String.fromCodePoint(0x200f, 0x200e, 0x2066), 'ب'.repeat(6001)]) {
       const res = await asRapporteur.post(path(fileId), { text, days: 10, partyIds: [party?.id], secret });
-      expect({ status: res.status, code: res.code }, `${JSON.stringify(text)?.slice(0, 20) ?? 'undefined'}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'INVALID_INPUT' });
+      expect({ status: res.status, code: res.code }, `${String(text).slice(0, 20)}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'INVALID_INPUT' });
     }
     expect(await trace(fileId)).toEqual(before);
   });
@@ -257,16 +257,19 @@ describe('the ready text (decision 13, conception rows ت-045 and ت-254)', () =
     const visit = (node: unknown): void => {
       if (node === null || typeof node !== 'object' || seen.has(node)) return;
       seen.add(node);
-      if (Array.isArray(node)) return node.forEach(visit);
+      if (Array.isArray(node)) {
+        node.forEach(visit);
+        return;
+      }
       if (isValidElement(node)) {
         const props = node.props as Record<string, unknown>;
         if (props.code === ACT) found.push(props);
         Object.values(props).forEach(visit);
         return;
       }
-      Object.values(node as Record<string, unknown>).forEach((v) => typeof v === 'object' && visit(v));
+      for (const v of Object.values(node as Record<string, unknown>)) if (typeof v === 'object') visit(v);
     };
-    visit(outcome.tree as ReactNode);
+    visit(outcome.tree);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ kind: 'cure-defects' });
     expect(String(found[0]?.readyText)).toContain(t('case.cure.ready.line.APPLICATION_NOT_SIGNED'));

@@ -24,6 +24,7 @@ import { clock } from '@/server/clock';
 import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { PreliminaryReview } from '@/components/case/PreliminaryReview';
 import { reviewOf } from '@/server/cases/review';
+import { cureDraftOf } from '@/server/cases/cure-defects';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
 
@@ -43,6 +44,8 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.rapporteur.confirm': 'confirm-assignment',
   'case.rapporteur.assign-other': 'named-judge',
   'case.rapporteur.change': 'named-judge',
+  // Station 4 (lot 4d): «إنذار بتدارك البيانات», its ready text, its days and its addressees.
+  'case.order.cure-defects': 'cure-defects',
 };
 
 // «صفحة الملف» (interface book, «العناصر المشتركة»): the header, the eight
@@ -75,6 +78,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       ? await proposalChoices(context.subject, resource.snapshot, clock.now())
       : { proposedUserId: null, proposedName: null, others: [] };
   const changeJudges = has('case.rapporteur.change') ? await changeOptions(context.subject, resource.snapshot, clock.now()) : [];
+  // The ready text of the warning and its addressees, read only when the subject may give it (lot 4d).
+  const cure = has('case.order.cure-defects') ? await cureDraftOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now()) : null;
   const judgeProps = (code: string) =>
     code === 'case.rapporteur.confirm' && choices.proposedUserId
       ? { proposedUserId: choices.proposedUserId, ...(choices.proposedName ? { proposedName: choices.proposedName } : {}) }
@@ -162,6 +167,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       caseTypes={caseTypes}
                       currentCaseType={h.caseType}
                       {...judgeProps(a.code)}
+                      {...(a.code === 'case.order.cure-defects' && cure ? { readyText: cure.text, addressees: cure.addressees } : {})}
                       lines={{
                         effectLabel: t('actions.confirm.effect'),
                         effect: a.effect,

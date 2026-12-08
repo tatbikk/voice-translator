@@ -38,6 +38,7 @@ import { groundsText, referralArticles } from '../filings/registration';
 import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid } from './effects';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
+import { CureBody, orderCureDefects, type CureInput, type CureRefusal } from './cure-defects';
 
 /** A stored code, when the core knows it. */
 const oneOf = <T extends string>(value: string | null, allowed: readonly T[]): T | undefined =>
@@ -437,6 +438,36 @@ function assignment(kind: AssignmentKind): ActExecutor<{ judgeUserId: string; re
   };
 }
 
+// ---------------------------------------------------------------------------
+// Station 4: «إنذار بتدارك البيانات» (art. 77, lot 4d). Signed with the rapporteur's secret, checked
+// here before the transaction; what it writes is cure-defects.ts's. It opens no limit (memo row 41).
+
+const CURE_REFUSALS: Readonly<Record<CureRefusal, { status: number; code: ErrorCode }>> = {
+  NO_ADDRESSEE: { status: 422, code: 'INVALID_INPUT' },
+  NOT_A_PARTY: { status: 422, code: 'INVALID_INPUT' },
+};
+
+const cureDefects: ActExecutor<CureInput> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = CureBody.safeParse(input.body);
+    if (!parsed.success) return invalid('BODY');
+    const refused = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refused) return refused;
+    const { secret: _secret, ...value } = parsed.data;
+    return { ok: true, value };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await orderCureDefects(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.order.cure-defects', context) });
+    if (!outcome.ok) {
+      const answer = CURE_REFUSALS[outcome.refusal];
+      throw new InputRefused(outcome.refusal, answer.status, answer.code);
+    }
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds } };
+  },
+};
+
 // Registered through the applier, which applies each act's declaration after it.
 const EXECUTORS = actExecutors({
   'case.registration.stamp': stamp as ActExecutor<never>,
@@ -447,6 +478,7 @@ const EXECUTORS = actExecutors({
   'case.rapporteur.confirm': assignment('CONFIRM') as ActExecutor<never>,
   'case.rapporteur.assign-other': assignment('OTHER') as ActExecutor<never>,
   'case.rapporteur.change': assignment('CHANGE') as ActExecutor<never>,
+  'case.order.cure-defects': cureDefects as ActExecutor<never>,
 });
 
 // An executed act informing a target the server cannot resolve yet: refuse to load.

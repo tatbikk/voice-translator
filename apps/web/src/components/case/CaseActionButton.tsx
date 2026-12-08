@@ -1,6 +1,6 @@
 'use client';
 
-import { NOTE_REASONS, SECURITY_POLICY, type NoteReason } from '@mahkama/core';
+import { CURE_DEFECTS_DAYS, NOTE_REASONS, SECURITY_POLICY, type NoteReason } from '@mahkama/core';
 import { useState } from 'react';
 import { apiPost, apiPostBytes, navigate } from '@/components/client/api';
 import { errorText, tr, type Dict } from '@/components/client/messages';
@@ -12,10 +12,18 @@ import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog'
 // the act needs sit above them — a case type to correct the classification, a
 // reason and a text for the note to the judge, a PDF for written conclusions,
 // and for the acts of station 3 the judge named, the reason of a departure or a
-// change, and the signing secret (decision 113). The server checks everything
-// again under the file's lock.
+// change, and the signing secret (decision 113); for «إنذار بتدارك البيانات» its ready text,
+// editable or replaced, the days and the addressees (lot 4d). The server checks everything again
+// under the file's lock.
 
-export type ActKind = 'plain' | 'reclassify' | 'note' | 'upload' | 'confirm-assignment' | 'named-judge';
+export type ActKind = 'plain' | 'reclassify' | 'note' | 'upload' | 'confirm-assignment' | 'named-judge' | 'cure-defects';
+
+/** A party a warning may address, chosen by default when the checklist names it. */
+export interface AddresseeChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly chosen: boolean;
+}
 
 /** A judge an act of station 3 may name, with his load as the distribution rule counted it. */
 export interface JudgeChoice {
@@ -41,11 +49,17 @@ export interface ActButtonProps {
   readonly proposedName?: string;
   /** for «تغيير» and «تغيير القاضي المقرر»: the judges it may name */
   readonly judges?: readonly JudgeChoice[];
+  /** for «إنذار بتدارك البيانات»: the ready text from the checklist, and the parties it may address */
+  readonly readyText?: string;
+  readonly addressees?: readonly AddresseeChoice[];
 }
+
+/** The text of a warning the server accepts (server/cases/cure-defects.ts, CURE_TEXT_MAX). */
+const CURE_TEXT_MAX = 6000;
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 
-export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, caseTypes = [], currentCaseType = null, after, proposedUserId, proposedName, judges = [] }: ActButtonProps) {
+export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, caseTypes = [], currentCaseType = null, after, proposedUserId, proposedName, judges = [], readyText = '', addressees = [] }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,6 +70,9 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
   const [file, setFile] = useState<File | null>(null);
   const [judge, setJudge] = useState('');
   const [secret, setSecret] = useState('');
+  const [cureText, setCureText] = useState(readyText);
+  const [days, setDays] = useState('');
+  const [chosen, setChosen] = useState<readonly string[]>(addressees.filter((a) => a.chosen).map((a) => a.id));
   const id = `${code}-${caseFileId}`.replace(/[^a-z0-9-]/gi, '-');
 
   const bodyOf = (): Record<string, unknown> => {
@@ -63,9 +80,10 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
     if (kind === 'note') return { reason, text };
     if (kind === 'confirm-assignment') return { proposedUserId, secret };
     if (kind === 'named-judge') return { judgeUserId: judge, reason: text, secret };
+    if (kind === 'cure-defects') return { text: cureText, days: Number(days), partyIds: chosen, secret };
     return {};
   };
-  const signed = kind === 'confirm-assignment' || kind === 'named-judge';
+  const signed = kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects';
 
   const act = async () => {
     setBusy(true);
@@ -93,6 +111,7 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
         onClick={() => {
           setError(null);
           setSecret('');
+          setCureText(readyText);
           setOpen(true);
         }}
       >
@@ -172,6 +191,68 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
               <p className="mb-2 text-sm text-text-muted">{t('case.act.reasonHint')}</p>
               <textarea id={`${id}-reason`} rows={4} maxLength={2000} required className={CONTROL} value={text} onChange={(e) => { setText(e.target.value); }} />
             </div>
+          </div>
+        ) : null}
+        {kind === 'cure-defects' ? (
+          <div className="space-y-4">
+            <div>
+              <label htmlFor={`${id}-text`} className="mb-1.5 block font-medium">
+                {t('case.act.cureText')}
+              </label>
+              <p id={`${id}-text-hint`} className="mb-2 text-sm text-text-muted">{t('case.act.cureTextHint')}</p>
+              <textarea
+                id={`${id}-text`}
+                rows={8}
+                maxLength={CURE_TEXT_MAX}
+                required
+                aria-describedby={`${id}-text-hint`}
+                className={CONTROL}
+                value={cureText}
+                onChange={(e) => { setCureText(e.target.value); }}
+              />
+              {readyText !== '' && cureText !== readyText ? (
+                <button type="button" className="mt-2 text-sm underline" onClick={() => { setCureText(readyText); }}>
+                  {t('case.act.cureRestore')}
+                </button>
+              ) : null}
+            </div>
+            <div>
+              <label htmlFor={`${id}-days`} className="mb-1.5 block font-medium">
+                {t('case.act.days')}
+              </label>
+              <p id={`${id}-days-hint`} className="mb-2 text-sm text-text-muted">{t('case.act.daysHint', { min: CURE_DEFECTS_DAYS.min, max: CURE_DEFECTS_DAYS.max })}</p>
+              <input
+                id={`${id}-days`}
+                type="number"
+                inputMode="numeric"
+                min={CURE_DEFECTS_DAYS.min}
+                max={CURE_DEFECTS_DAYS.max}
+                step={1}
+                required
+                aria-describedby={`${id}-days-hint`}
+                className={CONTROL}
+                value={days}
+                onChange={(e) => { setDays(e.target.value); }}
+              />
+            </div>
+            <fieldset>
+              <legend className="mb-1.5 block font-medium">{t('case.act.addressees')}</legend>
+              <p className="mb-2 text-sm text-text-muted">{t('case.act.addresseesHint')}</p>
+              <ul className="space-y-2">
+                {addressees.map((a) => (
+                  <li key={a.id} className="flex min-h-11 items-center gap-2">
+                    <input
+                      id={`${id}-party-${a.id}`}
+                      type="checkbox"
+                      className="h-5 w-5"
+                      checked={chosen.includes(a.id)}
+                      onChange={(e) => { setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((c) => c !== a.id)); }}
+                    />
+                    <label htmlFor={`${id}-party-${a.id}`}>{a.name}</label>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
           </div>
         ) : null}
         {signed ? (

@@ -297,6 +297,24 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, assignmentId: id, kind: z.enum(['CONFIRM', 'OTHER', 'CHANGE']), assignedUserId: id, delegationId: id.nullable(), ruleVersion: code }),
   },
+  /**
+   * «إنذار بتدارك البيانات» (art. 77, lot 4d): its order, the days the judge fixed, how many envelopes it
+   * left ready, and whether the judge kept the ready text as generated. The text is in the order alone.
+   */
+  'case.cure-defects.ordered': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, days: count, envelopes: count, readyTextKept: z.boolean() }),
+  },
+  /** an envelope left ready for the notification office by an order (lot 4d): to whom, why, by which channel */
+  'case.envelope.prepared': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: code, channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']) }),
+  },
+  /** the printed copy of a signed order of the file, attesting it (decision 113, item 4; lot 4d) */
+  'case.order.printed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, attestsDocumentId: id }),
+  },
   /** the rapporteur opened a file assigned to him, from «ملفات جديدة» (Phase 3, lot 4a): once per assignment */
   'case.file.opened': { outcome: 'DONE', details: detailsOf({ caseFileId: id }) },
   /** the president's delegation to a judge of his court to assign the rapporteur (decision 87) */

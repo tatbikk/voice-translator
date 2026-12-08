@@ -63,6 +63,10 @@
     {
       "name": "20261208140000_case_opening_indicative_deadlines",
       "sha256": "3f51daf71cd228d361e8327fbc37810fde6def2f1f70320ee647e61d6f85d0a5"
+    },
+    {
+      "name": "20261208160000_envelope_fixed_days",
+      "sha256": "b4523c03948e8f14402514c4f07ccc07d847dfd00531fa536a02a6cd674d42f4"
     }
   ]
 }

@@ -1,6 +1,7 @@
 import 'server-only';
 import {
   documentVisible,
+  envelopeVisible,
   holdsRelation,
   onCourtSide,
   readsRegistryNotes,
@@ -245,7 +246,8 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         .map((id) => partyName.get(id))
         .filter((name): name is string => name !== undefined),
     })),
-    services: file.envelopes.map((e) => ({
+    // An envelope still «جاهز» is the court's alone until «تنفيذ» dispatches it (memo row 40).
+    services: file.envelopes.filter((e) => envelopeVisible(subject, snapshot, e.status)).map((e) => ({
       id: e.id,
       party: partyName.get(e.partyId) ?? '',
       purpose: e.purpose,
@@ -397,12 +399,18 @@ const DELIBERATION_ACTS: ReadonlySet<string> = new Set(['case.deliberation.open'
  * was departed from. The parties read only who their rapporteur is, in the header.
  */
 const ASSIGNMENT_ACTS: ReadonlySet<string> = new Set(['case.rapporteur.confirm', 'case.rapporteur.assign-other', 'case.rapporteur.change']);
+/**
+ * «إنذار بتدارك البيانات» and the envelopes it leaves ready are the court's until «تنفيذ» (memo row 40,
+ * lot 4d): its addressee learns of it by its service (lots 5 and 6), never from the timeline before.
+ */
+const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([...ASSIGNMENT_ACTS, 'case.order.cure-defects']);
+const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set(['case.rapporteur.assigned', 'case.envelope.prepared']);
 
 export function timelineVisible(action: string, details: unknown, visibleDocumentIds: ReadonlySet<string>, panelSide: boolean, courtSide: boolean): boolean {
   if (OFF_TIMELINE.has(action)) return false;
   const d = (typeof details === 'object' && details !== null ? details : {}) as { documentId?: unknown; action?: unknown };
   if (typeof d.documentId === 'string' && !visibleDocumentIds.has(d.documentId)) return false;
   if (action === 'case.transition.recorded' && typeof d.action === 'string' && DELIBERATION_ACTS.has(d.action) && !panelSide) return false;
-  if (!courtSide && (action === 'case.rapporteur.assigned' || (typeof d.action === 'string' && ASSIGNMENT_ACTS.has(d.action)))) return false;
+  if (!courtSide && (COURT_ONLY_EVENTS.has(action) || (typeof d.action === 'string' && COURT_ONLY_ACTS.has(d.action)))) return false;
   return true;
 }
