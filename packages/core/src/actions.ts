@@ -12,7 +12,7 @@ import { lawArticles, PLATFORM_ADMINISTRATION, type LegalBasis } from './legal-b
 import { ROLES, type RoleCode } from './roles';
 import type { Resource, ResourceKind } from './subject';
 
-/** The three levels of the study: human decision, deterministic script, AI assistance. */
+/** The three levels of the conception (decisions 95 and 111): human decision, script, AI assistance confirmed by a human. */
 export type ActionLevel = 'HUMAN_DECISION' | 'SCRIPT' | 'AI_ASSIST';
 
 export const ACTION_CODES = [

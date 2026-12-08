@@ -1,5 +1,5 @@
-// «مراقبة البيانات قبل التوقيع» (prompt, Phase 2; study, «مراقبة البيانات
-// الإلزامية»): a deterministic script reviews the card against the list of
+// «فحص المقال» (the conception's name, decision 99; formerly «مراقبة البيانات
+// قبل التوقيع» of the study, «مراقبة البيانات الإلزامية»): a deterministic script reviews the card against the list of
 // art. 77, and recalls art. 605 and art. 35 while it is still time to act.
 // These are warnings, not refusals: the law gives the sanction of a missing
 // statement to the judge after notice (art. 77, seventh paragraph), not to the

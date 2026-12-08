@@ -329,7 +329,7 @@ describe('the case card (art. 77)', () => {
   });
 });
 
-describe('the check before signature: it warns, it does not refuse (study, «مراقبة البيانات الإلزامية»)', () => {
+describe('«فحص المقال», the check before signature: it warns, it does not refuse (decision 99; study, «مراقبة البيانات الإلزامية»)', () => {
   it('warns that the defendant company’s e-mail address is missing, and nothing blocks the model case', () => {
     const checks = checksOf();
     expect(checks.filter((c) => c.level === 'BLOCKING')).toEqual([]);
