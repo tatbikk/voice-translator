@@ -50,6 +50,8 @@ export const ACTION_CODES = [
   'court.delegation.grant',
   'court.delegation.end',
   'court.assignment.list',
+  'court.distribution.view',
+  'court.files.list',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -446,6 +448,29 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     button: false,
     holders: ['COURT_PRESIDENT', ...DEPUTY_ROLES],
     requires: ['COURT_OF_SUBJECT', 'PRESIDENT_OR_DEPUTY'],
+    resourceKind: 'court',
+  }),
+  // «قواعد التوزيع» (study, «شاشة قواعد التوزيع»): the rule in force in plain language and the log of
+  // its departures with their reasons, for the president and the deputy who reads it (decision 113); the
+  // delegations are the president's (the page shows them to him alone, court.delegation.grant).
+  'court.distribution.view': rule('court.distribution.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(101, 628),
+    confirm: false,
+    button: false,
+    holders: ['COURT_PRESIDENT', ...DEPUTY_ROLES],
+    requires: ['COURT_OF_SUBJECT', 'PRESIDENT_OR_DEPUTY'],
+    resourceKind: 'court',
+  }),
+  // «الولوج إلى جميع الملفات الرائجة بالمحكمة» (the conception, line 199): the court's running files by panel
+  // and rapporteur, for its president; each opens on the case page, which the core grants him (COURT_STAFF).
+  'court.files.list': rule('court.files.list', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(624, 630),
+    confirm: false,
+    button: false,
+    holders: ['COURT_PRESIDENT'],
+    requires: ['COURT_OF_SUBJECT'],
     resourceKind: 'court',
   }),
   'court.delegation.end': rule('court.delegation.end', {

@@ -22,6 +22,7 @@ import { login } from '../helpers/auth';
 import { capturingEvents, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, type CourtFixture, type TestUser } from '../helpers/factories';
 import { renderPage, type PageOutcome } from '../helpers/page-request';
+import type { Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 
@@ -31,6 +32,17 @@ const ASSIGNMENT_PAGE = () => import('@/app/(app)/court/assignment/page');
 const CASE_PAGE = () => import('@/app/(app)/cases/[caseId]/page');
 
 useFreshDatabase();
+
+/** One session per user for the whole file: logging in at every render would lock the account. */
+const sessions = new Map<string, Client>();
+async function as(user: TestUser): Promise<Client> {
+  let client = sessions.get(user.id);
+  if (!client) {
+    client = await login(user);
+    sessions.set(user.id, client);
+  }
+  return client;
+}
 
 const HOUR = 3_600_000;
 let court: CourtFixture;
@@ -111,10 +123,10 @@ beforeAll(async () => {
 describe('who opens the assignment screen', () => {
   it('the president and the judge he delegated; to anyone else it does not exist, and the refusal is logged', async () => {
     for (const user of [president, deputy]) {
-      expect((await renderPage(ASSIGNMENT_PAGE, await login(user), '/court/assignment', {})).kind, user.email).toBe('rendered');
+      expect((await renderPage(ASSIGNMENT_PAGE, await as(user), '/court/assignment', {})).kind, user.email).toBe('rendered');
     }
     for (const user of [undelegated, clerk]) {
-      const { result, events } = await capturingEvents(async () => renderPage(ASSIGNMENT_PAGE, await login(user), '/court/assignment', {}));
+      const { result, events } = await capturingEvents(async () => renderPage(ASSIGNMENT_PAGE, await as(user), '/court/assignment', {}));
       expect(result.kind, user.email).toBe('not-found');
       expect(events.some((e) => e.action === 'access.denied' && e.details.target === 'assignment'), user.email).toBe(true);
     }
@@ -123,7 +135,7 @@ describe('who opens the assignment screen', () => {
 
 describe('what the assignment screen lists', () => {
   it('the court\'s files waiting for their rapporteur, with «تعيين» of the proposal and «تغيير» to another judge', async () => {
-    const buttons = actButtons(rendered(await renderPage(ASSIGNMENT_PAGE, await login(president), '/court/assignment', {})));
+    const buttons = actButtons(rendered(await renderPage(ASSIGNMENT_PAGE, await as(president), '/court/assignment', {})));
     const files = new Set(buttons.map((b) => b.caseFileId));
     expect(files.has(waiting)).toBe(true);
     expect(files.has(waitingElsewhere), 'a file of another court').toBe(false);
@@ -141,14 +153,14 @@ describe('what the assignment screen lists', () => {
   });
 
   it('never offers the deputy himself in «تغيير»', async () => {
-    const buttons = actButtons(rendered(await renderPage(ASSIGNMENT_PAGE, await login(deputy), '/court/assignment', {})));
+    const buttons = actButtons(rendered(await renderPage(ASSIGNMENT_PAGE, await as(deputy), '/court/assignment', {})));
     const other = buttons.find((b) => b.caseFileId === waiting && b.code === 'case.rapporteur.assign-other');
     expect(other).toBeDefined();
     expect((other?.judges ?? []).map((j) => j.id)).not.toContain(deputy.id);
   });
 
   it('shows the president of another court none of these files', async () => {
-    const buttons = actButtons(rendered(await renderPage(ASSIGNMENT_PAGE, await login(otherPresident), '/court/assignment', {})));
+    const buttons = actButtons(rendered(await renderPage(ASSIGNMENT_PAGE, await as(otherPresident), '/court/assignment', {})));
     expect(buttons.map((b) => b.caseFileId)).not.toContain(waiting);
     expect(buttons.map((b) => b.caseFileId)).toContain(waitingElsewhere);
     // No rapporteur in that court: no proposal, so «تغيير» alone.
@@ -158,11 +170,11 @@ describe('what the assignment screen lists', () => {
 
 describe('«تغيير القاضي المقرر» on the case page', () => {
   it('offers the court\'s rapporteurs but the one assigned, and to the deputy not himself', async () => {
-    const forPresident = actButtons(rendered(await renderPage(CASE_PAGE, await login(president), `/cases/${assigned}`, { caseId: assigned })));
+    const forPresident = actButtons(rendered(await renderPage(CASE_PAGE, await as(president), `/cases/${assigned}`, { caseId: assigned })));
     const change = forPresident.find((b) => b.code === 'case.rapporteur.change');
     expect(change?.caseFileId).toBe(assigned);
     expect((change?.judges ?? []).map((j) => j.id).sort()).toEqual([judges[1]?.id, judges[2]?.id].sort());
-    const forDeputy = actButtons(rendered(await renderPage(CASE_PAGE, await login(deputy), `/cases/${assigned}`, { caseId: assigned })));
+    const forDeputy = actButtons(rendered(await renderPage(CASE_PAGE, await as(deputy), `/cases/${assigned}`, { caseId: assigned })));
     expect((forDeputy.find((b) => b.code === 'case.rapporteur.change')?.judges ?? []).map((j) => j.id)).toEqual([judges[1]?.id]);
   });
 });

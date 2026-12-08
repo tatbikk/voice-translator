@@ -20,6 +20,8 @@ const SPACE_LINKS = [
   { href: '/cashier', action: 'cashier.ledger.view', labelKey: 'shell.nav.cashier' },
   // Phase 3, lot 3: granted on the user's own court, to its president and the judge he delegated.
   { href: '/court/assignment', action: 'court.assignment.list', labelKey: 'shell.nav.assignment', onCourt: true },
+  { href: '/court/distribution', action: 'court.distribution.view', labelKey: 'shell.nav.distribution', onCourt: true },
+  { href: '/court/files', action: 'court.files.list', labelKey: 'shell.nav.courtFiles', onCourt: true },
 ] as const satisfies readonly { href: string; action: string; labelKey: string; onCourt?: true }[];
 
 function readingPreferences(req: Request): { size: number; contrast: number } {

@@ -42,6 +42,9 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'cashier', path: '/cashier', guard: 'page', action: 'cashier.ledger.view', file: '(app)/cashier/page.tsx' },
   // Phase 3, lot 3: the assignment of the rapporteur (decision 113).
   { id: 'assignment', path: '/court/assignment', guard: 'page', action: 'court.assignment.list', file: '(app)/court/assignment/page.tsx' },
+  // Phase 3, lot 3d: the rule and its departures, the delegation; the court's running files.
+  { id: 'distribution', path: '/court/distribution', guard: 'page', action: 'court.distribution.view', file: '(app)/court/distribution/page.tsx' },
+  { id: 'court.files', path: '/court/files', guard: 'page', action: 'court.files.list', file: '(app)/court/files/page.tsx' },
   { id: 'admin.accounts', path: '/admin/accounts', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/page.tsx' },
   {
     id: 'admin.accounts.new',

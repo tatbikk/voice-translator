@@ -24,6 +24,7 @@ import { login } from '../helpers/auth';
 import { capturingEvents, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, type CourtFixture, type TestUser } from '../helpers/factories';
 import { propsNamed, renderPage, type PageOutcome } from '../helpers/page-request';
+import type { Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 
@@ -33,6 +34,17 @@ const DISTRIBUTION_PAGE = () => import('@/app/(app)/court/distribution/page');
 const FILES_PAGE = () => import('@/app/(app)/court/files/page');
 
 useFreshDatabase();
+
+/** One session per user for the whole file: logging in at every render would lock the account. */
+const sessions = new Map<string, Client>();
+async function as(user: TestUser): Promise<Client> {
+  let client = sessions.get(user.id);
+  if (!client) {
+    client = await login(user);
+    sessions.set(user.id, client);
+  }
+  return client;
+}
 
 const HOUR = 3_600_000;
 const REASON_OTHER = 'تخصص القاضي في منازعات الأداء';
@@ -121,17 +133,17 @@ beforeAll(async () => {
 describe('«قواعد التوزيع»', () => {
   it('opens to the president and to his deputy in force; to anyone else it does not exist, and the refusal is logged', async () => {
     for (const user of [president, deputy]) {
-      expect((await renderPage(DISTRIBUTION_PAGE, await login(user), '/court/distribution', {})).kind, user.email).toBe('rendered');
+      expect((await renderPage(DISTRIBUTION_PAGE, await as(user), '/court/distribution', {})).kind, user.email).toBe('rendered');
     }
     for (const user of [judgeA, clerk]) {
-      const { result, events } = await capturingEvents(async () => renderPage(DISTRIBUTION_PAGE, await login(user), '/court/distribution', {}));
+      const { result, events } = await capturingEvents(async () => renderPage(DISTRIBUTION_PAGE, await as(user), '/court/distribution', {}));
       expect(result.kind, user.email).toBe('not-found');
       expect(events.some((e) => e.action === 'access.denied' && e.details.target === 'distribution'), user.email).toBe(true);
     }
   });
 
   it('states the rule in force of the court, provisional', async () => {
-    const tree = rendered(await renderPage(DISTRIBUTION_PAGE, await login(president), '/court/distribution', {}));
+    const tree = rendered(await renderPage(DISTRIBUTION_PAGE, await as(president), '/court/distribution', {}));
     const [rule] = propsNamed(tree, 'rule') as { version: string; validFrom: string; uncertain: boolean; maxGap: number; weights: { pending: number; previous: number }; candidateRoles: readonly string[]; panels: readonly { panelName: string; caseTypes: readonly string[] }[] }[];
     expect(rule).toMatchObject({ version: '2026-08-23.1', validFrom: '2026-08-23', uncertain: true, maxGap: 3, weights: { pending: 1, previous: 1 } });
     expect(rule?.candidateRoles).toContain('JUDGE_RAPPORTEUR');
@@ -141,7 +153,7 @@ describe('«قواعد التوزيع»', () => {
 
   it('lists the departures and the changes of the court with their reason, newest first, nothing else', async () => {
     for (const user of [president, deputy]) {
-      const tree = rendered(await renderPage(DISTRIBUTION_PAGE, await login(user), '/court/distribution', {}));
+      const tree = rendered(await renderPage(DISTRIBUTION_PAGE, await as(user), '/court/distribution', {}));
       const [departures] = propsNamed(tree, 'departures') as Departure[][];
       expect(departures?.map((d) => ({ kind: d.kind, reason: d.reason, caseFileId: d.caseFileId })), user.email).toEqual([
         { kind: 'CHANGE', reason: REASON_CHANGE, caseFileId: files.runningB },
@@ -153,29 +165,29 @@ describe('«قواعد التوزيع»', () => {
   });
 
   it('shows the president the delegations of his court, and the deputy none', async () => {
-    const forPresident = rendered(await renderPage(DISTRIBUTION_PAGE, await login(president), '/court/distribution', {}));
+    const forPresident = rendered(await renderPage(DISTRIBUTION_PAGE, await as(president), '/court/distribution', {}));
     const [delegations] = propsNamed(forPresident, 'delegations') as { id: string; deputyUserId: string; inForce: boolean }[][];
     expect(delegations).toEqual([expect.objectContaining({ id: delegationId, deputyUserId: deputy.id, inForce: true })]);
     // The judges he may delegate: of his court, not himself.
     const [deputies] = propsNamed(forPresident, 'deputies') as { id: string }[][];
     expect(deputies?.map((d) => d.id).sort()).toEqual([judgeA.id, judgeB.id, deputy.id].sort());
-    const forDeputy = rendered(await renderPage(DISTRIBUTION_PAGE, await login(deputy), '/court/distribution', {}));
+    const forDeputy = rendered(await renderPage(DISTRIBUTION_PAGE, await as(deputy), '/court/distribution', {}));
     expect(propsNamed(forDeputy, 'delegations')).toEqual([]);
   });
 });
 
 describe('«الملفات الرائجة بالمحكمة»', () => {
   it('opens to the court\'s president alone; to anyone else it does not exist, and the refusal is logged', async () => {
-    expect((await renderPage(FILES_PAGE, await login(president), '/court/files', {})).kind).toBe('rendered');
+    expect((await renderPage(FILES_PAGE, await as(president), '/court/files', {})).kind).toBe('rendered');
     for (const user of [deputy, judgeA, clerk]) {
-      const { result, events } = await capturingEvents(async () => renderPage(FILES_PAGE, await login(user), '/court/files', {}));
+      const { result, events } = await capturingEvents(async () => renderPage(FILES_PAGE, await as(user), '/court/files', {}));
       expect(result.kind, user.email).toBe('not-found');
       expect(events.some((e) => e.action === 'access.denied' && e.details.target === 'court.files'), user.email).toBe(true);
     }
   });
 
   it('lists the court\'s running files by panel and rapporteur, the waiting files apart, nothing judged or of another court', async () => {
-    const tree = rendered(await renderPage(FILES_PAGE, await login(president), '/court/files', {}));
+    const tree = rendered(await renderPage(FILES_PAGE, await as(president), '/court/files', {}));
     const [groups] = propsNamed(tree, 'groups') as Group[][];
     const where = (caseFileId: string) => {
       for (const g of groups ?? []) for (const r of g.rapporteurs) if (r.files.some((f) => f.caseFileId === caseFileId)) return { panelId: g.panelId, userId: r.userId };
@@ -187,7 +199,7 @@ describe('«الملفات الرائجة بالمحكمة»', () => {
     expect(where(files.judged ?? ''), 'a judged file').toBeNull();
     expect(where(files.elsewhere ?? ''), 'a file of another court').toBeNull();
     // The other court's president sees his file, not ours.
-    const theirs = rendered(await renderPage(FILES_PAGE, await login(otherPresident), '/court/files', {}));
+    const theirs = rendered(await renderPage(FILES_PAGE, await as(otherPresident), '/court/files', {}));
     const ids = (propsNamed(theirs, 'groups') as Group[][]).flat().flatMap((g) => g.rapporteurs.flatMap((r) => r.files.map((f) => f.caseFileId)));
     expect(ids).toContain(files.elsewhere);
     expect(ids).not.toContain(files.runningA);
