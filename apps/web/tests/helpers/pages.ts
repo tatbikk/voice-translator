@@ -49,6 +49,9 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/cashier', guards: ['page'], actions: ['cashier.ledger.view'], title: PAGE_TITLES.cashier, session: 'active' },
   // Phase 3, lot 3: the assignment of the rapporteur, for the court's president and his deputy (decision 113).
   { path: '/court/assignment', guards: ['page'], actions: ['court.assignment.list'], title: PAGE_TITLES.assignment, session: 'active' },
+  // Phase 3, lot 3d: the rule, its departures and the delegation; the court's running files.
+  { path: '/court/distribution', guards: ['page'], actions: ['court.distribution.view'], title: PAGE_TITLES.distribution, session: 'active' },
+  { path: '/court/files', guards: ['page'], actions: ['court.files.list'], title: PAGE_TITLES.courtFiles, session: 'active' },
   { path: '/reauth', guards: ['page'], actions: ['account.view-own'], title: PAGE_TITLES.reauth, session: 'active' },
   {
     path: '/admin/accounts',

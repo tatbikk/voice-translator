@@ -41,6 +41,8 @@ export const PAGE_TITLES = {
   cases: 'لائحة الملفات', // study «واجهة المحامي»: «جلسات الأسبوع ولائحة الملفات»
   // Phase 3 (docs/phases/phase-3.md, lot 3)
   assignment: 'تعيين القاضي المقرر', // the conception, president's interface: «تعيين القاضي المقرر أو المكلف بالقضية»
+  distribution: 'قواعد التوزيع', // study, «شاشة قواعد التوزيع»
+  courtFiles: 'الملفات الرائجة بالمحكمة', // the conception, president's interface: «الولوج إلى جميع الملفات الرائجة بالمحكمة»
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */

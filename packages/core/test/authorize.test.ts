@@ -94,6 +94,8 @@ const passingResource: Partial<Record<string, Resource>> = {
   // Phase 3: the subject's own court, of which he is the president's deputy, and a delegation of it not ended (decision 87).
   'court.delegation.grant': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.assignment.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
+  'court.distribution.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
+  'court.files.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
 };
 
@@ -162,6 +164,9 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'court.delegation.end': ['COURT_PRESIDENT'],
   // The assignment screen: the president, and the judge he delegated (decision 113).
   'court.assignment.list': ['COURT_PRESIDENT', 'JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER'],
+  // «قواعد التوزيع»: the president, and the deputy who reads its log (lot 3d); the court's running files: the president alone.
+  'court.distribution.view': ['COURT_PRESIDENT', 'JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER'],
+  'court.files.list': ['COURT_PRESIDENT'],
 };
 
 describe('authorization matrix: every role against every action', () => {
@@ -192,6 +197,14 @@ describe('the president\'s delegation (decision 87)', () => {
     expect(authorize(judge, 'court.assignment.list', court(OTHER_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
     expect(authorize(president, 'court.assignment.list', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
     expect(authorize({ ...president, role: 'CLERK_REGISTRATION' }, 'court.assignment.list', court(COURT_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
+  });
+  it('opens «قواعد التوزيع» as the assignment screen, and the court\'s running files to its president alone', () => {
+    const judge = { ...president, role: 'JUDGE_RAPPORTEUR' as const };
+    expect(authorize(judge, 'court.distribution.view', court(COURT_ID, [USER_ID]), demo).allowed).toBe(true);
+    expect(authorize(judge, 'court.distribution.view', court(COURT_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize(president, 'court.files.list', court(COURT_ID), demo).allowed).toBe(true);
+    expect(authorize(president, 'court.files.list', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize(judge, 'court.files.list', court(COURT_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
   });
   it('is granted and ended in his own court only: another court does not exist for him', () => {
     expect(authorize(president, 'court.delegation.grant', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
