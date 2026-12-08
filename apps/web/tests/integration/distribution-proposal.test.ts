@@ -23,7 +23,7 @@ let panelA: string;
 let president: TestUser;
 const judges: TestUser[] = [];
 
-async function file(options: { status?: string; rapporteur?: TestUser; court?: CourtFixture; caseType?: string } = {}): Promise<string> {
+async function file(options: { status?: string; rapporteur?: TestUser | undefined; court?: CourtFixture; caseType?: string } = {}): Promise<string> {
   const f = await createCaseFile({ courtId: (options.court ?? court).id, status: options.status ?? 'REGISTERED' });
   await sql(`UPDATE "CaseFile" SET "caseType" = $2, "rapporteurUserId" = $3, "registeredAt" = $4 WHERE id = $1`, [
     f.id,
@@ -110,7 +110,8 @@ describe('the proposal of a rapporteur for a file', () => {
   });
 
   it('proposes nothing for a file of a court with no judge, nor for an unknown file', async () => {
-    expect((await proposalFor(await file({ court: other }), NOW))?.proposal).toMatchObject({ userId: null, reason: 'NO_CANDIDATE' });
+    const empty = await createCourt();
+    expect((await proposalFor(await file({ court: empty }), NOW))?.proposal).toMatchObject({ userId: null, reason: 'NO_CANDIDATE' });
     expect(await proposalFor(randomUUID(), NOW)).toBeNull();
   });
 });

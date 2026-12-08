@@ -25,7 +25,7 @@ const factCodes = z.string().regex(/^[A-Z_]{2,40}(:[A-Z_]{2,40}){0,19}$/);
 const detailsOf = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape);
 
 /** The kinds of dated rule tables (rules/*.json). */
-export const RULE_KINDS = ['TIME_LIMITS', 'FEES', 'HOLIDAYS', 'INTEREST', 'CASE_TYPES', 'DISTRICTS', 'REFERRALS', 'JURISDICTION'] as const;
+export const RULE_KINDS = ['TIME_LIMITS', 'FEES', 'HOLIDAYS', 'INTEREST', 'CASE_TYPES', 'DISTRICTS', 'REFERRALS', 'JURISDICTION', 'DISTRIBUTION'] as const;
 
 const channel = z.enum(['ELECTRONIC', 'PAPER']);
 const draftDocumentKind = z.enum(['APPLICATION_ORIGINAL', 'APPLICATION_COPY', 'EXHIBIT', 'PAYMENT_RECEIPT']);

@@ -100,6 +100,10 @@ async function main(): Promise<void> {
     // change of its date or file only, so a deletion would leave the file with no marked investigation
     // (decision 76; review of the IR-11 fix).
     await client.query(`REVOKE DELETE, TRUNCATE ON "Investigation" FROM ${ident}`);
+    // Phase 3, lot 3 (decision 113): the assignment log is written once; a delegation is never
+    // deleted and changes only by its end (trigger court_delegation_guard).
+    await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "RapporteurAssignment" FROM ${ident}`);
+    await client.query(`REVOKE DELETE, TRUNCATE ON "CourtDelegation" FROM ${ident}`);
     await client.query(`REVOKE ALL ON "_prisma_migrations" FROM ${ident}`);
     // Read only: the boot check compares the applied migrations with the code.
     await client.query(`GRANT SELECT ON "_prisma_migrations" TO ${ident}`);

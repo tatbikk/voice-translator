@@ -51,6 +51,10 @@
     {
       "name": "20261202120000_claim_parties",
       "sha256": "aa5ad6260ba67e256c871b58faed13bccdb218e79fddc685074658f6144b6d69"
+    },
+    {
+      "name": "20261208100000_rapporteur_assignment",
+      "sha256": "220dbef124781a82d76c1782ae7531770440d1a525d655f445cbdfa7dd4a0e5f"
     }
   ]
 }

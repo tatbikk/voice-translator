@@ -76,16 +76,16 @@ enum CourtSpecialty {
 }
 
 model Court {
-  id            String      @id @default(uuid()) @db.Uuid
-  code          String      @unique
+  id            String         @id @default(uuid()) @db.Uuid
+  code          String         @unique
   name          String
   degree        CourtDegree
   /// Phase 2: the court's specialty; «محكمة إدارية» in the snapshot derives from it
   specialty     CourtSpecialty @default(GENERAL)
-  appealCourtId String?     @db.Uuid
-  appealCourt   Court?      @relation("AppealCourt", fields: [appealCourtId], references: [id])
-  firstInstance Court[]     @relation("AppealCourt")
-  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  appealCourtId String?        @db.Uuid
+  appealCourt   Court?         @relation("AppealCourt", fields: [appealCourtId], references: [id])
+  firstInstance Court[]        @relation("AppealCourt")
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
 
   panels    Panel[]
   roles     RoleAssignment[]
@@ -93,6 +93,10 @@ model Court {
   hearings  Hearing[]
   drafts    FilingDraft[]
   sequences CaseSequence[]
+
+  // Phase 3, lot 3 (decisions 87 and 113)
+  delegations CourtDelegation[]
+  assignments RapporteurAssignment[]
 }
 
 model Panel {
@@ -103,9 +107,10 @@ model Panel {
   kind      PanelKind
   createdAt DateTime  @default(now()) @db.Timestamptz(3)
 
-  roles     RoleAssignment[]
-  hearings  Hearing[]
-  caseFiles CaseFile[]
+  roles       RoleAssignment[]
+  hearings    Hearing[]
+  caseFiles   CaseFile[]
+  assignments RapporteurAssignment[]
 
   @@index([courtId])
 }
@@ -121,31 +126,35 @@ model Organization {
 }
 
 model User {
-  id              String    @id @default(uuid()) @db.Uuid
-  email           String    @unique
-  fullName        String
-  phone           String
-  passwordHash    String?
-  isDemo          Boolean   @default(false)
-  disabledAt      DateTime? @db.Timestamptz(3)
-  lastLoginAt     DateTime? @db.Timestamptz(3)
-  createdByUserId String?   @db.Uuid
+  id                 String    @id @default(uuid()) @db.Uuid
+  email              String    @unique
+  fullName           String
+  phone              String
+  passwordHash       String?
+  isDemo             Boolean   @default(false)
+  disabledAt         DateTime? @db.Timestamptz(3)
+  lastLoginAt        DateTime? @db.Timestamptz(3)
+  createdByUserId    String?   @db.Uuid
   /// The administrator's session that created the account: the only one that
   /// sees its activation links in the simulated outbox (review S-06). No foreign
   /// key, because sessions are cleaned up.
-  createdInSessionId String?  @db.Uuid
-  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  createdInSessionId String?   @db.Uuid
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
 
-  roles            RoleAssignment[]
-  sessions         Session[]
-  challenges       SecondFactorChallenge[]
-  activationTokens ActivationToken[]
-  knownDevices     KnownDevice[]
-  notifications    Notification[]
-  rapporteurOf     CaseFile[]          @relation("CaseRapporteur")
-  representations  Representation[]
-  signingCredential SigningCredential?
-  drafts           FilingDraft[]
+  roles              RoleAssignment[]
+  sessions           Session[]
+  challenges         SecondFactorChallenge[]
+  activationTokens   ActivationToken[]
+  knownDevices       KnownDevice[]
+  notifications      Notification[]
+  rapporteurOf       CaseFile[]              @relation("CaseRapporteur")
+  deputyOf           CourtDelegation[]       @relation("DelegationDeputy")
+  delegationsGranted CourtDelegation[]       @relation("DelegationGrantorUser")
+  delegationsEnded   CourtDelegation[]       @relation("DelegationEnder")
+  assignedAs         RapporteurAssignment[]  @relation("AssignmentAssigned")
+  representations    Representation[]
+  signingCredential  SigningCredential?
+  drafts             FilingDraft[]
 }
 
 model RoleAssignment {
@@ -168,6 +177,9 @@ model RoleAssignment {
   revokedAt          DateTime?          @db.Timestamptz(3)
 
   sessions Session[]
+
+  delegationsGranted CourtDelegation[]      @relation("DelegationGrantor")
+  assignmentsActed   RapporteurAssignment[] @relation("AssignmentActor")
 
   @@index([userId])
 }
@@ -466,52 +478,53 @@ model CaseFile {
   createdAt     DateTime   @db.Timestamptz(3)
 
   // Phase 1: the whole file (docs/data-model.md, «توسعة المرحلة 1»).
-  kind                   CaseKind       @default(FIRST_INSTANCE)
-  caseType               String?
-  subject                String?
-  panelId                String?        @db.Uuid
-  panel                  Panel?         @relation(fields: [panelId], references: [id])
-  rapporteurUserId       String?        @db.Uuid
-  rapporteur             User?          @relation("CaseRapporteur", fields: [rapporteurUserId], references: [id])
-  procedure              ProcedureKind  @default(WRITTEN)
-  parentCaseFileId       String?        @db.Uuid
-  parentCaseFile         CaseFile?      @relation("CaseParent", fields: [parentCaseFileId], references: [id])
-  childCaseFiles         CaseFile[]     @relation("CaseParent")
+  kind                    CaseKind      @default(FIRST_INSTANCE)
+  caseType                String?
+  subject                 String?
+  panelId                 String?       @db.Uuid
+  panel                   Panel?        @relation(fields: [panelId], references: [id])
+  rapporteurUserId        String?       @db.Uuid
+  rapporteur              User?         @relation("CaseRapporteur", fields: [rapporteurUserId], references: [id])
+  procedure               ProcedureKind @default(WRITTEN)
+  parentCaseFileId        String?       @db.Uuid
+  parentCaseFile          CaseFile?     @relation("CaseParent", fields: [parentCaseFileId], references: [id])
+  childCaseFiles          CaseFile[]    @relation("CaseParent")
   /// platform time
-  registeredAt           DateTime?      @db.Timestamptz(3)
-  registrationStampedAt  DateTime?      @db.Timestamptz(3)
+  registeredAt            DateTime?     @db.Timestamptz(3)
+  registrationStampedAt   DateTime?     @db.Timestamptz(3)
   referredToProsecutionAt DateTime?     @db.Timestamptz(3)
-  readyAt                DateTime?      @db.Timestamptz(3)
+  readyAt                 DateTime?     @db.Timestamptz(3)
   /// the day the judgment is to be pronounced (art. 108)
-  pronouncementDate      String?
+  pronouncementDate       String?
   /// procedural facts set by the transitions of later phases (CaseFact codes)
-  facts                  String[]       @default([])
+  facts                   String[]      @default([])
 
   // Phase 2: how the file was filed (docs/data-model.md, «توسعة المرحلة 2»).
-  filingChannel            FilingChannel?
-  filedByUserId            String?        @db.Uuid
+  filingChannel             FilingChannel?
+  filedByUserId             String?        @db.Uuid
   /// the bailiff the plaintiff designated (art. 87)
-  designatedBailiffUserId  String?        @db.Uuid
-  classificationCorrectedAt DateTime?     @db.Timestamptz(3)
-  referredToCommissionerAt DateTime?      @db.Timestamptz(3)
+  designatedBailiffUserId   String?        @db.Uuid
+  classificationCorrectedAt DateTime?      @db.Timestamptz(3)
+  referredToCommissionerAt  DateTime?      @db.Timestamptz(3)
 
-  parties       CaseParty[]
-  claims        Claim[]
-  documents     Document[]
-  timeLimits    TimeLimit[]
-  envelopes     Envelope[]
-  listings      HearingListing[]
-  decisions     Decision[]
+  parties        CaseParty[]
+  claims         Claim[]
+  documents      Document[]
+  timeLimits     TimeLimit[]
+  envelopes      Envelope[]
+  listings       HearingListing[]
+  decisions      Decision[]
   investigations Investigation[]
-  fees          FeeAssessment[]
-  payments      Payment[]
-  treasury      TreasuryEntry[]
-  enforcement   EnforcementStep[]
-  appealsFrom   Appeal[]       @relation("AppealLower")
-  appealsTo     Appeal[]       @relation("AppealUpper")
-  filingDraft   FilingDraft?
-  referrals     CaseReferral[]
-  notes         CaseNote[]
+  fees           FeeAssessment[]
+  payments       Payment[]
+  treasury       TreasuryEntry[]
+  enforcement    EnforcementStep[]
+  appealsFrom    Appeal[]               @relation("AppealLower")
+  appealsTo      Appeal[]               @relation("AppealUpper")
+  filingDraft    FilingDraft?
+  referrals      CaseReferral[]
+  notes          CaseNote[]
+  assignments    RapporteurAssignment[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -521,16 +534,16 @@ model CaseFile {
 }
 
 model Hearing {
-  id        String   @id @default(uuid()) @db.Uuid
-  courtId   String   @db.Uuid
-  court     Court    @relation(fields: [courtId], references: [id])
-  panelId   String   @db.Uuid
-  panel     Panel    @relation(fields: [panelId], references: [id])
-  room      String
-  startsAt  DateTime @db.Timestamptz(3)
-  isDemo    Boolean  @default(false)
-  kind      HearingKind @default(ORDINARY)
-  heldAt    DateTime?   @db.Timestamptz(3)
+  id       String      @id @default(uuid()) @db.Uuid
+  courtId  String      @db.Uuid
+  court    Court       @relation(fields: [courtId], references: [id])
+  panelId  String      @db.Uuid
+  panel    Panel       @relation(fields: [panelId], references: [id])
+  room     String
+  startsAt DateTime    @db.Timestamptz(3)
+  isDemo   Boolean     @default(false)
+  kind     HearingKind @default(ORDINARY)
+  heldAt   DateTime?   @db.Timestamptz(3)
 
   caseFiles CaseFile[]
   listings  HearingListing[]
@@ -652,13 +665,13 @@ model PartyAddress {
 }
 
 model Representation {
-  id                     String    @id @default(uuid()) @db.Uuid
-  partyId                String    @db.Uuid
-  party                  CaseParty @relation(fields: [partyId], references: [id])
-  lawyerUserId           String    @db.Uuid
-  lawyer                 User      @relation(fields: [lawyerUserId], references: [id])
-  startedAt              DateTime  @db.Timestamptz(3)
-  endedAt                DateTime? @db.Timestamptz(3)
+  id                      String    @id @default(uuid()) @db.Uuid
+  partyId                 String    @db.Uuid
+  party                   CaseParty @relation(fields: [partyId], references: [id])
+  lawyerUserId            String    @db.Uuid
+  lawyer                  User      @relation(fields: [lawyerUserId], references: [id])
+  startedAt               DateTime  @db.Timestamptz(3)
+  endedAt                 DateTime? @db.Timestamptz(3)
   /// consent to service of decisions through the professional account (art. 633)
   accountServiceConsentAt DateTime? @db.Timestamptz(3)
 
@@ -760,9 +773,10 @@ model Document {
   attestsDocumentId     String?            @db.Uuid
   attests               Document?          @relation("DocumentAttestation", fields: [attestsDocumentId], references: [id], onDelete: Restrict)
 
-  circles      SignatureCircle[]
-  paragraphs   DocumentParagraph[]
-  attestations Document[]        @relation("DocumentAttestation")
+  circles          SignatureCircle[]
+  paragraphs       DocumentParagraph[]
+  attestations     Document[]             @relation("DocumentAttestation")
+  assignmentOrders RapporteurAssignment[]
 
   @@index([caseFileId])
   @@index([attestsDocumentId])
@@ -776,20 +790,20 @@ enum TimeLimitStatus {
 }
 
 model TimeLimit {
-  id            String          @id @default(uuid()) @db.Uuid
-  caseFileId    String          @db.Uuid
-  caseFile      CaseFile        @relation(fields: [caseFileId], references: [id])
-  ruleCode      String
-  ruleSetId     String          @db.Uuid
-  partyId       String?         @db.Uuid
-  party         CaseParty?      @relation(fields: [partyId], references: [id])
-  startsAt      DateTime        @db.Timestamptz(3)
-  endsAt        DateTime        @db.Timestamptz(3)
-  lastDay       String
-  electronic    Boolean         @default(false)
-  status        TimeLimitStatus @default(RUNNING)
-  closedAt      DateTime?       @db.Timestamptz(3)
-  computation   Json
+  id          String          @id @default(uuid()) @db.Uuid
+  caseFileId  String          @db.Uuid
+  caseFile    CaseFile        @relation(fields: [caseFileId], references: [id])
+  ruleCode    String
+  ruleSetId   String          @db.Uuid
+  partyId     String?         @db.Uuid
+  party       CaseParty?      @relation(fields: [partyId], references: [id])
+  startsAt    DateTime        @db.Timestamptz(3)
+  endsAt      DateTime        @db.Timestamptz(3)
+  lastDay     String
+  electronic  Boolean         @default(false)
+  status      TimeLimitStatus @default(RUNNING)
+  closedAt    DateTime?       @db.Timestamptz(3)
+  computation Json
 
   @@index([caseFileId])
   @@index([status, endsAt])
@@ -872,19 +886,19 @@ model HearingListing {
 }
 
 model Decision {
-  id                     String    @id @default(uuid()) @db.Uuid
-  caseFileId             String    @db.Uuid
-  caseFile               CaseFile  @relation(fields: [caseFileId], references: [id])
+  id                     String           @id @default(uuid()) @db.Uuid
+  caseFileId             String           @db.Uuid
+  caseFile               CaseFile         @relation(fields: [caseFileId], references: [id])
   kind                   String
   subjectCode            String
-  documentId             String?   @db.Uuid
-  signatureCircleId      String?   @db.Uuid
+  documentId             String?          @db.Uuid
+  signatureCircleId      String?          @db.Uuid
   /// the judgment's circle, which a list's query follows (decision 76)
   signatureCircle        SignatureCircle? @relation(fields: [signatureCircleId], references: [id], onDelete: Restrict)
-  issuedAt               DateTime  @db.Timestamptz(3)
-  pronouncedAt           DateTime? @db.Timestamptz(3)
-  provisionalEnforcement Boolean   @default(false)
-  final                  Boolean   @default(false)
+  issuedAt               DateTime         @db.Timestamptz(3)
+  pronouncedAt           DateTime?        @db.Timestamptz(3)
+  provisionalEnforcement Boolean          @default(false)
+  final                  Boolean          @default(false)
 
   @@index([caseFileId])
 }
@@ -918,29 +932,29 @@ model Investigation {
 }
 
 model Appeal {
-  id              String   @id @default(uuid()) @db.Uuid
-  lowerCaseFileId String   @db.Uuid
-  lower           CaseFile @relation("AppealLower", fields: [lowerCaseFileId], references: [id])
-  upperCaseFileId String?  @db.Uuid
-  upper           CaseFile? @relation("AppealUpper", fields: [upperCaseFileId], references: [id])
-  kind            String
-  appellantPartyId String  @db.Uuid
-  filedAt         DateTime @db.Timestamptz(3)
+  id               String    @id @default(uuid()) @db.Uuid
+  lowerCaseFileId  String    @db.Uuid
+  lower            CaseFile  @relation("AppealLower", fields: [lowerCaseFileId], references: [id])
+  upperCaseFileId  String?   @db.Uuid
+  upper            CaseFile? @relation("AppealUpper", fields: [upperCaseFileId], references: [id])
+  kind             String
+  appellantPartyId String    @db.Uuid
+  filedAt          DateTime  @db.Timestamptz(3)
 }
 
 model FeeAssessment {
-  id         String   @id @default(uuid()) @db.Uuid
+  id           String    @id @default(uuid()) @db.Uuid
   /// null while the draft is not filed (Phase 2)
-  caseFileId String?  @db.Uuid
-  caseFile   CaseFile? @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
-  draftId    String?  @db.Uuid
+  caseFileId   String?   @db.Uuid
+  caseFile     CaseFile? @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  draftId      String?   @db.Uuid
   /// the digest of the claims, court and rule version the fee was computed on
-  inputsDigest String? @db.Char(64)
-  filing     String
-  ruleSetId  String   @db.Uuid
-  totalCents BigInt
-  breakdown  Json
-  assessedAt DateTime @db.Timestamptz(3)
+  inputsDigest String?   @db.Char(64)
+  filing       String
+  ruleSetId    String    @db.Uuid
+  totalCents   BigInt
+  breakdown    Json
+  assessedAt   DateTime  @db.Timestamptz(3)
 
   @@index([caseFileId])
 }
@@ -952,25 +966,25 @@ enum PaymentStatus {
 }
 
 model Payment {
-  id                String        @id @default(uuid()) @db.Uuid
+  id                String         @id @default(uuid()) @db.Uuid
   /// null until the draft it pays is registered (Phase 2)
-  caseFileId        String?       @db.Uuid
-  caseFile          CaseFile?     @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
-  courtId           String?       @db.Uuid
-  draftId           String?       @db.Uuid
-  intentId          String?       @unique @db.Uuid
+  caseFileId        String?        @db.Uuid
+  caseFile          CaseFile?      @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  courtId           String?        @db.Uuid
+  draftId           String?        @db.Uuid
+  intentId          String?        @unique @db.Uuid
   intent            PaymentIntent? @relation(fields: [intentId], references: [id], onDelete: Restrict)
   method            PaymentMethod?
   purpose           String
   amountCents       BigInt
-  payerUserId       String?       @db.Uuid
-  payerPartyId      String?       @db.Uuid
+  payerUserId       String?        @db.Uuid
+  payerPartyId      String?        @db.Uuid
   status            PaymentStatus
   /// a payment is completed once: unique, as migration 20261126090000 creates it
-  operationRef      String        @unique
-  receiptDocumentId String?       @db.Uuid
+  operationRef      String         @unique
+  receiptDocumentId String?        @db.Uuid
   /// the time of the operation, successful or not (art. 628)
-  paidAt            DateTime      @db.Timestamptz(3)
+  paidAt            DateTime       @db.Timestamptz(3)
 
   @@index([caseFileId])
   @@index([courtId, paidAt])
@@ -978,19 +992,19 @@ model Payment {
 }
 
 model TreasuryEntry {
-  id                     String   @id @default(uuid()) @db.Uuid
+  id                     String    @id @default(uuid()) @db.Uuid
   /// null until the draft it pays is registered (Phase 2)
-  caseFileId             String?  @db.Uuid
+  caseFileId             String?   @db.Uuid
   caseFile               CaseFile? @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
-  courtId                String?  @db.Uuid
-  draftId                String?  @db.Uuid
-  paymentId              String?  @db.Uuid
+  courtId                String?   @db.Uuid
+  draftId                String?   @db.Uuid
+  paymentId              String?   @db.Uuid
   direction              String
   amountCents            BigInt
   purpose                String
   beneficiary            String?
-  authorizedByDecisionId String?  @db.Uuid
-  at                     DateTime @db.Timestamptz(3)
+  authorizedByDecisionId String?   @db.Uuid
+  at                     DateTime  @db.Timestamptz(3)
 
   @@index([caseFileId])
   @@index([courtId, at])
@@ -1026,7 +1040,8 @@ model RuleSet {
   content       Json
   loadedAt      DateTime @default(now()) @db.Timestamptz(3)
 
-  changes RuleChange[]
+  changes     RuleChange[]
+  assignments RapporteurAssignment[]
 
   @@unique([kind, version])
 }
@@ -1122,36 +1137,36 @@ enum FixedCopyStatus {
 
 /// A filing draft: its author alone sees it (Phase 2 memo, row 2).
 model FilingDraft {
-  id                      String          @id @default(uuid()) @db.Uuid
-  ownerUserId             String          @db.Uuid
-  owner                   User            @relation(fields: [ownerUserId], references: [id])
-  ownerRoleAssignmentId   String          @db.Uuid
+  id                      String           @id @default(uuid()) @db.Uuid
+  ownerUserId             String           @db.Uuid
+  owner                   User             @relation(fields: [ownerUserId], references: [id])
+  ownerRoleAssignmentId   String           @db.Uuid
   channel                 FilingChannel
-  status                  FilingStatus    @default(DRAFT)
-  courtId                 String?         @db.Uuid
-  court                   Court?          @relation(fields: [courtId], references: [id], onDelete: Restrict)
-  suggestedCourtId        String?         @db.Uuid
+  status                  FilingStatus     @default(DRAFT)
+  courtId                 String?          @db.Uuid
+  court                   Court?           @relation(fields: [courtId], references: [id], onDelete: Restrict)
+  suggestedCourtId        String?          @db.Uuid
   caseType                String?
   defendantLocality       String?
-  procedure               ProcedureKind   @default(WRITTEN)
+  procedure               ProcedureKind    @default(WRITTEN)
   /// the case card, validated against the core's schema (FilingCardSchema)
-  card                    Json            @default("{\"parties\":[],\"summary\":\"\",\"claims\":[]}")
+  card                    Json             @default("{\"parties\":[],\"summary\":\"\",\"claims\":[]}")
   /// section code → digest of the section's content when attested «مطابق للمقال»
-  attestations            Json            @default("{}")
+  attestations            Json             @default("{}")
   applicationMode         ApplicationMode?
   /// the pasted application as deposited, and its numbered paragraphs
   applicationText         String?
   applicationParagraphs   Json?
-  fixedCopyStatus         FixedCopyStatus @default(NONE)
-  designatedBailiffUserId String?         @db.Uuid
+  fixedCopyStatus         FixedCopyStatus  @default(NONE)
+  designatedBailiffUserId String?          @db.Uuid
   /// the person who deposits on paper: name, identity number, capacity
   paperDepositor          Json?
-  paperLawyerUserId       String?         @db.Uuid
-  createdAt               DateTime        @db.Timestamptz(3)
-  updatedAt               DateTime        @db.Timestamptz(3)
-  filedAt                 DateTime?       @db.Timestamptz(3)
-  caseFileId              String?         @unique @db.Uuid
-  caseFile                CaseFile?       @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  paperLawyerUserId       String?          @db.Uuid
+  createdAt               DateTime         @db.Timestamptz(3)
+  updatedAt               DateTime         @db.Timestamptz(3)
+  filedAt                 DateTime?        @db.Timestamptz(3)
+  caseFileId              String?          @unique @db.Uuid
+  caseFile                CaseFile?        @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
 
   documents FilingDocument[]
   intents   PaymentIntent[]
@@ -1307,4 +1322,69 @@ model SimulatedRegistryEntry {
   data     Json
 
   @@unique([registry, key])
+}
+
+// Phase 3, lot 3 (decision 87): the judge the president delegates to assign the
+// rapporteur, from a start to an end, signed with the president's signing
+// secret. In force while startsAt <= now < endsAt and not ended before now.
+// Never deleted; only its end may be written, once (trigger court_delegation_guard).
+model CourtDelegation {
+  id                        String         @id @default(uuid()) @db.Uuid
+  courtId                   String         @db.Uuid
+  court                     Court          @relation(fields: [courtId], references: [id])
+  grantedByUserId           String         @db.Uuid
+  grantedBy                 User           @relation("DelegationGrantorUser", fields: [grantedByUserId], references: [id])
+  grantedByRoleAssignmentId String         @db.Uuid
+  grantedByRole             RoleAssignment @relation("DelegationGrantor", fields: [grantedByRoleAssignmentId], references: [id])
+  deputyUserId              String         @db.Uuid
+  deputy                    User           @relation("DelegationDeputy", fields: [deputyUserId], references: [id])
+  /// platform time
+  startsAt                  DateTime       @db.Timestamptz(3)
+  endsAt                    DateTime       @db.Timestamptz(3)
+  createdAt                 DateTime       @db.Timestamptz(3)
+  endedAt                   DateTime?      @db.Timestamptz(3)
+  endedByUserId             String?        @db.Uuid
+  endedBy                   User?          @relation("DelegationEnder", fields: [endedByUserId], references: [id])
+
+  assignments RapporteurAssignment[]
+
+  @@index([courtId, deputyUserId])
+}
+
+// Phase 3, lot 3 (decision 113): every assignment and change of a rapporteur, with
+// the rule's proposal, the reason of a departure, the version of the rule and who
+// acted, by his role or his delegation. Written once, never changed nor deleted;
+// the rotation of the rule reads it, and «قواعد التوزيع» shows its departures.
+model RapporteurAssignment {
+  id                    String           @id @default(uuid()) @db.Uuid
+  caseFileId            String           @db.Uuid
+  caseFile              CaseFile         @relation(fields: [caseFileId], references: [id])
+  courtId               String           @db.Uuid
+  court                 Court            @relation(fields: [courtId], references: [id])
+  /// CONFIRM («تعيين»), OTHER («تغيير»), CHANGE («تغيير القاضي المقرر»)
+  kind                  String
+  proposedUserId        String?          @db.Uuid
+  /// NEXT_IN_ROTATION, LEAST_LOADED, NO_CANDIDATE (core, DISTRIBUTION_REASONS)
+  proposalReason        String?
+  assignedUserId        String           @db.Uuid
+  assigned              User             @relation("AssignmentAssigned", fields: [assignedUserId], references: [id])
+  assignedPanelId       String?          @db.Uuid
+  assignedPanel         Panel?           @relation(fields: [assignedPanelId], references: [id])
+  previousUserId        String?          @db.Uuid
+  /// the reason of a departure from the proposal or of a change: free text, never in the event log
+  reason                String?
+  ruleSetId             String?          @db.Uuid
+  ruleSet               RuleSet?         @relation(fields: [ruleSetId], references: [id])
+  actorUserId           String           @db.Uuid
+  actorRoleAssignmentId String           @db.Uuid
+  actorRole             RoleAssignment   @relation("AssignmentActor", fields: [actorRoleAssignmentId], references: [id])
+  delegationId          String?          @db.Uuid
+  delegation            CourtDelegation? @relation(fields: [delegationId], references: [id])
+  documentId            String?          @db.Uuid
+  document              Document?        @relation(fields: [documentId], references: [id])
+  /// platform time
+  createdAt             DateTime         @db.Timestamptz(3)
+
+  @@index([courtId, createdAt])
+  @@index([caseFileId])
 }

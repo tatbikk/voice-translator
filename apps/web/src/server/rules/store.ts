@@ -4,6 +4,7 @@ import {
   moroccoDay,
   ruleInForce,
   type CaseTypeRuleSet,
+  type DistributionRuleSet,
   type DistrictRuleSet,
   type JurisdictionRuleSet,
   type ReferralRuleSet,
@@ -20,6 +21,7 @@ import caseTypesData from '../../../../../rules/case-types.json';
 import districtsData from '../../../../../rules/districts.json';
 import referralsData from '../../../../../rules/referrals.json';
 import jurisdictionData from '../../../../../rules/jurisdiction.json';
+import distributionData from '../../../../../rules/distribution.json';
 import { getDb } from '../db';
 
 // The dated, sourced rule tables (prompt, rule 5: «القواعد القانونية معطيات لا
@@ -28,7 +30,7 @@ import { getDb } from '../db';
 // the application reads them from there only, by the date of the act. The
 // runtime role may read the table and never write it (src/cli/db-roles.ts).
 
-export type RuleKind = 'TIME_LIMITS' | 'FEES' | 'HOLIDAYS' | 'INTEREST' | 'CASE_TYPES' | 'DISTRICTS' | 'REFERRALS' | 'JURISDICTION';
+export type RuleKind = 'TIME_LIMITS' | 'FEES' | 'HOLIDAYS' | 'INTEREST' | 'CASE_TYPES' | 'DISTRICTS' | 'REFERRALS' | 'JURISDICTION' | 'DISTRIBUTION';
 
 export interface HolidayRuleSet {
   readonly version: string;
@@ -49,6 +51,7 @@ const SOURCE_FILES: Readonly<Record<RuleKind, readonly { version: string; validF
   DISTRICTS: districtsData,
   REFERRALS: referralsData,
   JURISDICTION: jurisdictionData,
+  DISTRIBUTION: distributionData,
 };
 
 const canonical = (value: unknown) => JSON.stringify(value);
@@ -128,6 +131,8 @@ export const caseTypeRules = (at: Date) => inForce<CaseTypeRuleSet>('CASE_TYPES'
 export const districtRules = (at: Date) => inForce<DistrictRuleSet>('DISTRICTS', at);
 export const referralRules = (at: Date) => inForce<ReferralRuleSet>('REFERRALS', at);
 export const jurisdictionRules = (at: Date) => inForce<JurisdictionRuleSet>('JURISDICTION', at);
+/** The distribution rule of rapporteurs (decision 113): presumed values, s53. */
+export const distributionRules = (at: Date) => inForce<DistributionRuleSet>('DISTRIBUTION', at);
 
 /** The RuleSet row of a version in force, for the records that cite the rule they applied. */
 export async function ruleSetId(kind: RuleKind, version: string): Promise<string> {

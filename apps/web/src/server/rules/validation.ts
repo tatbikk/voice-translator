@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { CaseTypeRuleSetSchema, DistrictRuleSetSchema, FEE_METHODS, JurisdictionRuleSetSchema, ReferralRuleSetSchema, type FeeRuleSet, type InterestRuleSet, type TimeLimitRuleSet } from '@mahkama/core';
+import { CaseTypeRuleSetSchema, DistributionRuleSetSchema, DistrictRuleSetSchema, FEE_METHODS, JurisdictionRuleSetSchema, ReferralRuleSetSchema, type FeeRuleSet, type InterestRuleSet, type TimeLimitRuleSet } from '@mahkama/core';
 import { ruleContentSha256, type HolidayRuleSet, type RuleKind } from './store';
 
 // The structure of each rule table of rules/*.json, checked before anything is
@@ -112,6 +112,7 @@ export const RULE_FILE_SCHEMAS: Readonly<Record<RuleKind, z.ZodType>> = {
   DISTRICTS: DistrictRuleSetSchema.refine(endsAfterStart, END_AFTER_START),
   REFERRALS: ReferralRuleSetSchema.refine(endsAfterStart, END_AFTER_START),
   JURISDICTION: JurisdictionRuleSetSchema.refine(endsAfterStart, END_AFTER_START),
+  DISTRIBUTION: DistributionRuleSetSchema.refine(endsAfterStart, END_AFTER_START),
 };
 
 export interface RuleFile {
