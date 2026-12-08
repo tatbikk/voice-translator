@@ -132,7 +132,8 @@ export async function requirePending(
 export async function requirePage(
   pageId: string,
   action: ActionCode,
-  resource?: Resource | (() => Promise<Resource | null>),
+  /** the resource, or how to load it for the subject of the session */
+  resource?: Resource | ((subject: UserSubject) => Promise<Resource | null>),
 ): Promise<PageContext & { resource: Resource | undefined }> {
   const context = await requireGate(pageId);
   const { session } = context;
@@ -142,7 +143,7 @@ export async function requirePage(
     if (session?.session.state === 'PENDING_ROLE') redirect('/login/role');
     loginRedirect(context.path);
   }
-  const loaded = typeof resource === 'function' ? await resource() : resource;
+  const loaded = typeof resource === 'function' ? await resource(session.subject) : resource;
   if (loaded === null) {
     await refuseOnce('AUTHZ', 'NOT_FOUND', refusalTarget(pageId, context.path));
     notFound();

@@ -24,6 +24,8 @@ export const PAGE_SIZE = {
   awaiting: 10,
   /** «آجال تقترب» */
   deadlines: 10,
+  /** «تعيين القاضي المقرر»: the files waiting for their rapporteur */
+  assignment: 10,
 } as const;
 
 const LAST_PAGE_ASKED = 10_000;

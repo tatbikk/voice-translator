@@ -79,8 +79,11 @@ export type Resource =
     }
   /** the litigant's own contact details (Phase 3) */
   | { readonly kind: 'own-contact'; readonly userId: string }
-  /** a court, for what its president does in it outside any file (Phase 3, decision 87) */
-  | { readonly kind: 'court'; readonly courtId: string }
+  /**
+   * A court, for what its president and his deputy do in it outside any file (Phase 3, decisions 87
+   * and 113), with the judges delegated in force at the platform's time.
+   */
+  | { readonly kind: 'court'; readonly courtId: string; readonly presidentDeputyUserIds: readonly string[] }
   /** a delegation of the court's president to a judge (decision 87) */
   | { readonly kind: 'court-delegation'; readonly courtId: string; readonly ended: boolean };
 

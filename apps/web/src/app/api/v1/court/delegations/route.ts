@@ -11,7 +11,7 @@ export const POST = defineEndpoint({
   method: 'POST',
   path: '/api/v1/court/delegations',
   access: { kind: 'action', action: 'court.delegation.grant' },
-  resource: async (_params, { session }) => Promise.resolve(subjectCourt(session?.subject)),
+  resource: (_params, { session }) => subjectCourt(session?.subject),
   body: z.strictObject({
     deputyUserId: z.uuid(),
     startsOn: z.iso.date(),

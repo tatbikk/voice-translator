@@ -49,6 +49,7 @@ export const ACTION_CODES = [
   // Phase 3: the president's delegation to a judge of his court (decision 87).
   'court.delegation.grant',
   'court.delegation.end',
+  'court.assignment.list',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -434,6 +435,17 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: true,
     holders: ['COURT_PRESIDENT'],
     requires: ['COURT_OF_SUBJECT'],
+    resourceKind: 'court',
+  }),
+  // «تعيين القاضي المقرر» (the conception, president's interface; study, «شاشة التعيين»): the court's new
+  // files waiting for their rapporteur, each with the rule's proposal. Its buttons are the acts of station 3.
+  'court.assignment.list': rule('court.assignment.list', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(101, 628),
+    confirm: false,
+    button: false,
+    holders: ['COURT_PRESIDENT', ...DEPUTY_ROLES],
+    requires: ['COURT_OF_SUBJECT', 'PRESIDENT_OR_DEPUTY'],
     resourceKind: 'court',
   }),
   'court.delegation.end': rule('court.delegation.end', {

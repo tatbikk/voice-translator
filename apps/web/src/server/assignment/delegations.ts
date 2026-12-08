@@ -35,9 +35,10 @@ export async function deputiesOf(courtId: string, now: Date, db: Db = getDb()): 
   return [...new Set(rows.map((r) => r.deputyUserId))];
 }
 
-/** The court the president acts in: his role's court, or none. */
-export function subjectCourt(subject: UserSubject | null | undefined): Resource | null {
-  return subject?.courtId ? { kind: 'court', courtId: subject.courtId } : null;
+/** The court the subject acts in, his role's, with its deputies in force at the platform's time; none without a court. */
+export async function subjectCourt(subject: UserSubject | null | undefined, now: Date = clock.now()): Promise<Resource | null> {
+  if (!subject?.courtId) return null;
+  return { kind: 'court', courtId: subject.courtId, presidentDeputyUserIds: await deputiesOf(subject.courtId, now) };
 }
 
 export async function delegationResource(delegationId: string): Promise<Resource | null> {
@@ -97,7 +98,7 @@ export async function grantDelegation(input: GrantInput): Promise<DelegationOutc
 
   const startsAt = startOfMoroccoDay(input.startsOn);
   const endsAt = startOfMoroccoDay(addDays(input.endsOn, 1));
-  const legalBasis = basisOf('court.delegation.grant', now, { kind: 'court', courtId });
+  const legalBasis = basisOf('court.delegation.grant', now, { kind: 'court', courtId, presidentDeputyUserIds: [] });
   return eventTransaction(async (tx) => {
     // Read again inside the transaction: the judge's role may have been revoked meanwhile.
     if (!(await eligibleDeputy(tx, courtId, input.deputyUserId, subject.userId))) return refuse(422, 'DEPUTY_NOT_ELIGIBLE');

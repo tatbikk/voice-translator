@@ -1,6 +1,7 @@
 // Named, pure predicates used by the action table. A failed condition maps to
 // the refusal reason the caller sees: ownership failures answer "not found" so
 // that a refusal never reveals that a resource exists.
+import { DEPUTY_ROLES } from './procedure/conditions';
 import type { AuthorizationContext, Resource, Subject } from './subject';
 
 export type ConditionCode =
@@ -18,6 +19,7 @@ export type ConditionCode =
   | 'INTENT_OWNED_BY_SUBJECT'
   | 'INTENT_PENDING'
   | 'COURT_OF_SUBJECT'
+  | 'PRESIDENT_OR_DEPUTY'
   | 'DELEGATION_NOT_ENDED';
 
 export type ConditionFailure = 'NOT_FOUND' | 'CONDITION_NOT_MET' | 'MODE_NOT_PERMITTED';
@@ -99,6 +101,15 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
       (resource?.kind === 'court' || resource?.kind === 'court-delegation') &&
       subject.courtId !== null &&
       subject.courtId === resource.courtId,
+  },
+  PRESIDENT_OR_DEPUTY: {
+    // The court's president, or the judge he delegated while the delegation is in force (decision 87).
+    // To anyone else the court's assignment screen does not exist.
+    onFail: 'NOT_FOUND',
+    test: (subject, resource) =>
+      subject.kind === 'user' &&
+      resource?.kind === 'court' &&
+      (subject.role === 'COURT_PRESIDENT' || (DEPUTY_ROLES.includes(subject.role) && resource.presidentDeputyUserIds.includes(subject.userId))),
   },
   DELEGATION_NOT_ENDED: {
     onFail: 'CONDITION_NOT_MET',

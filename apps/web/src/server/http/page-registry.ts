@@ -40,6 +40,8 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'payment', path: '/payments/:intentId', guard: 'page', action: 'payment.view', file: '(app)/payments/[intentId]/page.tsx' },
   { id: 'registry', path: '/registry', guard: 'page', action: 'registry.incoming.list', file: '(app)/registry/page.tsx' },
   { id: 'cashier', path: '/cashier', guard: 'page', action: 'cashier.ledger.view', file: '(app)/cashier/page.tsx' },
+  // Phase 3, lot 3: the assignment of the rapporteur (decision 113).
+  { id: 'assignment', path: '/court/assignment', guard: 'page', action: 'court.assignment.list', file: '(app)/court/assignment/page.tsx' },
   { id: 'admin.accounts', path: '/admin/accounts', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/page.tsx' },
   {
     id: 'admin.accounts.new',

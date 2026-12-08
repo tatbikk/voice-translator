@@ -17,6 +17,7 @@ import { dictionary } from '@/i18n/dictionary';
 import { actionViews } from '@/server/cases/actions-view';
 import { executorKind } from '@/server/cases/executors';
 import { caseTypesOfCourt } from '@/server/offices/registry';
+import { changeOptions, proposalChoices } from '@/server/assignment/screen';
 import { caseResource } from '@/server/cases/resources';
 import { caseView, type CaseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
@@ -35,6 +36,10 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.registration.note-to-judge': 'note',
   'case.prosecution.conclusions': 'upload',
   'case.commissioner.opinion': 'upload',
+  // Station 3 (decision 113): «تعيين» of the proposal, «تغيير» and «تغيير القاضي المقرر» with a reason.
+  'case.rapporteur.confirm': 'confirm-assignment',
+  'case.rapporteur.assign-other': 'named-judge',
+  'case.rapporteur.change': 'named-judge',
 };
 
 // «صفحة الملف» (interface book, «العناصر المشتركة»): the header, the eight
@@ -58,6 +63,21 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const caseTypes = actions.some((a) => ACT_KINDS[a.code] === 'reclassify')
     ? (await caseTypesOfCourt(resource.snapshot.courtId, clock.now())).map((c) => ({ code: c.code, name: t(`case.type.${c.code}`) }))
     : [];
+  // The judges the acts of station 3 offer, read only when the subject holds one of them.
+  const has = (code: string) => actions.some((a) => a.code === code);
+  const choices =
+    has('case.rapporteur.confirm') || has('case.rapporteur.assign-other')
+      ? await proposalChoices(context.subject, resource.snapshot, clock.now())
+      : { proposedUserId: null, others: [] };
+  const changeJudges = has('case.rapporteur.change') ? await changeOptions(context.subject, resource.snapshot, clock.now()) : [];
+  const judgeProps = (code: string) =>
+    code === 'case.rapporteur.confirm' && choices.proposedUserId
+      ? { proposedUserId: choices.proposedUserId }
+      : code === 'case.rapporteur.assign-other'
+        ? { judges: choices.others }
+        : code === 'case.rapporteur.change'
+          ? { judges: changeJudges }
+          : {};
 
   // The tabs of the subject's row in the table of the core (decision 93).
   const all: (TabItem & { id: CaseTab })[] = [
@@ -121,7 +141,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
             <ul className="mt-4 space-y-4">
               {actions.map((a) => (
                 <li key={a.code} className="border-t border-line pt-3">
-                  {ACT_KINDS[a.code] && executorKind(a.code) ? (
+                  {ACT_KINDS[a.code] && executorKind(a.code) && (a.code !== 'case.rapporteur.confirm' || choices.proposedUserId) ? (
                     <CaseActionButton
                       caseFileId={resource.snapshot.caseFileId}
                       code={a.code}
@@ -130,6 +150,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       dict={actDict}
                       caseTypes={caseTypes}
                       currentCaseType={h.caseType}
+                      {...judgeProps(a.code)}
                       lines={{
                         effectLabel: t('actions.confirm.effect'),
                         effect: a.effect,

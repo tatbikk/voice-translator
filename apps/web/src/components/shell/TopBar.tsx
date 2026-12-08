@@ -1,6 +1,7 @@
 import { authorize, roleLabelKey } from '@mahkama/core';
 import { directionOf } from '@/i18n/locales';
 import { isTranslated, translator } from '@/i18n/translate';
+import { subjectCourt } from '@/server/assignment/delegations';
 import { unreadCount } from '@/server/notifications/service';
 import type { GateContext } from '@/server/permissions/guard';
 import { AccountMenu } from './AccountMenu';
@@ -17,7 +18,9 @@ const SPACE_LINKS = [
   { href: '/filings', action: 'filing.drafts.list', labelKey: 'shell.nav.filings' },
   { href: '/registry', action: 'registry.incoming.list', labelKey: 'shell.nav.registry' },
   { href: '/cashier', action: 'cashier.ledger.view', labelKey: 'shell.nav.cashier' },
-] as const;
+  // Phase 3, lot 3: granted on the user's own court, to its president and the judge he delegated.
+  { href: '/court/assignment', action: 'court.assignment.list', labelKey: 'shell.nav.assignment', onCourt: true },
+] as const satisfies readonly { href: string; action: string; labelKey: string; onCourt?: true }[];
 
 function readingPreferences(req: Request): { size: number; contrast: number } {
   const match = /^s([0-2])c([01])$/.exec(readCookie(req, COOKIES.reading) ?? '');
@@ -41,9 +44,10 @@ export async function TopBar({ context }: { context: GateContext }) {
     authorize(subject, 'account.switch-role', undefined, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled }).allowed;
   const roleLabel = subject ? t(roleLabelKey(subject.role, context.session?.courtDegree)) : '';
   const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled };
-  // The entries of the user's space, each shown only when the core grants its page.
+  // The entries of the user's space, each shown only when the core grants its page (on his court, for the court's pages).
+  const court = subject ? await subjectCourt(subject) : null;
   const spaceLinks = subject
-    ? SPACE_LINKS.filter((l) => authorize(subject, l.action, undefined, authContext).allowed)
+    ? SPACE_LINKS.filter((l) => authorize(subject, l.action, 'onCourt' in l ? (court ?? undefined) : undefined, authContext).allowed)
     : [];
   const pathname = context.path.split(/[?#]/)[0];
   const current = (href: string) => (pathname === href ? ('page' as const) : undefined);

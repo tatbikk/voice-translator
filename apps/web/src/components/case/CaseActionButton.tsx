@@ -10,10 +10,19 @@ import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog'
 // A procedural act executed from a button (decision 46): the server listed it
 // as available, the confirmation window shows its three lines, and the fields
 // the act needs sit above them — a case type to correct the classification, a
-// reason and a text for the note to the judge, a PDF for written conclusions.
-// The server checks everything again under the file's lock.
+// reason and a text for the note to the judge, a PDF for written conclusions,
+// and for the acts of station 3 the judge named, the reason of a departure or a
+// change, and the signing secret (decision 113). The server checks everything
+// again under the file's lock.
 
-export type ActKind = 'plain' | 'reclassify' | 'note' | 'upload';
+export type ActKind = 'plain' | 'reclassify' | 'note' | 'upload' | 'confirm-assignment' | 'named-judge';
+
+/** A judge an act of station 3 may name, with his load as the distribution rule counted it. */
+export interface JudgeChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly load?: number;
+}
 
 export interface ActButtonProps {
   readonly caseFileId: string;
@@ -27,11 +36,15 @@ export interface ActButtonProps {
   readonly currentCaseType?: string | null;
   /** where to go once the act is done (the page shows the new state) */
   readonly after?: string;
+  /** for «تعيين»: the judge the rule proposes, the only one it assigns */
+  readonly proposedUserId?: string;
+  /** for «تغيير» and «تغيير القاضي المقرر»: the judges it may name */
+  readonly judges?: readonly JudgeChoice[];
 }
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 
-export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, caseTypes = [], currentCaseType = null, after }: ActButtonProps) {
+export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, caseTypes = [], currentCaseType = null, after, proposedUserId, judges = [] }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,7 +53,18 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
   const [reason, setReason] = useState<NoteReason>('OTHER');
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [judge, setJudge] = useState('');
+  const [secret, setSecret] = useState('');
   const id = `${code}-${caseFileId}`.replace(/[^a-z0-9-]/gi, '-');
+
+  const bodyOf = (): Record<string, unknown> => {
+    if (kind === 'reclassify') return { caseType };
+    if (kind === 'note') return { reason, text };
+    if (kind === 'confirm-assignment') return { proposedUserId, secret };
+    if (kind === 'named-judge') return { judgeUserId: judge, reason: text, secret };
+    return {};
+  };
+  const signed = kind === 'confirm-assignment' || kind === 'named-judge';
 
   const act = async () => {
     setBusy(true);
@@ -50,13 +74,14 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
         ? file
           ? await apiPostBytes(`/api/v1/cases/${caseFileId}/uploads/${code}`, { name: file.name }, file)
           : { ok: false as const, error: { code: 'INVALID_INPUT', messageKey: 'errors.INVALID_INPUT' } }
-        : await apiPost(`/api/v1/cases/${caseFileId}/actions/${code}`, kind === 'reclassify' ? { caseType } : kind === 'note' ? { reason, text } : {});
+        : await apiPost(`/api/v1/cases/${caseFileId}/actions/${code}`, bodyOf());
     setBusy(false);
     if (!res.ok) {
       setError(errorText(dict, res.error.messageKey));
       return;
     }
     setOpen(false);
+    setSecret('');
     navigate(after ?? window.location.pathname);
   };
 
@@ -66,6 +91,7 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
         variant="secondary"
         onClick={() => {
           setError(null);
+          setSecret('');
           setOpen(true);
         }}
       >
@@ -116,6 +142,47 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
               </label>
               <textarea id={`${id}-text`} rows={4} maxLength={2000} className={CONTROL} value={text} onChange={(e) => { setText(e.target.value); }} />
             </div>
+          </div>
+        ) : null}
+        {kind === 'named-judge' ? (
+          <div className="space-y-4">
+            <div>
+              <label htmlFor={`${id}-judge`} className="mb-1.5 block font-medium">
+                {t('case.act.judge')}
+              </label>
+              <select id={`${id}-judge`} className={CONTROL} value={judge} onChange={(e) => { setJudge(e.target.value); }}>
+                <option value="">{t('filing.choose')}</option>
+                {judges.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.load === undefined ? j.name : t('case.act.judgeWithLoad', { name: j.name, load: j.load })}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`${id}-reason`} className="mb-1.5 block font-medium">
+                {t('case.act.reason')}
+              </label>
+              <p className="mb-2 text-sm text-text-muted">{t('case.act.reasonHint')}</p>
+              <textarea id={`${id}-reason`} rows={4} maxLength={2000} required className={CONTROL} value={text} onChange={(e) => { setText(e.target.value); }} />
+            </div>
+          </div>
+        ) : null}
+        {signed ? (
+          <div className="mt-4">
+            <label htmlFor={`${id}-secret`} className="mb-1.5 block font-medium">
+              {t('case.act.secret')}
+            </label>
+            <p className="mb-2 text-sm text-text-muted">{t('case.act.secretHint')}</p>
+            <input
+              id={`${id}-secret`}
+              type="password"
+              autoComplete="off"
+              maxLength={SECURITY_POLICY.fields.passwordMax}
+              className={CONTROL}
+              value={secret}
+              onChange={(e) => { setSecret(e.target.value); }}
+            />
           </div>
         ) : null}
         {kind === 'upload' ? (
