@@ -19,11 +19,13 @@
 //     a party, the bailiff, nor the prosecution of another court (memo row 43).
 import { createHash, randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { UserSubject } from '@mahkama/core';
+import { formatCaseNumber, type UserSubject } from '@mahkama/core';
 import { actExecutors, DeclaredEffectError, type ActContext, type TransitionExecutor } from '@/server/cases/effects';
+import { restoreOpenListings } from '@/server/cases/hearing-roll';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { clock } from '@/server/clock';
 import { eventTransaction, type EventActor } from '@/server/events/append';
+import { hearingsOn } from '@/server/public/service';
 import { forgetRuleCache } from '@/server/rules/store';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
@@ -96,7 +98,7 @@ async function hearing(panelId: string, days: number, options: { courtId?: strin
 }
 
 /** A file of the rapporteur, on the scenario's panel, with a plaintiff and a defendant domiciled within the district. */
-async function freshFile(status = 'RAPPORTEUR_ASSIGNED', panelId = scenario.panelId): Promise<string> {
+async function freshFile(status = 'RAPPORTEUR_ASSIGNED', panelId = scenario.panelId, options: { readonly noAddress?: boolean } = {}): Promise<string> {
   const f = await createCaseFile({ courtId: scenario.courtId, status });
   await sql(
     `UPDATE "CaseFile" SET kind = 'FIRST_INSTANCE', "caseType" = '8201', subject = 'دعوى أداء', "panelId" = $2, "rapporteurUserId" = $3, procedure = 'WRITTEN', "registeredAt" = now() WHERE id = $1`,
@@ -108,6 +110,8 @@ async function freshFile(status = 'RAPPORTEUR_ASSIGNED', panelId = scenario.pane
   ] as const) {
     const partyId = randomUUID();
     await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, $3, 'LEGAL', $4, $5)`, [partyId, f.id, side, name, position]);
+    // An address with no place at all is common: the place is then unknown, and the longest limit governs.
+    if (options.noAddress === true && side === 'DEFENDANT') continue;
     await sql(
       `INSERT INTO "PartyAddress" (id, "partyId", kind, value, source, locality, "withinCourtDistrict", "validFrom") VALUES ($1, $2, 'REGISTERED_OFFICE', 'عنوان مفترض', 'DECLARED', 'casablanca', true, now())`,
       [randomUUID(), partyId],
@@ -509,5 +513,224 @@ describe('the case page: «تعيين الجلسة» with «جدول جلسات 
     const tree = rendered(await renderPage(CASE_PAGE, await as(scenario.users.plaintiffLawyer), `/cases/${fileId}`, { caseId: fileId }));
     expect(propsNamed(tree, 'hearings')).toEqual([]);
     expect(propsNamed(tree, 'proposal')).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review of lot 4هـ (docs/security/phase-3-lot4هـ-review.md), written before the fixes.
+
+interface ProposalProps {
+  readonly earliestDay: string;
+  readonly hearingId: string | null;
+  readonly reason: string;
+  readonly provisional: boolean;
+  readonly earlierWarning: string;
+}
+interface ChoiceProps {
+  readonly id: string;
+  readonly day: string;
+  readonly proposed: boolean;
+}
+
+async function windowOf(fileId: string): Promise<{ choices: ChoiceProps[]; proposal: ProposalProps | undefined }> {
+  const tree = rendered(await renderPage(CASE_PAGE, await as(scenario.users.rapporteur), `/cases/${fileId}`, { caseId: fileId }));
+  const [choices] = propsNamed(tree, 'hearings') as ChoiceProps[][];
+  const [proposal] = propsNamed(tree, 'proposal') as ProposalProps[];
+  return { choices: choices ?? [], proposal };
+}
+
+describe('review of lot 4هـ, C-1 (medium): the proposed hearing is found past the first hearings of a busy panel', () => {
+  it('proposes, offers and accepts without a warning the first hearing on or after the earliest day, behind more than fifty earlier hearings', async () => {
+    const panelId = await createPanel(scenario.courtId);
+    // The defendant has no place: the longest limit governs (three months, art. 89, and art. 602).
+    const fileId = await freshFile('RAPPORTEUR_ASSIGNED', panelId, { noAddress: true });
+    await sql(
+      `INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt")
+       SELECT gen_random_uuid(), $1, $2, 'القاعة 1', now() + make_interval(days => d) FROM generate_series(1, 55) AS d`,
+      [scenario.courtId, panelId],
+    );
+    const lawful = await hearing(panelId, 120, { room: 'القاعة 6' });
+    const { choices, proposal } = await windowOf(fileId);
+    expect(proposal?.hearingId).toBe(lawful);
+    expect(choices.find((c) => c.id === lawful)).toMatchObject({ proposed: true });
+    expect(choices.filter((c) => c.proposed).map((c) => c.id)).toEqual([lawful]);
+    const res = await (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId: lawful });
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect(res.data).toMatchObject({ hearingId: lawful, earlierThanProposal: false });
+  });
+});
+
+describe('review of lot 4هـ, C-1 (medium): the warning of an earlier hearing states the consequence of art. 88 only where art. 88 governs', () => {
+  it('cites art. 88 and its postponement for a party within the district', async () => {
+    const panelId = await createPanel(scenario.courtId);
+    const fileId = await freshFile('RAPPORTEUR_ASSIGNED', panelId);
+    await hearing(panelId, 21);
+    const { proposal } = await windowOf(fileId);
+    expect(proposal?.earlierWarning).toContain('المادة 88');
+    expect(proposal?.earlierWarning).toContain('تؤخر');
+  });
+
+  it('cites art. 89 and no consequence when the three months govern (a party abroad or with no known place)', async () => {
+    const panelId = await createPanel(scenario.courtId);
+    const fileId = await freshFile('RAPPORTEUR_ASSIGNED', panelId, { noAddress: true });
+    await hearing(panelId, 120);
+    const { proposal } = await windowOf(fileId);
+    expect(proposal?.earlierWarning).toContain('المادة 89');
+    expect(proposal?.earlierWarning).not.toContain('المادة 88');
+    expect(proposal?.earlierWarning).not.toContain('تؤخر');
+  });
+});
+
+describe('review of lot 4هـ, C-2 (medium): the next hearing of a file and its open listing are one', () => {
+  /** A file as the seed or a version before this lot left it: a next hearing and no listing. */
+  async function legacyFile(days: number): Promise<{ fileId: string; hearingId: string }> {
+    const fileId = await freshFile();
+    const hearingId = await hearing(scenario.panelId, days);
+    await sql(`UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $1`, [fileId, hearingId]);
+    return { fileId, hearingId };
+  }
+  const restore = () => eventTransaction((tx) => restoreOpenListings(tx, clock.now()));
+
+  it('restores the open listing of a file whose next hearing has none, records the roll of that hearing, with their events, once', async () => {
+    const { fileId, hearingId } = await legacyFile(41);
+    const { result, events: written } = await capturingEvents(restore);
+    expect(result.restored).toBeGreaterThanOrEqual(1);
+    const listings = await sql<{ hearingId: string; outcome: string | null; listedAt: Date | null }>(`SELECT "hearingId", outcome, "listedAt" FROM "HearingListing" WHERE "caseFileId" = $1`, [fileId]);
+    expect(listings).toEqual([{ hearingId, outcome: null, listedAt: null }]);
+    expect((await rollsOf(hearingId)).map((r) => r.caseFileIds)).toEqual([[fileId]]);
+    expect(written.some((e) => e.action === 'case.hearing.listing.restored' && e.details.caseFileId === fileId && e.details.hearingId === hearingId)).toBe(true);
+    expect(written.some((e) => e.action === 'case.hearing.roll.recorded' && e.details.hearingId === hearingId)).toBe(true);
+    // A second run finds nothing left.
+    expect((await restore()).restored).toBe(0);
+    expect((await rollsOf(hearingId)).length).toBe(1);
+  });
+
+  it('keeps the trace of the move from a hearing set before any listing existed (IR-46)', async () => {
+    const { fileId, hearingId: first } = await legacyFile(42);
+    const second = await hearing(scenario.panelId, 43);
+    const { result: res, events: written } = await capturingEvents(async () => (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId: second }));
+    expect(res.status, describeResponse(res)).toBe(200);
+    const listings = await sql<{ hearingId: string; outcome: string | null; movedToHearingId: string | null }>(
+      `SELECT "hearingId", outcome, "movedToHearingId" FROM "HearingListing" WHERE "caseFileId" = $1 ORDER BY outcome NULLS LAST`,
+      [fileId],
+    );
+    expect(listings).toEqual([
+      { hearingId: first, outcome: 'MOVED', movedToHearingId: second },
+      { hearingId: second, outcome: null, movedToHearingId: null },
+    ]);
+    const set = written.find((e) => e.action === 'case.hearing.set');
+    expect(set?.details).toMatchObject({ previousHearingId: first });
+    expect(set?.details.movedListingId).toEqual(expect.any(String));
+  });
+
+  it('holds on every file after the repair: the next hearing is the hearing of the open listing, and its roll lists the file', async () => {
+    await legacyFile(44);
+    await restore();
+    const mismatched = await count(
+      `SELECT count(*) FROM "CaseFile" f
+        WHERE (f."nextHearingId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "HearingListing" l WHERE l."caseFileId" = f.id AND l.outcome IS NULL AND l."hearingId" = f."nextHearingId"))
+           OR EXISTS (SELECT 1 FROM "HearingListing" l WHERE l."caseFileId" = f.id AND l.outcome IS NULL AND l."hearingId" IS DISTINCT FROM f."nextHearingId")`,
+    );
+    expect(mismatched).toBe(0);
+  });
+});
+
+describe('review of lot 4هـ, C-2 (medium): the database keeps the next hearing of a file the hearing of its open listing', () => {
+  it('refuses a next hearing other than the open listing\'s, and accepts the act that changes both together', async () => {
+    const fileId = await freshFile();
+    const first = await hearing(scenario.panelId, 47);
+    const other = await hearing(scenario.panelId, 48);
+    expect((await (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId: first })).status).toBe(200);
+    await expect(sql(`UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $1`, [fileId, other])).rejects.toThrow(/CaseFile_next_hearing_listing_check/);
+    await expect(sql(`UPDATE "CaseFile" SET "nextHearingId" = NULL WHERE id = $1`, [fileId])).rejects.toThrow(/CaseFile_next_hearing_listing_check/);
+    await expect(
+      sql(`INSERT INTO "HearingListing" (id, "hearingId", "caseFileId") VALUES (gen_random_uuid(), $2, $1)`, [fileId, other]),
+    ).rejects.toThrow(/HearingListing_open_per_case_key|CaseFile_next_hearing_listing_check/);
+    expect((await (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId: other })).status).toBe(200);
+    expect(await one<{ nextHearingId: string }>(`SELECT "nextHearingId" FROM "CaseFile" WHERE id = $1`, [fileId])).toEqual({ nextHearingId: other });
+  });
+});
+
+describe('review of lot 4هـ, S-1 and C-3 (low): the roll of a hearing whose time has come is not rewritten', () => {
+  it('leaves the roll of a past hearing as it stood, and tells the prosecution of the new hearing only', async () => {
+    const fileId = await freshFile();
+    const first = await hearing(scenario.panelId, 45);
+    const second = await hearing(scenario.panelId, 46);
+    expect((await (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId: first })).status).toBe(200);
+    // The first hearing's date passes; recording it as held is Phase 9's.
+    await sql(`UPDATE "Hearing" SET "startsAt" = now() - interval '1 day' WHERE id = $1`, [first]);
+    const before = await rollNotices(scenario.users.prosecutor.id);
+    expect((await (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId: second })).status).toBe(200);
+    expect((await rollsOf(first)).map((r) => r.caseFileIds)).toEqual([[fileId]]);
+    expect((await rollsOf(second)).map((r) => r.caseFileIds)).toEqual([[fileId]]);
+    expect((await rollNotices(scenario.users.prosecutor.id)) - before).toBe(1);
+  });
+});
+
+describe('review of lot 4هـ, C-4 (low): no appearance rule in force is a declared refusal, and the case page still renders', () => {
+  it('refuses the act with its cause and writes nothing; the window offers the schedule without a proposal', async () => {
+    const panelId = await createPanel(scenario.courtId);
+    const fileId = await freshFile('RAPPORTEUR_ASSIGNED', panelId);
+    const hearingId = await hearing(panelId, 21);
+    const saved = await sql<{ id: string; content: unknown }>(`SELECT id, content FROM "RuleSet" WHERE kind = 'TIME_LIMITS'`);
+    await sql(
+      `UPDATE "RuleSet" SET content = jsonb_set(content, '{rules}', (SELECT COALESCE(jsonb_agg(r), '[]'::jsonb) FROM jsonb_array_elements(content->'rules') r WHERE r->>'code' NOT LIKE 'APPEARANCE_%'))
+        WHERE kind = 'TIME_LIMITS'`,
+    );
+    forgetRuleCache();
+    try {
+      const before = await trace(fileId);
+      const { result: res, events: written } = await capturingEvents(async () => (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId }));
+      expect({ status: res.status, code: res.code }, describeResponse(res)).toEqual({ status: 409, code: 'NO_TIME_LIMIT_RULE_IN_FORCE' });
+      expect(written.some((e) => e.action === 'case.action.refused' && e.details.action === ACT)).toBe(true);
+      expect(await trace(fileId)).toEqual(before);
+      const { choices, proposal } = await windowOf(fileId);
+      expect(choices.map((c) => c.id)).toContain(hearingId);
+      expect(choices.some((c) => c.proposed)).toBe(false);
+      expect(proposal?.hearingId ?? null).toBeNull();
+    } finally {
+      for (const row of saved) await sql(`UPDATE "RuleSet" SET content = $2::jsonb WHERE id = $1`, [row.id, JSON.stringify(row.content)]);
+      forgetRuleCache();
+    }
+  });
+});
+
+describe('review of lot 4هـ, C-5 (low): the runtime role changes only the outcome of a listing', () => {
+  it('may not rewrite the hearing, the file, nor who listed it and when', async () => {
+    for (const column of [`"hearingId" = "hearingId"`, `"caseFileId" = "caseFileId"`, `"listedAt" = now()`, `"listedByUserId" = NULL`]) {
+      await expect(runtime().query(`UPDATE "HearingListing" SET ${column}`), column).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it('sets the outcome of a listing once: a move is never undone, by any role', async () => {
+    const fileId = await freshFile();
+    const first = await hearing(scenario.panelId, 49);
+    const second = await hearing(scenario.panelId, 50);
+    for (const hearingId of [first, second]) expect((await (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId })).status).toBe(200);
+    const moved = await one<{ id: string }>(`SELECT id FROM "HearingListing" WHERE "caseFileId" = $1 AND outcome = 'MOVED'`, [fileId]);
+    await expect(runtime().query(`UPDATE "HearingListing" SET outcome = NULL, "outcomeAt" = NULL, "movedToHearingId" = NULL WHERE id = $1`, [moved.id])).rejects.toThrow(/HearingListing_outcome_once/);
+    await expect(sql(`UPDATE "HearingListing" SET "outcomeAt" = now() WHERE id = $1`, [moved.id])).rejects.toThrow(/HearingListing_outcome_once/);
+  });
+});
+
+describe('review of lot 4هـ, C-3 (low): the public «جدول الجلسات» lists the files in the order of the roll', () => {
+  it('follows the latest version of the roll, whatever order the database returns the files in', async () => {
+    const hearingId = await hearing(scenario.panelId, 3);
+    const fileA = await freshFile();
+    const fileB = await freshFile();
+    for (const fileId of [fileA, fileB]) expect((await (await as(scenario.users.rapporteur)).post(path(fileId), { hearingId })).status).toBe(200);
+    // A later write to the first file moves its row in the table: an unordered read would now return it last.
+    await sql(`UPDATE "CaseFile" SET subject = subject || '' WHERE id = $1`, [fileA]);
+    const numbers = await sql<{ id: string; number: number; code: number; year: number }>(`SELECT id, number, code, year FROM "CaseFile" WHERE id = ANY($1::uuid[])`, [[fileA, fileB]]);
+    const label = (id: string) => {
+      const n = numbers.find((r) => r.id === id);
+      if (!n) throw new Error('no file');
+      return formatCaseNumber({ number: n.number, code: n.code, year: n.year });
+    };
+    const day = (await one<{ day: string }>(`SELECT to_char("startsAt" AT TIME ZONE 'Africa/Casablanca', 'YYYY-MM-DD') AS day FROM "Hearing" WHERE id = $1`, [hearingId])).day;
+    const result = await hearingsOn(`review-${randomUUID()}`, scenario.courtId, day);
+    if (result.kind !== 'ok') throw new Error(`public hearings: ${result.kind}`);
+    const row = result.value.find((h) => h.caseNumbers.includes(label(fileA)));
+    expect(row?.caseNumbers.filter((n) => n === label(fileA) || n === label(fileB))).toEqual([label(fileA), label(fileB)]);
   });
 });

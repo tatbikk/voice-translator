@@ -15,6 +15,7 @@ import {
   type AppearancePlace,
   type HolidayCalendar,
   type PartyPlace,
+  type PlaceAddress,
   type TimeLimitRuleSet,
 } from '../../src/index';
 import { readRules, rows, yes } from './md-tables';
@@ -28,20 +29,21 @@ const calendar: HolidayCalendar = {
   coversUntil: '2027-12-31',
 };
 
-const PLACES: Record<string, AppearancePlace> = {
-  'داخل الدائرة': 'IN_DISTRICT',
-  'في المملكة': 'IN_KINGDOM',
-  'خارج المملكة': 'ABROAD',
-  'غير معروف': 'UNKNOWN',
+/** The address registration would have kept for each place of the cases (review of lot 4هـ, C-2: read through appearancePlaceOf). */
+const ADDRESSES: Record<string, (kind: string) => PlaceAddress[]> = {
+  'داخل الدائرة': (kind) => [{ kind, locality: 'casablanca', country: null, withinCourtDistrict: true }],
+  'في المملكة': (kind) => [{ kind, locality: 'rabat', country: null, withinCourtDistrict: false }],
+  'خارج المملكة': (kind) => [{ kind, locality: null, country: 'فرنسا', withinCourtDistrict: false }],
+  'غير معروف': () => [],
 };
 
-/** A party's place as the case states it: «داخل الدائرة بمحل إقامة» rests on a residence (س48). */
+/** A party's place as the case states it: «داخل الدائرة بمحل إقامة» rests on a residence, read as registration keeps it. */
 function placeOf(cell: string): PartyPlace {
   const residence = cell.endsWith(' بمحل إقامة');
   const name = residence ? cell.slice(0, -' بمحل إقامة'.length) : cell;
-  const place = PLACES[name];
-  if (!place) throw new Error(`«الأطراف» not read: «${cell}»`);
-  return { place, residence, fromDistrictTable: place === 'IN_DISTRICT' || place === 'IN_KINGDOM' };
+  const addresses = ADDRESSES[name];
+  if (!addresses) throw new Error(`«الأطراف» not read: «${cell}»`);
+  return appearancePlaceOf(addresses(residence ? 'RESIDENCE' : 'DOMICILE'));
 }
 
 const list = (cell: string) => cell.split('،').map((c) => c.trim()).filter((c) => c !== '');
@@ -163,10 +165,17 @@ describe('the place of a party, from its addresses kept at registration (arts. 8
     withinCourtDistrict: values.within ?? null,
   });
 
-  it('is within the district for a domicile, a seat or a residence within it; a residence alone is marked (س48)', () => {
+  it('is within the district for a domicile, a seat or a residence within it; art. 88 treats a residence as a domicile, so it is not marked', () => {
     expect(appearancePlaceOf([at('DOMICILE', { locality: 'casablanca', within: true })])).toEqual({ place: 'IN_DISTRICT', residence: false, fromDistrictTable: true });
     expect(appearancePlaceOf([at('REGISTERED_OFFICE', { locality: 'mohammedia', within: true })])).toEqual({ place: 'IN_DISTRICT', residence: false, fromDistrictTable: true });
-    expect(appearancePlaceOf([at('RESIDENCE', { locality: 'berrechid', within: true })])).toEqual({ place: 'IN_DISTRICT', residence: true, fromDistrictTable: true });
+    // Review of lot 4هـ, C-2: «موطن أو محل إقامة داخل دائرة نفوذ المحكمة» (art. 88): five days, certain.
+    expect(appearancePlaceOf([at('RESIDENCE', { locality: 'berrechid', within: true })])).toEqual({ place: 'IN_DISTRICT', residence: false, fromDistrictTable: true });
+    expect(appearancePlaceOf([at('RESIDENCE', { locality: 'rabat', within: false })])).toEqual({ place: 'IN_KINGDOM', residence: false, fromDistrictTable: true });
+  });
+
+  it('marks a residence only where art. 89 turns on it (س48): a residence in the Kingdom beside a domicile abroad, or a residence abroad', () => {
+    expect(appearancePlaceOf([at('DOMICILE', { country: 'فرنسا' }), at('RESIDENCE', { locality: 'rabat', within: false })])).toEqual({ place: 'IN_KINGDOM', residence: true, fromDistrictTable: true });
+    expect(appearancePlaceOf([at('RESIDENCE', { country: 'فرنسا' })])).toEqual({ place: 'ABROAD', residence: true, fromDistrictTable: false });
   });
 
   it('is elsewhere in the Kingdom for a city outside the district, or a city whose district is unknown', () => {

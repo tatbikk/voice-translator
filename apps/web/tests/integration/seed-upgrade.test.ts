@@ -11,9 +11,12 @@
 //     address are the fixture's own, by its name or, its name changed since, by
 //     its place and address; a party the fixture does not know is left as it is.
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS } from '@/cli/seed-data/accounts';
 import { runBundled, type ProcessResult } from '../helpers/cli';
+import { WEB_ROOT } from '../helpers/env';
 import { events, one, sql } from '../helpers/db';
 import { closeAppDb, resetDatabase, useFreshDatabase } from '../helpers/reset';
 import { findLeaks, trackSensitive } from '../helpers/sensitive';
@@ -24,6 +27,9 @@ useFreshDatabase();
 
 const MIGRATION = '20261208120000_application_source_visibility';
 const CHECK = 'Document_application_source_visibility_check';
+
+/** A migration's SQL as `migrate deploy` runs it. */
+const migrationText = (name: string) => readFileSync(join(WEB_ROOT, 'prisma', 'migrations', name, 'migration.sql'), 'utf8');
 
 async function seed(): Promise<ProcessResult> {
   await closeAppDb();
@@ -40,10 +46,13 @@ beforeAll(async () => {
 
 describe('a Word original at the visibility of the file (review V-01)', () => {
   it('is moved to its depositor\'s and the court\'s at the next release, which records it; the database then refuses another', async () => {
-    // The published database before this release: the guard not yet applied.
+    // The database the release repair meets: the previous version wrote a Word original at the
+    // file's visibility in the window, before the check existed; then `migrate deploy` applied
+    // migration 20261208120000, which adds the check NOT VALID and reads no row already written.
+    // The check is dropped for the window's write and then added again by the migration's own text,
+    // and the migration stays recorded as applied: a database without it but with every later
+    // migration cannot exist, and the release's migration guard rightly refuses one (decision 83).
     await sql(`ALTER TABLE "Document" DROP CONSTRAINT "${CHECK}"`);
-    await sql(`DELETE FROM "_prisma_migrations" WHERE migration_name = $1`, [MIGRATION]);
-    // The previous version wrote a Word original at the file's visibility in the window.
     const file = await one<{ id: string }>(`SELECT id FROM "CaseFile" WHERE "isDemo" AND number = 1188 LIMIT 1`);
     const documentId = randomUUID();
     await sql(
@@ -51,9 +60,12 @@ describe('a Word original at the visibility of the file (review V-01)', () => {
        VALUES ($1, $2, $3, $4, 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'APPLICATION_SOURCE', 'ELECTRONIC', now(), 'CASE')`,
       [documentId, file.id, `cases/${file.id}/${documentId}`, 'a'.repeat(64)],
     );
+    await sql(migrationText(MIGRATION));
+    expect(await one(`SELECT convalidated AS valid FROM pg_constraint WHERE conname = $1`, [CHECK])).toEqual({ valid: false });
     const before = (await events('document.visibility.corrected')).length;
 
     await seed();
+    expect(await one(`SELECT convalidated AS valid FROM pg_constraint WHERE conname = $1`, [CHECK])).toEqual({ valid: true });
     expect(await one(`SELECT visibility::text AS visibility FROM "Document" WHERE id = $1`, [documentId])).toEqual({ visibility: 'DEPOSITOR_AND_COURT' });
     const corrected = (await events('document.visibility.corrected')).slice(before);
     expect(corrected.map((e) => e.details)).toEqual([

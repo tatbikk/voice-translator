@@ -121,6 +121,8 @@ const staff = (s: Subject) => s.is.kind === 'active' && s.is.roleCount === 1 && 
 const caseRead = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : staff(s) ? USABLE : UNRELATED);
 /** stamping a file already in preparation: refused to its staff, unknown to the others */
 const caseStamp = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : staff(s) ? NOT_PERMITTED : UNRELATED);
+/** opening a file from «ملفات جديدة» (lot 4a): its rapporteur only; anyone else, its staff included, meets a file that does not exist */
+const caseOpen = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : UNRELATED);
 /** an action of these roles only, with no resource: usable by them, refused to the others */
 const rolesOnly = (roles: readonly RoleCode[]) => (s: Subject): Expectation =>
   none(s) ? GATE : !active(s) ? SESSION : s.is.kind === 'active' && s.is.roleCount === 1 && roles.includes(s.is.role) ? USABLE : FORBIDDEN;
@@ -158,6 +160,7 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /api/v1/cases/:caseId/documents/:documentId/file': caseRead,
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
+  'POST /api/v1/cases/:caseId/open': caseOpen,
   'POST /api/v1/filings': rolesOnly(['LAWYER']),
   'POST /api/v1/filings/paper': rolesOnly(['CLERK_REGISTRATION']),
   'GET /api/v1/filings/:draftId': someoneElses(FILERS),
@@ -226,6 +229,7 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/cases/:caseId/documents/:documentId/file': { kinds: ['action'], action: 'case.document.read' },
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
   'POST /api/v1/cases/:caseId/uploads/:action': { kinds: ['named-action'] },
+  'POST /api/v1/cases/:caseId/open': { kinds: ['action'], action: 'case.file.open' },
   'POST /api/v1/filings': { kinds: ['action'], action: 'filing.new' },
   'POST /api/v1/filings/paper': { kinds: ['action'], action: 'filing.paper' },
   'GET /api/v1/filings/:draftId': { kinds: ['action'], action: 'filing.draft.read' },
@@ -338,6 +342,7 @@ const PROBES: Readonly<Record<string, Probe>> = {
       rawBody: Buffer.from(pdfBytes('matrix conclusions')),
       headers: { 'content-type': 'application/octet-stream' },
     }),
+  'POST /api/v1/cases/:caseId/open': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/open`, {}),
   'POST /api/v1/filings': ({ client }) => client.post('/api/v1/filings', {}),
   'POST /api/v1/filings/paper': ({ client }) => client.post('/api/v1/filings/paper', {}),
   'GET /api/v1/filings/:draftId': ({ client }) => client.get(`/api/v1/filings/${fixtures.draftId}`),
@@ -534,7 +539,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
     });
 
     it('reaches a case file only through its reading and the two endpoints that name the action (Phase 1 memo row 9, Phase 2)', () => {
-      const reads = ['case.view', 'case.actions.list', 'case.document.read'];
+      // and the opening of a file by its rapporteur (lot 4a), which writes a record of its own and no act of the file.
+      const reads = ['case.view', 'case.actions.list', 'case.document.read', 'case.file.open'];
       for (const endpoint of ENDPOINTS) {
         const action = endpoint.access.action ?? '';
         if (action.startsWith('case.')) expect(reads, endpoint.id).toContain(action);
@@ -800,6 +806,15 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
             }),
           actions: ['case.document.filed'],
         };
+      },
+      'POST /api/v1/cases/:caseId/open': async () => {
+        const court = await theCourt();
+        const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }] });
+        const file = await createCaseFile({ courtId: court.id, status: 'RAPPORTEUR_ASSIGNED' });
+        await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [file.id, judge.id]);
+        const client = await login(judge);
+        await client.csrf();
+        return { run: () => client.post(`/api/v1/cases/${file.id}/open`, {}), actions: ['case.file.opened'] };
       },
       'POST /api/v1/court/delegations': async () => {
         const court = await theCourt();
