@@ -133,6 +133,9 @@ export const COURT_SIDE_HOLDERS: readonly Holder[] = [
   { roles: ['COURT_PRESIDENT', 'ENFORCEMENT_JUDGE', ...CLERKS], relations: ['COURT_STAFF'] },
 ];
 
+/** The judge the president delegated to assign, while the delegation is in force (decision 87). */
+export const PRESIDENT_DEPUTY_HOLDER: Holder = { roles: DEPUTY_ROLES, relations: ['PRESIDENT_DEPUTY'] };
+
 /** Who may open a case file (interface book): each role in its relation with the file. */
 export const CASE_VIEW_HOLDERS: readonly Holder[] = [
   { roles: ['LAWYER'], relations: ['COUNSEL'] },
@@ -141,8 +144,7 @@ export const CASE_VIEW_HOLDERS: readonly Holder[] = [
   { roles: ['ROYAL_COMMISSIONER'], relations: ['COMMISSIONER'] },
   { roles: ['LITIGANT'], relations: ['LITIGANT'] },
   { roles: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'], relations: ['ADMIN_PARTY'] },
-  // The judge the president delegated to assign, while the delegation is in force (decision 87).
-  { roles: DEPUTY_ROLES, relations: ['PRESIDENT_DEPUTY'] },
+  PRESIDENT_DEPUTY_HOLDER,
 ];
 
 /** The two who file: the lawyer electronically, the registry office on paper. */

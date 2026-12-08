@@ -17,7 +17,6 @@ export const CASE_FACTS = [
   // an envelope signed by the clerk waits for the bailiff the plaintiff designates (art. 87, decision 101)
   'BAILIFF_TO_DESIGNATE',
   'PAPER_CERTIFICATE_PENDING',
-  'SERVICE_FAILED_ADDRESS',
   'ELECTRONIC_DOCUMENT',
   'INVESTIGATION_ONGOING',
   'INVESTIGATION_HELD',

@@ -6,7 +6,7 @@
 // this function; any violation fails the transaction. Pure: the snapshots, the
 // limits the act opened and the instant are given.
 import { deadlineState } from './conditions';
-import type { CaseFact, CaseSnapshot, DeadlineCode } from './snapshot';
+import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot } from './snapshot';
 import type { CaseStatus } from './states';
 import type { ProcedureAction } from './transitions';
 
@@ -62,5 +62,28 @@ export function effectViolations(
     const stillOpen = after.deadlines.filter((d) => d.code === code && deadlineState([d], code, d.partyId, now) === 'OPEN');
     for (const deadline of stillOpen.slice(reopened.length)) out.push({ kind: 'NOT_CLOSED', code, partyId: deadline.partyId });
   }
+  return out;
+}
+
+export type EnvelopeEffectViolation =
+  /** the envelope's status after the act is not the declared one (the same status when none is declared) */
+  | { readonly kind: 'ENVELOPE_STATUS'; readonly expected: EnvelopeSnapshot['status']; readonly actual: EnvelopeSnapshot['status'] }
+  /** an envelope fact the act declares is not true after it */
+  | { readonly kind: 'ENVELOPE_FACT'; readonly fact: EnvelopeFact }
+  /** the envelope's bailiff after the act is not the one the declaration leaves: none when it releases him, the same otherwise */
+  | { readonly kind: 'AGENT'; readonly expected: string | null; readonly actual: string | null };
+
+/**
+ * What an act on an envelope declares (its next status, the envelope facts it sets, whether it
+ * releases the bailiff), checked against the envelope rebuilt after it (review R4). The server's
+ * applier asks it as it asks effectViolations for the file; any violation fails the transaction.
+ */
+export function envelopeEffectViolations(action: ProcedureAction, before: EnvelopeSnapshot, after: EnvelopeSnapshot): EnvelopeEffectViolation[] {
+  const out: EnvelopeEffectViolation[] = [];
+  const expected = action.envelopeNext ?? before.status;
+  if (after.status !== expected) out.push({ kind: 'ENVELOPE_STATUS', expected, actual: after.status });
+  for (const fact of action.setsEnvelope) if (!after.facts.includes(fact)) out.push({ kind: 'ENVELOPE_FACT', fact });
+  const agent = action.releasesAgent ? null : before.agentUserId;
+  if (after.agentUserId !== agent) out.push({ kind: 'AGENT', expected: agent, actual: after.agentUserId });
   return out;
 }

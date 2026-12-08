@@ -123,6 +123,8 @@ export function depositState(file: { status: string; registrationStampedAt: Date
  * clerk's court, in the serial order of its receipt in the electronic register
  * (arts 76 and 628), with its state, a page at a time with the total. The
  * office reads it and changes neither the order nor a number: no button here.
+ * The query selects them; the core still decides each row shown (case.view,
+ * review R2), as for «الملفات الواردة».
  */
 export async function receivedDeposits(subject: UserSubject, context: AuthorizationContext, page = 1): Promise<Page<ReceivedDeposit>> {
   if (!authorize(subject, 'registry.incoming.list', undefined, context).allowed || !subject.courtId || !context.now) return emptyPage(PAGE_SIZE.received);
@@ -134,15 +136,22 @@ export async function receivedDeposits(subject: UserSubject, context: Authorizat
     ...window,
     select: { id: true, number: true, code: true, year: true, caseType: true, filingChannel: true, registeredAt: true, registrationStampedAt: true, rapporteurUserId: true, status: true },
   }));
-  return withRows(read, read.rows.flatMap((f) => (f.registeredAt ? [{
-    caseFileId: f.id,
-    number: { number: f.number, code: f.code, year: f.year },
-    caseType: f.caseType,
-    channel: f.filingChannel,
-    registeredAt: f.registeredAt,
-    status: f.status,
-    state: depositState(f),
-  }] : [])));
+  const out: ReceivedDeposit[] = [];
+  for (const f of read.rows) {
+    if (!f.registeredAt) continue;
+    const snapshot = await caseSnapshot(f.id, context.now);
+    if (!snapshot || !authorize(subject, 'case.view', { kind: 'case', snapshot }, context).allowed) continue;
+    out.push({
+      caseFileId: f.id,
+      number: { number: f.number, code: f.code, year: f.year },
+      caseType: f.caseType,
+      channel: f.filingChannel,
+      registeredAt: f.registeredAt,
+      status: f.status,
+      state: depositState(f),
+    });
+  }
+  return withRows(read, out);
 }
 
 /**

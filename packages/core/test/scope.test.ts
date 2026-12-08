@@ -78,10 +78,10 @@ describe('the files in which an act awaits the subject («ينتظر إجراء 
     expect(scope).toContainEqual({ relations: ['COURT_STAFF'], statuses: ['REGISTERED'], kinds: ['FIRST_INSTANCE', 'APPEAL'], when: [{ rapporteur: 'NONE' }] });
   });
 
-  it('has one branch for every awaited act on a file whose holders include the role, with its relations, states, kinds and conditions', () => {
+  it('has one branch for every awaited act on a file whose holders include the role, with its relations, states, kinds and conditions, and the further conditions under which it awaits (review R3)', () => {
     for (const role of ['LAWYER', 'CLERK_NOTIFICATION', 'JUDGE_RAPPORTEUR', 'PANEL_PRESIDENT', 'ENFORCEMENT_JUDGE'] as const) {
       const expected = PROCEDURE_ACTIONS.filter((a) => a.resource === 'case' && a.awaited).flatMap((a) =>
-        a.holders.filter((h) => h.roles.includes(role)).map((h) => ({ relations: h.relations, statuses: a.statuses, kinds: a.kinds, when: a.when })),
+        a.holders.filter((h) => h.roles.includes(role)).map((h) => ({ relations: h.relations, statuses: a.statuses, kinds: a.kinds, when: [...a.when, ...a.awaitedWhen] })),
       );
       expect(expected.length, role).toBeGreaterThan(0);
       expect(awaitedScope(subjectOf(role)), role).toEqual(expected);

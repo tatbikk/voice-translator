@@ -51,10 +51,13 @@ export function viewScope(subject: UserSubject): FileScope {
 /**
  * The files in which an act awaits the subject («ينتظر إجراء مني»): one branch
  * per awaited act on a file its role holds, with the act's statuses, kinds and
- * conditions.
+ * conditions, and the further conditions under which it awaits him.
  */
 export function awaitedScope(subject: UserSubject): FileScope {
-  return PROCEDURE_ACTIONS.filter((action) => action.resource === 'case' && action.awaited).flatMap((action) => actionBranches(subject, action));
+  return PROCEDURE_ACTIONS.filter((action) => action.resource === 'case' && action.awaited).flatMap((action) =>
+    // Under its further conditions only (review R3): the act stays available outside them, awaiting nobody.
+    actionBranches(subject, action).map((branch) => ({ ...branch, when: [...branch.when, ...action.awaitedWhen] })),
+  );
 }
 
 /** The files in which the subject may do one act of the procedure on a file; none for any other code. */

@@ -7,7 +7,7 @@
 // built for this request: a subject without any relation with the file is
 // answered NOT_FOUND, as for a file that does not exist; a subject who knows
 // the file but may not act is answered ROLE_NOT_PERMITTED or CONDITION_NOT_MET.
-import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, isActionCode, type ActionRule } from './actions';
+import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, PRESIDENT_DEPUTY_HOLDER, isActionCode, type ActionRule } from './actions';
 import { CONDITIONS } from './conditions';
 import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
 import type { CaseSnapshot } from './procedure/snapshot';
@@ -63,7 +63,12 @@ export function documentVisible(
 ): boolean {
   if (visibility === 'CASE') return true;
   if (visibility === 'DEPOSITOR_AND_COURT') {
-    return (depositorUserId !== null && depositorUserId === subject.userId) || COURT_SIDE_HOLDERS.some((h) => holds(subject, snapshot, h));
+    // The judge the president delegated to assign reads what the president reads to assign (review R5, decision 87).
+    return (
+      (depositorUserId !== null && depositorUserId === subject.userId) ||
+      COURT_SIDE_HOLDERS.some((h) => holds(subject, snapshot, h)) ||
+      holds(subject, snapshot, PRESIDENT_DEPUTY_HOLDER)
+    );
   }
   const judge = holdsRelation(subject, snapshot, 'RAPPORTEUR');
   if (visibility === 'JUDGE') return judge;

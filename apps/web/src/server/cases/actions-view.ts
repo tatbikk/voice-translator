@@ -1,5 +1,5 @@
 import 'server-only';
-import { availableActions, resolveLegalBasis, type ActionRule, type AuthorizationContext, type Resource, type Subject } from '@mahkama/core';
+import { availableActions, awaitsHolder, resolveLegalBasis, type ActionRule, type AuthorizationContext, type Resource, type Subject } from '@mahkama/core';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 import type { Translator } from '@/i18n/translate';
 
@@ -26,6 +26,7 @@ export function actionViews(t: Translator, subject: Subject, resource: Resource,
     legalBasis: legalBasisText(t, resolveLegalBasis(rule, resource)),
     level: rule.level,
     signature: rule.procedure?.signature ?? false,
-    awaited: rule.procedure?.awaited ?? false,
+    // An awaited act under its further conditions (review R3); without the platform's time, no act is decided at all.
+    awaited: rule.procedure && context.now ? awaitsHolder(rule.procedure, resource, context.now) : false,
   }));
 }

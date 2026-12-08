@@ -1,5 +1,5 @@
 import 'server-only';
-import { authorize, availableActions, awaitedScope, type AuthorizationContext, type CaseSnapshot, type UserSubject } from '@mahkama/core';
+import { authorize, availableActions, awaitedScope, awaitsHolder, type AuthorizationContext, type CaseSnapshot, type UserSubject } from '@mahkama/core';
 import { getDb } from '../db';
 import { caseSnapshot } from '../cases/snapshot';
 import { OLDEST_FIRST, scopesWhere } from '../cases/scope';
@@ -79,8 +79,9 @@ export async function dashboardFor(
   for (const file of files.rows) {
     const snapshot = await viewable(file.id);
     if (!snapshot) continue;
-    for (const rule of availableActions(subject, { kind: 'case', snapshot }, context)) {
-      if (rule.procedure?.awaited) waiting.push({ ...ref(file), labelKey: rule.labelKey });
+    const resource = { kind: 'case' as const, snapshot };
+    for (const rule of availableActions(subject, resource, context)) {
+      if (rule.procedure && awaitsHolder(rule.procedure, resource, now)) waiting.push({ ...ref(file), labelKey: rule.labelKey });
     }
   }
 

@@ -10,26 +10,36 @@
 // and a test checks that the committed file matches.
 import type { ActionLevel } from '../actions';
 import type { RoleCode } from '../roles';
+import type { Resource } from '../subject';
 import { DEPUTY_ROLES, caseConditionHolds, type Condition, type EnvelopeCondition, type Holder, type Relation } from './conditions';
-import type { CaseFact, CaseSnapshot, DeadlineCode, PartyFact } from './snapshot';
+import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot, PartyFact } from './snapshot';
 import { statusesBetween, type CaseKind, type CaseStatus } from './states';
 
 export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contact';
 
-/** Who is informed of an act (the second line of its confirmation window, made executable; review P1-A-05). */
-export type NotifyTarget =
-  /** the judge or counsellor rapporteur, once assigned */
-  | 'RAPPORTEUR'
-  /** the rapporteur, or before his assignment the president of the court */
-  | 'RAPPORTEUR_OR_PRESIDENT'
-  /** the lawyers of the parties */
-  | 'COUNSEL'
-  /** the prosecution of the file's court, told of each hearing roll (art. 90, IR-51) */
-  | 'PROSECUTION_OF_COURT'
-  /** the registry of the file's court, which follows and executes what the rapporteur orders (conception, line 339) */
-  | 'REGISTRY'
-  /** the rapporteur a change replaced (conception, line 213) */
-  | 'FORMER_RAPPORTEUR';
+/**
+ * Who is informed of an act (the second line of its confirmation window, made executable; review P1-A-05):
+ * - RAPPORTEUR: the judge or counsellor rapporteur, once assigned;
+ * - RAPPORTEUR_OR_PRESIDENT: the rapporteur, or before his assignment the president of the court;
+ * - COUNSEL: the lawyers of the parties;
+ * - PROSECUTION_OF_COURT: the prosecution of the file's court, told of each hearing roll (art. 90, IR-51);
+ * - REGISTRY: the registry of the file's court, which follows and executes what the rapporteur orders (conception, line 339);
+ * - FORMER_RAPPORTEUR: the rapporteur a change replaced (conception, line 213);
+ * - DESIGNATOR: whoever designated the envelope's bailiff, the plaintiff, his agent or his lawyer (art. 87, decision 101);
+ * - DESIGNATED_BAILIFF: the bailiff the act designates (decision 101).
+ * The server resolves a target to users only once it is built; an act informing another is refused when the server loads.
+ */
+export const NOTIFY_TARGETS = [
+  'RAPPORTEUR',
+  'RAPPORTEUR_OR_PRESIDENT',
+  'COUNSEL',
+  'PROSECUTION_OF_COURT',
+  'REGISTRY',
+  'FORMER_RAPPORTEUR',
+  'DESIGNATOR',
+  'DESIGNATED_BAILIFF',
+] as const;
+export type NotifyTarget = (typeof NOTIFY_TARGETS)[number];
 
 /** The kinds of document an act adds to the file. */
 export type FiledDocumentType =
@@ -63,6 +73,11 @@ export interface ProcedureAction {
   /** the act states its reason, kept with it: it departs from a rule or changes an assignment (IR-53) */
   readonly reasonRequired: boolean;
   readonly awaited: boolean;
+  /**
+   * the further conditions under which an awaited act awaits its holder; outside them it stays
+   * available without awaiting him (review R3: «تعيين الجلسة» after the first hearing is set)
+   */
+  readonly awaitedWhen: readonly Condition[];
   /** false for an access (opening a space) rather than a procedural act */
   readonly changesState: boolean;
   readonly nextStatus: CaseStatus | null;
@@ -84,6 +99,12 @@ export interface ProcedureAction {
   readonly notifies: readonly NotifyTarget[];
   /** the document it adds to the file */
   readonly files: FiledDocumentType | null;
+  /** an act on an envelope (review R4): the envelope's status after it; null when unchanged */
+  readonly envelopeNext: EnvelopeSnapshot['status'] | null;
+  /** the envelope's facts it establishes */
+  readonly setsEnvelope: readonly EnvelopeFact[];
+  /** the envelope goes back without its bailiff, to whoever designated him (decision 101) */
+  readonly releasesAgent: boolean;
 }
 
 // The level is stated by every entry, never assumed (decision 95): «تُصنَّف كل وظيفة… قبل الشروع في تصميمها».
@@ -175,9 +196,10 @@ at(4, 'case.order.cure-defects', {
 });
 // A hearing set once in notification or preparation moves the file to the new hearing (IR-46);
 // the roll is updated and told to the prosecution by the automatic transition below (IR-51).
+// It awaits the rapporteur only while no hearing is set (review R3).
 at(4, 'case.hearing.set', {
   statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [81, 88, 89],
-  awaited: true, sets: ['HEARING_SET'], level: 'HUMAN_DECISION',
+  awaited: true, awaitedWhen: [{ notFact: 'HEARING_SET' }], sets: ['HEARING_SET'], level: 'HUMAN_DECISION',
 });
 // Every party is summoned by the same order, the plaintiff in his lawyer's account (decision 85).
 at(4, 'case.summons.order', {
@@ -194,10 +216,12 @@ at(4, 'case.service.order-channel', {
   statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [83], signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
 });
+// A party the bailiff could not serve, unknown at the address or moved from it (art. 86): the ground
+// is the party's, set by the failed certificate (review R1).
 at(4, 'case.address.lookup', {
   statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur],
-  when: [{ fact: 'SERVICE_FAILED_ADDRESS' }, { anyParty: { facts: ['SERVICE_FAILED'], notFacts: ['ADDRESS_LOOKED_UP'] } }],
-  articles: [86, 610], awaited: true, setsParty: ['ADDRESS_LOOKED_UP'], level: 'HUMAN_DECISION',
+  when: [{ anyParty: { facts: ['SERVICE_FAILED'], notFacts: ['ADDRESS_LOOKED_UP'] } }],
+  articles: [86, 610], awaited: true, setsParty: ['ADDRESS_LOOKED_UP'], notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
 });
 // The clerk signs the summons before they are distributed (art. 84, decision 86); the script distributes them.
 at(4, 'case.envelopes.dispatch', {
@@ -213,12 +237,13 @@ at(4, 'case.certificate.record-paper', {
 at(4, 'case.service.failure-minutes', {
   statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [staff('CLERK_NOTIFICATION')],
   when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP'], notFacts: ['SERVICE_MINUTED'] } }],
-  articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_MINUTED'], files: 'SERVICE_MINUTES', level: 'HUMAN_DECISION',
+  articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_MINUTED'], files: 'SERVICE_MINUTES', notifies: ['RAPPORTEUR'],
+  level: 'HUMAN_DECISION',
 });
 at(4, 'case.service.exhausted', {
   statuses: ['IN_NOTIFICATION'], holders: [rapporteur],
   when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP', 'SERVICE_FAILED'], notFacts: ['SERVICE_EXHAUSTED', 'SERVED', 'DEEMED_SERVED'] } }],
-  articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_EXHAUSTED'], level: 'HUMAN_DECISION',
+  articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_EXHAUSTED'], notifies: ['REGISTRY', 'COUNSEL'], level: 'HUMAN_DECISION',
 });
 
 // The plaintiff, his agent or his lawyer designates the bailiff (art. 87), never the notification
@@ -226,21 +251,26 @@ at(4, 'case.service.exhausted', {
 at(4, 'case.bailiff.designate', {
   statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [counsel, litigant],
   when: [{ fact: 'BAILIFF_TO_DESIGNATE' }, { clientParty: { sides: ['PLAINTIFF'] } }], articles: [87],
-  level: 'HUMAN_DECISION', awaited: true, clears: ['BAILIFF_TO_DESIGNATE'],
+  level: 'HUMAN_DECISION', awaited: true, clears: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATED_BAILIFF', 'REGISTRY'],
 });
 
 // The bailiff's envelope (station 4: service; station 11: enforcement). He accepts it or declines it,
-// a declined envelope going back to whoever designated him, then starts (conception, line 297; decision 101).
+// a declined envelope going back, without him, to whoever designated him, who designates another;
+// then he starts (conception, line 297; decision 101). Each declares what it does to the envelope (review R4).
+const ANSWERS: Readonly<Record<'accept' | 'decline', Partial<Definition>>> = {
+  accept: { setsEnvelope: ['ACCEPTED'], notifies: ['DESIGNATOR', 'REGISTRY'] },
+  decline: { envelopeNext: 'READY', releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR'] },
+};
 for (const answer of ['accept', 'decline'] as const) {
   at(4, `envelope.${answer}`, {
     resource: 'envelope', statuses: [], holders: [bailiff],
     envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }], articles: [87, 634],
-    level: 'HUMAN_DECISION', awaited: true,
+    level: 'HUMAN_DECISION', awaited: true, ...ANSWERS[answer],
   });
 }
 at(4, 'envelope.start', {
   resource: 'envelope', statuses: [], holders: [bailiff], envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { envelopeFact: 'ACCEPTED' }],
-  articles: [83, 634], level: 'HUMAN_DECISION', awaited: true,
+  articles: [83, 634], level: 'HUMAN_DECISION', awaited: true, envelopeNext: 'IN_PROGRESS',
 });
 // The certificate signed by the bailiff (art. 85, IR-47) joins the file, and only then has its effect.
 // Three outcomes: impossible service is one button whatever its ground, unknown at the address or
@@ -255,7 +285,8 @@ for (const outcome of ['served', 'refused', 'failed'] as const) {
   at(4, `envelope.certificate.${outcome}`, {
     resource: 'envelope', statuses: [], holders: [bailiff],
     envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'IN_PROGRESS' }], articles: [...articles],
-    level: 'HUMAN_DECISION', awaited: true, signature: true, files: 'DELIVERY_CERTIFICATE', ...effects,
+    level: 'HUMAN_DECISION', awaited: true, signature: true, files: 'DELIVERY_CERTIFICATE', envelopeNext: 'DONE',
+    notifies: ['REGISTRY', 'RAPPORTEUR'], ...effects,
   });
 }
 
@@ -680,6 +711,7 @@ export const PROCEDURE_ACTIONS: readonly ProcedureAction[] = table.map(([code, s
   signature: d.signature ?? false,
   reasonRequired: d.reasonRequired ?? false,
   awaited: d.awaited ?? false,
+  awaitedWhen: d.awaitedWhen ?? [],
   changesState: d.changesState ?? true,
   nextStatus: d.nextStatus ?? null,
   opens: d.opens ?? [],
@@ -690,7 +722,21 @@ export const PROCEDURE_ACTIONS: readonly ProcedureAction[] = table.map(([code, s
   closes: d.closes ?? [],
   notifies: d.notifies ?? [],
   files: d.files ?? null,
+  envelopeNext: d.envelopeNext ?? null,
+  setsEnvelope: d.setsEnvelope ?? [],
+  releasesAgent: d.releasesAgent ?? false,
 }));
+
+/**
+ * Whether an act the subject may do awaits him («ينتظر إجراء مني») on the resource as it stands:
+ * an awaited act, under its further conditions on the file (review R3).
+ */
+export function awaitsHolder(action: ProcedureAction, resource: Resource, now: Date): boolean {
+  if (!action.awaited) return false;
+  if (action.awaitedWhen.length === 0) return true;
+  if (resource.kind !== 'case') return false;
+  return action.awaitedWhen.every((c) => caseConditionHolds(c, resource.snapshot, now));
+}
 
 // ---------------------------------------------------------------------------
 // The automatic transitions (IR-48, IR-51): no button, no holder. Each follows
@@ -763,7 +809,7 @@ export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
 ];
 
 /** The automatic transitions that follow an act on the file as it left it. */
-export function automaticTransitionsAfter(actionCode: string, snapshot: CaseSnapshot, now: Date = new Date(0)): readonly AutomaticTransition[] {
+export function automaticTransitionsAfter(actionCode: string, snapshot: CaseSnapshot, now: Date): readonly AutomaticTransition[] {
   return AUTOMATIC_TRANSITIONS.filter(
     (t) => t.after.includes(actionCode) && t.statuses.includes(snapshot.status) && t.when.every((c) => caseConditionHolds(c, snapshot, now)),
   );

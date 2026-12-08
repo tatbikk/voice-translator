@@ -187,7 +187,7 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   S05: snapshot({ status: 'IN_NOTIFICATION', facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'ENVELOPES_READY'], deputy: true }),
   S06: snapshot({
     status: 'IN_NOTIFICATION',
-    facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'SERVICE_FAILED_ADDRESS'],
+    facts: ['REGISTRATION_STAMPED', 'HEARING_SET'],
     a: served,
     b: served,
     j: ['SERVICE_FAILED'],
@@ -199,7 +199,7 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   // The address looked up gave no new one (art. 86): the minutes, then the rapporteur establishes exhaustion.
   N01: snapshot({
     status: 'IN_NOTIFICATION',
-    facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'SERVICE_FAILED_ADDRESS'],
+    facts: ['REGISTRATION_STAMPED', 'HEARING_SET'],
     a: served,
     b: served,
     j: ['SERVICE_FAILED', 'ADDRESS_LOOKED_UP'],
@@ -208,7 +208,7 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   }),
   N02: snapshot({
     status: 'IN_NOTIFICATION',
-    facts: ['REGISTRATION_STAMPED', 'HEARING_SET', 'SERVICE_FAILED_ADDRESS'],
+    facts: ['REGISTRATION_STAMPED', 'HEARING_SET'],
     a: served,
     b: served,
     j: ['SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_MINUTED'],

@@ -40,7 +40,23 @@ const NOTIFIED: Readonly<Record<string, string>> = {
   PROSECUTION_OF_COURT: 'النيابة العامة لدى المحكمة',
   REGISTRY: 'كتابة الضبط',
   FORMER_RAPPORTEUR: 'المقرر السابق',
+  DESIGNATOR: 'من عين المفوض القضائي',
+  DESIGNATED_BAILIFF: 'المفوض القضائي المعين',
 };
+
+/** The envelope's states an act leads to (review R4). */
+const ENVELOPE_STATES: Readonly<Record<string, string>> = {
+  READY: ar['case.services.status.READY'] ?? 'READY',
+  IN_PROGRESS: ar['case.services.status.IN_PROGRESS'] ?? 'IN_PROGRESS',
+  DONE: 'منته بشهادة التسليم',
+};
+
+/** When an awaited act awaits its holder, under its further conditions (review R3). */
+function awaitedCell(action: ProcedureAction): string {
+  if (!action.awaited) return '';
+  const conditions = action.awaitedWhen.map((c) => ('notFact' in c ? `ما لم يثبت \`${c.notFact}\`` : 'fact' in c ? `ما دام \`${c.fact}\`` : JSON.stringify(c)));
+  return conditions.length ? `نعم، ${conditions.join(' و')}` : 'نعم';
+}
 
 /** The three levels of the conception (decision 95). */
 const LEVELS: Readonly<Record<string, string>> = {
@@ -78,6 +94,10 @@ function effects(action: ProcedureAction | AutomaticTransition): string {
     action.meets.length ? `يتم داخل ${limits(action.meets)}` : '',
     action.closes.length ? `يقفل ${limits(action.closes)}` : '',
     action.files ? `يضم ${label(`case.docType.${action.files}`)}` : '',
+    // What an act on an envelope does to it (review R4).
+    'envelopeNext' in action && action.envelopeNext ? `ينقل الطي إلى «${ENVELOPE_STATES[action.envelopeNext] ?? action.envelopeNext}»` : '',
+    'setsEnvelope' in action && action.setsEnvelope.length ? `يثبت للطي ${facts(action.setsEnvelope)}` : '',
+    'releasesAgent' in action && action.releasesAgent ? 'يعيد الطي دون مفوضه إلى من عينه' : '',
     action.notifies.length ? `يخبر ${action.notifies.map((n) => NOTIFIED[n] ?? n).join('، ')}` : '',
   ]
     .filter((part) => part !== '')
@@ -93,7 +113,7 @@ function render(): string {
       a.statuses.map((s) => label(`states.${s}`)).join('، '),
       holders(a),
       a.signature ? (a.reasonRequired ? 'نعم، معللا' : 'نعم') : '',
-      a.awaited ? 'نعم' : '',
+      awaitedCell(a),
       a.nextStatus ? label(`states.${a.nextStatus}`) : '',
       effects(a),
       LEVELS[a.level] ?? a.level,

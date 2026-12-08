@@ -34,6 +34,7 @@ import { caseTypeRules, referralRules, ruleSetId } from '../rules/store';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import { groundsText, referralArticles } from '../filings/registration';
 import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid } from './effects';
+import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
 
 /** A stored code, when the core knows it. */
@@ -74,15 +75,28 @@ async function courtPresidentOf(tx: Tx, courtId: string): Promise<string | null>
   return holder?.userId ?? null;
 }
 
+// Every target is resolved by its own resolver; one without a resolver is refused, never sent to the
+// lawyers by default (notify-targets.ts; the executors are checked when this module loads, below).
+type Resolver = (tx: Tx, snapshot: CaseSnapshot) => Promise<string[]>;
+const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
+  RAPPORTEUR: (_tx, snapshot) => Promise.resolve(snapshot.rapporteurUserId ? [snapshot.rapporteurUserId] : []),
+  RAPPORTEUR_OR_PRESIDENT: async (tx, snapshot) => {
+    const userId = snapshot.rapporteurUserId ?? (await courtPresidentOf(tx, snapshot.courtId));
+    return userId ? [userId] : [];
+  },
+  COUNSEL: (_tx, snapshot) => Promise.resolve([...new Set(snapshot.parties.flatMap((p) => p.counselUserIds))]),
+};
+// The resolvers and the list the load check reads are one and the same set: refuse to load otherwise.
+if (Object.keys(RESOLVERS).sort().join() !== [...RESOLVED_NOTIFY_TARGETS].sort().join()) {
+  throw new Error('executors: the notify resolvers differ from RESOLVED_NOTIFY_TARGETS');
+}
+
 async function recipientsOf(tx: Tx, snapshot: CaseSnapshot, targets: readonly NotifyTarget[]): Promise<Map<NotifyTarget, string[]>> {
   const out = new Map<NotifyTarget, string[]>();
   for (const target of targets) {
-    if (target === 'RAPPORTEUR') out.set(target, snapshot.rapporteurUserId ? [snapshot.rapporteurUserId] : []);
-    else if (target === 'RAPPORTEUR_OR_PRESIDENT') {
-      const president = snapshot.rapporteurUserId ? null : await courtPresidentOf(tx, snapshot.courtId);
-      const userId = snapshot.rapporteurUserId ?? president;
-      out.set(target, userId ? [userId] : []);
-    } else out.set(target, [...new Set(snapshot.parties.flatMap((p) => p.counselUserIds))]);
+    const resolve = RESOLVERS[target];
+    if (!resolve) throw new Error(`recipientsOf: the target ${target} is not resolved yet`);
+    out.set(target, await resolve(tx, snapshot));
   }
   return out;
 }
@@ -338,6 +352,11 @@ const EXECUTORS = actExecutors({
   'case.prosecution.conclusions': filedDocument('case.prosecution.conclusions') as ActExecutor<never>,
   'case.commissioner.opinion': filedDocument('case.commissioner.opinion') as ActExecutor<never>,
 });
+
+// An executed act informing a target the server cannot resolve yet: refuse to load.
+for (const { code, target } of unresolvedNotifyTargets(EXECUTORS.codes())) {
+  throw new Error(`executors: ${code} informs ${target}, which the server does not resolve yet`);
+}
 
 /** The acts executed from the generic routes, by how they receive their input. */
 export function executorKind(code: string): 'json' | 'upload' | null {
