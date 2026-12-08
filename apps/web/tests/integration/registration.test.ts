@@ -386,12 +386,12 @@ describe('automatic referrals (art. 18, 20 and 101)', () => {
     publicCase = await fileCase(await as('lawyer'), secret, { card: withParties(PUBLIC_DEFENDANT_CASE, [PUBLIC_ESTABLISHMENT]) });
   }, 60_000);
 
-  it('warned before signature that the State judicial agent is not a party (art. 605)', async () => {
+  it('does not warn the filing lawyer of art. 605 before signature: the warning is the court\'s (decision 116)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer, { card: withParties(PUBLIC_DEFENDANT_CASE, [PUBLIC_ESTABLISHMENT]) });
     const view = await getDraft(lawyer, draftId);
-    const warning = view.checks.find((c) => c.code === 'STATE_JUDICIAL_AGENT_MISSING');
-    expect(warning).toMatchObject({ level: 'WARNING', article: 605 });
+    expect(view.checks.map((c) => c.code)).not.toContain('STATE_JUDICIAL_AGENT_MISSING');
+    expect(view.checks.map((c) => c.code)).not.toContain('LOCAL_AUTHORITIES_AGENT_MISSING');
   });
 
   it('refers the file against a public establishment to the prosecution on registration, with its ground', async () => {

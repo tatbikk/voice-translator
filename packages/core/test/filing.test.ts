@@ -406,7 +406,6 @@ describe('the check before signature: it warns, it does not refuse (study, «م�
     // The block is the platform's (decision 66): art. 20 communicates the case and neither asks for
     // the category nor bars the payment, so the check cites no article; its message names art. 605.
     expect(filingReady(missing)).toBe(false);
-    // Nothing can recall art. 605 while the category is unknown: this is why the check blocks instead of warning.
     expect(codes(missing)).not.toContain('STATE_JUDICIAL_AGENT_MISSING');
     expect(codes(missing)).not.toContain('LOCAL_AUTHORITIES_AGENT_MISSING');
 
@@ -421,13 +420,12 @@ describe('the check before signature: it warns, it does not refuse (study, «م�
       const stated = checksOf({ card: against({ ...office, publicEntityKind }) });
       expect(stated.filter((c) => c.level === 'BLOCKING'), publicEntityKind).toEqual([]);
     }
-    // And the warning of art. 605 is then given by the category.
-    expect(checksOf({ card: against({ ...office, publicEntityKind: 'PUBLIC_ESTABLISHMENT' }) })).toContainEqual(
-      expect.objectContaining({ code: 'STATE_JUDICIAL_AGENT_MISSING', level: 'WARNING', article: 605 }),
-    );
-    expect(checksOf({ card: against({ ...office, publicEntityKind: 'LOCAL_AUTHORITY' }) })).toContainEqual(
-      expect.objectContaining({ code: 'LOCAL_AUTHORITIES_AGENT_MISSING', level: 'WARNING', article: 605 }),
-    );
+    // The warning of art. 605 is the court's (decisions 115 and 116): the card never recalls it.
+    for (const publicEntityKind of ['PUBLIC_ESTABLISHMENT', 'LOCAL_AUTHORITY'] as const) {
+      const stated = codes(checksOf({ card: against({ ...office, publicEntityKind }) }));
+      expect(stated, publicEntityKind).not.toContain('STATE_JUDICIAL_AGENT_MISSING');
+      expect(stated, publicEntityKind).not.toContain('LOCAL_AUTHORITIES_AGENT_MISSING');
+    }
     // It is asked of a public-law person only.
     expect(codes(checksOf())).not.toContain('PUBLIC_ENTITY_KIND_MISSING');
   });
