@@ -84,7 +84,7 @@ describe('«الفحص الأولي»: the checklist (lot 4c)', () => {
   });
 
   it('recalls the judicial agent of the Kingdom when a public debtor is sued for a debt (art. 605), and not once he is a party', () => {
-    const state = (key: string, kind: ReviewParty['publicEntityKind']): ReviewParty => ({ key, side: 'DEFENDANT', personKind: 'PUBLIC', quality: 'الدولة', legalRepresentative: 'رئيس الحكومة', email: 'x@example.test', publicEntityKind: kind });
+    const state = (key: string, kind: ReviewParty['publicEntityKind']): ReviewParty => ({ key, side: 'DEFENDANT', personKind: 'PUBLIC', quality: 'الدولة', legalRepresentative: 'رئيس الحكومة', registeredOffice: { source: 'DECLARED' }, email: 'x@example.test', publicEntityKind: kind });
     const input = { ...complete(), parties: [company('p', 'PLAINTIFF'), state('d', 'STATE')] };
     expect(codes(input)).toEqual(['STATE_JUDICIAL_AGENT_MISSING']);
     expect(codes({ ...input, parties: [...input.parties, state('a', 'STATE_JUDICIAL_AGENT')] })).toEqual([]);
