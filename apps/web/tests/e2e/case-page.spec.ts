@@ -1,6 +1,7 @@
 // Phase 1 acceptance, in the browser (desktop and phone): the dashboard lists
 // what the core says awaits the user and the time limits that approach; the
-// case page shows its header, its eight tabs and «الإجراءات المتاحة»; a
+// case page shows its header, its nine tabs (the eight of the study, and
+// «الإشعارات» of the conception, decision 114) and «الإجراءات المتاحة»; a
 // document of the file downloads as a PDF; and a user the core does not relate
 // to the file meets the same 404 as for a file that does not exist.
 import { expect, test } from '@playwright/test';

@@ -140,7 +140,7 @@ export const ASSIGNMENT = {
 } as const;
 
 export const CASE_PAGE = {
-  tabs: ['الخط الزمني', 'الوثائق', 'الأطراف', 'الطلبات', 'التبليغات', 'الآجال', 'الأداءات', 'المقررات'] as const, // study, the eight tabs
+  tabs: ['الخط الزمني', 'الوثائق', 'الأطراف', 'الطلبات', 'التبليغات', 'الآجال', 'الأداءات', 'المقررات', 'الإشعارات'] as const, // study, the eight tabs, and «الإشعارات» of the conception (line 164; decision 114)
   actionsTitle: 'شريط الإجراءات', // study «شريط للإجراءات», glossary case.actionBar
   dispatch: 'تنفيذ', // study, «واجهة كتابة الضبط» (envelopes ready)
   challengeDeadline: 'أجل طلب تجريح الخبير', // case.deadlines.rule.EXPERT_CHALLENGE

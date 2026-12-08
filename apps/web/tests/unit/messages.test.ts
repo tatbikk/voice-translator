@@ -188,41 +188,79 @@ describe('glossary', () => {
 describe('the abandoned terms of the glossary (decision 111: one word for each concept)', () => {
   // Every row's last column names the words the glossary leaves for its term. A
   // phrase of two words or more (or one with a colon) is a word of its own, so no
-  // message may use it; once every approved term is masked out of the message,
-  // since an abandoned phrase can be the first words of an approved term
-  // («القاضي المكلف» of «القاضي المكلف بالقضية»). Single words are left out: they
-  // are ordinary words elsewhere («الحساب», «الرئيس»).
+  // message may use it. Single words are left out: they are ordinary words
+  // elsewhere («الحساب», «الرئيس»). A phrase the glossary qualifies in brackets
+  // («مفهوم آخر في م 84», «وحده», «مختصرا في تسمية الصفة») is left for another
+  // concept or context, so it is not banned everywhere. Before the search, only the
+  // approved terms that contain the phrase are masked («القاضي المكلف» inside
+  // «القاضي المكلف بالقضية»). A phrase counts as a word when no letter touches it,
+  // save one attached particle before it (و، ب، ل، ف، ك) and vowel marks after.
   const cells = readFileSync(join(REPO, 'docs', 'glossary.md'), 'utf8')
     .split('\n')
     .filter((line) => line.startsWith('|') && !line.startsWith('| ---'))
     .map((line) => line.replace(/^\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim()))
     .filter((row) => row.length >= 5);
-  const approved = [...new Set(cells.map((row) => row[1] ?? '').filter((term) => term.length > 2))].sort((a, b) => b.length - a.length);
+  const approved = [...new Set(cells.map((row) => row[1] ?? '').filter((term) => term.length > 2))];
   const abandoned = cells.flatMap((row) =>
     (row[4] ?? '')
-      .replace(/\([^)]*\)/g, '')
       .split(/[،,]/)
-      .map((w) => w.trim().replace(/[«»]/g, ''))
+      .map((part) => part.trim())
+      .filter((part) => !part.includes('(') && !part.includes(')') && !part.includes('؛'))
+      .map((part) => part.replace(/[«»]/g, '').trim())
       .filter((w) => w.includes(' ') || w.includes(':'))
       .map((word) => ({ word, term: row[1] ?? '' })),
   );
-  const ARABIC_OR_WORD = '[\\w\\u0600-\\u06FF]';
+  const LETTER = /[ء-يٱ-ۓA-Za-z0-9]/u;
+  const PARTICLES = 'وبلفك';
+  const VOWEL_MARK = /[ً-ٟ]/u;
+  /** Whether `word` occurs in `text` as a word of its own. */
+  const occurs = (text: string, word: string): boolean => {
+    for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+      const prev = text[at - 1] ?? '';
+      const beforePrev = text[at - 2] ?? '';
+      const before = at === 0 || !LETTER.test(prev) || (PARTICLES.includes(prev) && (at === 1 || !LETTER.test(beforePrev)));
+      let end = at + word.length;
+      while (end < text.length && VOWEL_MARK.test(text[end] ?? '')) end += 1;
+      const after = end >= text.length || !LETTER.test(text[end] ?? '');
+      if (before && after) return true;
+    }
+    return false;
+  };
+  // Phrases a message uses for another concept than the glossary's row, reviewed one by one.
+  const ANOTHER_CONCEPT: Readonly<Record<string, string>> = {
+    // typing the new password a second time when activating an account, not «إعادة التحقق من الهوية»
+    'activate.passwordConfirm': 'تأكيد كلمة السر',
+    // where the number of the file is printed, not the state «في التبليغ» of a file
+    'track.hint': 'في الاستدعاء',
+    // a notification not yet read, paired with «مقروء»; «لم يفتح بعد» is the state of a new file
+    'notifications.unread': 'غير مقروء',
+    // the platform unavailable for a moment, not an AI function left without a model
+    'errors.UNAVAILABLE': 'الخدمة غير متاحة',
+  };
 
-  it('lists abandoned phrases', () => {
+  it('lists abandoned phrases, and finds one written with a particle, before a comma or with a vowel mark', () => {
     expect(abandoned.length).toBeGreaterThan(50);
+    expect(occurs('يطلع عليه رئيس المحكمة ونائبه المفوض وحدهما', 'نائبه المفوض')).toBe(true);
+    expect(occurs('ويتسلم فيه المفوض الملكي، أمام القضاء', 'المفوض الملكي')).toBe(true);
+    expect(occurs('تفتح دعوى جديدةً', 'دعوى جديدة')).toBe(true);
+    expect(occurs('القاضي المكلفون', 'القاضي المكلف')).toBe(false);
   });
 
   it('are used by no message', () => {
     const found: string[] = [];
     for (const [key, value] of Object.entries(ar)) {
-      let masked = value;
-      for (const term of approved) masked = masked.split(term).join('\u0000');
       for (const { word, term } of abandoned) {
-        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (new RegExp(`(?<!${ARABIC_OR_WORD})${escaped}(?!${ARABIC_OR_WORD})`, 'u').test(masked)) found.push(`${key}: «${word}» → «${term}»`);
+        if (ANOTHER_CONCEPT[key] === word) continue;
+        let masked = value;
+        for (const longer of approved) if (longer !== word && longer.includes(word)) masked = masked.split(longer).join('\u0000'.repeat(longer.length));
+        if (occurs(masked, word)) found.push(`${key}: «${word}» → «${term}»`);
       }
     }
     expect(found).toEqual([]);
+  });
+
+  it('keep each reviewed exception in the message it names', () => {
+    for (const [key, word] of Object.entries(ANOTHER_CONCEPT)) expect(ar[key], key).toContain(word);
   });
 
   it('word the two causes of a failed service as «تعذر التبليغ» with its cause (decision 105)', () => {

@@ -52,6 +52,18 @@ describe('every action states its level (decision 95)', () => {
     expect(missing).toEqual([]);
   });
 
+  it('adds no level of its own in the helpers that build the entries', () => {
+    // A default slipped into a helper would state a level for an entry that states none.
+    const helper = (source: string, name: string) => {
+      const at = source.indexOf(`const ${name} = `);
+      expect(at, name).toBeGreaterThanOrEqual(0);
+      return source.slice(at, source.indexOf(';\n', at));
+    };
+    for (const [source, name] of [[transitions, 'at'], [transitions, 'enforcementAction'], [actions, 'rule']] as const) {
+      expect(/\blevel\b/.test(helper(source, name).replace(/'level'/g, '')), name).toBe(false);
+    }
+  });
+
   it('copies the stated level as it is, with no default', () => {
     expect(transitions).toMatch(/\n\s*level: d\.level,\n/);
     for (const [file, source] of [['transitions.ts', transitions], ['actions.ts', actions]] as const) {
