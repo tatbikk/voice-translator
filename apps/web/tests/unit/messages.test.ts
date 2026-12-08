@@ -201,9 +201,9 @@ describe('the abandoned terms of the glossary (decision 111: one word for each c
   // (و، ب، ل، ف، ك), and «لل» for «ال» after the preposition.
   const normalize = (text: string) =>
     text
-      .replace(/ /g, ' ')
-      .replace(/ـ/g, '')
-      .replace(/[ً-ٰٟ]/g, '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\u0640/g, '')
+      .replace(/[\u064B-\u065F\u0670]/g, '')
       .replace(/ {2,}/g, ' ');
   const cells = readFileSync(join(REPO, 'docs', 'glossary.md'), 'utf8')
     .split('\n')
