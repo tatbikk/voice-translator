@@ -471,10 +471,13 @@ describe('the deputy (decision 87; memo rows 5 and 35)', () => {
     expect(event?.details.delegationId).toBe(delegationId);
     expect(event?.actorUserId).toBe(deputy.id);
     expect(event?.actorRole).toBe('JUDGE_RAPPORTEUR');
-    // Changing the rapporteur, who is not he, to himself.
+    // Once assigned, the file is no longer his: he may not change its rapporteur, to himself or anyone
+    // (owner's decision on review S-02, decision 114).
     const afterConfirm = await trace(fileId);
-    const change = await client.post(path(fileId, 'change'), { judgeUserId: deputy.id, reason: REASON, secret });
-    expect(change.status, describeResponse(change)).toBe(422);
+    for (const judgeUserId of [deputy.id, judgeOtherThan([judgeId, deputy.id]).id]) {
+      const change = await client.post(path(fileId, 'change'), { judgeUserId, reason: REASON, secret });
+      expect([403, 404], describeResponse(change)).toContain(change.status);
+    }
     expect(await trace(fileId)).toEqual(afterConfirm);
   });
 

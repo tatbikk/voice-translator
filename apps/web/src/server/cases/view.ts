@@ -381,7 +381,17 @@ function isLawBasis(value: unknown): value is { kind: 'LAW'; articles: number[] 
  * Kept in the event log, never shown on the file's timeline: the access records, and
  * the facts an act establishes or ends, which the act's own line already shows (decision 73).
  */
-const OFF_TIMELINE: ReadonlySet<string> = new Set(['document.downloaded', 'signature.verified', 'case.facts.set', 'case.facts.cleared']);
+// The repairs of a release (release-repairs, completeDemoParties, recodeDemoCaseTypes) are no act of
+// the procedure: they stay in the event log, off the file's timeline (independent review of V-01, V-03).
+const OFF_TIMELINE: ReadonlySet<string> = new Set([
+  'document.downloaded',
+  'signature.verified',
+  'case.facts.set',
+  'case.facts.cleared',
+  'document.visibility.corrected',
+  'demo.parties.completed',
+  'demo.case.type.recoded',
+]);
 /** Acts of the deliberation, secret until pronouncement (art. 108): the panel's alone. */
 const DELIBERATION_ACTS: ReadonlySet<string> = new Set(['case.deliberation.open', 'case.judgment.draft', 'case.judgment.sign', 'case.judgment.sign-substitute']);
 

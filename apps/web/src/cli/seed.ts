@@ -190,6 +190,8 @@ async function main(): Promise<void> {
     });
   }
   run([join(webRoot, 'dist-server', 'load-rules.mjs')]);
+  // What this release repairs after its migrations (review V-01), as the production release does.
+  run([join(webRoot, 'dist-server', 'release-repairs.mjs')]);
   const db = getDb();
   const now = clock.now();
 

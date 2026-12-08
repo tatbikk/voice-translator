@@ -69,14 +69,14 @@ async function delegation(deputy: TestUser, startsAt: Date, endsAt: Date, endedA
 }
 
 /** Whether the judge is the president's deputy for the file, now, in the snapshot and in the query alike. */
-async function deputyFor(user: TestUser): Promise<boolean> {
+async function deputyFor(user: TestUser, caseFileId = fileId): Promise<boolean> {
   // The time of the question: an end the platform stamped is behind it.
   const now = new Date();
-  const snapshot = await caseSnapshot(fileId, now);
+  const snapshot = await caseSnapshot(caseFileId, now);
   if (!snapshot) throw new Error('no file');
   const subject = await subjectOf(user);
   const core = snapshot.presidentDeputyUserIds.includes(user.id) && authorize(subject, 'case.view', { kind: 'case', snapshot }, { mode: 'demo', demoToolsEnabled: false, now }).allowed;
-  const listed = (await getDb().caseFile.count({ where: { AND: [scopesWhere(subject, now), { id: fileId }] } })) === 1;
+  const listed = (await getDb().caseFile.count({ where: { AND: [scopesWhere(subject, now), { id: caseFileId }] } })) === 1;
   expect(listed, 'the query and the core agree').toBe(core);
   return core;
 }
@@ -167,6 +167,18 @@ describe('a delegation in force, and only then', () => {
     expect(await deputyFor(member)).toBe(false);
     await delegation(member, new Date(NOW.getTime() - 48 * HOUR), new Date(NOW.getTime() + 48 * HOUR), new Date(NOW.getTime() - HOUR));
     expect(await deputyFor(member)).toBe(false);
+  });
+
+  it('relates the deputy to a file only while it waits for its rapporteur, in the snapshot and the query alike (decision 114)', async () => {
+    const id = await delegation(member, new Date(NOW.getTime() - HOUR), new Date(NOW.getTime() + 48 * HOUR));
+    const panel = await createPanel(court.id);
+    for (const [status, rapporteur] of [['RAPPORTEUR_ASSIGNED', judge.id], ['IN_PREPARATION', judge.id], ['REGISTERED', judge.id]] as const) {
+      const assigned = (await createCaseFile({ courtId: court.id, status })).id;
+      await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2, "panelId" = $3 WHERE id = $1`, [assigned, rapporteur, panel]);
+      expect(await deputyFor(member, assigned), `${status} with a rapporteur`).toBe(false);
+    }
+    expect(await deputyFor(member), 'the waiting file').toBe(true);
+    await sql(`UPDATE "CourtDelegation" SET "endedAt" = $2, "endedByUserId" = $3 WHERE id = $1`, [id, new Date(NOW.getTime() - 60_000), president.id]);
   });
 
   it('makes the judge the deputy in the snapshot and in the query while in force', async () => {

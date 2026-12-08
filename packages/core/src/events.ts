@@ -133,6 +133,12 @@ export const EVENT_TYPES = {
   /** review IR-40: a demo file seeded with a name in place of a case-type code gets the code */
   // The code inside the number goes with the type (review of IR-40); events written before carry the type alone.
   'demo.case.type.recoded': { outcome: 'DONE', details: detailsOf({ caseFileId: id, fromType: code, toType: code, fromCode: count.exactOptional(), toCode: count.exactOptional() }) },
+  /**
+   * review V-03: the parties of a demo file seeded before their quality and the place of their address
+   * get them from the fixture, where the party and its address are the fixture's own; how many parties
+   * and addresses were filled, and how many parties of the file the fixture does not know
+   */
+  'demo.parties.completed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, parties: count, addresses: count, unmatched: count }) },
   'demo.data.reset': {
     outcome: 'DONE',
     details: detailsOf({ previousHeadSeq: count.nullable(), previousHeadHash: hash.nullable() }),
@@ -148,6 +154,14 @@ export const EVENT_TYPES = {
   'document.downloaded': { outcome: 'DONE', details: detailsOf({ documentId: id }) },
   /** the stored bytes no longer have the document's hash: nothing is served (review P1-S-11) */
   'document.integrity.failed': { outcome: 'FAILED', details: detailsOf({ documentId: id, currentSha256: hash }) },
+  /**
+   * review V-01: a Word original written at the file's visibility before the check of the database
+   * existed, moved to its depositor's and the court's by the release step after the migration named
+   */
+  'document.visibility.corrected': {
+    outcome: 'DONE',
+    details: detailsOf({ documentId: id, caseFileId: id, fromVisibility: code, toVisibility: z.literal('DEPOSITOR_AND_COURT'), migration: code }),
+  },
   'document.generation.failed': { outcome: 'FAILED', details: detailsOf({ template: code, errorClass: code }) },
   'signature.secret.set': { outcome: 'DONE', details: detailsOf({ userId: id }) },
   'signature.circle.opened': {

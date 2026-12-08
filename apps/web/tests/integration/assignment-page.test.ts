@@ -119,7 +119,9 @@ beforeAll(async () => {
   waiting = await waitingFile(court.id);
   waitingElsewhere = await waitingFile(other.id);
   assigned = await waitingFile(court.id);
-  await sql(`UPDATE "CaseFile" SET status = 'RAPPORTEUR_ASSIGNED', "rapporteurUserId" = $2, "panelId" = $3 WHERE id = $1`, [assigned, judges[0]?.id, panel]);
+  // Of another panel than the deputy's, so that only his delegation could relate him to it (decision 114).
+  const otherPanel = await createPanel(court.id);
+  await sql(`UPDATE "CaseFile" SET status = 'RAPPORTEUR_ASSIGNED', "rapporteurUserId" = $2, "panelId" = $3 WHERE id = $1`, [assigned, judges[0]?.id, otherPanel]);
 });
 
 describe('who opens the assignment screen', () => {
@@ -182,12 +184,12 @@ describe('«تعيين» on the case page', () => {
 });
 
 describe('«تغيير القاضي المقرر» on the case page', () => {
-  it('offers the court\'s rapporteurs but the one assigned, and to the deputy not himself', async () => {
+  it('offers the court\'s rapporteurs but the one assigned, and is not the deputy\'s', async () => {
     const forPresident = actButtons(rendered(await renderPage(CASE_PAGE, await as(president), `/cases/${assigned}`, { caseId: assigned })));
     const change = forPresident.find((b) => b.code === 'case.rapporteur.change');
     expect(change?.caseFileId).toBe(assigned);
     expect((change?.judges ?? []).map((j) => j.id).sort()).toEqual([judges[1]?.id, judges[2]?.id].sort());
-    const forDeputy = actButtons(rendered(await renderPage(CASE_PAGE, await as(deputy), `/cases/${assigned}`, { caseId: assigned })));
-    expect((forDeputy.find((b) => b.code === 'case.rapporteur.change')?.judges ?? []).map((j) => j.id)).toEqual([judges[1]?.id]);
+    // An assigned file is no longer the deputy's: its page does not exist for him (decision 114).
+    expect((await renderPage(CASE_PAGE, await as(deputy), `/cases/${assigned}`, { caseId: assigned })).kind).toBe('not-found');
   });
 });

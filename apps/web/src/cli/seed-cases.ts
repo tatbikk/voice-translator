@@ -2,7 +2,8 @@
 // the documents the platform generates (with the demo line on every page), the
 // signature circles, the services and the running time limits, computed by the
 // engine from the dated rule tables. Each file is filled once: a file that
-// already has parties is left as it is. Every effect is written in the event
+// already has parties is left as it is, but for what its parties lack from a
+// later phase (completeDemoParties). Every effect is written in the event
 // log, and the history of a file is recorded as transitions of the procedure.
 import { randomUUID } from 'node:crypto';
 import {
@@ -646,6 +647,84 @@ async function recodeDemoCaseTypes(): Promise<number> {
   return recoded;
 }
 
+/**
+ * Review V-03: the demo files filled in Phase 1, before the quality of a party and
+ * the place of its address existed (migration 20261126140000), keep parties
+ * without their quality and addresses without their locality, which a file filled
+ * now has. Each party the fixture knows (the same name, side and kind of person;
+ * or the same place, side and kind with the fixture's own address, its name having
+ * changed since) gets the quality and the legal form it lacks, and each of its main addresses
+ * that is the fixture's own (the same text) the locality it lacks and, from the
+ * districts table in force, whether it lies within the court's district. Nothing
+ * a party or an address already holds is changed, and a party the fixture does not
+ * know is left as it is. One event per file, only when something was filled, in
+ * the transaction of its changes: a later run fills nothing and records nothing.
+ * Returns how many files were completed.
+ */
+async function completeDemoParties(ctx: SeedCaseContext): Promise<number> {
+  const db = getDb();
+  const districts = await districtRules(clock.now());
+  let completed = 0;
+  for (const content of DEMO_CASE_CONTENT) {
+    const courtKey: DemoCourtKey = content.kind === 'APPEAL' ? 'appeal' : 'firstInstance';
+    const file = await db.caseFile.findFirst({
+      where: { courtId: ctx.courtIds[courtKey], number: content.number, isDemo: true, filingDraft: { is: null } },
+      select: { id: true, court: { select: { code: true } } },
+    });
+    if (!file) continue;
+    await eventTransaction(async (tx) => {
+      const rows = await tx.caseParty.findMany({
+        where: { caseFileId: file.id },
+        select: {
+          id: true,
+          side: true,
+          personKind: true,
+          displayName: true,
+          position: true,
+          quality: true,
+          legalForm: true,
+          addresses: { where: { kind: { in: ['DOMICILE', 'REGISTERED_OFFICE'] } }, select: { id: true, value: true, locality: true, withinCourtDistrict: true } },
+        },
+        orderBy: { position: 'asc' },
+      });
+      let parties = 0;
+      let addresses = 0;
+      let unmatched = 0;
+      for (const row of rows) {
+        // The fixture's party: the same name, side and kind of person; or, its name changed since the
+        // file was filled (the linguistic review of Phase 1, b0251b6), the party at the same place with
+        // the same side and kind and the fixture's own address.
+        const atPlace = content.parties[row.position - 1];
+        const fixture =
+          content.parties.find((p) => p.name === row.displayName && p.side === row.side && p.personKind === row.personKind) ??
+          (atPlace && atPlace.side === row.side && atPlace.personKind === row.personKind && row.addresses.some((a) => a.value === atPlace.address) ? atPlace : undefined);
+        if (!fixture) {
+          unmatched += 1;
+          continue;
+        }
+        const quality = row.quality ?? fixture.quality;
+        const legalForm = row.legalForm ?? fixture.legalForm ?? null;
+        if (quality !== row.quality || legalForm !== row.legalForm) {
+          await tx.caseParty.update({ where: { id: row.id }, data: { quality, legalForm } });
+          parties += 1;
+        }
+        for (const address of row.addresses) {
+          if (address.value !== fixture.address) continue;
+          const locality = address.locality ?? fixture.locality;
+          const within = address.withinCourtDistrict ?? addressWithinDistrict({ districts, courtCode: file.court.code, address: { locality } });
+          if (locality === address.locality && within === address.withinCourtDistrict) continue;
+          await tx.partyAddress.update({ where: { id: address.id }, data: { locality, withinCourtDistrict: within } });
+          addresses += 1;
+        }
+      }
+      if (parties + addresses === 0) return;
+      await appendEvent(tx, { action: 'demo.parties.completed', caseFileId: file.id, details: { caseFileId: file.id, parties, addresses, unmatched } });
+      completed += 1;
+    });
+  }
+  return completed;
+}
+
 /** Fills every demo case file not yet filled; returns how many were filled. */
 export async function seedCaseContent(ctx: SeedCaseContext): Promise<number> {
   // The demo signing secret is the demo password (decision recorded in docs/decisions.md).
@@ -655,6 +734,7 @@ export async function seedCaseContent(ctx: SeedCaseContext): Promise<number> {
     if (!existing) await setSigningSecret(id, ctx.signingSecret);
   }
   await recodeDemoCaseTypes();
+  await completeDemoParties(ctx);
   let filled = 0;
   for (const content of DEMO_CASE_CONTENT) {
     if (await fillCase(content, ctx)) filled += 1;

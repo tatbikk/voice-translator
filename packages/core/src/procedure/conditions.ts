@@ -204,7 +204,15 @@ export function holdsRelation(subject: UserSubject, snapshot: CaseSnapshot, rela
     case 'EXPERT':
       return snapshot.expertUserId === user;
     case 'PRESIDENT_DEPUTY':
-      return DEPUTY_ROLES.includes(subject.role) && subject.courtId === snapshot.courtId && snapshot.presidentDeputyUserIds.includes(user);
+      // The judge the president delegated, while the delegation is in force, and only on a file that
+      // waits for its rapporteur: once assigned, the file is no longer his (owner's decision, decision 114).
+      return (
+        DEPUTY_ROLES.includes(subject.role) &&
+        subject.courtId === snapshot.courtId &&
+        snapshot.presidentDeputyUserIds.includes(user) &&
+        snapshot.status === 'REGISTERED' &&
+        snapshot.rapporteurUserId === null
+      );
     case 'LITIGANT':
       return snapshot.parties.some((p) => p.litigantUserId === user && p.facts.includes('E_SERVICE_ACCEPTED'));
     case 'ADMIN_PARTY':

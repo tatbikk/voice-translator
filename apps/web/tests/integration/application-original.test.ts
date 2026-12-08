@@ -29,6 +29,8 @@ useFreshDatabase();
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 /** The migration that keeps from the file an original filed before this fix. */
 const MIGRATION = '20261126150100_application_source_depositor_and_court';
+const GUARD_MIGRATION = '20261208120000_application_source_visibility';
+const GUARD = 'Document_application_source_visibility_check';
 
 interface Cast {
   readonly lawyer: TestUser;
@@ -217,9 +219,11 @@ describe('the application uploaded as a Word document (independent review IR-06,
 
   it('keeps from the file, on a database filed before, an original that was deposited for everyone', async () => {
     const original = await documentOf('APPLICATION_SOURCE');
-    // Back to the state before the migration: the original deposited at the file's visibility.
+    // Back to the state before the migration: the original deposited at the file's visibility, and
+    // neither this migration nor the check the database later keeps (review V-01) applied yet.
+    await sql(`ALTER TABLE "Document" DROP CONSTRAINT "${GUARD}"`);
+    await sql(`DELETE FROM "_prisma_migrations" WHERE migration_name = ANY($1)`, [[MIGRATION, GUARD_MIGRATION]]);
     await sql(`UPDATE "Document" SET visibility = 'CASE' WHERE id = $1`, [original.id]);
-    await sql(`DELETE FROM "_prisma_migrations" WHERE migration_name = $1`, [MIGRATION]);
     expect(await listedFor(cast.prosecutor).then((rows) => rows.map((d) => d.id))).toContain(original.id);
     migrateDeploy();
     expect((await documentOf('APPLICATION_SOURCE')).visibility).toBe('DEPOSITOR_AND_COURT');
@@ -231,5 +235,7 @@ describe('the application uploaded as a Word document (independent review IR-06,
     expect(others.length).toBeGreaterThan(0);
     for (const other of others) expect(other.visibility, other.docType).toBe('CASE');
     expect((await listedFor(cast.prosecutor)).map((d) => d.id)).not.toContain(original.id);
+    // And the check is back.
+    expect(await one(`SELECT count(*)::int AS n FROM pg_constraint WHERE conname = $1`, [GUARD])).toEqual({ n: 1 });
   }, 120_000);
 });
