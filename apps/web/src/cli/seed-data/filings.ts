@@ -60,8 +60,8 @@ export const DEMO_BAR = { body: 'هيئة المحامين النموذجية', 
 /**
  * A filing against a public establishment, made by the plaintiff's lawyer (art. 20, first case),
  * for a debt under a commercial contract of carriage (art. 35, first case). The State judicial
- * agent is left out on purpose: the check before signature then shows the warning of art. 605
- * (STATE_JUDICIAL_AGENT_MISSING), which never stops the filing (decision 55; review P2-L-50).
+ * agent is left out on purpose: the rapporteur's preliminary review then shows the warning of
+ * art. 605 (STATE_JUDICIAL_AGENT_MISSING), which never stops anything (decisions 55, 115, 116).
  */
 export const DEMO_REFERRED_FILING = {
   caseType: '8201',

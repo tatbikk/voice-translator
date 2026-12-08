@@ -1,6 +1,7 @@
 // «مراقبة البيانات قبل التوقيع» (prompt, Phase 2; study, «مراقبة البيانات
 // الإلزامية»): a deterministic script reviews the card against the list of
-// art. 77, and recalls art. 605 and art. 35 while it is still time to act.
+// art. 77, and recalls art. 35 while it is still time to act. Art. 605 is the
+// court's, in the rapporteur's preliminary review (decision 116).
 // These are warnings, not refusals: the law gives the sanction of a missing
 // statement to the judge after notice (art. 77, seventh paragraph), not to the
 // platform nor to the registry. What blocks the filing is only what it cannot
@@ -9,8 +10,8 @@
 // (study: «مطابق للمقال»), and, on paper, the record of each original. The fee
 // is checked by the authorization itself (decision 55; prompt: «لا يتم الإيداع
 // بلا أداء»). And the category of a public-law person (decision 66): the
-// warning of art. 605 and the ground of the communication of art. 20 are read
-// from it, and the parties of a registered file are not amended. And, on the
+// ground of the communication of art. 20, and the warning of art. 605 in the
+// rapporteur's preliminary review, are read from it, and the parties of a registered file are not amended. And, on the
 // electronic channel, the filing lawyer as counsel of one plaintiff at least
 // (decision 67): he signs their application (art. 76), and the register holds
 // the parties' lawyers.
@@ -223,7 +224,7 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
     out.push(check('FILER_REPRESENTS_NO_PLAINTIFF', 'BLOCKING', 76, { section: 'PLAINTIFFS' }));
   }
   // The one statement of a party that blocks (decision 66): which public-law person it is. Art. 20
-  // communicates the case whatever the answer; the warning of art. 605 below cannot be given without it.
+  // communicates the case whatever the answer; the rapporteur's warning of art. 605 cannot be given without it.
   // The block is the platform's, not the law's: art. 20 neither asks for the category nor bars the
   // payment, so the check cites no article (its message names art. 605).
   for (const party of card.parties) {
@@ -241,8 +242,8 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
     out.push(check('FILER_DATA_MISSING', 'WARNING', 77));
   }
 
-  // Art. 605 and art. 35: recalled while it is still time.
-  out.push(...judicialAgentChecks({ parties: card.parties, claims: card.claims, caseType: input.caseType, referrals: input.referrals }));
+  // Art. 35, recalled while it is still time. Art. 605 is not recalled on the card: a defect of the
+  // application is the court's, in the rapporteur's preliminary review (decisions 115 and 116).
   if (input.courtSpecialty === 'COMMERCIAL') {
     const principal = principalValueCents(card.claims, input.jurisdiction) ?? 0;
     if (principal <= input.jurisdiction.commercial.thresholdCents) out.push(check('COMMERCIAL_THRESHOLD_NOT_EXCEEDED', 'WARNING', 35));
