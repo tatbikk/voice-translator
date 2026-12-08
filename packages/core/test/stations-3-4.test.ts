@@ -15,9 +15,14 @@ import {
   PROCEDURE_ACTIONS,
   authorize,
   automaticTransitionsAfter,
+  awaitedScope,
+  awaitsHolder,
+  envelopeEffectViolations,
   resolveLegalBasis,
   type CaseSnapshot,
+  type EnvelopeSnapshot,
   type PartyFact,
+  type ProcedureAction,
   type UserSubject,
 } from '../src/index';
 
@@ -184,7 +189,7 @@ describe('the three levels of the conception (decision 95)', () => {
 describe('the automatic transitions, declared in the table (IR-48, IR-51)', () => {
   it('moves the file to preparation once every defendant and guarantor is served, deemed served, or exhausted', () => {
     const after = (b: PartyFact[], j: PartyFact[]) =>
-      automaticTransitionsAfter('envelope.certificate.served', snapshotWith({ status: 'IN_NOTIFICATION', b, j })).map((t) => t.code);
+      automaticTransitionsAfter('envelope.certificate.served', snapshotWith({ status: 'IN_NOTIFICATION', b, j }), NOW).map((t) => t.code);
     expect(after(['SERVED'], ['SERVED'])).toEqual(['auto.service.complete']);
     expect(after(['SERVED'], ['DEEMED_SERVED'])).toEqual(['auto.service.complete']);
     expect(after(['SERVED'], ['SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_EXHAUSTED'])).toEqual(['auto.service.complete']);
@@ -193,7 +198,7 @@ describe('the automatic transitions, declared in the table (IR-48, IR-51)', () =
     const complete = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.service.complete');
     expect(complete).toMatchObject({ statuses: ['IN_NOTIFICATION'], nextStatus: 'IN_PREPARATION', level: 'SCRIPT' });
     // Only in notification: a file already in preparation stays there.
-    expect(automaticTransitionsAfter('envelope.certificate.served', snapshotWith({ status: 'IN_PREPARATION', b: ['SERVED'], j: ['SERVED'] }))).toEqual([]);
+    expect(automaticTransitionsAfter('envelope.certificate.served', snapshotWith({ status: 'IN_PREPARATION', b: ['SERVED'], j: ['SERVED'] }), NOW)).toEqual([]);
   });
 
   it('follows only the acts that may complete service', () => {
@@ -205,6 +210,156 @@ describe('the automatic transitions, declared in the table (IR-48, IR-51)', () =
   it('updates the hearing roll and tells the prosecution of the court each time a hearing is set (art. 90)', () => {
     const roll = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.hearing.roll');
     expect(roll).toMatchObject({ after: ['case.hearing.set'], articles: [90], notifies: ['PROSECUTION_OF_COURT'], files: 'HEARING_ROLL', nextStatus: null });
-    expect(automaticTransitionsAfter('case.hearing.set', snapshotWith({ status: 'IN_NOTIFICATION' })).map((t) => t.code)).toEqual(['auto.hearing.roll']);
+    expect(automaticTransitionsAfter('case.hearing.set', snapshotWith({ status: 'IN_NOTIFICATION' }), NOW).map((t) => t.code)).toEqual(['auto.hearing.roll']);
+  });
+
+  it('asks the platform time: a deadline is never read at an assumed instant (review R6)', () => {
+    // @ts-expect-error the instant is required
+    expect(() => automaticTransitionsAfter('case.hearing.set', snapshotWith({ status: 'IN_NOTIFICATION' }))).not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What the independent review of the corrected table found (review R1, R3, R4),
+// written before the fix.
+
+const RAPPORTEUR = '44444444-4444-4444-8444-444444444444';
+const CLERK = '55555555-5555-4555-8555-555555555555';
+const BAILIFF = '66666666-6666-4666-8666-666666666666';
+const staffOf = (userId: string, role: UserSubject['role']): UserSubject => ({ ...judge(userId), role, roleAssignmentId: `ra-${role}` });
+const rapporteurJudge = staffOf(RAPPORTEUR, 'JUDGE_RAPPORTEUR');
+const notificationClerk = staffOf(CLERK, 'CLERK_NOTIFICATION');
+const bailiffSubject: UserSubject = { ...judge(BAILIFF), role: 'BAILIFF', roleAssignmentId: 'ra-bailiff', courtId: null };
+const onCase = (snapshot: CaseSnapshot) => ({ kind: 'case' as const, snapshot });
+
+/** The snapshot after an act, built from its declaration alone: its next status, the facts it sets and ends, and the party facts it sets for one party. */
+function afterAct(code: string, before: CaseSnapshot, partyId: string | null = null): CaseSnapshot {
+  const a = action(code);
+  return {
+    ...before,
+    status: a.nextStatus ?? before.status,
+    facts: [...new Set([...before.facts.filter((f) => !a.clears.includes(f)), ...a.sets])],
+    parties: before.parties.map((p) => (p.partyId === partyId ? { ...p, facts: [...new Set([...p.facts, ...a.setsParty])] } : p)),
+  };
+}
+
+describe('impossible service leads, from declared effects alone, to the look-up, the minutes, exhaustion and the exit (review R1)', () => {
+  it('asks no file fact that no act sets: the guarantor the bailiff could not serve is enough to look his address up', () => {
+    const notified = snapshotWith({ status: 'IN_NOTIFICATION', rapporteurUserId: RAPPORTEUR, facts: ['REGISTRATION_STAMPED', 'HEARING_SET'], b: ['SERVED'] });
+    const failed = afterAct('envelope.certificate.failed', notified, J);
+    expect(authorize(rapporteurJudge, 'case.address.lookup', onCase(failed), CONTEXT).allowed).toBe(true);
+    const lookedUp = afterAct('case.address.lookup', failed, J);
+    expect(authorize(rapporteurJudge, 'case.address.lookup', onCase(lookedUp), CONTEXT).allowed, 'once per party').toBe(false);
+    expect(authorize(notificationClerk, 'case.service.failure-minutes', onCase(lookedUp), CONTEXT).allowed).toBe(true);
+    const minuted = afterAct('case.service.failure-minutes', lookedUp, J);
+    expect(authorize(rapporteurJudge, 'case.service.exhausted', onCase(minuted), CONTEXT).allowed).toBe(true);
+    const exhausted = afterAct('case.service.exhausted', minuted, J);
+    expect(automaticTransitionsAfter('case.service.exhausted', exhausted, NOW).map((t) => t.code)).toEqual(['auto.service.complete']);
+  });
+
+  it('reads the ground of impossible service on the party, not on the file', () => {
+    const conditions = JSON.stringify(action('case.address.lookup').when);
+    expect(conditions).not.toContain('SERVICE_FAILED_ADDRESS');
+  });
+});
+
+describe('«تعيين الجلسة» awaits the rapporteur only before the first hearing, and stays available after (review R3)', () => {
+  const at = (status: CaseSnapshot['status'], facts: CaseSnapshot['facts']) =>
+    onCase(snapshotWith({ status, rapporteurUserId: RAPPORTEUR, facts: ['REGISTRATION_STAMPED', ...facts] }));
+  const hearing = action('case.hearing.set');
+
+  it('awaits him while no hearing is set', () => {
+    expect(awaitsHolder(hearing, at('RAPPORTEUR_ASSIGNED', []), NOW)).toBe(true);
+  });
+
+  it('does not await him once a hearing is set, though he may still set a new one (IR-46)', () => {
+    for (const status of ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'] as const) {
+      const resource = at(status, ['HEARING_SET']);
+      expect(authorize(rapporteurJudge, 'case.hearing.set', resource, CONTEXT).allowed, status).toBe(true);
+      expect(awaitsHolder(hearing, resource, NOW), status).toBe(false);
+    }
+  });
+
+  it('selects in «ينتظر إجراء مني» only the files where no hearing is set', () => {
+    const scope = awaitedScope(rapporteurJudge);
+    // The branch of «تعيين الجلسة» carries the condition; no branch awaits the rapporteur on every file in notification.
+    expect(scope.some((b) => b.statuses?.includes('RAPPORTEUR_ASSIGNED') && b.when.some((c) => 'notFact' in c && c.notFact === 'HEARING_SET'))).toBe(true);
+    expect(scope.filter((b) => b.statuses?.includes('IN_NOTIFICATION') && b.when.length === 0)).toEqual([]);
+  });
+
+  it('awaits an act with no further condition as before', () => {
+    expect(awaitsHolder(action('case.summons.order'), at('RAPPORTEUR_ASSIGNED', ['HEARING_SET']), NOW)).toBe(true);
+    expect(awaitsHolder(action('case.order.cure-defects'), at('RAPPORTEUR_ASSIGNED', []), NOW)).toBe(false);
+  });
+});
+
+describe('the bailiff accepts or declines an envelope with a declared effect (review R4, decision 101)', () => {
+  const envelope = (overrides: Partial<EnvelopeSnapshot> = {}): EnvelopeSnapshot => ({
+    envelopeId: '88888888-8888-4888-8888-888888888888',
+    caseFileId: '77777777-7777-4777-8777-777777777777',
+    purpose: 'SERVICE',
+    agentUserId: BAILIFF,
+    status: 'DISPATCHED',
+    facts: [],
+    deadlines: [],
+    ...overrides,
+  });
+  /** The envelope after an act, built from its declaration alone. */
+  const afterEnvelope = (a: ProcedureAction, before: EnvelopeSnapshot): EnvelopeSnapshot => ({
+    ...before,
+    status: a.envelopeNext ?? before.status,
+    facts: [...new Set([...before.facts, ...a.setsEnvelope])],
+    agentUserId: a.releasesAgent ? null : before.agentUserId,
+  });
+  const may = (code: string, e: EnvelopeSnapshot) => authorize(bailiffSubject, code, { kind: 'envelope', snapshot: e }, CONTEXT).allowed;
+
+  it('declares what each answer does to the envelope and to the file', () => {
+    expect(action('envelope.accept')).toMatchObject({ setsEnvelope: ['ACCEPTED'], envelopeNext: null, releasesAgent: false, sets: [] });
+    expect(action('envelope.decline')).toMatchObject({ setsEnvelope: [], envelopeNext: 'READY', releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'] });
+    expect(action('envelope.start')).toMatchObject({ envelopeNext: 'IN_PROGRESS', releasesAgent: false });
+    for (const outcome of ['served', 'refused', 'failed']) expect(action(`envelope.certificate.${outcome}`), outcome).toMatchObject({ envelopeNext: 'DONE', releasesAgent: false });
+  });
+
+  it('lets an accepted envelope be started, and never declined after', () => {
+    const accepted = afterEnvelope(action('envelope.accept'), envelope());
+    expect(may('envelope.decline', accepted)).toBe(false);
+    expect(may('envelope.accept', accepted)).toBe(false);
+    expect(may('envelope.start', accepted)).toBe(true);
+    const started = afterEnvelope(action('envelope.start'), accepted);
+    expect(may('envelope.certificate.failed', started)).toBe(true);
+  });
+
+  it('sends a declined envelope back without its bailiff, who can neither accept it nor decline it again', () => {
+    const declined = afterEnvelope(action('envelope.decline'), envelope());
+    expect(declined).toMatchObject({ status: 'READY', agentUserId: null });
+    for (const code of ['envelope.accept', 'envelope.decline', 'envelope.start']) expect(may(code, declined), code).toBe(false);
+  });
+
+  it('checks the envelope after the act against the declaration', () => {
+    const before = envelope();
+    expect(envelopeEffectViolations(action('envelope.accept'), before, afterEnvelope(action('envelope.accept'), before))).toEqual([]);
+    expect(envelopeEffectViolations(action('envelope.accept'), before, before)).toEqual([{ kind: 'ENVELOPE_FACT', fact: 'ACCEPTED' }]);
+    expect(envelopeEffectViolations(action('envelope.decline'), before, { ...before, status: 'READY' })).toEqual([{ kind: 'AGENT', expected: null, actual: BAILIFF }]);
+    expect(envelopeEffectViolations(action('envelope.start'), before, before)).toEqual([{ kind: 'ENVELOPE_STATUS', expected: 'IN_PROGRESS', actual: 'DISPATCHED' }]);
+    expect(envelopeEffectViolations(action('envelope.accept'), before, { ...before, facts: ['ACCEPTED'], agentUserId: null })).toEqual([{ kind: 'AGENT', expected: BAILIFF, actual: null }]);
+  });
+
+  it('gives a file act no envelope effect', () => {
+    for (const a of PROCEDURE_ACTIONS.filter((x) => x.resource !== 'envelope')) {
+      expect(a, a.code).toMatchObject({ envelopeNext: null, setsEnvelope: [], releasesAgent: false });
+    }
+  });
+});
+
+describe('who each act of station 4 informs, as its confirmation window says (review R4)', () => {
+  it('declares the recipients of every act whose window names some', () => {
+    expect(action('envelope.accept').notifies).toEqual(['DESIGNATOR', 'REGISTRY']);
+    expect(action('envelope.decline').notifies).toEqual(['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR']);
+    expect(action('envelope.start').notifies).toEqual([]);
+    for (const outcome of ['served', 'refused', 'failed']) expect(action(`envelope.certificate.${outcome}`).notifies, outcome).toEqual(['REGISTRY', 'RAPPORTEUR']);
+    expect(action('case.bailiff.designate').notifies).toEqual(['DESIGNATED_BAILIFF', 'REGISTRY']);
+    expect(action('case.address.lookup').notifies).toEqual(['REGISTRY']);
+    expect(action('case.service.failure-minutes').notifies).toEqual(['RAPPORTEUR']);
+    expect(action('case.service.exhausted').notifies).toEqual(['REGISTRY', 'COUNSEL']);
   });
 });

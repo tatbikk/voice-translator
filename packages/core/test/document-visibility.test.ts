@@ -158,3 +158,30 @@ describe('the application as uploaded in Word: its depositor and the court only 
     expect(documentVisible(holder('LAWYER', DEPOSITOR, { courtId: null }), snapshot, 'JUDGE', ORIGINAL, DEPOSITOR)).toBe(false);
   });
 });
+
+// The judge the president delegated to assign reads what the president reads to assign: the application as
+// deposited, not the panel's own documents (review R5, decision 87), written before the code.
+describe('the president’s deputy, while his delegation is in force (review R5)', () => {
+  const DEPUTY = '40000000-0000-4000-8000-000000000009';
+  const OTHER_PANEL = '20000000-0000-4000-8000-000000000002';
+  const deputy = holder('PANEL_MEMBER', DEPUTY, { panelId: OTHER_PANEL });
+  const delegated: CaseSnapshot = { ...snapshot, presidentDeputyUserIds: [DEPUTY] };
+
+  it('reads the application as deposited, as the president does', () => {
+    expect(documentVisible(deputy, delegated, 'DEPOSITOR_AND_COURT', ORIGINAL, DEPOSITOR)).toBe(true);
+    expect(read(deputy, { ...original(), snapshot: delegated } as Resource)).toMatchObject({ allowed: true });
+  });
+
+  it('reads nothing of it once the delegation ended', () => {
+    expect(documentVisible(deputy, snapshot, 'DEPOSITOR_AND_COURT', ORIGINAL, DEPOSITOR)).toBe(false);
+  });
+
+  it('never reads the documents of the rapporteur or of the panel', () => {
+    expect(documentVisible(deputy, delegated, 'JUDGE', ORIGINAL, null)).toBe(false);
+    expect(documentVisible(deputy, delegated, 'PANEL', ORIGINAL, null)).toBe(false);
+  });
+
+  it('reads nothing in a file of another court', () => {
+    expect(documentVisible({ ...deputy, courtId: OTHER_COURT }, delegated, 'DEPOSITOR_AND_COURT', ORIGINAL, DEPOSITOR)).toBe(false);
+  });
+});
