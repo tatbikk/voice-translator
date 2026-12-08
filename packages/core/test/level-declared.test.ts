@@ -52,16 +52,35 @@ describe('every action states its level (decision 95)', () => {
     expect(missing).toEqual([]);
   });
 
-  it('adds no level of its own in the helpers that build the entries', () => {
-    // A default slipped into a helper would state a level for an entry that states none.
+  it('adds no level of its own in the helpers that build the entries, nor spreads anything but its caller\'s definition', () => {
+    // A default slipped into a helper would state a level for an entry that states none. A helper is read
+    // from its declaration to the next line that starts at the margin, whatever its body's form.
     const helper = (source: string, name: string) => {
-      const at = source.indexOf(`const ${name} = `);
+      const at = source.indexOf(`\nconst ${name} = `);
       expect(at, name).toBeGreaterThanOrEqual(0);
-      return source.slice(at, source.indexOf(';\n', at));
+      // To the end of the statement: the line that ends with «;» once every bracket opened is closed.
+      let depth = 0;
+      const lines: string[] = [];
+      for (const line of source.slice(at + 1).split('\n')) {
+        lines.push(line);
+        for (const c of line) depth += '([{'.includes(c) ? 1 : ')]}'.includes(c) ? -1 : 0;
+        if (depth === 0 && /;\s*$/.test(line)) break;
+      }
+      return lines.join('\n');
     };
-    for (const [source, name] of [[transitions, 'at'], [transitions, 'enforcementAction'], [actions, 'rule']] as const) {
-      expect(/\blevel\b/.test(helper(source, name).replace(/'level'/g, '')), name).toBe(false);
+    for (const [source, name, spreads] of [
+      [transitions, 'at', []],
+      [transitions, 'enforcementAction', ['...definition']],
+      [actions, 'rule', ['...keys(code)', '...definition']],
+    ] as const) {
+      const body = helper(source, name);
+      expect(/level/.test(body), `${name} names a level`).toBe(false);
+      expect(body.match(/\.\.\.[\w.()]+/g) ?? [], `${name} spreads`).toEqual([...spreads]);
     }
+    // «at» pushes its caller's definition itself, through no other function.
+    expect(helper(transitions, 'at')).toMatch(/table\.push\(\[code, station, definition\]\);\s*$/);
+    // And no entry is pushed to the table but through «at».
+    expect(transitions.match(/table\.push\(/g) ?? []).toHaveLength(1);
   });
 
   it('copies the stated level as it is, with no default', () => {

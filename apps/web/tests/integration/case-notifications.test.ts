@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { caseTabsFor, type UserSubject } from '@mahkama/core';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
+import { notificationPage } from '@/server/notifications/service';
 import { login } from '../helpers/auth';
 import { one, sql } from '../helpers/db';
 import { createUser, theCourt, type TestUser } from '../helpers/factories';
@@ -81,19 +82,37 @@ describe('the tab «الإشعارات» of the case page (the conception, line 
 
   it('holds the notifications addressed to the viewer about this file, the newest first, and no other', async () => {
     const view = await viewAs(lawyerUser, first.caseFileId);
-    const ours = (view?.notifications ?? []).filter((n) => n.templateKey.startsWith('test.notice.'));
+    const ours = (view?.notifications.rows ?? []).filter((n) => n.templateKey.startsWith('test.notice.'));
     expect(ours.map((n) => n.templateKey)).toEqual(['test.notice.first-newer', 'test.notice.first-older']);
   });
 
   it('never shows the notifications of another user of the same file', async () => {
     const view = await viewAs(registry, first.caseFileId);
-    const ours = (view?.notifications ?? []).filter((n) => n.templateKey.startsWith('test.notice.'));
+    const ours = (view?.notifications.rows ?? []).filter((n) => n.templateKey.startsWith('test.notice.'));
     expect(ours.map((n) => n.templateKey)).toEqual(['test.notice.registry']);
   });
 
   it('never shows those of another file', async () => {
     const view = await viewAs(lawyerUser, second.caseFileId);
-    const ours = (view?.notifications ?? []).filter((n) => n.templateKey.startsWith('test.notice.'));
+    const ours = (view?.notifications.rows ?? []).filter((n) => n.templateKey.startsWith('test.notice.'));
     expect(ours.map((n) => n.templateKey)).toEqual(['test.notice.second']);
   });
 });
+
+describe('the notifications of a long file: in pages, and the tab says it is cut (independent review IR-11; review of the conformance)', () => {
+  it('shows the newest of them in the tab with the number of all, and the rest in pages of «الإشعارات» filtered by the file', async () => {
+    await sql(`DELETE FROM "Notification" WHERE "templateKey" LIKE 'test.many.%'`);
+    for (let i = 0; i < 30; i += 1) await notify(lawyerUser.id, second.caseFileId, `test.many.${String(i).padStart(2, '0')}`, `2026-12-03T09:${String(i).padStart(2, '0')}:00Z`);
+    const view = await viewAs(lawyerUser, second.caseFileId);
+    const total = await one<{ n: string }>(`SELECT count(*)::text AS n FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2`, [lawyerUser.id, second.caseFileId]);
+    expect(view?.notifications.total).toBe(Number(total.n));
+    expect(view?.notifications.rows.length).toBe(25);
+    expect(view?.notifications.rows[0]?.templateKey).toBe('test.many.29');
+    const page2 = await notificationPage(lawyerUser.id, 2, second.caseFileId);
+    expect(page2.rows.length).toBe(Number(total.n) - 25);
+    expect(page2.rows.every((n) => n.templateKey.startsWith('test.')), 'only the file\'s').toBe(true);
+    const everyFile = await notificationPage(lawyerUser.id, 1);
+    expect(everyFile.total).toBeGreaterThan(Number(total.n));
+  });
+});
+

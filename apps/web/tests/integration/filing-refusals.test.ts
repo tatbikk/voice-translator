@@ -664,6 +664,16 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE "draftId" = $1`, [draftId])).toBe(0);
   });
 
+  it('records the lapse of a pending payment that a new one replaces, with its reason (findings IR-29; decision 114)', async () => {
+    const lawyer = await as('lawyer');
+    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const first = await openPayment(lawyer, draftId);
+    const { result: second, events } = await capturingEvents(() => lawyer.post<{ intentId: string }>(`/api/v1/filings/${draftId}/payment`, {}));
+    expect(second.status, describeResponse(second)).toBe(200);
+    expect(events.filter((e) => e.action === 'payment.expired').map((e) => e.details)).toEqual([{ intentId: first.intentId, reason: 'REPLACED' }]);
+    expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE id = $1 AND status = 'EXPIRED'`, [first.intentId])).toBe(1);
+  });
+
   it('records no payment for a draft that became blocked after its payment was opened: the payment lapses (decisions 66 and 67, findings «IR-02 (الأداء بعد المنع)», V-23)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer, { exhibits: 1 });
