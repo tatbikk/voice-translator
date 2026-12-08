@@ -123,6 +123,9 @@ export interface CaseView {
 
 export async function caseView(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot): Promise<CaseView | null> {
   const db = getDb();
+  // The envelopes a ready one is hidden from are not loaded at all: the query follows the core's
+  // envelopeVisible, and the filter below still applies it (review of lot 4d, C-5).
+  const seesReady = envelopeVisible(subject, snapshot, 'READY');
   const file = await db.caseFile.findUnique({
     where: { id: caseFileId },
     include: {
@@ -139,7 +142,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       },
       claims: { orderBy: { filedAt: 'asc' }, include: { claimants: { select: { partyId: true } } } },
       documents: { orderBy: { depositedAt: 'asc' }, include: { circles: { include: { signatures: { select: { provider: true } } } } } },
-      envelopes: { orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true } } } },
+      envelopes: { where: seesReady ? {} : { status: { not: 'READY' } }, orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true } } } },
       timeLimits: { orderBy: { endsAt: 'asc' } },
       fees: { orderBy: { assessedAt: 'asc' } },
       payments: { orderBy: { paidAt: 'asc' }, include: { intent: { select: { breakdown: true } } } },

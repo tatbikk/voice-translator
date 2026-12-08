@@ -6,6 +6,7 @@ import { apiPost, apiPostBytes, navigate } from '@/components/client/api';
 import { errorText, tr, type Dict } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog';
+import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 
 // A procedural act executed from a button (decision 46): the server listed it
 // as available, the confirmation window shows its three lines, and the fields
@@ -86,6 +87,11 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
   const signed = kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects';
 
   const act = async () => {
+    // An empty choice of addressees is said in the dialog, before any request (review of lot 4d, M-6).
+    if (kind === 'cure-defects' && chosen.length === 0) {
+      setError(t('case.act.noAddressee'));
+      return;
+    }
     setBusy(true);
     setError(null);
     const res =
@@ -220,7 +226,11 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
               <label htmlFor={`${id}-days`} className="mb-1.5 block font-medium">
                 {t('case.act.days')}
               </label>
-              <p id={`${id}-days-hint`} className="mb-2 text-sm text-text-muted">{t('case.act.daysHint', { min: CURE_DEFECTS_DAYS.min, max: CURE_DEFECTS_DAYS.max })}</p>
+              {/* The judge fixes the days (art. 77); the bound is the platform's guard of the input, not the law's: shown apart, provisional (open question 78). */}
+              <p id={`${id}-days-hint`} className="mb-2 text-sm text-text-muted">
+                {t('case.act.daysHint')} {t('case.act.daysBound', { min: CURE_DEFECTS_DAYS.min, max: CURE_DEFECTS_DAYS.max })}
+                <ProvisionalMark text={t('common.provisionalValue')} />
+              </p>
               <input
                 id={`${id}-days`}
                 type="number"
@@ -235,9 +245,11 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
                 onChange={(e) => { setDays(e.target.value); }}
               />
             </div>
-            <fieldset>
+            <fieldset aria-describedby={`${id}-addressees-hint`}>
               <legend className="mb-1.5 block font-medium">{t('case.act.addressees')}</legend>
-              <p className="mb-2 text-sm text-text-muted">{t('case.act.addresseesHint')}</p>
+              <p id={`${id}-addressees-hint`} className="mb-2 text-sm text-text-muted">
+                {t(addressees.some((a) => a.chosen) ? 'case.act.addresseesHint' : 'case.act.addresseesHintNone')}
+              </p>
               <ul className="space-y-2">
                 {addressees.map((a) => (
                   <li key={a.id} className="flex min-h-11 items-center gap-2">

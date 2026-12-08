@@ -78,9 +78,16 @@ interface Body {
 async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Promise<Body> {
   if (record.act === 'CURE_DEFECTS') {
     const days = typeof record.days === 'number' ? record.days : 0;
+    const names = texts(record.partyNames);
+    // One addressee or several, in words that agree with them (art. 77: «كل طرف أو وكيله أو محاميه»).
     return {
       title: t('documents.title.order-copy.CURE_DEFECTS'),
-      intro: t('documents.orderCopy.cure.intro', { judge: signer, role: signerRole, basis: basisText(basis, [77]), addressees: texts(record.partyNames).join(t('documents.orderCopy.separator')) }),
+      intro: t(names.length > 1 ? 'documents.orderCopy.cure.introMany' : 'documents.orderCopy.cure.intro', {
+        judge: signer,
+        role: signerRole,
+        basis: basisText(basis, [77]),
+        addressees: names.join(t('documents.orderCopy.separator')),
+      }),
       paragraphs: [text(record.text)],
       closing: t('documents.orderCopy.cure.limit', { days: daysText(days) }),
     };

@@ -1,14 +1,14 @@
 // Review of lot 4d, written before the fix: the texts of «إنذار بتدارك البيانات» claim of the law only
 // what its text says (CLAUDE.md, rule 4; docs/law-58-25.md).
-//   - C-1 (medium): art. 77 lists no claim amount «تحت طائلة عدم القبول»: no ready line names one;
+//   - M-1 (medium): art. 77 lists no claim amount «تحت طائلة عدم القبول»: no ready line names one;
 //     the claims are read into «موجزا لموضوع الدعوى» (decision 117) and said so;
-//   - C-2 (medium): the judge fixes the days (art. 77) and the limit runs from the service of the
+//   - M-2 (medium): the judge fixes the days (art. 77) and the limit runs from the service of the
 //     warning (art. 602); the bound of the field is the platform's guard of the input, not a rule of
 //     the law, shown apart from the article and marked «قيمة مؤقتة غير مؤكدة» (open question 78);
-//   - C-4 (low): the printed order addresses several parties in words that agree with them;
-//   - C-5 (low): the ready text and the hints fit a file of either degree: no «المدعي» nor «المقال
+//   - M-4 (low): the printed order addresses several parties in words that agree with them;
+//   - M-5 (low): the ready text and the hints fit a file of either degree: no «المدعي» nor «المقال
 //     الافتتاحي» where an appellant files «مقال الاستئناف»;
-//   - C-6 (low): the addressees' hint has a variant for when nothing was chosen by default, and the
+//   - M-6 (low): the addressees' hint has a variant for when nothing was chosen by default, and the
 //     dialog has its own words for an empty choice.
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '@/i18n/messages';
@@ -16,7 +16,7 @@ import { MESSAGES } from '@/i18n/messages';
 const ar = MESSAGES.ar;
 const PLACEHOLDER = /\{[A-Za-z]+\}/;
 
-describe('the days of the warning (review of lot 4d, C-2)', () => {
+describe('the days of the warning (review of lot 4d, M-2)', () => {
   it('cites art. 77 for the judge fixing them and art. 602 for their start, with no bound in that sentence', () => {
     const hint = ar['case.act.daysHint'] ?? '';
     expect(hint).toContain('المادة 77');
@@ -33,7 +33,7 @@ describe('the days of the warning (review of lot 4d, C-2)', () => {
   });
 });
 
-describe('the ready text (review of lot 4d, C-1 and C-5)', () => {
+describe('the ready text (review of lot 4d, M-1 and M-5)', () => {
   const ready = Object.entries(ar).filter(([key]) => key.startsWith('case.cure.ready.'));
 
   it('has no line for a claim amount, and reads the claims into the summary of art. 77', () => {
@@ -50,7 +50,7 @@ describe('the ready text (review of lot 4d, C-1 and C-5)', () => {
   });
 });
 
-describe('the addressees (review of lot 4d, C-4 and C-6)', () => {
+describe('the addressees (review of lot 4d, M-4 and M-6)', () => {
   it('the printed order has words for one addressee and for several that agree with them', () => {
     expect(ar['documents.orderCopy.cure.intro']).toContain('{addressees}');
     expect(ar['documents.orderCopy.cure.introMany']).toContain('{addressees}');

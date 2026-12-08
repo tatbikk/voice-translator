@@ -24,7 +24,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, type EventActor } from '../events/append';
 import { enqueue } from '../jobs/queue';
 import { signAloneInTransaction } from '../signature/service';
-import { reviewOf } from './review';
+import { reviewChecksOf } from './review';
 
 // «إنذار بتدارك البيانات» (case.order.cure-defects, art. 77; Phase 3, lot 4d). The ready text is a
 // script (decision 95): one line per defect of «الفحص الأولي» that art. 77 lets the judge warn of,
@@ -37,6 +37,7 @@ import { reviewOf } from './review';
 // (memo rows 40, 41 and 46).
 
 type Tx = Prisma.TransactionClient;
+type Db = Pick<Tx, 'caseFile' | 'caseParty'>;
 
 export const CURE_DEFECTS_ACT = 'case.order.cure-defects';
 /** The purpose an envelope of the warning carries. */
@@ -75,12 +76,14 @@ interface DraftParts {
   readonly parties: readonly { readonly id: string; readonly side: string; readonly displayName: string }[];
 }
 
-async function draftParts(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<DraftParts> {
-  const [review, parties] = await Promise.all([
-    reviewOf(caseFileId, subject, snapshot, now),
-    getDb().caseParty.findMany({ where: { caseFileId }, orderBy: { position: 'asc' }, select: { id: true, side: true, displayName: true } }),
-  ]);
-  const checks = review.checks ?? [];
+/**
+ * The ready text, the default addressees and the parties, read through `db`: the act passes its
+ * transaction, so that what it records is read under the file's lock; the checklist alone is read,
+ * not the related files (review of lot 4d, C-2).
+ */
+async function draftParts(db: Db, caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<DraftParts> {
+  const checks = (await reviewChecksOf(db, caseFileId, subject, snapshot, now)) ?? [];
+  const parties = await db.caseParty.findMany({ where: { caseFileId }, orderBy: { position: 'asc' }, select: { id: true, side: true, displayName: true } });
   const names = new Map(parties.map((p) => [p.id, p.displayName]));
   return {
     text: readyCureText(checks, (id) => names.get(id) ?? null),
@@ -93,7 +96,7 @@ async function draftParts(caseFileId: string, subject: UserSubject, snapshot: Ca
 export async function cureDraftOf(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<CureDraft | null> {
   const env = getEnv();
   if (!authorize(subject, CURE_DEFECTS_ACT, { kind: 'case', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed) return null;
-  const parts = await draftParts(caseFileId, subject, snapshot, now);
+  const parts = await draftParts(getDb(), caseFileId, subject, snapshot, now);
   return { text: parts.text, addressees: parts.parties.map((p) => ({ id: p.id, name: p.displayName, chosen: parts.defaults.includes(p.id) })) };
 }
 
@@ -146,7 +149,7 @@ export function orderBytes(content: Readonly<Record<string, unknown>>): Uint8Arr
 /** Runs inside the act's transaction, after the file's lock; the snapshot is the one rebuilt there. */
 export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<CureOutcome> {
   const { caseFileId, snapshot, subject, actor, now, value, legalBasis } = input;
-  const parts = await draftParts(caseFileId, subject, snapshot, now);
+  const parts = await draftParts(tx, caseFileId, subject, snapshot, now);
   const partyIds = value.partyIds ?? parts.defaults;
   if (partyIds.length === 0) return { ok: false, refusal: 'NO_ADDRESSEE' };
   // Each addressee a party of this very file, read under its lock (memo row 44).
@@ -165,7 +168,8 @@ export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<C
       publicEntityKind: row.get(id)?.publicEntityKind ?? null,
     });
   });
-  const readyTextKept = value.text === parts.text.trim();
+  // The ready text compared as the body reads the judge's (review of lot 4d, C-3).
+  const readyTextKept = value.text === stripInvisible(parts.text).trim();
 
   // The order: a document of the file for the court alone, signed by the rapporteur alone.
   const documentId = randomUUID();

@@ -67,6 +67,10 @@
     {
       "name": "20261208160000_envelope_fixed_days",
       "sha256": "b4523c03948e8f14402514c4f07ccc07d847dfd00531fa536a02a6cd674d42f4"
+    },
+    {
+      "name": "20261208180000_envelope_cure_days_required",
+      "sha256": "458d8153090731d6e3dc5baffe3f0c522cb48178505792a29d88420aa681f532"
     }
   ]
 }

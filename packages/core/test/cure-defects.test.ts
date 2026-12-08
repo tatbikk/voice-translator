@@ -84,7 +84,7 @@ describe('the defects the warning names', () => {
     expect(CURE_DEFECT_CODES).not.toContain('FILER_DATA_MISSING');
   });
 
-  it('names no claim amount: art. 77 does not list the claims’ amounts «تحت طائلة عدم القبول» (review of lot 4d, C-1)', () => {
+  it('names no claim amount: art. 77 does not list the claims’ amounts «تحت طائلة عدم القبول» (review of lot 4d, M-1)', () => {
     expect(CURE_DEFECT_CODES).not.toContain('CLAIM_AMOUNT_MISSING');
     expect(cureDefectChecks([check('CLAIM_AMOUNT_MISSING'), check('NO_CLAIM')]).map((c) => c.code)).toEqual(['NO_CLAIM']);
     expect(cureDefectsAddressees([check('CLAIM_AMOUNT_MISSING')], parties)).toEqual([]);

@@ -2,8 +2,10 @@
 // human decision of the rapporteur (decision 95) prepared by scripts:
 //   - the defects of the checklist it names (CURE_DEFECT_CODES): the statements art. 77 requires of
 //     the application «تحت طائلة عدم القبول», and its signature («ينذر الطرف أو الوكيل أو المحامي
-//     بتصحيح المسطرة»); not the court fee (art. 619), the judicial agent (art. 605) nor a paper
-//     filing whose signature is read on its original;
+//     بتصحيح المسطرة»); the claims are read into its «موجزا لموضوع الدعوى» (decision 117). Not the
+//     amount of a claim, which art. 77 does not list (it weighs on the fee and the jurisdiction), the
+//     court fee (art. 619), the judicial agent (art. 605) nor a paper filing whose signature is read on
+//     its original;
 //   - whom it addresses by default: art. 77 lets the judge warn «كل طرف أو وكيله أو محاميه»; the
 //     application is the claimant's act, and the penalty, inadmissibility, is his; so a defect of a
 //     claimant's statements addresses that claimant, and a defect of the application as a whole, or
@@ -27,7 +29,6 @@ export const CURE_DEFECT_CODES: readonly CheckCode[] = [
   'PARTY_EMAIL_MISSING',
   'SUMMARY_MISSING',
   'NO_CLAIM',
-  'CLAIM_AMOUNT_MISSING',
   'APPLICATION_NOT_SIGNED',
 ];
 
@@ -76,14 +77,16 @@ export type OriginalServiceChannel = 'COUNSEL_ACCOUNT' | 'LITIGANT_ACCOUNT' | 'I
 
 /**
  * The original channel of service of a party (plan of lot 4, decision 5): its counsel's electronic
- * account when represented (arts. 628 and 629); the litigant's account when he accepted electronic
- * service (art. 627); the institutional account of an administration (art. 626), save a local
- * authority (decision 106); otherwise the bailiff (art. 83). Only «الأمر بالتبليغ بطريقة أخرى»
+ * account when represented (art. 78: his office is the domicile chosen for service; arts. 625 and
+ * 629); the litigant's account when he accepted electronic service (art. 627); the institutional
+ * account of an administration (art. 626), a public-law party linked to its organisation, save a
+ * local authority (decision 106); otherwise the bailiff (art. 83). Only «الأمر بالتبليغ بطريقة أخرى»
  * orders another (decision 86).
  */
 export function originalServiceChannel(party: ServiceChannelParty): OriginalServiceChannel {
   if (party.counselUserIds.length > 0) return 'COUNSEL_ACCOUNT';
   if (party.litigantUserId !== null && party.eServiceAccepted) return 'LITIGANT_ACCOUNT';
-  if (party.organizationId !== null && party.publicEntityKind !== 'LOCAL_AUTHORITY') return 'INSTITUTION_ACCOUNT';
+  // A public-law party alone has an institutional account (review of lot 4d, S-1).
+  if (party.organizationId !== null && party.publicEntityKind !== null && party.publicEntityKind !== 'LOCAL_AUTHORITY') return 'INSTITUTION_ACCOUNT';
   return 'BAILIFF';
 }
