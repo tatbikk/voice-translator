@@ -201,10 +201,11 @@ describe('the abandoned terms of the glossary (decision 111: one word for each c
   // (و، ب، ل، ف، ك), and «لل» for «ال» after the preposition.
   const normalize = (text: string) =>
     text
-      .replace(/\u00a0/g, ' ')
+      .replace(/[\u200b-\u200f\u2066-\u2069]/g, '')
+      .replace(/\s+/g, ' ')
       .replace(/\u0640/g, '')
       .replace(/[\u064B-\u065F\u0670]/g, '')
-      .replace(/ {2,}/g, ' ');
+      .replace(/[\u0622\u0623\u0625]/g, '\u0627');
   const cells = readFileSync(join(REPO, 'docs', 'glossary.md'), 'utf8')
     .split('\n')
     .filter((line) => line.startsWith('|') && !line.startsWith('| ---'))
@@ -214,9 +215,13 @@ describe('the abandoned terms of the glossary (decision 111: one word for each c
   const abandoned = cells.flatMap((row) => {
     // Commas inside a bracket belong to the bracket.
     const column = (row[4] ?? '').replace(/\([^)]*\)/g, (bracket) => bracket.replace(/[،,؛]/g, ' '));
-    return column
-      .split(/[،,؛]/)
-      .map((part) => normalize(part.replace(/\([^)]*\)/g, '').replace(/[«»]/g, '').trim()))
+    // What follows the first «؛» outside a bracket is a note on the column, not an abandoned word.
+    return (column.split('؛')[0] ?? '')
+      .split(/[،,]/)
+      .map((part) => part.replace(/\([^)]*\)/g, ''))
+      // A phrase in guillemets is the guillemets' content: what follows them qualifies it («…» معرفا).
+      .map((part) => /«[^»]+»/.exec(part)?.[0] ?? part)
+      .map((part) => normalize(part.replace(/[«»]/g, '').trim()))
       .filter((w) => (w.includes(' ') || w.includes(':')) && !/ وحد(ه|ها)$/.test(w) && w !== '—')
       .map((word) => ({ word, term: normalize(row[1] ?? '') }));
   });
@@ -246,16 +251,18 @@ describe('the abandoned terms of the glossary (decision 111: one word for each c
   // reviewed one by one; masked before the search, wherever they occur.
   const OTHER_CONCEPT_CONTEXTS: Readonly<Record<string, readonly string[]>> = {
     // the signing code, for which the glossary keeps the word (row «رمز التأكيد»)
-    'الرمز السري': ['الرمز السري للتوقيع', 'الرمز السري غير صحيح'],
+    'الرمز السري': ['الرمز السري للتوقيع'],
     // another actor of art. 605
     'الوكيل القضائي': ['الوكيل القضائي للجماعات الترابية'],
     // the bailiff's record of enforcement, another document than the certificate of service
     'محضر التبليغ': ['محضر التبليغ والإعذار'],
-    // where the number of the file is printed, not the state «في التبليغ»
-    'في الاستدعاء': ['كما يرد في الاستدعاء'],
   };
-  // The messages that use a phrase for another concept as their whole label, reviewed one by one.
+  // The messages that use a phrase for another concept, reviewed one by one: the phrase, masked in that message only.
   const OTHER_CONCEPT_KEYS: Readonly<Record<string, string>> = {
+    // the signing code refused, the code the glossary keeps the word for
+    'errors.SIGNING_SECRET_INVALID': 'الرمز السري',
+    // where the number of the file is printed, not the state «في التبليغ» of a file
+    'track.hint': 'في الاستدعاء',
     // typing the new password a second time when activating an account, not «إعادة التحقق من الهوية»
     'activate.passwordConfirm': 'تأكيد كلمة السر',
     // a notification not yet read, paired with «مقروء»; «لم يفتح بعد» is the state of a new file
@@ -265,6 +272,8 @@ describe('the abandoned terms of the glossary (decision 111: one word for each c
     // the panel's deliberation, a space inside «فضاء رئيس الهيئة وأعضائها»
     'actions.case.deliberation.open.label': 'فضاء المداولة',
   };
+  const contextsOf = new Map(Object.entries(OTHER_CONCEPT_CONTEXTS).map(([word, contexts]) => [normalize(word), contexts.map(normalize)]));
+  const keyExceptions = new Map(Object.entries(OTHER_CONCEPT_KEYS).map(([key, word]) => [key, normalize(word)]));
   const containing = new Map(abandoned.map(({ word }) => [word, approved.filter((a) => a !== word && a.includes(word))]));
 
   it('lists abandoned phrases, and finds one written with particles, «لل», before a comma, with a vowel mark or a tatweel', () => {
@@ -276,6 +285,10 @@ describe('the abandoned terms of the glossary (decision 111: one word for each c
     expect(occurs(normalize('تفتح دعوىً جديـدة'), 'دعوى جديدة')).toBe(true);
     expect(occurs(normalize('القاضي المكلفون'), 'القاضي المكلف')).toBe(false);
     expect(abandoned.some((a) => a.word === 'كلمة المرور')).toBe(true);
+    expect(abandoned.some((a) => a.word === 'الطلب غير محدد القيمة')).toBe(true);
+    expect(occurs(normalize('كلمة\u200c المرور'), normalize('كلمة المرور'))).toBe(true);
+    expect(occurs(normalize('كلمة\nالمرور'), 'كلمة المرور')).toBe(true);
+    expect(occurs(normalize('إشعار التوصل'), normalize('اشعار التوصل'))).toBe(true);
   });
 
   it('are used by no message', () => {
@@ -285,8 +298,8 @@ describe('the abandoned terms of the glossary (decision 111: one word for each c
       for (const { word, term } of abandoned) {
         let masked = text;
         for (const longer of containing.get(word) ?? []) masked = mask(masked, longer);
-        for (const context of OTHER_CONCEPT_CONTEXTS[word] ?? []) masked = mask(masked, context);
-        if (OTHER_CONCEPT_KEYS[key] === word) masked = masked.replace(word, '\u0000'.repeat(word.length));
+        for (const context of contextsOf.get(word) ?? []) masked = mask(masked, context);
+        if (keyExceptions.get(key) === word) masked = masked.split(word).join('\u0000'.repeat(word.length));
         if (occurs(masked, word)) found.push(`${key}: «${word}» → «${term}»`);
       }
     }
@@ -296,7 +309,7 @@ describe('the abandoned terms of the glossary (decision 111: one word for each c
   it('keep each reviewed exception where it names', () => {
     for (const [key, word] of Object.entries(OTHER_CONCEPT_KEYS)) expect(ar[key], key).toContain(word);
     for (const [word, contexts] of Object.entries(OTHER_CONCEPT_CONTEXTS)) {
-      expect(abandoned.some((a) => a.word === word), word).toBe(true);
+      expect(abandoned.some((a) => a.word === normalize(word)), word).toBe(true);
       for (const context of contexts) expect(Object.values(ar).some((v) => v.includes(context)), context).toBe(true);
     }
   });
