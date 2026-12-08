@@ -25,6 +25,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SECURITY_POLICY, type UserSubject } from '@mahkama/core';
 import { draftsOf } from '@/server/filings/lists';
+import { setCommercialRegisterForTests } from '@/server/registers/commercial';
 import { forgetRuleCache } from '@/server/rules/store';
 import { MODEL_CASE_APPLICATION_TEXT } from '../acceptance/model-case-filing.fixture';
 import { login } from '../helpers/auth';
@@ -466,5 +467,116 @@ describe('a litigant holds fewer open drafts than a lawyer', () => {
     expect(cap).toBeLessThan(SECURITY_POLICY.filing.maxOpenDrafts);
     for (let i = 0; i < cap; i += 1) expectOk(await client.post('/api/v1/filings', {}), `draft ${String(i + 1)}`);
     await expectRefused(() => client.post('/api/v1/filings', {}), 409, 'DRAFT_LIMIT');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The review of decision 115 (docs/security/phase-2-rebaseline-review.md), written before the fixes.
+
+describe('the review of decision 115: what a litigant files and what he sees', () => {
+  let reviewer: TestUser;
+  let reviewerSecret: string;
+  beforeAll(async () => {
+    reviewer = await createUser({ roles: ['LITIGANT'], label: 'review-litigant' });
+    const number = 'ITEST-CIN-2001';
+    trackSensitive('name', number);
+    identity.set(reviewer.id, number);
+    await sql(`UPDATE "User" SET "nationalIdNumber" = $2 WHERE id = $1`, [reviewer.id, number]);
+    reviewerSecret = await giveSigningSecret(reviewer.id);
+  });
+  let reviewerClient: Client | null = null;
+  const asReviewer = async () => (reviewerClient ??= await login(reviewer));
+  const valued = (...amounts: number[]): Claim[] => amounts.map((amountCents, i) => ({ key: `c${String(i)}`, nature: 'DEBT', amountCents }));
+  // Each test leaves no open draft behind: the litigant's cap is small.
+  const closeOpenDrafts = () => sql(`DELETE FROM "FilingDraft" WHERE "ownerUserId" = $1 AND status = 'DRAFT' AND NOT EXISTS (SELECT 1 FROM "PaymentIntent" i WHERE i."draftId" = "FilingDraft".id) AND NOT EXISTS (SELECT 1 FROM "FilingSignature" s WHERE s."draftId" = "FilingDraft".id)`, [reviewer.id]).catch(() => undefined);
+
+  it('C115-01: a written-procedure type that is no money claim needs a lawyer, whatever small amount is typed (1603, 1703, 1801)', async () => {
+    for (const caseType of ['1603', '1703', '1801']) {
+      const client = await asReviewer();
+      const draftId = await prepareSelfDraft(client, { caseType, card: card([SELF, DEFENDANT], valued(100)) });
+      const view = await getDraft(client, draftId);
+      expect(view.checks.find((c) => c.code === 'LAWYER_REQUIRED')?.level, caseType).toBe('BLOCKING');
+      const files = await caseFiles();
+      await expectRefused(() => signSelf(client, draftId, reviewerSecret), 409, 'DRAFT_INCOMPLETE');
+      expect(await signaturesOf(draftId)).toBe(0);
+      expect(await caseFiles()).toBe(files);
+      await closeOpenDrafts();
+    }
+  });
+
+  it('SEC-115-03: his own plaintiff filed through an agent, or as incapable, is refused at signing', async () => {
+    for (const party of [{ ...SELF, agent: { name: 'السيد الوكيل' } }, { ...SELF, capacityStatus: 'INCAPABLE' }] as Party[]) {
+      const client = await asReviewer();
+      const draftId = await prepareSelfDraft(client, { card: card([party, DEFENDANT]) });
+      expect(blockingCodes(await getDraft(client, draftId))).toContain('LITIGANT_THROUGH_AGENT');
+      await expectRefused(() => signSelf(client, draftId, reviewerSecret), 409, 'DRAFT_INCOMPLETE');
+      expect(await signaturesOf(draftId)).toBe(0);
+      await closeOpenDrafts();
+    }
+  });
+
+  it('SEC-115-02: a litigant’s card never asks the commercial register: an address claimed from it is kept as declared, with no place', async () => {
+    const calls: string[] = [];
+    setCommercialRegisterForTests({
+      component: { id: 'commercial-register', nameKey: 'components.commercialRegister.name', descriptionKey: 'components.commercialRegister.description', replacementKey: 'components.commercialRegister.replacement', implementation: 'test' },
+      lookup: async (number) => {
+        await Promise.resolve();
+        calls.push(number);
+        return { number, name: 'شركة الاختبار', legalForm: null, legalRepresentative: null, registeredOffice: 'الدار البيضاء، شارع الاختبار، رقم 1', locality: 'casablanca', branch: null, email: null };
+      },
+    });
+    try {
+      const company = {
+        key: 'company',
+        side: 'DEFENDANT',
+        personKind: 'LEGAL',
+        name: 'شركة الاختبار',
+        idNumber: 'RC-TEST-0001',
+        registeredOffice: { value: 'الدار البيضاء، شارع الاختبار، رقم 1', source: 'COMMERCIAL_REGISTER' },
+      } as Party;
+      const client = await asReviewer();
+      const draftId = await prepareSelfDraft(client, { card: card([SELF, company]) });
+      const saved = (await getDraft(client, draftId)).draft.card.parties.find((p) => p.key === 'company');
+      expect(saved?.registeredOffice?.source).toBe('DECLARED');
+      expect(saved?.registeredOffice?.locality).toBeUndefined();
+      expect(calls).toEqual([]);
+    } finally {
+      setCommercialRegisterForTests(null);
+      await closeOpenDrafts();
+    }
+  });
+
+  it('C115-03: the signing screen shows the e-mail and phone his declaration names, and his card carries those, whatever the browser sends', async () => {
+    const client = await asReviewer();
+    const typed = { ...SELF, email: 'typed-elsewhere@example.test', phone: '+212 600 000 001' } as Party;
+    const draftId = await prepareSelfDraft(client, { card: card([typed, DEFENDANT]) });
+    const view = await getDraft(client, draftId);
+    expect(view.filer).toMatchObject({ kind: 'LITIGANT', email: reviewer.email, phone: reviewer.phone });
+    const self = view.draft.card.parties.find((p) => p.representedByFiler === true);
+    expect(self?.email).toBe(reviewer.email);
+    expect(self?.phone).toBe(reviewer.phone);
+    // Signed and paid: the party registered carries the very values the card showed.
+    expectOk(await signSelf(client, draftId, reviewerSecret), 'sign');
+    const { intentId } = await openPayment(client, draftId);
+    const settled = await settle(client, intentId, 'SUCCEEDED');
+    expectOk(settled, 'pay');
+    const addresses = await sql<{ kind: string; value: string }>(
+      `SELECT a.kind::text AS kind, a.value FROM "PartyAddress" a JOIN "CaseParty" p ON p.id = a."partyId"
+        WHERE p."caseFileId" = $1 AND p."litigantUserId" = $2 AND a.kind IN ('ELECTRONIC', 'PHONE') ORDER BY a.kind`,
+      [settled.data!.registered!.caseFileId, reviewer.id],
+    );
+    expect(addresses).toEqual([
+      { kind: 'ELECTRONIC', value: reviewer.email },
+      { kind: 'PHONE', value: reviewer.phone },
+    ]);
+  });
+
+  it('C115-05: the first screen names the types of art. 30 the table lists, not every case before a first-instance court', async () => {
+    const client = await asReviewer();
+    const created = await client.post<{ draftId: string }>('/api/v1/filings', {});
+    expectOk(created, 'new filing');
+    const view = await getDraft(client, created.data!.draftId);
+    expect(view.filer).toMatchObject({ kind: 'LITIGANT', lastInstanceCaseTypes: ['1201'] });
+    await closeOpenDrafts();
   });
 });

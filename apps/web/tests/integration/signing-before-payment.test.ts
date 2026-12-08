@@ -20,8 +20,9 @@
 //     during a deployment) is registered once by the worker's sweep, which records a
 //     registration it cannot make once, with a notification to the lawyer; and signing
 //     a draft already paid registers it (row 42).
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserSubject } from '@mahkama/core';
+import { documentStore } from '@/server/documents/store';
 import { basisOf } from '@/server/events/basis';
 import { loadDraft } from '@/server/filings/drafts';
 import { registerPaidSignedDrafts } from '@/server/filings/registration';
@@ -610,3 +611,93 @@ describe('what is paid and signed is registered, by the sweep or by the signatur
     await expectRefused(() => sign(lawyer, draftId, secret), 403, 'FORBIDDEN');
   });
 });
+
+// The review of decision 115 (docs/security/phase-2-rebaseline-review.md), written before the fixes.
+describe('the review of decision 115: the sweep is not held back by the drafts it cannot register', () => {
+  /** A paid and signed draft whose registration stays blocked: its bailiff has left the court. */
+  async function stuckDraft(label: string): Promise<{ draftId: string; signatureId: string }> {
+    const lawyer = await as('lawyer');
+    const leaving = await createUser({ roles: [{ role: 'BAILIFF', courtId: (await theCourt()).id }], label });
+    const signed = await signedDraft(lawyer, { bailiffUserId: leaving.id });
+    const { intentId } = await openPayment(lawyer, signed.draftId);
+    await settledByThePreviousVersion(intentId);
+    await sql(`UPDATE "RoleAssignment" SET "revokedAt" = now() WHERE "userId" = $1`, [leaving.id]);
+    return signed;
+  }
+
+  it('F1: a newer paid and signed draft is registered although older ones keep failing, and each failure is recorded once', async () => {
+    // Whatever earlier tests left paid and signed is swept first.
+    await registerPaidSignedDrafts();
+    const stuck = [await stuckDraft('stuck-bailiff-1'), await stuckDraft('stuck-bailiff-2')];
+    // The first runs meet the stuck drafts (the oldest first) and record their failure.
+    await registerPaidSignedDrafts(2);
+    await registerPaidSignedDrafts(2);
+    const lawyer = await as('lawyer');
+    const { draftId } = await signedDraft(lawyer);
+    const { intentId } = await openPayment(lawyer, draftId);
+    await settledByThePreviousVersion(intentId);
+
+    // Room for two drafts per run: the newer one is not starved by those already known to fail.
+    await registerPaidSignedDrafts(2);
+    expect(await statusOf(draftId)).toBe('FILED');
+    for (const { draftId: id, signatureId } of stuck) {
+      expect(await statusOf(id)).toBe('DRAFT');
+      expect(await count(`SELECT count(*) FROM "Event" WHERE action = 'filing.registration.failed' AND details->>'signatureId' = $1`, [signatureId])).toBe(1);
+    }
+  });
+
+  it('F1: the sweep stops between drafts once the worker is stopping', async () => {
+    const lawyer = await as('lawyer');
+    const { draftId } = await signedDraft(lawyer);
+    const { intentId } = await openPayment(lawyer, draftId);
+    await settledByThePreviousVersion(intentId);
+    expect(await registerPaidSignedDrafts(25, () => true)).toBe(0);
+    expect(await statusOf(draftId)).toBe('DRAFT');
+    await registerPaidSignedDrafts();
+    expect(await statusOf(draftId)).toBe('FILED');
+  });
+
+  it('F3: a copy the store does not return for a moment is no failure: nothing is recorded, nobody is told, and the next run registers the file', async () => {
+    const lawyer = await as('lawyer');
+    const { draftId, signatureId } = await signedDraft(lawyer);
+    const { intentId } = await openPayment(lawyer, draftId);
+    await settledByThePreviousVersion(intentId);
+    const store = documentStore();
+    const get = store.get.bind(store);
+    let missed = false;
+    const spy = vi.spyOn(store, 'get').mockImplementation(async (key: string) => {
+      if (!missed) {
+        missed = true;
+        return null;
+      }
+      return get(key);
+    });
+    try {
+      await registerPaidSignedDrafts();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(missed).toBe(true);
+    expect(await statusOf(draftId)).toBe('DRAFT');
+    expect(await count(`SELECT count(*) FROM "Event" WHERE action = 'filing.registration.failed' AND details->>'signatureId' = $1`, [signatureId])).toBe(0);
+    expect(await count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "templateKey" = 'notifications.filing.registrationFailed' AND "targetPath" = $2`, [cast.lawyer.id, `/filings/${draftId}`])).toBe(0);
+    await registerPaidSignedDrafts();
+    expect(await statusOf(draftId)).toBe('FILED');
+  });
+
+  it('F3: a lasting blocker that appears after an earlier one on the same signature is recorded too', async () => {
+    const { draftId, signatureId } = await stuckDraft('stuck-bailiff-3');
+    await registerPaidSignedDrafts();
+    // A second blocker, of another kind, on the same signature: the copy's bytes in the store no longer match.
+    const spy = vi.spyOn(documentStore(), 'get').mockResolvedValue(Buffer.from('altered bytes'));
+    try {
+      await registerPaidSignedDrafts();
+    } finally {
+      spy.mockRestore();
+    }
+    const reasons = await sql<{ reason: string }>(`SELECT details->>'reason' AS reason FROM "Event" WHERE action = 'filing.registration.failed' AND details->>'signatureId' = $1 ORDER BY seq`, [signatureId]);
+    expect(reasons.map((r) => r.reason)).toEqual(['DRAFT_CHANGED', 'DOCUMENT_CHANGED']);
+    expect(await statusOf(draftId)).toBe('DRAFT');
+  });
+});
+

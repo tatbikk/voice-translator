@@ -38,6 +38,8 @@ describe('a litigant files alone only where a lawyer is not mandatory, in plain 
   it('reads tables that carry the procedure of every type and the ceiling of art. 30', () => {
     for (const type of caseTypes.types) expect(type.procedure, type.code).toBeDefined();
     expect(jurisdiction.lastInstance?.article).toBe(30);
+    // The types whose claims are judged by their value under art. 30 (review of decision 115, C115-01).
+    expect(jurisdiction.lastInstance?.caseTypes).toEqual(['1201']);
   });
 
   for (const [caseText = '', court = '', code = '', claimsCell = '', expected = ''] of rows('self-filing.md', 'الإيداع دون محام')) {
@@ -61,6 +63,7 @@ describe('a litigant files alone only where a lawyer is not mandatory, in plain 
         filer: { kind: 'LITIGANT', fullName: 'المتقاضي', identityNumber: 'DEMO-CIN-0001' },
         caseType,
         courtSpecialty: SPECIALTIES[court as keyof typeof SPECIALTIES],
+        courtDegree: 'FIRST_INSTANCE',
         referrals,
         jurisdiction,
       });

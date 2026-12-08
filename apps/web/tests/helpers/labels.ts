@@ -96,6 +96,13 @@ export const FILING = {
   selfPlaintiff: 'أنا هذا المدعي، وأودع المقال لنفسي', // proposed
   eServiceDeclaration: /أصرح بقبول تبليغي جميع مساطر وإجراءات الدعوى/, // art. 627
   generalCourt: 'المحكمة الابتدائية النموذجية', // the demo's general court (decision 115)
+  // The review of decision 115 (C115-03, C115-08)
+  eServiceEffects: /ما يترتب على هذا التصريح/, // conception: the declaration «تبين ما يترتب عليه»
+  notSigned: /لا يفتح الأداء قبل التوقيع على المقال/, // decision 115: the signature before «أداء الرسوم القضائية»
+  lawyerRequired: 'يلزم المحامي في هذه القضية', // Law 66.23, art. 38
+  filingsNav: 'مشاريع الإيداع', // the top bar's entry
+  stepsNav: 'شاشات الإيداع', // filing.steps.label
+  mainNav: 'القائمة الرئيسية', // shell.nav.main
 } as const;
 
 /** The registry office, the cashier and the prosecution (study «دفتر الواجهات»). */

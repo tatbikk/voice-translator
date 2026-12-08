@@ -26,6 +26,8 @@ import { createUser, newPassword, theCourt, userIdByEmail, type TestUser } from 
 import { COOKIE, describeResponse, type ApiResponse } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { trackSensitive } from '../helpers/sensitive';
+import { setIdentityProviderForTests } from '@/server/identity';
+import type { IdentityCheckRequest } from '@/server/identity/provider';
 
 let primary!: AdminSession;
 let secondAdmin!: TestUser;
@@ -199,6 +201,45 @@ describe('account administration (memo rows 10, 25, 26)', () => {
       const user = await one<{ nationalIdNumber: string | null }>('SELECT "nationalIdNumber" FROM "User" WHERE lower(email) = lower($1)', [draft.email]);
       expect(user.nationalIdNumber).toBe('ZZ-990002');
       expect(JSON.stringify(events.map((e) => e.details))).not.toContain('990002');
+    });
+
+    it('SEC-115-01: one national identity number binds one account: a second account with the same number is refused, and nothing is created', async () => {
+      const first = accountDraft({ role: 'LITIGANT', nationalIdNumber: 'ZZ-990101' });
+      trackSensitive('name', 'ZZ-990101');
+      expectCreated(await createAccount(primary.client, first));
+      const usersBefore = await count('SELECT count(*) FROM "User"');
+      // Another account, another e-mail, the same number typed in either case: refused.
+      for (const typed of ['ZZ-990101', 'zz-990101']) {
+        const second = await createAccount(primary.client, accountDraft({ role: 'LITIGANT', nationalIdNumber: typed }));
+        expect(second.status, describeResponse(second)).toBe(422);
+        expect(second.error?.fields?.nationalIdNumber).toBe('errors.field.nationalIdTaken');
+      }
+      expect(await count('SELECT count(*) FROM "User"')).toBe(usersBefore);
+      // The database refuses it too, whatever writes it.
+      await expect(sql(`UPDATE "User" SET "nationalIdNumber" = 'ZZ-990101' WHERE lower(email) = lower($1)`, [secondAdmin.email])).rejects.toThrow();
+    });
+
+    it('SEC-115-01: the identity provider is asked with the identity number it is to check, beside the name', async () => {
+      const asked: IdentityCheckRequest[] = [];
+      setIdentityProviderForTests({
+        component: { id: 'professional-identity', nameKey: 'components.identity.name', descriptionKey: 'components.identity.description', replacementKey: 'components.identity.replacement', implementation: 'test' },
+        verify: async (request) => {
+          await Promise.resolve();
+          asked.push(request);
+          return { status: 'VERIFIED_SIMULATED', source: 'test-register' };
+        },
+      });
+      try {
+        const draft = accountDraft({ role: 'LITIGANT', nationalIdNumber: 'ZZ-990102' });
+        trackSensitive('name', 'ZZ-990102');
+        expectCreated(await createAccount(primary.client, draft));
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toMatchObject({ role: 'LITIGANT', fullName: draft.fullName, nationalIdNumber: 'ZZ-990102' });
+        expectCreated(await createAccount(primary.client, accountDraft({ role: 'LAWYER' })));
+        expect(asked[1]?.nationalIdNumber).toBeNull();
+      } finally {
+        setIdentityProviderForTests(null);
+      }
     });
 
     it('the accounts list shows the accounts and never a password hash', async () => {

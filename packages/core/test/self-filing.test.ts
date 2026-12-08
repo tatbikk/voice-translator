@@ -171,6 +171,7 @@ const checks = (overrides: Partial<Parameters<typeof preSignatureChecks>[0]> = {
     filer: LITIGANT_FILER,
     caseType: typeOf('1602'),
     courtSpecialty: 'GENERAL',
+    courtDegree: 'FIRST_INSTANCE',
     referrals,
     jurisdiction,
     ...overrides,
@@ -249,7 +250,7 @@ describe('LAWYER_REQUIRED: a litigant files alone only where a lawyer is not man
   });
 
   it('allows a general case before a general first-instance court when every claim is valued and their total is within the ceiling of art. 30', () => {
-    expect(jurisdiction.lastInstance).toEqual({ article: 30, ceilingCents: 1_000_000 });
+    expect(jurisdiction.lastInstance).toEqual({ article: 30, ceilingCents: 1_000_000, caseTypes: ['1201'] });
     const civil = typeOf('1201');
     const valued = (...amounts: number[]) => card({ claims: amounts.map((amountCents, i) => ({ key: `c${String(i)}`, nature: 'DEBT' as const, amountCents })) });
     expect(lawyerRequired({ caseType: civil, card: valued(1_000_000) })).toBeUndefined();
@@ -267,14 +268,64 @@ describe('LAWYER_REQUIRED: a litigant files alone only where a lawyer is not man
   });
 
   it('reads the ground from the dated tables only', () => {
-    expect(selfFilingGround({ caseType: typeOf('1602'), courtSpecialty: 'GENERAL', claims: [], jurisdiction })).toBe('ORAL_PROCEDURE');
-    expect(selfFilingGround({ caseType: typeOf('1201'), courtSpecialty: 'GENERAL', claims: [{ amountCents: 900_000 }], jurisdiction })).toBe('LAST_INSTANCE');
+    expect(selfFilingGround({ caseType: typeOf('1602'), courtSpecialty: 'GENERAL', courtDegree: 'FIRST_INSTANCE', claims: [], jurisdiction })).toBe('ORAL_PROCEDURE');
+    expect(selfFilingGround({ caseType: typeOf('1201'), courtSpecialty: 'GENERAL', courtDegree: 'FIRST_INSTANCE', claims: [{ amountCents: 900_000 }], jurisdiction })).toBe('LAST_INSTANCE');
     // A table without the ceiling of art. 30 allows no small claim, and a type without its procedure is written.
     const { lastInstance: _ceiling, ...withoutCeiling } = jurisdiction;
-    expect(selfFilingGround({ caseType: typeOf('1201'), courtSpecialty: 'GENERAL', claims: [{ amountCents: 900_000 }], jurisdiction: withoutCeiling })).toBeNull();
+    expect(selfFilingGround({ caseType: typeOf('1201'), courtSpecialty: 'GENERAL', courtDegree: 'FIRST_INSTANCE', claims: [{ amountCents: 900_000 }], jurisdiction: withoutCeiling })).toBeNull();
     const { procedure: _procedure, ...withoutProcedure } = typeOf('1602');
-    expect(selfFilingGround({ caseType: withoutProcedure, courtSpecialty: 'GENERAL', claims: [], jurisdiction })).toBeNull();
+    expect(selfFilingGround({ caseType: withoutProcedure, courtSpecialty: 'GENERAL', courtDegree: 'FIRST_INSTANCE', claims: [], jurisdiction })).toBeNull();
     // The small claim of art. 30 is a general first-instance court's: not a commercial one's.
-    expect(selfFilingGround({ caseType: typeOf('8201'), courtSpecialty: 'COMMERCIAL', claims: [{ amountCents: 900_000 }], jurisdiction })).toBeNull();
+    expect(selfFilingGround({ caseType: typeOf('8201'), courtSpecialty: 'COMMERCIAL', courtDegree: 'FIRST_INSTANCE', claims: [{ amountCents: 900_000 }], jurisdiction })).toBeNull();
+  });
+});
+
+// The review of decision 115 (docs/security/phase-2-rebaseline-review.md), written before the fix.
+describe('the review of decision 115: the ground of a litigant who files alone, stated whole', () => {
+  const lawyerRequired = (overrides: Partial<Parameters<typeof preSignatureChecks>[0]>) => checks(overrides).find((c) => c.code === 'LAWYER_REQUIRED');
+  const oneDirham = card({ claims: [{ key: 'c1', nature: 'DEBT', amountCents: 100 }] });
+
+  it('C115-01: the claims of art. 30 are those of the types the table values; a written type that is no money claim is not exempt by a small amount', () => {
+    for (const code of ['1603', '1703', '1801']) {
+      expect(selfFilingGround({ caseType: typeOf(code), courtSpecialty: 'GENERAL', courtDegree: 'FIRST_INSTANCE', claims: [{ amountCents: 100 }], jurisdiction }), code).toBeNull();
+      expect(lawyerRequired({ caseType: typeOf(code), card: oneDirham }), code).toMatchObject({ level: 'BLOCKING' });
+    }
+    expect(lawyerRequired({ caseType: typeOf('1201'), card: oneDirham })).toBeUndefined();
+    // A table that lists no type allows no claim on this ground.
+    const { lastInstance } = jurisdiction;
+    expect(lastInstance).toBeDefined();
+    const none = { ...jurisdiction, lastInstance: { ...lastInstance!, caseTypes: [] } };
+    expect(selfFilingGround({ caseType: typeOf('1201'), courtSpecialty: 'GENERAL', courtDegree: 'FIRST_INSTANCE', claims: [{ amountCents: 100 }], jurisdiction: none })).toBeNull();
+  });
+
+  it('C115-04: the procedure is oral before the first-instance courts only (art. 95), and before a court of the type’s own specialty', () => {
+    expect(selfFilingGround({ caseType: typeOf('1702'), courtSpecialty: 'COMMERCIAL', courtDegree: 'FIRST_INSTANCE', claims: [], jurisdiction })).toBeNull();
+    expect(selfFilingGround({ caseType: typeOf('1702'), courtSpecialty: 'ADMINISTRATIVE', courtDegree: 'FIRST_INSTANCE', claims: [], jurisdiction })).toBeNull();
+    expect(selfFilingGround({ caseType: typeOf('1702'), courtSpecialty: 'GENERAL', courtDegree: 'APPEAL', claims: [], jurisdiction })).toBeNull();
+    expect(selfFilingGround({ caseType: typeOf('1702'), courtSpecialty: 'GENERAL', courtDegree: null, claims: [], jurisdiction })).toBeNull();
+    expect(selfFilingGround({ caseType: typeOf('1201'), courtSpecialty: 'GENERAL', courtDegree: 'APPEAL', claims: [{ amountCents: 100 }], jurisdiction })).toBeNull();
+    expect(selfFilingGround({ caseType: typeOf('1702'), courtSpecialty: 'GENERAL', courtDegree: 'FIRST_INSTANCE', claims: [], jurisdiction })).toBe('ORAL_PROCEDURE');
+    // The check before signature reads the court's degree too: unknown, no ground.
+    expect(lawyerRequired({ caseType: typeOf('1702'), courtDegree: undefined })).toMatchObject({ level: 'BLOCKING' });
+  });
+
+  it('SEC-115-03: blocks his own plaintiff filed through an agent, or as incapable or absent: a litigant files for himself only', () => {
+    const through = (party: Partial<typeof SELF> & Record<string, unknown>) => blocking(checks({ card: card({ parties: [{ ...SELF, ...party }, DEFENDANT] }) }));
+    expect(through({ agent: { name: 'السيد غيره' } })).toContain('LITIGANT_THROUGH_AGENT');
+    expect(through({ capacityStatus: 'INCAPABLE' })).toContain('LITIGANT_THROUGH_AGENT');
+    expect(through({ capacityStatus: 'ABSENT' })).toContain('LITIGANT_THROUGH_AGENT');
+    expect(through({ capacityStatus: 'FULL' })).not.toContain('LITIGANT_THROUGH_AGENT');
+    expect(blocking(checks())).toEqual([]);
+    // A lawyer's plaintiff keeps his agent and his capacity: the check is the litigant's alone.
+    const represented = card({ parties: [{ ...SELF, agent: { name: 'السيد غيره' }, capacityStatus: 'INCAPABLE' }, DEFENDANT] });
+    expect(codes(checks({ filer: LAWYER_FILER, card: represented }))).not.toContain('LITIGANT_THROUGH_AGENT');
+  });
+
+  it('F2: a draft whose case type is no longer in force says so, and blocks, rather than asking for a type as if none were chosen', () => {
+    const withdrawn = checks({ filer: LAWYER_FILER, caseType: null, caseTypeCode: '1601', card: card({ parties: [{ ...SELF, representedByFiler: true }, DEFENDANT] }) });
+    expect(withdrawn.find((c) => c.code === 'CASE_TYPE_WITHDRAWN')).toMatchObject({ level: 'BLOCKING' });
+    expect(codes(withdrawn)).not.toContain('CASE_TYPE_MISSING');
+    expect(codes(checks({ filer: LAWYER_FILER, caseType: null, caseTypeCode: null }))).toContain('CASE_TYPE_MISSING');
+    expect(codes(checks({ filer: LAWYER_FILER, caseType: null }))).toContain('CASE_TYPE_MISSING');
   });
 });
