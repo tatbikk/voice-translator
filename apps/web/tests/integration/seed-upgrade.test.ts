@@ -1,0 +1,123 @@
+// What the first deployment of Phase 3 must repair on the published demo
+// database, written before the code:
+//   - review V-01: a Word original written at the visibility of the file by the
+//     previous version, in the window between its migration and the switch to the
+//     new version, becomes its depositor's and the court's at the next release;
+//     the release records each document it moved; and from then on the database
+//     refuses a Word original at any other visibility;
+//   - review V-03: the parties of the demo files seeded before their quality and
+//     the place of their address (Phase 1) get them from the fixture at the next
+//     run, one event per file and only once, and only where the party and its
+//     address are the fixture's own; a party the fixture does not know is left as
+//     it is.
+import { randomUUID } from 'node:crypto';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { DEMO_ACCOUNTS } from '@/cli/seed-data/accounts';
+import { runBundled, type ProcessResult } from '../helpers/cli';
+import { events, one, sql } from '../helpers/db';
+import { closeAppDb, resetDatabase, useFreshDatabase } from '../helpers/reset';
+import { findLeaks, trackSensitive } from '../helpers/sensitive';
+
+for (const account of DEMO_ACCOUNTS) trackSensitive('email', account.email);
+
+useFreshDatabase();
+
+const MIGRATION = '20261208120000_application_source_visibility';
+const CHECK = 'Document_application_source_visibility_check';
+
+async function seed(): Promise<ProcessResult> {
+  await closeAppDb();
+  const result = runBundled('seed', [], { ...process.env }, 300_000);
+  expect(findLeaks(result.output), 'the seed output holds no secret, password or e-mail').toEqual([]);
+  expect(result.status, result.output.slice(-3000)).toBe(0);
+  return result;
+}
+
+beforeAll(async () => {
+  await resetDatabase();
+  await seed();
+}, 300_000);
+
+describe('a Word original at the visibility of the file (review V-01)', () => {
+  it('is moved to its depositor\'s and the court\'s at the next release, which records it; the database then refuses another', async () => {
+    // The published database before this release: the guard not yet applied.
+    await sql(`ALTER TABLE "Document" DROP CONSTRAINT "${CHECK}"`);
+    await sql(`DELETE FROM "_prisma_migrations" WHERE migration_name = $1`, [MIGRATION]);
+    // The previous version wrote a Word original at the file's visibility in the window.
+    const file = await one<{ id: string }>(`SELECT id FROM "CaseFile" WHERE "isDemo" AND number = 1188 LIMIT 1`);
+    const documentId = randomUUID();
+    await sql(
+      `INSERT INTO "Document" (id, "caseFileId", "storageKey", sha256, "byteSize", "mediaType", "docType", channel, "depositedAt", visibility)
+       VALUES ($1, $2, $3, $4, 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'APPLICATION_SOURCE', 'ELECTRONIC', now(), 'CASE')`,
+      [documentId, file.id, `cases/${file.id}/${documentId}`, 'a'.repeat(64)],
+    );
+    const before = (await events('document.visibility.corrected')).length;
+
+    await seed();
+    expect(await one(`SELECT visibility::text AS visibility FROM "Document" WHERE id = $1`, [documentId])).toEqual({ visibility: 'DEPOSITOR_AND_COURT' });
+    const corrected = (await events('document.visibility.corrected')).slice(before);
+    expect(corrected.map((e) => e.details)).toEqual([
+      { documentId, caseFileId: file.id, fromVisibility: 'CASE', toVisibility: 'DEPOSITOR_AND_COURT', migration: MIGRATION },
+    ]);
+    expect(corrected[0]?.caseFileId).toBe(file.id);
+
+    // From now on the database itself keeps a Word original its depositor's and the court's.
+    const another = randomUUID();
+    await expect(
+      sql(
+        `INSERT INTO "Document" (id, "caseFileId", "storageKey", sha256, "byteSize", "mediaType", "docType", channel, "depositedAt", visibility)
+         VALUES ($1, $2, $3, $4, 10, 'application/octet-stream', 'APPLICATION_SOURCE', 'ELECTRONIC', now(), 'CASE')`,
+        [another, file.id, `cases/${file.id}/${another}`, 'b'.repeat(64)],
+      ),
+    ).rejects.toThrow(new RegExp(CHECK));
+
+    // A later release moves nothing and records nothing.
+    await seed();
+    expect((await events('document.visibility.corrected')).length).toBe(before + 1);
+  }, 600_000);
+});
+
+describe('the demo parties seeded before their quality and their place (review V-03)', () => {
+  const partiesOfDemo = () =>
+    sql<{ id: string; displayName: string; quality: string | null; legalForm: string | null; locality: string | null; within: boolean | null }>(
+      `SELECT p.id, p."displayName", p.quality, p."legalForm", a.locality, a."withinCourtDistrict" AS within
+         FROM "CaseParty" p JOIN "CaseFile" f ON f.id = p."caseFileId"
+         LEFT JOIN "PartyAddress" a ON a."partyId" = p.id AND a.kind IN ('DOMICILE', 'REGISTERED_OFFICE')
+        WHERE f."isDemo" AND NOT EXISTS (SELECT 1 FROM "FilingDraft" d WHERE d."caseFileId" = f.id) ORDER BY p.id`,
+    );
+
+  it('get them from the fixture at the next run, one event per file, only once, and a party the fixture does not know is left as it is', async () => {
+    const seeded = await partiesOfDemo();
+    expect(seeded.length).toBeGreaterThan(10);
+    expect(seeded.every((p) => p.quality !== null && p.locality !== null), 'a fresh seed fills them').toBe(true);
+
+    // The published database: the files filled in Phase 1, before these columns.
+    await sql(
+      `UPDATE "CaseParty" p SET quality = NULL, "legalForm" = NULL FROM "CaseFile" f WHERE f.id = p."caseFileId" AND f."isDemo" AND NOT EXISTS (SELECT 1 FROM "FilingDraft" d WHERE d."caseFileId" = f.id)`,
+    );
+    await sql(
+      `UPDATE "PartyAddress" a SET locality = NULL, "withinCourtDistrict" = NULL FROM "CaseParty" p JOIN "CaseFile" f ON f.id = p."caseFileId"
+        WHERE a."partyId" = p.id AND a.kind IN ('DOMICILE', 'REGISTERED_OFFICE') AND f."isDemo" AND NOT EXISTS (SELECT 1 FROM "FilingDraft" d WHERE d."caseFileId" = f.id)`,
+    );
+    // And one party the fixture does not know (another name).
+    const stranger = seeded[0];
+    if (!stranger) throw new Error('no demo party');
+    await sql(`UPDATE "CaseParty" SET "displayName" = 'طرف لا تعرفه التهيئة' WHERE id = $1`, [stranger.id]);
+    const before = (await events('demo.parties.completed')).length;
+
+    await seed();
+    const after = await partiesOfDemo();
+    expect(after.filter((p) => p.id !== stranger.id)).toEqual(seeded.filter((p) => p.id !== stranger.id));
+    expect(after.find((p) => p.id === stranger.id)).toMatchObject({ quality: null, locality: null, within: null });
+    const completed = (await events('demo.parties.completed')).slice(before);
+    const files = await one<{ n: string }>(
+      `SELECT count(DISTINCT f.id)::text AS n FROM "CaseFile" f JOIN "CaseParty" p ON p."caseFileId" = f.id WHERE f."isDemo" AND NOT EXISTS (SELECT 1 FROM "FilingDraft" d WHERE d."caseFileId" = f.id)`,
+    );
+    expect(completed).toHaveLength(Number(files.n));
+    expect(completed.reduce((sum, e) => sum + Number(e.details.unmatched), 0)).toBe(1);
+
+    // Only once.
+    await seed();
+    expect((await events('demo.parties.completed')).length).toBe(before + completed.length);
+  }, 600_000);
+});
