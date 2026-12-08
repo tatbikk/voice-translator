@@ -6,10 +6,10 @@
 //
 // - Review V-01: a Word original (APPLICATION_SOURCE) written at the file's
 //   visibility by the version before the published one is moved to its
-//   depositor's and the court's, one event per document; then the check that
-//   migration 20261208120000 added NOT VALID is validated, so the database holds
-//   every Word original at that visibility. A later run finds nothing to move and
-//   the check already valid.
+//   depositor's and the court's, one event per document; then, in a second
+//   transaction, the check that migration 20261208120000 added NOT VALID is
+//   validated, so the database holds every Word original at that visibility. A
+//   later run finds nothing to move and the check already valid.
 import { PrismaPg } from '@prisma/adapter-pg';
 import { z } from 'zod';
 import { PrismaClient } from '@/generated/prisma/client';
@@ -21,7 +21,8 @@ const VISIBILITY_MIGRATION = '20261208120000_application_source_visibility';
 const VISIBILITY_CHECK = 'Document_application_source_visibility_check';
 
 async function repairApplicationSourceVisibility(owner: PrismaClient): Promise<{ moved: number; validated: boolean }> {
-  return owner.$transaction(
+  // The moves and their events, under the event log's lock.
+  const moved = await owner.$transaction(
     async (tx) => {
       await lockEventLog(tx);
       const rows = await tx.$queryRaw<{ id: string; caseFileId: string; visibility: string }[]>`
@@ -42,12 +43,22 @@ async function repairApplicationSourceVisibility(owner: PrismaClient): Promise<{
           },
         });
       }
+      return rows.length;
+    },
+    { timeout: 60_000 },
+  );
+  // Then the check validated, in a transaction of its own and without the event log's lock (review of
+  // V-01): its scan of the table holds no writer of the platform, and a validation that times out
+  // leaves the moves committed for the next release to validate. Between the two, the check NOT
+  // VALID already refuses any new Word original at another visibility.
+  return owner.$transaction(
+    async (tx) => {
       const check = await tx.$queryRaw<{ valid: boolean }[]>`
         SELECT convalidated AS valid FROM pg_constraint WHERE conname = ${VISIBILITY_CHECK} AND conrelid = '"Document"'::regclass`;
       if (check.length !== 1) throw new Error(`missing check ${VISIBILITY_CHECK}`);
-      if (check[0]?.valid) return { moved: rows.length, validated: false };
+      if (check[0]?.valid) return { moved, validated: false };
       await tx.$executeRaw`ALTER TABLE "Document" VALIDATE CONSTRAINT "Document_application_source_visibility_check"`;
-      return { moved: rows.length, validated: true };
+      return { moved, validated: true };
     },
     { timeout: 60_000 },
   );

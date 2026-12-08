@@ -651,8 +651,9 @@ async function recodeDemoCaseTypes(): Promise<number> {
  * Review V-03: the demo files filled in Phase 1, before the quality of a party and
  * the place of its address existed (migration 20261126140000), keep parties
  * without their quality and addresses without their locality, which a file filled
- * now has. Each party the fixture knows (the same name, side and kind of person)
- * gets the quality and the legal form it lacks, and each of its main addresses
+ * now has. Each party the fixture knows (the same name, side and kind of person;
+ * or the same place, side and kind with the fixture's own address, its name having
+ * changed since) gets the quality and the legal form it lacks, and each of its main addresses
  * that is the fixture's own (the same text) the locality it lacks and, from the
  * districts table in force, whether it lies within the court's district. Nothing
  * a party or an address already holds is changed, and a party the fixture does not
@@ -679,6 +680,7 @@ async function completeDemoParties(ctx: SeedCaseContext): Promise<number> {
           side: true,
           personKind: true,
           displayName: true,
+          position: true,
           quality: true,
           legalForm: true,
           addresses: { where: { kind: { in: ['DOMICILE', 'REGISTERED_OFFICE'] } }, select: { id: true, value: true, locality: true, withinCourtDistrict: true } },
@@ -689,7 +691,13 @@ async function completeDemoParties(ctx: SeedCaseContext): Promise<number> {
       let addresses = 0;
       let unmatched = 0;
       for (const row of rows) {
-        const fixture = content.parties.find((p) => p.name === row.displayName && p.side === row.side && p.personKind === row.personKind);
+        // The fixture's party: the same name, side and kind of person; or, its name changed since the
+        // file was filled (the linguistic review of Phase 1, b0251b6), the party at the same place with
+        // the same side and kind and the fixture's own address.
+        const atPlace = content.parties[row.position - 1];
+        const fixture =
+          content.parties.find((p) => p.name === row.displayName && p.side === row.side && p.personKind === row.personKind) ??
+          (atPlace && atPlace.side === row.side && atPlace.personKind === row.personKind && row.addresses.some((a) => a.value === atPlace.address) ? atPlace : undefined);
         if (!fixture) {
           unmatched += 1;
           continue;

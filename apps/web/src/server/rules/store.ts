@@ -77,7 +77,7 @@ export function ruleSourceFiles(): { kind: RuleKind; version: string; validFrom:
 // The tables are read from the database once per process: they change only
 // with a release, which restarts the processes. A read is kept only once the
 // table holds every version the rule files carry, each with the hash of its
-// file (review V-02): a process that read it in the middle of a release (the
+// file or closed since by a later release (review V-02): a process that read it in the middle of a release (the
 // migrations applied, the new versions not loaded yet) reads it again at its
 // next call, until the release has loaded them, instead of keeping the old
 // versions without the new ones for its whole life.
@@ -90,17 +90,52 @@ interface RuleTables {
 }
 let cache: RuleTables | null = null;
 
-let fileVersions: readonly string[] | null = null;
-/** Every version of the rule files is in the table, with the hash of its file. */
-function holdsEveryFileVersion(rows: readonly { kind: string; version: string; contentSha256: string }[]): boolean {
-  fileVersions ??= ruleSourceFiles().map((f) => `${f.kind}|${f.version}|${f.contentSha256}`);
-  const stored = new Set(rows.map((r) => `${r.kind}|${r.version}|${r.contentSha256}`));
-  return fileVersions.every((v) => stored.has(v));
+interface StoredVersion {
+  readonly kind: string;
+  readonly version: string;
+  readonly validTo: string | null;
+  readonly contentSha256: string;
+  readonly content: unknown;
+}
+
+/**
+ * The table holds a version of the files: the same content (its hash), or the same version that a
+ * later release closed (rules.closed), whose content differs only by its end date. A process still
+ * running during the rollout of that later release keeps the table as it reads it, closed version
+ * included (independent review of V-02).
+ */
+function holdsFileVersion(stored: StoredVersion | undefined, file: ReturnType<typeof ruleSourceFiles>[number]): boolean {
+  if (!stored) return false;
+  if (stored.contentSha256 === file.contentSha256) return true;
+  if (file.validTo !== null || stored.validTo === null) return false;
+  // The stored content is read back from jsonb, whose keys are not in the file's order.
+  return sortedJson({ ...(stored.content as Record<string, unknown>), validTo: null }) === sortedJson(file.content);
+}
+
+/** JSON with the keys of every object sorted, to compare a content read back from jsonb. */
+function sortedJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(sortedJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${sortedJson(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+let files: ReturnType<typeof ruleSourceFiles> | null = null;
+/** Every version of the rule files is in the table (holdsFileVersion). */
+function holdsEveryFileVersion(rows: readonly StoredVersion[]): boolean {
+  files ??= ruleSourceFiles();
+  const stored = new Map(rows.map((r) => [`${r.kind}|${r.version}`, r]));
+  return files.every((f) => holdsFileVersion(stored.get(`${f.kind}|${f.version}`), f));
 }
 
 async function tables(): Promise<RuleTables> {
   if (cache) return cache;
-  const rows = await getDb().ruleSet.findMany({ select: { id: true, kind: true, version: true, content: true, contentSha256: true } });
+  const rows = await getDb().ruleSet.findMany({ select: { id: true, kind: true, version: true, validTo: true, content: true, contentSha256: true } });
   const read: RuleTables = { sets: new Map(), ids: new Map(), byId: new Map() };
   for (const row of rows) {
     const list = read.sets.get(row.kind as RuleKind) ?? [];
