@@ -1,12 +1,11 @@
 // Phase 3, lot 4c, written before the code (memo, row 39): «الفحص الأولي» read from a registered
 // file, and who reads which part of it.
 //   - the checklist (art. 77, the signature of the application, the court fee of art. 619, art. 605):
-//     the file's rapporteur;
+//     the file's rapporteur alone;
 //   - the related files (arts. 179 and 180, decision 64): files of the platform with a party of the
 //     same identifier, of which only the number, the court and the status are given, and a link only
 //     to whoever may open the other file; to the rapporteur and the president of the court;
-//   - the alert of art. 605: to the rapporteur and the registry office of the court.
-// Never to a party or its counsel.
+// Nothing of it to the registry office (decision 115), nor to a party or its counsel.
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { UserSubject } from '@mahkama/core';
@@ -102,14 +101,15 @@ describe('the related files (lot 4c, decision 64)', () => {
   });
 });
 
-describe('the alert of art. 605 (lot 4c)', () => {
-  it('tells the rapporteur and the registry office that the judicial agent of the Kingdom is not a party, while the State is sued for a debt', async () => {
+describe('art. 605 in the checklist (lot 4c, decision 115)', () => {
+  it('tells the rapporteur alone that the judicial agent of the Kingdom is not a party, while the State is sued for a debt', async () => {
     await sql(`UPDATE "CaseParty" SET "personKind" = 'PUBLIC', "publicEntityKind" = 'STATE' WHERE id = $1`, [scenario.defendantPartyId]);
-    for (const user of [scenario.users.rapporteur, scenario.users.registrationClerk]) {
-      expect((await review(user)).judicialAgent?.map((c) => c.code), user.fullName).toEqual(['STATE_JUDICIAL_AGENT_MISSING']);
-    }
-    for (const user of [scenario.users.plaintiffLawyer, scenario.users.panelMember]) {
-      expect((await review(user)).judicialAgent, user.fullName).toBeNull();
+    expect((await review(scenario.users.rapporteur)).checks?.map((c) => c.code)).toContain('STATE_JUDICIAL_AGENT_MISSING');
+  });
+
+  it('gives nothing of the review to the registry office, the panel or counsel', async () => {
+    for (const user of [scenario.users.registrationClerk, scenario.users.hearingClerk, scenario.users.panelMember, scenario.users.plaintiffLawyer]) {
+      expect(await review(user), user.fullName).toEqual({ checks: null, related: null });
     }
   });
 
@@ -118,6 +118,6 @@ describe('the alert of art. 605 (lot 4c)', () => {
       `INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", "publicEntityKind", position) VALUES ($1, $2, 'DEFENDANT', 'PUBLIC', 'الوكيل القضائي للمملكة', 'STATE_JUDICIAL_AGENT', 3)`,
       [randomUUID(), scenario.caseFileId],
     );
-    expect((await review(scenario.users.registrationClerk)).judicialAgent).toEqual([]);
+    expect((await review(scenario.users.rapporteur)).checks?.map((c) => c.code)).not.toContain('STATE_JUDICIAL_AGENT_MISSING');
   });
 });

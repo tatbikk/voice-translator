@@ -2,14 +2,13 @@
 // (study, station 4; the conception, line 69): a deterministic checklist (level one, decision 95)
 // of the statements of art. 77, the signature of the application, the court fee (art. 619) and the
 // judicial agent of art. 605. It warns, never blocks (decision 55): the warning to cure is the
-// judge's («إنذار بتدارك البيانات»). And who sees each part: the checklist is the rapporteur's;
-// the related files his and the president's (decision 64); the alert of art. 605 his and the
-// registry office's (the conception, line 409).
+// judge's («إنذار بتدارك البيانات»). And who sees each part: the checklist, art. 605 included, is the
+// rapporteur's; the related files his and the president's (decision 64); nothing of it the registry
+// office's, nor a party's (decision 115).
 import { describe, expect, it } from 'vitest';
 import {
   preliminaryReview,
   ruleInForce,
-  seesJudicialAgentAlert,
   seesPreliminaryReview,
   seesRelatedFiles,
   type CaseSnapshot,
@@ -164,11 +163,10 @@ describe('who sees «الفحص الأولي» (lot 4c)', () => {
     expect(seesRelatedFiles(subject('LAWYER', null), counselled)).toBe(false);
   });
 
-  it('gives the alert of art. 605 to the rapporteur and the registry office of the file’s court, never to counsel', () => {
-    expect(seesJudicialAgentAlert(subject('JUDGE_RAPPORTEUR'), mine)).toBe(true);
-    expect(seesJudicialAgentAlert(subject('CLERK_REGISTRATION'), file())).toBe(true);
-    expect(seesJudicialAgentAlert(subject('CLERK_REGISTRATION', OTHER_COURT), file())).toBe(false);
-    expect(seesJudicialAgentAlert(subject('CLERK_HEARING'), file())).toBe(false);
-    expect(seesJudicialAgentAlert(subject('LAWYER', null), counselled)).toBe(false);
+  it('gives no part of it to the registry office: the defects of the application and the warning to cure are the court’s (decision 115)', () => {
+    for (const role of ['CLERK_REGISTRATION', 'CLERK_NOTIFICATION', 'CLERK_HEARING', 'CHIEF_CLERK'] as const) {
+      expect(seesPreliminaryReview(subject(role), file()), role).toBe(false);
+      expect(seesRelatedFiles(subject(role), file()), role).toBe(false);
+    }
   });
 });
