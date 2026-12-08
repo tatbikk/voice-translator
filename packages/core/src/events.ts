@@ -196,7 +196,7 @@ export const EVENT_TYPES = {
     details: detailsOf({ draftId: id.nullable(), documentId: id.exactOptional(), intentId: id.exactOptional(), reason: code }),
   },
   /**
-   * The lawyer's signature of an electronic draft, before its fee (decision 115): the copy's hash the
+   * The lawyer's signature of an electronic draft, before its fee (decision 120): the copy's hash the
    * provider signed, the circle it was signed for, the digest of what it is bound to; no file yet.
    */
   'filing.signed': {
@@ -205,7 +205,7 @@ export const EVENT_TYPES = {
   },
   /**
    * The litigant's declaration of art. 627 accepting electronic service, made with his signature
-   * (decision 115, lot 3): the event's own time is its date and time; identifiers only (memo row 41).
+   * (decision 120, lot 3): the event's own time is its date and time; identifiers only (memo row 41).
    */
   'filing.eservice.declared': { outcome: 'DONE', details: detailsOf({ draftId: id, signatureId: id }) },
   /** a signature of a draft voided: what it is bound to changed, or the lawyer signed again */
@@ -226,7 +226,7 @@ export const EVENT_TYPES = {
   /** reason: why a pending payment lapsed (review of the conformance, L2); absent on the events written before it */
   'payment.expired': {
     outcome: 'DONE',
-    // UNSIGNED: the electronic draft's signature does not stand, or does not verify (decision 115)
+    // UNSIGNED: the electronic draft's signature does not stand, or does not verify (decision 120)
     details: detailsOf({ intentId: id, reason: z.enum(['TIME_RUN_OUT', 'DRAFT_CHANGED', 'ALREADY_PAID', 'DRAFT_FILED', 'NO_DEPOSITOR', 'DRAFT_BLOCKED', 'REPLACED', 'UNSIGNED']).exactOptional() }),
   },
   // documentId: the draft's document; caseDocumentId: the file's, when the draft was a file already (P2-A-11, IR-29).
@@ -247,7 +247,7 @@ export const EVENT_TYPES = {
   },
   'case.registration.stamped': { outcome: 'DONE', details: detailsOf({ caseFileId: id }) },
   /**
-   * Historical: written by «تصحيح التصنيف» until decision 115 removed the act. No code writes it
+   * Historical: written by «تصحيح التصنيف» until decision 120 removed the act. No code writes it
    * any more; it stays so that the files that carry it still verify and display (timeline label
    * case.timeline.event.case.registration.reclassified), and so that a rollback still writes a
    * known event.

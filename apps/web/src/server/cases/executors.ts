@@ -134,7 +134,7 @@ async function inform(
 }
 
 // ---------------------------------------------------------------------------
-// Station 2: the registry office (two buttons, none to reject, none to change the code: decision 115).
+// Station 2: the registry office (two buttons, none to reject, none to change the code: decision 120).
 
 const stamp: ActExecutor<null> = {
   input: 'json',

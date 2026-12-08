@@ -154,7 +154,7 @@ export const CASE_VIEW_HOLDERS: readonly Holder[] = [
 ];
 
 /**
- * Who files: the lawyer electronically, and the litigant without a lawyer for himself (decision 115);
+ * Who files: the lawyer electronically, and the litigant without a lawyer for himself (decision 120);
  * the registry office on paper.
  */
 const FILERS: readonly RoleCode[] = ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'];
@@ -322,7 +322,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
   // Phase 2. A draft is its author's alone (memo row 2); no file is registered
   // without its fee paid (row 3); a filed draft changes no more (row 26). On the
   // electronic channel the lawyer signs before «أداء الرسوم القضائية», and the
-  // payment that succeeds registers the file (decision 115, rows 30 and 31).
+  // payment that succeeds registers the file (decision 120, rows 30 and 31).
   'filing.drafts.list': rule('filing.drafts.list', {
     level: 'SCRIPT',
     legalBasis: lawArticles(76, 628),
@@ -361,7 +361,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
   }),
   'filing.draft.submit': rule('filing.draft.submit', {
     // The electronic filing is signed with the filer's secret (art. 76), the lawyer's
-    // or the litigant's who files for himself, before its fee (decision 115); the paper filing bears the handwritten signature of
+    // or the litigant's who files for himself, before its fee (decision 120); the paper filing bears the handwritten signature of
     // its paper original, and is authenticated after the counter payment.
     level: 'HUMAN_DECISION',
     legalBasis: lawArticles(76, 77, 628),

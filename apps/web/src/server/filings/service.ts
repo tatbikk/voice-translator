@@ -107,7 +107,7 @@ export async function createDraft(subject: UserSubject, channel: 'ELECTRONIC' | 
     const since = new Date(clock.now().getTime() - SECURITY_POLICY.filing.openDraftWindowMs);
     const open = await tx.filingDraft.count({ where: { ownerUserId: subject.userId, status: 'DRAFT', updatedAt: { gte: since } } });
     if (open >= SECURITY_POLICY.filing.maxOpenDrafts) return false;
-    // A litigant files for himself (decision 115): fewer drafts under his litigant role, each opening
+    // A litigant files for himself (decision 120): fewer drafts under his litigant role, each opening
     // with him as the plaintiff, from what his account says of him (memo row 35).
     const data = { id, ...newDraftData(subject, channel) };
     if (filesForHimself(subject.role)) {
@@ -360,7 +360,7 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
         await appendEvent(tx, { action: 'payment.expired', details: { intentId: intent.id, reason: 'DRAFT_CHANGED' }, actor, legalBasis });
       }
     }
-    // The lawyer's signature no longer holds for a draft changed in what it is bound to (decision 115).
+    // The lawyer's signature no longer holds for a draft changed in what it is bound to (decision 120).
     await voidSignatureIfChanged(tx, draft.id, actor, legalBasis);
     return true;
   });

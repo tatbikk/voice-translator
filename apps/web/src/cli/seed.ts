@@ -228,7 +228,7 @@ async function main(): Promise<void> {
       });
       createdUsers += 1;
     } else if (demo.nationalIdNumber && !user.nationalIdNumber) {
-      // A demo account seeded before decision 115 receives its fictitious identity number.
+      // A demo account seeded before decision 120 receives its fictitious identity number.
       user = await db.user.update({ where: { id: user.id }, data: { nationalIdNumber: demo.nationalIdNumber } });
     }
     for (const r of demo.roles) {
@@ -324,7 +324,7 @@ async function main(): Promise<void> {
   } finally {
     await registers.end();
   }
-  // The demo lawyers sign with the demo password (decision 48), and so does the litigant who files for himself (decision 115).
+  // The demo lawyers sign with the demo password (decision 48), and so does the litigant who files for himself (decision 120).
   for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self']) {
     const lawyer = await db.user.findUniqueOrThrow({ where: { email: demoEmail(key) }, select: { id: true } });
     if (!(await db.signingCredential.findUnique({ where: { userId: lawyer.id }, select: { id: true } }))) await setSigningSecret(lawyer.id, env.SEED_DEMO_PASSWORD);

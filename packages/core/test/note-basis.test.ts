@@ -4,7 +4,7 @@
 // ليوجه الإنذار المنصوص عليه في المادة 619»); every note is one of the two
 // buttons of the registry's control of a registered file, which the table bases
 // on art. 628 as it does «تأشير» (open question 43; «تصحيح التصنيف», the third,
-// was removed by decision 115). Written before the code.
+// was removed by decision 120). Written before the code.
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, NOTE_REASONS, noteToJudgeBasis, resolveLegalBasis, type LegalBasis } from '../src/index';
 

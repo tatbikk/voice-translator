@@ -8,9 +8,9 @@ export const DEMO_EMAIL_DOMAIN = 'demo.mahkama.example';
 export const DEMO_COURTS = {
   firstInstance: { code: 'demo-fi-commercial', name: 'المحكمة الابتدائية التجارية النموذجية', degree: 'FIRST_INSTANCE', specialty: 'COMMERCIAL' },
   appeal: { code: 'demo-ap-commercial', name: 'محكمة الاستئناف التجارية النموذجية', degree: 'APPEAL', specialty: 'COMMERCIAL' },
-  // Decision 115, lot 3: a general first-instance court, before which the cases of the oral procedure
+  // Decision 120, lot 3: a general first-instance court, before which the cases of the oral procedure
   // and the claims of art. 30 are filed; the litigant without a lawyer files there. No staff is seeded
-  // for it: its files wait at a registry office the demo does not show (docs/decisions.md, decision 115).
+  // for it: its files wait at a registry office the demo does not show (docs/decisions.md, decision 120).
   general: { code: 'demo-fi-general', name: 'المحكمة الابتدائية النموذجية', degree: 'FIRST_INSTANCE', specialty: 'GENERAL' },
 } as const;
 
@@ -44,7 +44,7 @@ export interface DemoUser {
   readonly key: string;
   readonly fullName: string;
   readonly roles: readonly DemoRole[];
-  /** a fictitious national identity number, for the litigant who files for himself (decision 115) */
+  /** a fictitious national identity number, for the litigant who files for himself (decision 120) */
   readonly nationalIdNumber?: string;
 }
 
@@ -84,7 +84,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'expert.accounting', fullName: 'السيد تاء', roles: [{ role: 'EXPERT' }] },
   { key: 'enforcement-judge', fullName: 'القاضي ثاء', roles: [{ role: 'ENFORCEMENT_JUDGE', court: 'firstInstance' }] },
   { key: 'litigant', fullName: 'السيد جيم', roles: [{ role: 'LITIGANT' }] },
-  // Decision 115, lot 3: a litigant without a lawyer who files for himself, from «دعوى جديدة», before the
+  // Decision 120, lot 3: a litigant without a lawyer who files for himself, from «دعوى جديدة», before the
   // general model court; a fictitious identity number, and a signing secret as the demo lawyers have.
   { key: 'litigant.self', fullName: 'السيدة هاء لام', roles: [{ role: 'LITIGANT' }], nationalIdNumber: 'DEMO-CIN-0001' },
   { key: 'administration.supervisor', fullName: 'السيدة خاء', roles: [{ role: 'PUBLIC_ADMIN_SUPERVISOR', organization: 'administration' }] },

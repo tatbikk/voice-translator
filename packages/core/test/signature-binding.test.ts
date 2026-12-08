@@ -1,4 +1,4 @@
-// Decision 115, lot 2 (docs/security/phase-2-memo.md, row 31): the lawyer's
+// Decision 120, lot 2 (docs/security/phase-2-memo.md, row 31): the lawyer's
 // signature of an electronic draft is bound to what he saw when he signed. One
 // pure function gives that binding and its digest, used by the signature, the
 // opening of the payment, its settlement, the registration and every edit:
@@ -65,7 +65,7 @@ const digest = (input: Partial<SignatureBindingInput> = {}) => signatureBindingD
 const withDocument = (index: number, change: Partial<SignatureBindingInput['documents'][number]>) =>
   BASE.documents.map((d, i) => (i === index ? { ...d, ...change } : d));
 
-describe('the binding of the signature of an electronic draft (decision 115; memo row 31)', () => {
+describe('the binding of the signature of an electronic draft (decision 120; memo row 31)', () => {
   it('is a SHA-256 digest, the same for the same draft whatever the order of its documents or of its card’s keys', () => {
     expect(digest()).toMatch(/^[0-9a-f]{64}$/);
     expect(digest({ documents: [...BASE.documents].reverse() })).toBe(digest());

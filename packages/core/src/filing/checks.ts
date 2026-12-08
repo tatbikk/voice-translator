@@ -13,7 +13,7 @@
 // from it, and the parties of a registered file are not amended. And, on the
 // electronic channel, the filing lawyer as counsel of one plaintiff at least
 // (decision 67): he signs their application (art. 76), and the register holds
-// the parties' lawyers. A litigant who files without a lawyer (decision 115,
+// the parties' lawyers. A litigant who files without a lawyer (decision 120,
 // lot 3) files for himself only, the single natural-person plaintiff, bound to
 // his account by its national identity number; and only where a lawyer is not
 // mandatory (Law 66.23, art. 38; Law 58.25, arts. 30 and 96): LAWYER_REQUIRED.
@@ -37,7 +37,7 @@ export const CHECK_CODES = [
   'FILER_REPRESENTS_NO_PLAINTIFF',
   'PUBLIC_ENTITY_KIND_MISSING',
   'CASE_TYPE_OF_ANOTHER_SPECIALTY',
-  // blocking, a litigant filing without a lawyer (decision 115, lot 3)
+  // blocking, a litigant filing without a lawyer (decision 120, lot 3)
   'LITIGANT_NOT_PLAINTIFF',
   'LITIGANT_OTHER_PLAINTIFF',
   'LITIGANT_NOT_NATURAL_PERSON',
@@ -108,17 +108,17 @@ export interface CheckInput {
   /**
    * Who files electronically, from the account (null on paper): the lawyer with his statements of
    * art. 77 (the kind may be left out), or the litigant who files for himself with his name and his
-   * national identity number (decision 115, lot 3).
+   * national identity number (decision 120, lot 3).
    */
   readonly filer: LawyerFiler | LitigantFiler | null;
   readonly caseType: CaseTypeRule | null;
   /**
-   * The code the draft holds, even when no type of that code is in force (review of decision 115, F2):
+   * The code the draft holds, even when no type of that code is in force (review of decision 120, F2):
    * a type withdrawn by a newer table is named as such, not asked for as if none were chosen.
    */
   readonly caseTypeCode?: string | null | undefined;
   readonly courtSpecialty: Specialty | null;
-  /** the degree of the court; unknown, a litigant has no ground to file alone (review of decision 115, C115-04) */
+  /** the degree of the court; unknown, a litigant has no ground to file alone (review of decision 120, C115-04) */
   readonly courtDegree?: CourtDegree | null | undefined;
   readonly referrals: ReferralRuleSet;
   readonly jurisdiction: JurisdictionRuleSet;
@@ -176,7 +176,7 @@ function judicialAgentChecks(input: CheckInput): FilingCheck[] {
 }
 
 /**
- * A litigant files for himself only (decision 115, lot 3; art. 76: «موقعا من قبل المدعي»): the card
+ * A litigant files for himself only (decision 120, lot 3; art. 76: «موقعا من قبل المدعي»): the card
  * names one plaintiff, himself, ticked as the filer, a natural person. A company, a public-law person,
  * an agent filing for another and several plaintiffs together are not built (open question س79).
  */

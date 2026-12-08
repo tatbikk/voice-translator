@@ -135,7 +135,7 @@ export function CreateAccountForm({
           <TextInput id="organizationName" autoComplete="off" maxLength={120} />
         </Field>
       ) : null}
-      {/* A litigant files for himself bound by the national identity number of his account (decision 115). */}
+      {/* A litigant files for himself bound by the national identity number of his account (decision 120). */}
       {roleCode === 'LITIGANT' ? (
         <Field id="nationalIdNumber" label={labels.nationalIdNumber} hint={labels.nationalIdNumberHint} error={form.fields.nationalIdNumber}>
           <TextInput id="nationalIdNumber" dir="ltr" autoComplete="off" required maxLength={20} describedBy="nationalIdNumber-hint nationalIdNumber-error" />

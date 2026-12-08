@@ -2,7 +2,7 @@
 // the tables): the plaintiff's lawyer prepares a case against a public
 // establishment, signs it («التوقيع والإيداع»), then pays the fee on the
 // simulated gateway, which registers the file and refers it to the prosecution
-// (art. 20; decision 115). The registry office then finds it among «الملفات
+// (art. 20; decision 120). The registry office then finds it among «الملفات
 // الواردة», the cashier among its payments. Idempotent: nothing is filed again
 // once the case exists.
 import { CARD_SECTIONS, type UserSubject } from '@mahkama/core';
@@ -105,8 +105,8 @@ export async function seedReferredFiling(signingSecret: string): Promise<boolean
 }
 
 /**
- * Signs the demo draft, then pays its fee on the simulated gateway, which registers it (decision 115).
- * A draft an earlier run left paid (or paid in the order before decision 115) is registered by its signature.
+ * Signs the demo draft, then pays its fee on the simulated gateway, which registers it (decision 120).
+ * A draft an earlier run left paid (or paid in the order before decision 120) is registered by its signature.
  */
 async function fileDraft(draftId: string, subject: UserSubject, actor: EventActor, signingSecret: string): Promise<boolean> {
   const signed = await signDraft(draftId, subject, signingSecret, actor);

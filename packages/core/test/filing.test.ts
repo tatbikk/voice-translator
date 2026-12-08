@@ -565,7 +565,7 @@ describe('a draft belongs to its author (memo row 2)', () => {
     expect(authorize(subject('CLERK_REGISTRATION'), 'filing.draft.pay', paper({ paid: true }), context)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
   });
 
-  it('signs an electronic draft before its fee, and opens no payment for it unsigned (decision 115; memo row 30)', () => {
+  it('signs an electronic draft before its fee, and opens no payment for it unsigned (decision 120; memo row 30)', () => {
     // «التوقيع والإيداع» first: signing needs no payment; signing a draft already paid registers it.
     expect(authorize(subject('LAWYER'), 'filing.draft.submit', draft({ paid: false }), context).allowed).toBe(true);
     expect(authorize(subject('LAWYER'), 'filing.draft.submit', draft({ paid: true }), context).allowed).toBe(true);
@@ -583,7 +583,7 @@ describe('a draft belongs to its author (memo row 2)', () => {
     expect(authorize(subject('LAWYER'), 'filing.draft.read', draft({ status: 'FILED', paid: true, signed: true }), context).allowed).toBe(true);
   });
 
-  it('opens a new draft to a lawyer and to a litigant (decision 115), and a paper draft to a registry clerk only', () => {
+  it('opens a new draft to a lawyer and to a litigant (decision 120), and a paper draft to a registry clerk only', () => {
     expect(authorize(subject('LAWYER'), 'filing.new', { kind: 'new-filing' }, context).allowed).toBe(true);
     expect(authorize(subject('LITIGANT'), 'filing.new', { kind: 'new-filing' }, context).allowed).toBe(true);
     expect(authorize(subject('CLERK_REGISTRATION'), 'filing.paper', { kind: 'new-filing' }, context).allowed).toBe(true);
@@ -666,13 +666,13 @@ const registered = (overrides: Partial<CaseSnapshot> = {}): CaseSnapshot => ({
   ...overrides,
 });
 
-describe('the registry office has two buttons and none to reject (acceptance criterion; decision 115)', () => {
+describe('the registry office has two buttons and none to reject (acceptance criterion; decision 120)', () => {
   it('offers exactly «تأشير» «ملاحظة إلى القاضي» on a registered file', () => {
     const codes = availableActions(subject('CLERK_REGISTRATION'), { kind: 'case', snapshot: registered() }, context).map((r) => r.code).sort();
     expect(codes).toEqual(['case.registration.note-to-judge', 'case.registration.stamp']);
   });
 
-  it('has no action changing a numbered file’s case type: «تصحيح التصنيف» is no act of the table (decision 115)', () => {
+  it('has no action changing a numbered file’s case type: «تصحيح التصنيف» is no act of the table (decision 120)', () => {
     expect(ACTIONS['case.registration.reclassify']).toBeUndefined();
     expect(authorize(subject('CLERK_REGISTRATION'), 'case.registration.reclassify', { kind: 'case', snapshot: registered() }, context)).toEqual({
       allowed: false,
@@ -682,7 +682,7 @@ describe('the registry office has two buttons and none to reject (acceptance cri
   });
 
   it('has no action rejecting an application anywhere in the table', () => {
-    // The registry office's actions are those of the interface book, less the one decision 115 removed.
+    // The registry office's actions are those of the interface book, less the one decision 120 removed.
     expect(Object.keys(ACTIONS).filter((code) => code.startsWith('case.registration.')).sort()).toEqual([
       'case.registration.note-to-judge',
       'case.registration.stamp',

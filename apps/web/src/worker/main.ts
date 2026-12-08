@@ -1,7 +1,7 @@
 // The worker: the same code base, started with another command (contract §11).
 // It runs the boot check, then the job queue, the periodic verification of the
 // event chain, the summaries of throttled refusals, the sweep of the drafts paid
-// and signed that were not registered (decision 115) and the cleanup of expired
+// and signed that were not registered (decision 120) and the cleanup of expired
 // security records. Platform time drives the jobs; there is no host cron.
 import { clock } from '@/server/clock';
 import { closeDb } from '@/server/db';

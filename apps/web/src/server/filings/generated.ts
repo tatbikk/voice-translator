@@ -153,7 +153,7 @@ export async function prepareFixedCopy(draftId: string, textDigest: string, cont
     });
     await tx.filingDraft.update({ where: { id: draftId }, data: { fixedCopyStatus: 'READY', updatedAt: now } });
     await appendEvent(tx, { action: 'filing.fixed-copy.prepared', details: { draftId, documentId: id, sha256: digest, paragraphs: paragraphs.length }, legalBasis });
-    // A new copy is not the one the lawyer signed (decision 115).
+    // A new copy is not the one the lawyer signed (decision 120).
     await voidSignatureIfChanged(tx, draftId, null, legalBasis);
   });
 }

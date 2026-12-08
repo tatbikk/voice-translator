@@ -141,7 +141,7 @@ at(2, 'case.registration.stamp', {
   statuses: ['REGISTERED'], holders: [staff('CLERK_REGISTRATION')], when: [{ notFact: 'REGISTRATION_STAMPED' }],
   articles: [76, 628], awaited: true, sets: ['REGISTRATION_STAMPED'], level: 'HUMAN_DECISION',
 });
-// No act changes a file's case type or code once it is numbered (decision 115): «تصحيح التصنيف»
+// No act changes a file's case type or code once it is numbered (decision 120): «تصحيح التصنيف»
 // is gone, and the registry raises a wrong code with a note whose reason is the classification.
 // The note rests on the registry's control of the registered file, as «تأشير»; on art. 619 too
 // when its reason is a fee shortfall (notes.ts; open question 43).
@@ -692,7 +692,7 @@ at(0, 'case.litigant.pay', {
 // Actions outside a file: built with their screens (filing, Phase 2; the
 // litigant's account, Phase 3). Declared here so that the table is complete.
 
-// The litigant files for himself without a lawyer (decision 115): «موقعا من قبل المدعي» (art. 76).
+// The litigant files for himself without a lawyer (decision 120): «موقعا من قبل المدعي» (art. 76).
 at(1, 'filing.new', { resource: 'new-filing', statuses: [], holders: [h(['LAWYER', 'LITIGANT'])], articles: [76, 77, 628], signature: true, level: 'HUMAN_DECISION', });
 at(1, 'filing.paper', { resource: 'new-filing', statuses: [], holders: [h(['CLERK_REGISTRATION'])], articles: [76, 631], level: 'HUMAN_DECISION', });
 at(0, 'litigant.accept-e-service', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });

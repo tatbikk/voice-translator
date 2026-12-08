@@ -1,7 +1,7 @@
 // «ملاحظة إلى القاضي» of the registry office (station 2): its reasons, and the
 // legal basis each rests on (review of the IR-12 fix, decision 74). Every note
 // rests on its act's articles in the table (transitions.ts: the registry's
-// control of the registered file, art. 628, as «تأشير»). Since decision 115 a
+// control of the registered file, art. 628, as «تأشير»). Since decision 120 a
 // wrong case-type code is raised with the reason CLASSIFICATION: no act changes
 // it once the file is numbered. The
 // study ties the note to art. 619 for a fee shortfall alone («وإذا رأى أن الرسم

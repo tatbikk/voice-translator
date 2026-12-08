@@ -152,7 +152,7 @@ describe('the fee as the screen «الرسم القضائي» details it', () =>
       ]);
       expect(fee?.excluded).toEqual([]);
 
-      // Signed before its fee (decision 115).
+      // Signed before its fee (decision 120).
       expect((await sign(lawyer, draftId, secret)).status).toBe(200);
       const { intentId, amountCents } = await openPayment(lawyer, draftId);
       expect(amountCents).toBe(PLEADING_FEE_CENTS);

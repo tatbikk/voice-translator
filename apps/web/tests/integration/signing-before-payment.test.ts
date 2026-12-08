@@ -1,4 +1,4 @@
-// Decision 115, lot 2 (docs/security/phase-2-memo.md, rows 30 to 34 and 42),
+// Decision 120, lot 2 (docs/security/phase-2-memo.md, rows 30 to 34 and 42),
 // written before the code: on the electronic channel the lawyer signs on screen
 // 5 («فحص المقال والتوقيع») before «أداء الرسوم القضائية», and the payment that
 // succeeds registers the file in the transaction that records it. So:
@@ -621,8 +621,8 @@ describe('what is paid and signed is registered, by the sweep or by the signatur
   });
 });
 
-// The review of decision 115 (docs/security/phase-2-rebaseline-review.md), written before the fixes.
-describe('the review of decision 115: the sweep is not held back by the drafts it cannot register', () => {
+// The review of decision 120 (docs/security/phase-2-rebaseline-review.md), written before the fixes.
+describe('the review of decision 120: the sweep is not held back by the drafts it cannot register', () => {
   /** A paid and signed draft whose registration stays blocked: its bailiff has left the court. */
   async function stuckDraft(label: string): Promise<{ draftId: string; signatureId: string }> {
     const lawyer = await as('lawyer');

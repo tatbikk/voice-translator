@@ -63,7 +63,7 @@ function expectOneEventEach(rows: Awaited<ReturnType<typeof storedEventsOf>>): v
 describe('one document.stored event for every document of a file (review P2-A-11)', () => {
   it('for a file whose payment receipt is printed after it was filed: the receipt joins the file with its event', async () => {
     const { client, secret } = await filingLawyer();
-    // The payment that succeeds registers the signed draft (decision 115): the receipt is printed once the draft is a file.
+    // The payment that succeeds registers the signed draft (decision 120): the receipt is printed once the draft is a file.
     const draftId = await prepareDraft(client, { exhibits: 2 });
     expect((await sign(client, draftId, secret)).status).toBe(200);
     const { intentId } = await openPayment(client, draftId);
@@ -88,7 +88,7 @@ describe('one document.stored event for every document of a file (review P2-A-11
     expect(issued[0]!.caseFileId).toBe(filed.caseFileId);
   });
 
-  // Since decision 115 a receipt printed before the filing is a counter payment's, before the clerk's authentication.
+  // Since decision 120 a receipt printed before the filing is a counter payment's, before the clerk's authentication.
   it('for a file whose payment receipt was printed before it was filed: the registration brings it with its event', async () => {
     const clerkUser = await createUser({ roles: ['CLERK_REGISTRATION'], label: 'registration-clerk' });
     const client = await login(clerkUser);

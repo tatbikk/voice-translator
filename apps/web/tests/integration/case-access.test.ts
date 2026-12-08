@@ -82,7 +82,7 @@ describe('the case file and its available actions', () => {
   it('refuses an unknown action code as a resource that does not exist', async () => {
     const lawyer = await as('plaintiffLawyer');
     await expectDenied(() => lawyer.post(`${casePath()}/actions/case.reject-application`, {}), 404);
-    // «تصحيح التصنيف», an act until decision 115, is unknown to its former holder in any state.
+    // «تصحيح التصنيف», an act until decision 120, is unknown to its former holder in any state.
     await expectDenied(async () => (await as('registrationClerk')).post(`${casePath()}/actions/case.registration.reclassify`, { caseType: '8203' }), 404);
   });
 

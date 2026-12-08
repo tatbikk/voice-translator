@@ -31,7 +31,7 @@ const KINDS: Readonly<Record<string, ActKind>> = {
 // «مكتب التقييد» (study, «واجهة كتابة الضبط»): «الملفات الواردة», each with its
 // «بطاقة الدعوى» and two buttons — «تأشير» «ملاحظة إلى القاضي» — and no button
 // to reject the application (study, «الأصل القبول») nor to change the code of a
-// numbered file (decision 115 removed «تصحيح التصنيف»).
+// numbered file (decision 120 removed «تصحيح التصنيف»).
 // «إيداع ورقي» records an application deposited at the office. The files come
 // the one registered longest ago first, a page at a time (?page=N), and the
 // list says how many it shows of how many (independent review IR-11).

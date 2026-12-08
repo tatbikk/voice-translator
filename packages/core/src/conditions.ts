@@ -68,7 +68,7 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     // electronic draft, or a registry clerk's paper draft at the clerk's court.
     // Anyone else meets a draft that does not exist.
     onFail: 'NOT_FOUND',
-    // Bound to the role assignment that opened it (decision 115; memo row 36): a user who holds two
+    // Bound to the role assignment that opened it (decision 120; memo row 36): a user who holds two
     // roles meets, under the other, a draft that does not exist, so that a litigant's draft is never
     // signed as a lawyer's, nor the reverse.
     test: (subject, resource) => {
@@ -86,7 +86,7 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     // «لا يتم الإيداع بلا أداء» (prompt, «الأداء»; Phase 2 memo, row 3). On paper the clerk's
     // «المصادقة على البطاقة وتسليم الوصل» follows the counter payment (decisions 59 and 60). On the
     // electronic channel the lawyer signs before «أداء الرسوم القضائية», and the payment that succeeds
-    // registers the file (decision 115): signing needs no payment.
+    // registers the file (decision 120): signing needs no payment.
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'filing-draft' && (resource.channel === 'ELECTRONIC' || resource.paid),
   },
@@ -95,12 +95,12 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     test: (_subject, resource) => resource?.kind === 'filing-draft' && !resource.paid,
   },
   ELECTRONIC_DRAFT_SIGNED: {
-    // No payment opens for an electronic draft whose signature does not stand (decision 115; memo row 30).
+    // No payment opens for an electronic draft whose signature does not stand (decision 120; memo row 30).
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'filing-draft' && (resource.channel === 'PAPER' || resource.signed),
   },
   INTENT_OWNED_BY_SUBJECT: {
-    // Whoever opened it, under the role assignment that owns its draft (decision 115; memo row 36).
+    // Whoever opened it, under the role assignment that owns its draft (decision 120; memo row 36).
     onFail: 'NOT_FOUND',
     test: (subject, resource) =>
       subject.kind === 'user' &&
@@ -113,7 +113,7 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     test: (_subject, resource) => resource?.kind === 'payment-intent' && resource.status === 'PENDING',
   },
   FILER_IDENTITY_VERIFIED: {
-    // A litigant whose identity is not verified neither signs nor pays (decision 115; memo row 38): he
+    // A litigant whose identity is not verified neither signs nor pays (decision 120; memo row 38): he
     // would file in a name he does not prove. The lawyer's and the clerk's roles are verified when granted.
     onFail: 'CONDITION_NOT_MET',
     test: (subject) => subject.kind === 'user' && (subject.role !== 'LITIGANT' || subject.verificationStatus !== 'UNVERIFIED'),

@@ -59,7 +59,7 @@ const dirhamsOf = (cents: number | null) => (cents === null ? '' : String(cents 
 
 export function CardStep({ view, t, busy, update }: StepProps) {
   const channel = view.draft.channel;
-  // A litigant files for himself (decision 115): his own plaintiff carries what his account says of him.
+  // A litigant files for himself (decision 120): his own plaintiff carries what his account says of him.
   const filer = view.filer.kind === 'LITIGANT' ? 'LITIGANT' : 'LAWYER';
   const litigant = filer === 'LITIGANT';
   const isSelf = (party: Party) => litigant && party.side === 'PLAINTIFF' && party.representedByFiler === true;

@@ -285,7 +285,7 @@ export async function signAloneInTransaction(
 
 /**
  * Builds, inside the caller's transaction, the completed circle of a document from a signature made
- * earlier for it (decision 115: the lawyer signs his application before its fee, and the file is born
+ * earlier for it (decision 120: the lawyer signs his application before its fee, and the file is born
  * when the fee is paid). The circle takes the identifier the provider signed for, and the signature its
  * signer, role, time and reference, so that it verifies as it was made. The caller verified the
  * signature with its provider before its transaction (memo row 33); no secret is asked here.

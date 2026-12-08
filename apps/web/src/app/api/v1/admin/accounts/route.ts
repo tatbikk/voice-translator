@@ -34,7 +34,7 @@ export const POST = defineEndpoint({
     role: z.string().regex(/^[A-Z_]{2,40}$/),
     courtId: uuidSchema.optional(),
     organizationName: z.string().trim().max(SECURITY_POLICY.fields.name).optional(),
-    // The national identity number of a litigant's account (decision 115): letters, digits and hyphens.
+    // The national identity number of a litigant's account (decision 120): letters, digits and hyphens.
     nationalIdNumber: z
       .string()
       .trim()

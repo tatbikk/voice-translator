@@ -20,7 +20,7 @@ import { stepKeys, stepNumber, stepTitleKey } from './steps';
 // server decides everything (the court suggested, the fee, the checks, whether
 // the signature stands); the screens only show what it answered. The lawyer
 // signs on screen 5, «فحص المقال والتوقيع», then pays on screen 6, and the
-// payment that succeeds registers the file (decision 115). The registry clerk
+// payment that succeeds registers the file (decision 120). The registry clerk
 // walks the same screens for a paper filing (decision 59), the counter payment
 // first, the signature replaced by the clerk's authentication of the card.
 
@@ -175,7 +175,7 @@ function CourtStep({ view, dict, t, busy, update }: StepProps) {
     <div>
       <p className="mb-5 text-text-muted">{t(paper ? 'filing.court.introPaper' : 'filing.court.intro')}</p>
       {filer.kind === 'LITIGANT' ? (
-        // What a litigant may file himself (decision 115, lot 3), read from the dated tables the server sent:
+        // What a litigant may file himself (decision 120, lot 3), read from the dated tables the server sent:
         // the types of the oral procedure, and the ceiling of art. 30 before the first-instance court.
         <section role="region" title={t('filing.court.selfFiling.title')} className="mb-6 rounded border border-line bg-ink-50 px-4 py-4">
           <h3 className="text-lg font-semibold">{t('filing.court.selfFiling.title')}</h3>
@@ -356,7 +356,7 @@ function ApplicationStep({ view, t, busy, run, refresh, base }: StepProps) {
 
 // ---------------------------------------------------------------------------
 // «فحص المقال والتوقيع»: the check before signature, the bailiff and the signature (screen 5,
-// decision 115); on paper, the clerk's authentication of the card after the counter payment (screen 6)
+// decision 120); on paper, the clerk's authentication of the card after the counter payment (screen 6)
 
 function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, dict }: StepProps & { submitLines: WizardProps['submitLines']; paper: boolean }) {
   const d = view.draft;
@@ -462,7 +462,7 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
 
       {!paper ? (
         <div className="mb-6">
-          {/* Whether the lawyer's signature stands, as the server read it again (decision 115). */}
+          {/* Whether the lawyer's signature stands, as the server read it again (decision 120). */}
           <Notice tone={view.signature.status === 'VOID' ? 'warning' : 'info'}>
             {view.signature.status === 'VALID' && view.signature.signedAt
               ? t('filing.sign.status.VALID', { at: t('common.dateTime', { date: formatMoroccoDate(new Date(view.signature.signedAt)), time: formatMoroccoTime(new Date(view.signature.signedAt)) }) })

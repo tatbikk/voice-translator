@@ -2,7 +2,7 @@
 // code they guard. The three cases the prompt names for this phase:
 //   - a file whose content contradicts its extension (memo row 1, with 13, 14, 15, 17);
 //   - a lawyer reading another lawyer's draft (row 2), and the payment page of another (row 2);
-//   - completing a filing without payment (rows 3 to 5, 27). Since decision 115 the
+//   - completing a filing without payment (rows 3 to 5, 27). Since decision 120 the
 //     electronic draft is signed before «أداء الرسوم القضائية», whose success
 //     registers it: no file without a payment and a signature that stands
 //     (tests/integration/signing-before-payment.test.ts holds memo rows 30 to 34 and 42);
@@ -111,7 +111,7 @@ async function expectRefused(fn: () => Promise<ApiResponse>, status: number, cod
 const storedObjects = () => count('SELECT count(*) FROM "FilingDocument"');
 const caseFiles = () => count('SELECT count(*) FROM "CaseFile"');
 
-/** «التوقيع والإيداع» of a prepared electronic draft, before its fee (decision 115). */
+/** «التوقيع والإيداع» of a prepared electronic draft, before its fee (decision 120). */
 async function signed(client: Client, draftId: string, withSecret = secret): Promise<void> {
   const res = await sign(client, draftId, withSecret);
   expect(res.status, describeResponse(res)).toBe(200);
@@ -165,7 +165,7 @@ describe('a draft belongs to its author alone (memo row 2)', () => {
     const res = await upload(lawyer, draftId, { kind: 'APPLICATION', name: 'maqal.pdf', bytes: pdfBytes('secret application') });
     expect(res.status, describeResponse(res)).toBe(200);
     documentId = res.data!.documentId;
-    // A draft complete enough to be signed and paid (decisions 55 and 115): its sections attested.
+    // A draft complete enough to be signed and paid (decisions 55 and 120): its sections attested.
     await updateDraft(lawyer, draftId, { caseType: COMMERCIAL_PAYMENT, courtId: (await theCourt()).id, card: MODEL_CASE, attest: [...CARD_SECTIONS] });
     await signed(lawyer, draftId);
     intentId = (await openPayment(lawyer, draftId)).intentId;
@@ -390,7 +390,7 @@ describe('a file is known by its content, not by its name (memo rows 1, 13, 14, 
 // ---------------------------------------------------------------------------
 
 describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
-  it('registers no file for a draft signed but never paid, and consumes no number (decision 115)', async () => {
+  it('registers no file for a draft signed but never paid, and consumes no number (decision 120)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
     const before = await caseFiles();
@@ -451,7 +451,7 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
     expect(Number(intent.amountCents)).toBe(MODEL_CASE_FEE_CENTS);
   });
 
-  // Decision 115: online the payment that succeeds registers the file at once, so the claims of an electronic
+  // Decision 120: online the payment that succeeds registers the file at once, so the claims of an electronic
   // draft are never paid and still open; the lock of decision 57 holds where the fee is paid before the
   // registration, at the counter.
   it('locks the claims once the fee is paid at the counter, and refuses a filing whose claims no longer match the payment', async () => {
@@ -549,7 +549,7 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
 // ---------------------------------------------------------------------------
 
 describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
-  it('files once: two signatures at once leave one standing, and the payment gives one file (decision 115)', async () => {
+  it('files once: two signatures at once leave one standing, and the payment gives one file (decision 120)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
     const before = await caseFiles();
@@ -567,7 +567,7 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
   it('builds the file from the draft as it stands under the lock: an edit racing the filing never leaves a referral or a check behind (review P2-A-01)', async () => {
     const lawyer = await as('lawyer');
     const withPublic = withParties(MODEL_CASE, [PUBLIC_ESTABLISHMENT]);
-    // Since decision 115 the payment that succeeds files the draft: the edit races the settlement.
+    // Since decision 120 the payment that succeeds files the draft: the edit races the settlement.
     for (let round = 0; round < 4; round += 1) {
       const draftId = await prepareDraft(lawyer, { exhibits: 1 });
       await signed(lawyer, draftId);
@@ -647,7 +647,7 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
 
   it('refuses to file without the application, without the declared nature of an exhibit, or without the attestation', async () => {
     const lawyer = await as('lawyer');
-    // no application: the draft is not signed for it, and no payment opens for a draft not signed (decision 115)
+    // no application: the draft is not signed for it, and no payment opens for a draft not signed (decision 120)
     const bare = await createDraft(lawyer);
     await updateDraft(lawyer, bare, { caseType: COMMERCIAL_PAYMENT, courtId: (await theCourt()).id, card: MODEL_CASE });
     await expectRefused(() => sign(lawyer, bare, secret), 409, 'DRAFT_INCOMPLETE');
@@ -682,7 +682,7 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(view.checks.filter((c) => c.level === 'BLOCKING')).toEqual([
       expect.objectContaining({ code: 'PUBLIC_ENTITY_KIND_MISSING', level: 'BLOCKING', article: null, partyKey: PUBLIC_PERSON_WITHOUT_KIND.key }),
     ]);
-    // It is not signed for it, and the fee is not paid for it (decision 115: no payment before the signature).
+    // It is not signed for it, and the fee is not paid for it (decision 120: no payment before the signature).
     const signing = await expectRefused(() => sign(lawyer, unpaid, secret), 409, 'DRAFT_INCOMPLETE');
     expect(refusalOf(signing, unpaid)).toEqual(['DRAFT_INCOMPLETE']);
     await expectRefused(() => lawyer.post(`/api/v1/filings/${unpaid}/payment`, {}), 403, 'FORBIDDEN');
@@ -735,7 +735,7 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE "draftId" = $1`, [draftId])).toBe(0);
   });
 
-  it('records the lapse of a pending payment that a new one replaces, with its reason (findings IR-29; decision 114)', async () => {
+  it('records the lapse of a pending payment that a new one replaces, with its reason (findings IR-29; decision 119)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer, { exhibits: 1 });
     await signed(lawyer, draftId);
@@ -754,7 +754,7 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     await signed(lawyer, draftId);
     const { intentId } = await openPayment(lawyer, draftId);
     // The box unticked while the payment page is open: the claims and the court are unchanged, so the fee is the same.
-    // The card changed, the signature is voided, and the payment lapses with it as UNSIGNED (decision 115).
+    // The card changed, the signature is voided, and the payment lapses with it as UNSIGNED (decision 120).
     const unticked = withCounselBox(MODEL_CASE, () => false);
     const changed = await updateDraft(lawyer, draftId, { card: unticked, attest: [...CARD_SECTIONS] });
     expect(changed.status, describeResponse(changed)).toBe(200);
@@ -798,7 +798,7 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(view.draft.card.parties.map((p) => p.representedByFiler)).toEqual([undefined, undefined, undefined]);
     expect(view.draft.attestations).toContain('PLAINTIFFS');
     expect(view.checks.filter((c) => c.level === 'BLOCKING')).toEqual(blocks);
-    // It is not signed for it, and the fee is not paid for it (decision 115: no payment before the signature).
+    // It is not signed for it, and the fee is not paid for it (decision 120: no payment before the signature).
     const signing = await expectRefused(() => sign(lawyer, unpaid, secret), 409, 'DRAFT_INCOMPLETE');
     expect(refusalOf(signing, unpaid)).toEqual(['DRAFT_INCOMPLETE']);
     await expectRefused(() => lawyer.post(`/api/v1/filings/${unpaid}/payment`, {}), 403, 'FORBIDDEN');
@@ -950,7 +950,7 @@ describe('the filing lawyer acts for the plaintiff only (review P2-S-02)', () =>
     }
     // Written into the draft behind the API after the signature, the card is refused at the payment, and no
     // counsel is registered for the other side: the card no longer reads as a card, so neither the signature
-    // nor the fee covers it (decision 115).
+    // nor the fee covers it (decision 120).
     const filed = await prepareDraft(lawyer, { exhibits: 1 });
     await signed(lawyer, filed);
     const { intentId } = await openPayment(lawyer, filed);

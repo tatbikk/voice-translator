@@ -6,13 +6,13 @@ import { appendEvent, type EventActor } from '../events/append';
 import { draftBindingDigest, loadDraft } from './drafts';
 
 // The voiding of the lawyer's signature of a draft when what it is bound to
-// changes (decision 115; Phase 2 memo, row 31). The digest read again on every
+// changes (decision 120; Phase 2 memo, row 31). The digest read again on every
 // read already refuses a signature that no longer matches its draft; the voiding
 // says so in the event log, at the moment of the change, inside the transaction
 // that changes it: every edit of the draft (its card, its court, its case type,
 // its bailiff, its application, its documents) and the printing of a new fixed
 // copy call it last. A payment opened for the voided signature lapses with it,
-// with the reason UNSIGNED (decision 114, seventh): its page no longer offers to
+// with the reason UNSIGNED (decision 119, seventh): its page no longer offers to
 // complete it.
 
 type Tx = Prisma.TransactionClient;

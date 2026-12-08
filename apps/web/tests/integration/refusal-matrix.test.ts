@@ -127,7 +127,7 @@ const rolesOnly = (roles: readonly RoleCode[]) => (s: Subject): Expectation =>
 /** a draft or a payment of someone else: unknown to the holders of the action, refused to the others */
 const someoneElses = (holders: readonly RoleCode[]) => (s: Subject): Expectation =>
   none(s) ? GATE : !active(s) ? SESSION : s.is.kind === 'active' && s.is.roleCount === 1 && holders.includes(s.is.role) ? UNRELATED : FORBIDDEN;
-// Decision 115: the litigant without a lawyer files from his own account; the register lookup stays
+// Decision 120: the litigant without a lawyer files from his own account; the register lookup stays
 // the lawyer's and the registry office's (phase-2 memo, row 40).
 const FILERS: readonly RoleCode[] = ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'];
 const REGISTER_READERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
@@ -481,7 +481,7 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
     expect(uploaded.status, describeResponse(uploaded)).toBe(200);
     const set = await ownerClient.post(`/api/v1/filings/${draftId}`, { caseType: COMMERCIAL_PAYMENT, courtId: court.id, card: MODEL_CASE, attest: ['PLAINTIFFS', 'DEFENDANTS', 'SUMMARY', 'CLAIMS'] });
     expect(set.status, describeResponse(set)).toBe(200);
-    // Signed before its fee (decision 115).
+    // Signed before its fee (decision 120).
     const signed = await sign(ownerClient, draftId, await giveSigningSecret(draftOwner.id));
     expect(signed.status, describeResponse(signed)).toBe(200);
     const { intentId } = await openPayment(ownerClient, draftId);
@@ -764,7 +764,7 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
           actions: ['filing.document.updated'],
         };
       },
-      // Since decision 115 the lawyer signs before «أداء الرسوم القضائية», whose success registers the file.
+      // Since decision 120 the lawyer signs before «أداء الرسوم القضائية», whose success registers the file.
       'POST /api/v1/filings/:draftId/payment': async () => {
         const lawyer = await createUser({ roles: ['LAWYER'] });
         const secret = await giveSigningSecret(lawyer.id);

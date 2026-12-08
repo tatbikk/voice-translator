@@ -61,15 +61,15 @@ export type Resource =
   /**
    * A filing draft (Phase 2): its author alone may see it, under the role he opened
    * it with. Electronic drafts belong to a lawyer or to a litigant filing for
-   * himself (decision 115), paper drafts to a registry clerk of the draft's court.
+   * himself (decision 120), paper drafts to a registry clerk of the draft's court.
    * `paid` is true when a successful payment covers the draft's current claims;
    * `signed`, when the lawyer's signature of an electronic draft stands, bound to
-   * the draft as it is now (decision 115).
+   * the draft as it is now (decision 120).
    */
   | {
       readonly kind: 'filing-draft';
       readonly ownerUserId: string;
-      /** the role assignment that opened the draft: its owner under another role meets no draft (decision 115) */
+      /** the role assignment that opened the draft: its owner under another role meets no draft (decision 120) */
       readonly ownerRoleAssignmentId: string;
       readonly channel: 'ELECTRONIC' | 'PAPER';
       readonly courtId: string | null;

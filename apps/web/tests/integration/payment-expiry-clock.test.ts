@@ -66,7 +66,7 @@ describe('a payment lapses when the platform clock passes its time (audit G098)'
     expect(events.map((e) => e.action)).toEqual(['access.denied']);
     expect(await count('SELECT count(*) FROM "Payment" WHERE "draftId" = $1', [draftId])).toBe(0);
     expect(await count('SELECT count(*) FROM "TreasuryEntry" WHERE "draftId" = $1', [draftId])).toBe(0);
-    // The draft is not filed (decision 115: only the payment that succeeds registers it).
+    // The draft is not filed (decision 120: only the payment that succeeds registers it).
     expect(await count('SELECT count(*) FROM "CaseFile" f JOIN "FilingDraft" d ON d."caseFileId" = f.id WHERE d.id = $1', [draftId])).toBe(0);
     // A new payment, opened at the new platform time, is recorded, and registers the signed draft.
     const again = await openPayment(lawyer, draftId);

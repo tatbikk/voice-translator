@@ -9,7 +9,7 @@ import { checkSigningSecret } from '../signature/service';
 import { bindingInputOf, checksOf, coveringIntent, draftBindingDigest, loadDraft, parseCard, type DraftWithParts } from './drafts';
 import { prepareRegistration, refusedFiling, registerInTransaction, registrationBlocker, type Refusal, type Registered } from './registration';
 
-// «التوقيع والإيداع» on the electronic channel (decision 115): on screen 5,
+// «التوقيع والإيداع» on the electronic channel (decision 120): on screen 5,
 // «فحص المقال والتوقيع», the lawyer (or the litigant who files for himself, with
 // his declaration of art. 627) signs the fixed copy of his application
 // with his signing secret, before «أداء الرسوم القضائية». The signature is an
@@ -37,7 +37,7 @@ export async function signDraft(draftId: string, subject: UserSubject, secret: s
   if (draft.channel !== 'ELECTRONIC' || draft.status !== 'DRAFT') return refusedFiling(draftId, actor, 409, draft.status === 'DRAFT' ? 'DRAFT_INCOMPLETE' : 'ALREADY_FILED');
   const now = clock.now();
   // A litigant who files for himself declares, with his signature, that he accepts electronic service
-  // (art. 627; decision 115, lot 3; memo row 39): explicit in the request, never assumed. Asked before
+  // (art. 627; decision 120, lot 3; memo row 39): explicit in the request, never assumed. Asked before
   // the secret, which a refused declaration does not spend.
   const litigant = filesForHimself(subject.role);
   if (litigant && !eServiceAccepted) return refusedFiling(draftId, actor, 422, 'ESERVICE_DECLARATION_REQUIRED');

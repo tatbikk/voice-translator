@@ -6,7 +6,7 @@
 // notification. For this file only, the core's table gives «ملاحظة إلى القاضي»
 // a fact it cannot make true (a hearing set, read from a hearing it never
 // writes); the authorization still reads the real table. (The vehicle was
-// «تصحيح التصنيف» until decision 115 removed that act.)
+// «تصحيح التصنيف» until decision 120 removed that act.)
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { login } from '../helpers/auth';
 import { capturingEvents, count, one } from '../helpers/db';

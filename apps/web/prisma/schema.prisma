@@ -140,7 +140,7 @@ model User {
   /// key, because sessions are cleaned up.
   createdInSessionId String?   @db.Uuid
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
-  /// Decision 115, lot 3: the national identity number of a litigant's account, captured by the
+  /// Decision 120, lot 3: the national identity number of a litigant's account, captured by the
   /// system administrator (fictitious in the demo); the server writes it into the plaintiff the
   /// litigant files as. Personal data: never in an event or a log.
   nationalIdNumber   String?   @unique
@@ -1216,7 +1216,7 @@ model FilingDocument {
 }
 
 /// The lawyer's signature of an electronic draft, made before its fee is paid
-/// (decision 115). The provider signs the fixed copy's SHA-256 for the circle
+/// (decision 120). The provider signs the fixed copy's SHA-256 for the circle
 /// allocated here; the platform binds the signature to the digest of what the
 /// lawyer saw (core signatureBinding). A row is never deleted and changes only
 /// by its voiding or by its link to the file, each once (migration
@@ -1247,7 +1247,7 @@ model FilingSignature {
   voidReason             String?
   caseFileId             String?        @db.Uuid
   caseFile               CaseFile?      @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
-  /// decision 115, lot 3: the litigant's declaration of art. 627 accepting electronic service, made
+  /// decision 120, lot 3: the litigant's declaration of art. 627 accepting electronic service, made
   /// when he signs (a litigant's signature only: a check), carried to his party at registration
   eServiceAcceptedAt     DateTime?      @db.Timestamptz(3)
 

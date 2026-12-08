@@ -16,7 +16,7 @@ import { stepNumber } from './steps';
 // The amount is never sent by the browser. A rate is written with the decimal
 // comma, the dot being the thousands separator of the platform (glossary,
 // rule 7; review P2-L-20). Online it is screen 6: «أداء الرسوم القضائية» opens
-// once the lawyer signed, and its success registers the file (decision 115);
+// once the lawyer signed, and its success registers the file (decision 120);
 // on paper it is screen 5, before the clerk's authentication.
 
 export function FeeStep({ view, dict, t, busy, update }: StepProps) {

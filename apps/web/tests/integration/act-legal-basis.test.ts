@@ -7,12 +7,12 @@
 //     events carry the basis of the step's action (filing.new, filing.paper,
 //     filing.draft.edit, filing.draft.read, filing.draft.submit, filing.draft.pay,
 //     payment.simulate), the review of referrals keeping the articles its
-//     own rule set applies; since decision 115 the payment that succeeds
+//     own rule set applies; since decision 120 the payment that succeeds
 //     registers the signed draft in its transaction, and the registration's
 //     events keep the basis of «التوقيع والإيداع» (decision 74);
 //   - the registry stamps and adds a note, the prosecution files its
 //     conclusions: each act's events carry its basis («تصحيح التصنيف», which
-//     the registry also did, was removed by decision 115; its old events keep
+//     the registry also did, was removed by decision 120; its old events keep
 //     the basis they were written with: reclassification-removed.test.ts);
 //   - the case timeline shows those articles under «السند».
 // The review of the fix added, before its code: what the worker prints for an
@@ -163,7 +163,7 @@ describe('the filing, the payment and the registration carry the basis of their 
     await step('filing.draft.read', () => lawyer.get(`/api/v1/filings/${draftId}/documents/${uploaded.data!.documentId}/file`));
     expect((await getDraft(lawyer, draftId)).draft.fixedCopyStatus).toBe('READY');
 
-    // «التوقيع والإيداع» before the fee (decision 115).
+    // «التوقيع والإيداع» before the fee (decision 120).
     await step('filing.draft.submit', () => sign(lawyer, draftId, secret));
     const opened = await capturingEvents(() => openPayment(lawyer, draftId));
     steps.push({ code: 'filing.draft.pay', events: actEvents(opened.events) });

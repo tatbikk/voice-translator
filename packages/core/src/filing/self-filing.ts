@@ -1,4 +1,4 @@
-// Who may file without a lawyer (decision 115, lot 3). Law 66.23 on the legal
+// Who may file without a lawyer (decision 120, lot 3). Law 66.23 on the legal
 // profession, art. 38 (docs/sources/law-66-23-art-38.md): lawyers alone represent
 // and assist the parties in every case, except, first, «القضايا التي تطبق في شأنها
 // المسطرة الشفوية طبقا لمقتضيات قانون المسطرة المدنية». Law 58.25, art. 96, lists
@@ -30,7 +30,7 @@ export interface SelfFilingInput {
  * type's own specialty. A type of the oral procedure (art. 96, items 2 to 6 as the table reads them);
  * otherwise a type the jurisdiction table lists as judged by the value of its claims, before a
  * general court, whose claims are all valued, none at zero (decision 68), and total no more than
- * the ceiling of art. 30 (review of decision 115, C115-01 and C115-04). A claim without an amount
+ * the ceiling of art. 30 (review of decision 120, C115-01 and C115-04). A claim without an amount
  * leaves the value of the case unknown: the court would judge it in first instance only (art. 23:
  * «إذا كانت قيمة موضوع الطلب غير محددة»).
  */
@@ -46,7 +46,7 @@ export function selfFilingGround(input: SelfFilingInput): SelfFilingGround | nul
 }
 
 /**
- * The role that files electronically for himself, without a lawyer (decision 115, lot 3): his account
+ * The role that files electronically for himself, without a lawyer (decision 120, lot 3): his account
  * carries a national identity number, he signs with his declaration of art. 627, the checks of his
  * filing are his own, and registration creates no representation for him. The one place outside the
  * action table that names it, so that no service compares a role code (architecture rule 1).

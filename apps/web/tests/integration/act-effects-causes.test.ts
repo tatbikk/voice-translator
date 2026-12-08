@@ -11,7 +11,7 @@
 //     declared refusal (409 NO_TIME_LIMIT_RULE_IN_FORCE), recorded; nothing of the
 //     act stays.
 // For this file only, the core's table makes «ملاحظة إلى القاضي» open a limit
-// its executor never states (it was «تصحيح التصنيف» until decision 115 removed
+// its executor never states (it was «تصحيح التصنيف» until decision 120 removed
 // that act); and the time-limit store answers «no table in force» when the test
 // asks it to.
 import { beforeAll, describe, expect, it, vi } from 'vitest';

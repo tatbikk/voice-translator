@@ -2,7 +2,7 @@
 // المستويات الثلاثة قبل تصميمها، ويصرح كل إجراء في الجدول بمستواه»: no level is
 // ever assumed. The type requires it today; this reads the source, so that making
 // the field optional, giving it a default, or letting a helper give it for its
-// callers fails here too (decision 114, and its verifications).
+// callers fails here too (decision 119, and its verifications).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

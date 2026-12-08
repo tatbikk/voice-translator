@@ -9,7 +9,7 @@
 //      application; the cashier sees the payment; the prosecution sees its
 //      referrals by ground.
 //   4. a litigant without a lawyer files for himself a case of the oral procedure
-//      (decision 115, lot 3): the first screen tells him what he may file alone,
+//      (decision 120, lot 3): the first screen tells him what he may file alone,
 //      his card opens with himself as the plaintiff, he declares his acceptance of
 //      electronic service (art. 627), signs, pays, and opens his file.
 // The full path runs on the desktop project; the phone project walks the
@@ -150,10 +150,10 @@ async function fileModelCase(page: Page): Promise<string> {
   await next(page, 4);
 
   // 5. «فحص المقال والتوقيع»: the check before signature warns about the defendant's e-mail, the bailiff,
-  // then the signature (decision 115). Nothing is registered yet: on to the fee.
+  // then the signature (decision 120). Nothing is registered yet: on to the fee.
   const checks = page.getByRole('region', { name: FILING.checks });
   await expect(checks).toContainText('البريد الإلكتروني');
-  // Before the signature, «أداء الرسوم القضائية» is closed and says why (decision 115; review C115-08).
+  // Before the signature, «أداء الرسوم القضائية» is closed and says why (decision 120; review C115-08).
   await next(page, 5);
   await expect(page.getByText(FILING.notSigned)).toBeVisible();
   await expect(page.getByRole('button', { name: FILING.pay })).toBeDisabled();
@@ -239,7 +239,7 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await expect(first).toContainText(FILING.uncertain);
     await expect(first.getByRole('button', { name: OFFICES.stamp })).toBeVisible();
     await expect(first.getByRole('button', { name: OFFICES.noteToJudge })).toBeVisible();
-    // «تصحيح التصنيف» was removed by decision 115: the code of a numbered file never changes.
+    // «تصحيح التصنيف» was removed by decision 120: the code of a numbered file never changes.
     await expect(page.getByRole('button', { name: OFFICES.reclassify })).toHaveCount(0);
     await expect(first.getByRole('button')).toHaveCount(2);
     await expect(page.getByRole('button', { name: /رد المقال|رفض المقال|رد|رفض/ })).toHaveCount(0);

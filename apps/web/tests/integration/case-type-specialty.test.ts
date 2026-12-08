@@ -5,7 +5,7 @@
 // signed, no payment is opened and nothing is filed, and the depositor chooses a type of the court or
 // a court of the type. At the counter, the court is the clerk's own: only its
 // types are offered, and another is refused. Once numbered, no one changes the
-// file's type (decision 115): this check before signing is the only guard.
+// file's type (decision 120): this check before signing is the only guard.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARD_SECTIONS } from '@mahkama/core';
 import { MODEL_CASE } from '../acceptance/model-case-filing.fixture';
@@ -44,7 +44,7 @@ describe('a case type of another specialty than the court chosen (independent re
     const view = await getDraft(lawyer, draftId);
     expect(view.checks).toContainEqual(expect.objectContaining({ code: 'CASE_TYPE_OF_ANOTHER_SPECIALTY', level: 'BLOCKING' }));
 
-    // Since decision 115 the draft is signed before its fee: it is not signed for it, and no payment opens unsigned.
+    // Since decision 120 the draft is signed before its fee: it is not signed for it, and no payment opens unsigned.
     const { result, events } = await capturingEvents(() => lawyer.post(`/api/v1/filings/${draftId}/submit`, { secret: 'Any-secret-2026' }));
     expect({ status: result.status, code: result.code }, describeResponse(result)).toEqual({ status: 409, code: 'DRAFT_INCOMPLETE' });
     expect(events.map((e) => e.action)).toContain('filing.refused');

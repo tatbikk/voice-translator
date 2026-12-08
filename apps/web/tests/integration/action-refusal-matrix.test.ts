@@ -63,7 +63,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     // «إشعار بتغيير العنوان» (art. 627): counsel's, in every state.
     plaintiffLawyer: ['case.address.change-notice'],
     defenseLawyer: ['case.address.change-notice'],
-    // The registry office, before the file leaves it: «تأشير», «ملاحظة إلى القاضي» («تصحيح التصنيف» removed by decision 115).
+    // The registry office, before the file leaves it: «تأشير», «ملاحظة إلى القاضي» («تصحيح التصنيف» removed by decision 120).
     registrationClerk: ['case.registration.note-to-judge', 'case.registration.stamp'],
     litigant: ['case.litigant.documents'],
   },

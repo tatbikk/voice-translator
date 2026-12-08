@@ -52,14 +52,14 @@ export interface DraftView {
   readonly documents: readonly DraftDocumentView[];
   readonly fee: { readonly totalCents: number; readonly uncertain: boolean; readonly lines: readonly { kind: string; amountCents: number; basis: string; uncertain: boolean; claimNature?: string | null }[]; readonly excluded: readonly string[] } | null;
   readonly payment: { readonly status: 'NONE' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED'; readonly intentId: string | null; readonly operationRef: string | null };
-  /** the lawyer's signature of the electronic draft, made before the fee is paid (decision 115) */
+  /** the lawyer's signature of the electronic draft, made before the fee is paid (decision 120) */
   readonly signature: { readonly status: 'NONE' | 'VALID' | 'VOID'; readonly signedAt: string | null };
   readonly claimsLocked: boolean;
   readonly checks: readonly CheckView[];
   readonly suggestion: { readonly courtId: string | null; readonly thresholdExceeded: boolean | null } | null;
   readonly bailiffs: readonly { readonly userId: string; readonly name: string }[];
   readonly caseTypes: readonly { readonly code: string; readonly specialty: string }[];
-  /** who files, as the server reads him from the account (decision 115, lot 3) */
+  /** who files, as the server reads him from the account (decision 120, lot 3) */
   readonly filer: { readonly kind: string; readonly [field: string]: unknown };
 }
 
@@ -168,7 +168,7 @@ export function submit(client: Client, draftId: string, body: Record<string, unk
   return client.post<FiledCase>(`/api/v1/filings/${draftId}/submit`, body);
 }
 
-/** «التوقيع والإيداع» of an electronic draft: the signature, and the registration when the fee is paid already (decision 115). */
+/** «التوقيع والإيداع» of an electronic draft: the signature, and the registration when the fee is paid already (decision 120). */
 export function sign(client: Client, draftId: string, secret: string): Promise<ApiResponse<{ signatureId: string; registered: FiledCase | null }>> {
   return client.post<{ signatureId: string; registered: FiledCase | null }>(`/api/v1/filings/${draftId}/submit`, { secret });
 }
@@ -226,7 +226,7 @@ export async function prepareDraft(client: Client, options: PrepareOptions = {})
 
 /**
  * Pays the fee of a prepared draft through the simulated gateway: a paper draft at the counter, an
- * electronic draft once signed (decision 115), whose payment then registers the file.
+ * electronic draft once signed (decision 120), whose payment then registers the file.
  */
 export async function payDraft(client: Client, draftId: string): Promise<string> {
   const { intentId } = await openPayment(client, draftId);
@@ -238,7 +238,7 @@ export async function payDraft(client: Client, draftId: string): Promise<string>
 
 /**
  * «التوقيع والإيداع» then «أداء الرسوم القضائية» of a prepared electronic draft: the payment that succeeds
- * registers the file (decision 115). The settlement's answer, with the file it registered.
+ * registers the file (decision 120). The settlement's answer, with the file it registered.
  */
 export async function signAndPay(client: Client, draftId: string, secret: string): Promise<ApiResponse<{ status: string; operationRef: string | null; registered: FiledCase | null }>> {
   const signed = await sign(client, draftId, secret);

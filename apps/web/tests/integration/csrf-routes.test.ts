@@ -240,7 +240,7 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const documentId = uploaded.data!.documentId;
     return { witness: 'changes', send: (o) => c.post(`/api/v1/filings/${draftId}/documents/${documentId}`, { title: 'عنوان جديد' }, o) };
   },
-  // Since decision 115 the lawyer signs before «أداء الرسوم القضائية».
+  // Since decision 120 the lawyer signs before «أداء الرسوم القضائية».
   'filings.payment.open': async () => {
     const { client: c, secret } = await filingLawyer();
     const draftId = await prepareDraft(c, { exhibits: 1 });

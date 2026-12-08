@@ -5,7 +5,7 @@
 //     identifier, its parties, claims, documents, fee, payment and signature;
 //   - the system records that it reviewed the referrals and found none, while
 //     a file against a public establishment is referred to the prosecution;
-//   - the registry office finds two buttons (decision 115 removed «تصحيح
+//   - the registry office finds two buttons (decision 120 removed «تصحيح
 //     التصنيف») and no button to reject the application, and a direct request
 //     to reject or to reclassify is refused as unknown;
 //   - numbers are sequential under concurrency and cannot be changed;
@@ -348,7 +348,7 @@ describe('the lawyer who files electronically is counsel of the plaintiffs (inde
     expect([...(view?.claims.find((c) => c.nature === interest!.nature)?.parties ?? [])].sort()).toEqual([first, SECOND_PLAINTIFF.name].sort());
   });
 
-  // Since decision 115 the electronic payment registers the file at once: a draft paid and still open is a
+  // Since decision 120 the electronic payment registers the file at once: a draft paid and still open is a
   // paper draft, whose fee is paid at the counter before the clerk's authentication.
   it('lets the plaintiffs of a claim change after payment, since the fee does not depend on them, and keeps the claims themselves locked (IR-25, decision 57)', async () => {
     const clerk = await as('registry');
@@ -505,7 +505,7 @@ describe('automatic referrals (art. 18, 20 and 101)', () => {
 
 // ---------------------------------------------------------------------------
 
-describe('the registry office: two buttons, and none to reject the application nor to change its code (decision 115)', () => {
+describe('the registry office: two buttons, and none to reject the application nor to change its code (decision 120)', () => {
   it('shows the registry clerk of the court exactly «تأشير» «ملاحظة إلى القاضي»', async () => {
     expect(await availableCodes(await as('registry'), model.caseFileId)).toEqual(['case.registration.note-to-judge', 'case.registration.stamp']);
   });
@@ -565,7 +565,7 @@ describe('the registry office: two buttons, and none to reject the application n
 
 describe('the number in the register (memo rows 7 and 8)', () => {
   // Memo row 7 says twenty filings at once (audit G057, G105).
-  // Since decision 115 each payment that succeeds registers its signed draft: twenty settlements at once.
+  // Since decision 120 each payment that succeeds registers its signed draft: twenty settlements at once.
   it('gives consecutive numbers without repetition, and distinct national identifiers, to twenty filings made at the same moment; the event log stays one chain', async () => {
     const lawyers = await Promise.all(Array.from({ length: 20 }, (_, i) => createUser({ roles: ['LAWYER'], label: `concurrent-${String(i)}` })));
     const ready: { client: Client; intentId: string }[] = [];

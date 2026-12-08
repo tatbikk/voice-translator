@@ -7,7 +7,7 @@
 //   - the lawyer the registry clerk picks on a paper filing is counsel of the
 //     plaintiffs and opens the file (G063);
 //   - a download of a draft's document is recorded (G100);
-//   - (G067, the case types «تصحيح التصنيف» offered, closed with the act by decision 115);
+//   - (G067, the case types «تصحيح التصنيف» offered, closed with the act by decision 120);
 //   - the signed application carries the stamp «توقيع تجريبي» (G046).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARD_SECTIONS, SECURITY_POLICY, type UserSubject } from '@mahkama/core';
@@ -72,7 +72,7 @@ const intentStatus = async (intentId: string) => (await one<{ status: string }>(
 const paymentsOf = (draftId: string) => count('SELECT count(*) FROM "Payment" WHERE "draftId" = $1', [draftId]);
 const treasuryOf = (draftId: string) => count('SELECT count(*) FROM "TreasuryEntry" WHERE "draftId" = $1', [draftId]);
 const withDebt = (cents: number) => ({ ...MODEL_CASE, claims: MODEL_CASE.claims.map((c) => (c.nature === 'DEBT' ? { ...c, amountCents: cents } : c)) });
-/** A prepared electronic draft, signed before its fee (decision 115). */
+/** A prepared electronic draft, signed before its fee (decision 120). */
 async function signedDraft(client: Client): Promise<string> {
   const draftId = await prepareDraft(client, { exhibits: 1 });
   const res = await sign(client, draftId, secret);
@@ -241,7 +241,7 @@ async function paperDraft(lawyerUserId: string | null, depositor = 'السيد �
 }
 
 describe('the fixes hold under the review that followed them', () => {
-  // Since decision 115 an electronic payment that succeeds registers the file: a draft paid and still open is a
+  // Since decision 120 an electronic payment that succeeds registers the file: a draft paid and still open is a
   // paper draft, paid at the counter before the clerk's authentication.
   it('re-checks under the lock a payment recorded since the draft was read: the paid claims stay (M1)', async () => {
     const clerk = await as('clerk');

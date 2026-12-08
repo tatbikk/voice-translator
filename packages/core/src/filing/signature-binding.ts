@@ -1,4 +1,4 @@
-// The binding of the lawyer's signature of an electronic draft (decision 115;
+// The binding of the lawyer's signature of an electronic draft (decision 120;
 // Phase 2 memo, row 31). The provider signs the SHA-256 of the fixed copy only:
 // what art. 76 asks to be signed, and what the circle and «شهادة توقيع» compare
 // with the document's bytes. The platform binds the signature, besides, to what

@@ -1,4 +1,4 @@
-// Decision 115, lot 3 (docs/phases/phase-2.md, «إعادة ضبط المرحلة على التصور»;
+// Decision 120, lot 3 (docs/phases/phase-2.md, «إعادة ضبط المرحلة على التصور»;
 // docs/security/phase-2-memo.md, rows 35 to 41 and 43 to 45), written before the
 // code: a natural person without a lawyer files from his own account, for himself
 // only, as the single plaintiff, and only where representation by a lawyer is not
@@ -30,7 +30,7 @@ import { readRules } from './rules/md-tables';
 
 const NOW = new Date('2026-12-08T12:00:00Z');
 const context: AuthorizationContext = { mode: 'demo', demoToolsEnabled: true, now: NOW };
-// The tables in force from the day of decision 115, lot 3.
+// The tables in force from the day of decision 120, lot 3.
 const ON = '2026-12-08';
 const referrals = ruleInForce(readRules<ReferralRuleSet[]>('referrals.json'), ON)!;
 const jurisdiction = ruleInForce(readRules<JurisdictionRuleSet[]>('jurisdiction.json'), ON)!;
@@ -280,8 +280,8 @@ describe('LAWYER_REQUIRED: a litigant files alone only where a lawyer is not man
   });
 });
 
-// The review of decision 115 (docs/security/phase-2-rebaseline-review.md), written before the fix.
-describe('the review of decision 115: the ground of a litigant who files alone, stated whole', () => {
+// The review of decision 120 (docs/security/phase-2-rebaseline-review.md), written before the fix.
+describe('the review of decision 120: the ground of a litigant who files alone, stated whole', () => {
   const lawyerRequired = (overrides: Partial<Parameters<typeof preSignatureChecks>[0]>) => checks(overrides).find((c) => c.code === 'LAWYER_REQUIRED');
   const oneDirham = card({ claims: [{ key: 'c1', nature: 'DEBT', amountCents: 100 }] });
 

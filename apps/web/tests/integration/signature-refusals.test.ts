@@ -143,7 +143,7 @@ describe('the signature at the filing (audit G050)', () => {
   it('refuses a lawyer without a signing secret, and an empty secret, and files nothing', async () => {
     const lawyer = await createUser({ roles: ['LAWYER'], label: 'lawyer-without-secret' });
     const client = await login(lawyer);
-    // Since decision 115 the lawyer signs before the fee: the signature is refused on an unpaid draft.
+    // Since decision 120 the lawyer signs before the fee: the signature is refused on an unpaid draft.
     const draftId = await prepareDraft(client);
     const before = await caseFiles();
     const none = await submit(client, draftId, { secret: 'Any-secret-2026' });

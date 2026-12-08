@@ -21,7 +21,7 @@ import { paymentGateway, type GatewayOutcome } from './gateway';
 // the basis of «filing.draft.pay», the outcome that of «payment.simulate»
 // (independent review IR-12, decision 74).
 //
-// On the electronic channel (decision 115) «أداء الرسوم القضائية» opens only for
+// On the electronic channel (decision 120) «أداء الرسوم القضائية» opens only for
 // a draft the lawyer signed, whose signature still stands; and the payment that
 // succeeds registers the file in the transaction that records it, with the circle
 // built from that signature: no second step. Everything registration would refuse
@@ -94,7 +94,7 @@ export interface IntentRow {
   readonly id: string;
   readonly draftId: string;
   readonly createdByUserId: string;
-  /** the role assignment that owns the intent's draft (decision 115; memo row 36) */
+  /** the role assignment that owns the intent's draft (decision 120; memo row 36) */
   readonly draft: { readonly ownerRoleAssignmentId: string };
   readonly status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
   readonly expiresAt: Date;
@@ -127,7 +127,7 @@ export type SettleOutcome =
       readonly operationRef: string;
       readonly paidAt: Date;
       readonly amountCents: number;
-      /** the file the successful payment of a signed electronic draft registered (decision 115) */
+      /** the file the successful payment of a signed electronic draft registered (decision 120) */
       readonly registered: Registered | null;
     }
   | { readonly ok: false; readonly code: 'PAYMENT_ALREADY_COMPLETED' | 'PAYMENT_LAPSED' };
@@ -196,7 +196,7 @@ export async function settlePayment(intentId: string, subject: UserSubject, chos
     const nobodyPays = intent.method === 'COUNTER' && !(typeof (draft.paperDepositor as { name?: unknown } | null)?.name === 'string' && (draft.paperDepositor as { name: string }).name.trim() !== '');
     const fresh = draft.status === 'DRAFT' ? await loadDraft(intent.draftId, tx) : null;
     // What registration would refuse, read again under the draft's lock before the gateway is asked
-    // anything (decision 115): the signature standing, unchanged, by a lawyer still in office (UNSIGNED),
+    // anything (decision 120): the signature standing, unchanged, by a lawyer still in office (UNSIGNED),
     // then what blocks the filing and what changed (decisions 66 and 67; findings «IR-02 (الأداء بعد
     // المنع)», V-23). On paper, what blocks the filing that did not when the payment was opened.
     let blocker: LapseReason | null = null;
@@ -254,7 +254,7 @@ export async function settlePayment(intentId: string, subject: UserSubject, chos
         },
       });
       await appendEvent(tx, { action: 'payment.succeeded', details: { intentId, paymentId, amountCents: Number(intent.amountCents), operationRef: result.operationRef }, actor, legalBasis });
-      // The signed electronic draft is registered now, in this transaction: no second step (decision 115).
+      // The signed electronic draft is registered now, in this transaction: no second step (decision 120).
       // The payer acts; the registration's events carry the basis of «التوقيع والإيداع» (decision 74).
       if (fresh && draft.channel === 'ELECTRONIC' && readiness?.ok) {
         registered = await registerInTransaction(tx, {

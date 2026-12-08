@@ -1,4 +1,4 @@
-// Decision 115, lot 3 (docs/phases/phase-2.md, «إعادة ضبط المرحلة على التصور»;
+// Decision 120, lot 3 (docs/phases/phase-2.md, «إعادة ضبط المرحلة على التصور»;
 // docs/security/phase-2-memo.md, rows 35 to 41 and 43 to 45), written before the
 // code: a natural person without a lawyer files from his own account, for himself
 // only, as the single plaintiff, and only where representation by a lawyer is not
@@ -379,7 +379,7 @@ describe('LAWYER_REQUIRED: a litigant files alone only where a lawyer is not man
     const files = await caseFiles();
     const numbers = await sequences();
     await expectRefused(() => signSelf(client, draftId, secrets.get(cast.requiredLitigant.id)!), 409, 'DRAFT_INCOMPLETE');
-    // Unsigned, the draft opens no payment: the core refuses it (decision 115, memo row 30).
+    // Unsigned, the draft opens no payment: the core refuses it (decision 120, memo row 30).
     await expectRefused(() => client.post(`/api/v1/filings/${draftId}/payment`, {}), 403);
     expect(await signaturesOf(draftId)).toBe(0);
     expect(await intentsOf(draftId)).toBe(0);
@@ -471,9 +471,9 @@ describe('a litigant holds fewer open drafts than a lawyer', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The review of decision 115 (docs/security/phase-2-rebaseline-review.md), written before the fixes.
+// The review of decision 120 (docs/security/phase-2-rebaseline-review.md), written before the fixes.
 
-describe('the review of decision 115: what a litigant files and what he sees', () => {
+describe('the review of decision 120: what a litigant files and what he sees', () => {
   let reviewer: TestUser;
   let reviewerSecret: string;
   beforeAll(async () => {

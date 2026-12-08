@@ -67,7 +67,7 @@ export const CaseTypeRuleSetSchema = z
               .nullable(),
             /**
              * The procedure of the type before the first-instance courts (arts. 95 and 96): oral, with
-             * its item of art. 96, or written. Since version 2026-12-08.1 (decision 115, lot 3); a type
+             * its item of art. 96, or written. Since version 2026-12-08.1 (decision 120, lot 3); a type
              * without it is read as written. Law 66.23, art. 38, makes a lawyer optional in the cases of
              * the oral procedure: the one ground, with the ceiling of art. 30, on which a litigant files
              * alone (selfFilingGround).
@@ -163,7 +163,7 @@ export const JurisdictionRuleSetSchema = z
     /**
      * Art. 30: the first-instance courts judge «ابتدائيا وانتهائيا إلى غاية عشرة آلاف (10.000) درهم»,
      * up to and including the ceiling; the cases of art. 96, item 1, under the oral procedure. Since
-     * version 2026-12-08.1 (decision 115, lot 3); a version without it allows no claim on this ground.
+     * version 2026-12-08.1 (decision 120, lot 3); a version without it allows no claim on this ground.
      * The ceiling applies to the types it lists only, before a general first-instance court.
      */
     lastInstance: z
@@ -171,7 +171,7 @@ export const JurisdictionRuleSetSchema = z
         article: z.literal(30),
         ceilingCents: z.number().int().positive(),
         /**
-         * The case types whose claims are judged by their value under art. 30 (review of decision 115,
+         * The case types whose claims are judged by their value under art. 30 (review of decision 120,
          * C115-01): a money claim, not a matter of family, nationality or capacity that a small amount
          * typed beside it would turn into a claim of value. Assumed codes (s21); a type not listed has
          * no ground here, and an empty list allows none.

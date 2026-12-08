@@ -23,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 // amount carries «قيمة مؤقتة غير مؤكدة» while the fee it was opened for rests
 // on an unsettled rule (prompt, rule 5; independent review IR-26). Online, the
 // page says before the choice that a successful payment registers the file, and
-// after it leads to «وصل الإيداع» (decision 115).
+// after it leads to «وصل الإيداع» (decision 120).
 export default async function PaymentPage({ params }: { params: Promise<{ intentId: string }> }) {
   const context = await requirePage('payment', 'payment.view', async () => {
     const { intentId } = await params;

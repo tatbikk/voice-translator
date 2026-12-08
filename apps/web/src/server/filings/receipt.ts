@@ -86,7 +86,7 @@ export interface IntentView {
   /** the generated «وصل الأداء», once printed */
   readonly receiptDocumentId: string | null;
   readonly channel: 'ELECTRONIC' | 'PAPER';
-  /** the draft is a file: online, the payment that succeeded registered it (decision 115) */
+  /** the draft is a file: online, the payment that succeeded registered it (decision 120) */
   readonly filed: boolean;
 }
 

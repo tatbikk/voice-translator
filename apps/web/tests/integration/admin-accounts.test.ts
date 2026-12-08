@@ -189,7 +189,7 @@ describe('account administration (memo rows 10, 25, 26)', () => {
       expect(role).toEqual({ role: 'BAILIFF', verificationStatus: 'VERIFIED_SIMULATED' });
     });
 
-    it('decision 115: a litigant’s account carries the national identity number the administrator records, required for the role and refused for another, never in an event', async () => {
+    it('decision 120: a litigant’s account carries the national identity number the administrator records, required for the role and refused for another, never in an event', async () => {
       const missing = await createAccount(primary.client, accountDraft({ role: 'LITIGANT' }));
       expect(missing.status, describeResponse(missing)).toBe(422);
       expect(missing.error?.fields?.nationalIdNumber).toBe('errors.field.required');

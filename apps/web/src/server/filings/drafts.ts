@@ -153,7 +153,7 @@ export async function loadDraft(draftId: string, db: Db = getDb()): Promise<Draf
 }
 
 // ---------------------------------------------------------------------------
-// The lawyer's signature of an electronic draft (decision 115)
+// The lawyer's signature of an electronic draft (decision 120)
 
 /** What the signature of a draft is bound to, as the core's one binding function reads it. */
 export function bindingInputOf(draft: Pick<FilingDraft, 'channel' | 'courtId' | 'caseType' | 'card' | 'designatedBailiffUserId'> & { documents: readonly FilingDocument[] }): SignatureBindingInput {
@@ -287,7 +287,7 @@ export async function lawyersRoster(db: Db = getDb()): Promise<{ userId: string;
 
 /**
  * Who files an electronic draft, read from the role assignment that opened it (null on paper): the
- * lawyer with his statements of art. 77, or the litigant who files for himself (decision 115, lot 3)
+ * lawyer with his statements of art. 77, or the litigant who files for himself (decision 120, lot 3)
  * with the name, the national identity number, the e-mail address and the phone of his account. Personal data:
  * never written to an event or a log.
  */
@@ -328,7 +328,7 @@ const checkFiler = (filer: DraftFiler | null) =>
   filer === null ? null : filer.kind === 'LITIGANT' ? { kind: 'LITIGANT' as const, fullName: filer.fullName, identityNumber: filer.identityNumber } : filer;
 
 /**
- * The card as a litigant files it (decision 115, lot 3; memo row 35): the plaintiff he ticks as himself
+ * The card as a litigant files it (decision 120, lot 3; memo row 35): the plaintiff he ticks as himself
  * carries the name and the national identity number of his account, never what the browser sent.
  */
 export function withLitigantIdentity(card: FilingCard, filer: DraftFiler | null): FilingCard {
@@ -433,7 +433,7 @@ export interface DraftView {
     readonly amountCents: number | null;
     readonly paidAt: string | null;
   };
-  /** the lawyer's signature of the electronic draft, made before its fee (decision 115) */
+  /** the lawyer's signature of the electronic draft, made before its fee (decision 120) */
   readonly signature: { readonly status: 'NONE' | 'VALID' | 'VOID'; readonly signedAt: string | null };
   readonly claimsLocked: boolean;
   readonly checks: readonly FilingCheck[];
@@ -445,7 +445,7 @@ export interface DraftView {
   /**
    * Who files: a lawyer (or the registry clerk on paper), or the litigant who files for himself with
    * what his account says of him, and the ceiling of art. 30 under which he files a general case alone
-   * (decision 115, lot 3).
+   * (decision 120, lot 3).
    */
   readonly filer:
     | { readonly kind: 'LAWYER' | 'CLERK' }

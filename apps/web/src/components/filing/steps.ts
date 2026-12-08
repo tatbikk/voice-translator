@@ -1,6 +1,6 @@
 // The screens of «دعوى جديدة» in their order. On the electronic channel the
 // lawyer signs on screen 5, «فحص المقال والتوقيع», before «أداء الرسوم القضائية»
-// on screen 6, whose success registers the file (decision 115). On paper the
+// on screen 6, whose success registers the file (decision 120). On paper the
 // counter payment comes first and the clerk's «المصادقة على البطاقة وتسليم
 // الوصل» registers the file (decisions 59 and 60). A plain module: the wizard
 // and the payment page read it alike.

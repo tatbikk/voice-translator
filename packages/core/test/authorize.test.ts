@@ -84,7 +84,7 @@ const passingResource: Partial<Record<string, Resource>> = {
   'case.actions.list': counselledCase,
   'case.document.read': { ...counselledCase, kind: 'case-document', visibility: 'CASE', documentId: OTHER_ID, depositorUserId: null },
   'demo.account.switch': { kind: 'demo-account', userId: OTHER_ID, isDemo: true },
-  // Phase 2: a draft of the subject's own, not yet paid, and its payment. Since decision 115 it is signed
+  // Phase 2: a draft of the subject's own, not yet paid, and its payment. Since decision 120 it is signed
   // before its fee: paying it needs a live signature, signing it needs no payment.
   'filing.draft.read': { kind: 'filing-draft', ownerUserId: USER_ID, ownerRoleAssignmentId: '33333333-3333-4333-8333-333333333333', channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false, signed: false },
   'filing.draft.edit': { kind: 'filing-draft', ownerUserId: USER_ID, ownerRoleAssignmentId: '33333333-3333-4333-8333-333333333333', channel: 'ELECTRONIC', courtId: null, status: 'DRAFT', paid: false, signed: false },
@@ -127,7 +127,7 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // Phase 2 (docs/phases/phase-2.md): the lawyer's drafts, the simulated payment,
   // the registry office, the cashier, the prosecution's referrals, the register
   // lookup, and the list of files (whoever may open a file).
-  // Decision 115: the litigant without a lawyer files from his own account; the register lookup stays
+  // Decision 120: the litigant without a lawyer files from his own account; the register lookup stays
   // the lawyer's and the registry office's (memo row 40).
   'filing.drafts.list': ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'],
   'filing.draft.read': ['LAWYER', 'LITIGANT'],

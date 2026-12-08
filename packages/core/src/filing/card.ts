@@ -99,7 +99,7 @@ const PartySchema = z
     agent: z.preprocess(blankObject('name'), z.object({ name: text(200), address: optional(text(300)) }).strict().optional()),
     /**
      * the filing lawyer acts for this party: a plaintiff only (the card's refinement below). When a
-     * litigant files without a lawyer, the same key marks the plaintiff he is himself (decision 115,
+     * litigant files without a lawyer, the same key marks the plaintiff he is himself (decision 120,
      * lot 3): a new key would make the previous version, still running during a deployment, read the
      * strict card as empty.
      */
@@ -188,7 +188,7 @@ export const EMPTY_CARD: FilingCard = { parties: [], summary: '', claims: [] };
  * acts for the plaintiffs the card marks, or for all of them (decision 59). Never another side.
  */
 export function filerCounselByDefault(channel: 'ELECTRONIC' | 'PAPER', side: CardParty['side'], filer: 'LAWYER' | 'LITIGANT' = 'LAWYER'): boolean {
-  // A litigant ticks himself only, the plaintiff his draft opens with (decision 115, lot 3): another plaintiff starts unticked.
+  // A litigant ticks himself only, the plaintiff his draft opens with (decision 120, lot 3): another plaintiff starts unticked.
   return channel === 'ELECTRONIC' && side === 'PLAINTIFF' && filer === 'LAWYER';
 }
 

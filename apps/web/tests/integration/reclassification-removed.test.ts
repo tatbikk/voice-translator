@@ -1,4 +1,4 @@
-// Decision 115, lot 1 (docs/security/phase-2-memo.md, row 29), written before the
+// Decision 120, lot 1 (docs/security/phase-2-memo.md, row 29), written before the
 // code: nobody changes a file's case-type code once it is numbered. «تصحيح
 // التصنيف» is no longer an act of the table, so:
 //   - a direct request for it, by the registry clerk who held it, before and
@@ -96,7 +96,7 @@ async function refusalOf(client: Client, caseFileId: string, action: string, bod
   };
 }
 
-describe('«تصحيح التصنيف» is no act of the table any more (decision 115; memo row 29)', () => {
+describe('«تصحيح التصنيف» is no act of the table any more (decision 120; memo row 29)', () => {
   it('refuses the registry clerk’s direct request as an action that does not exist, recorded as the request to reject the application is', async () => {
     const registry = await login(cast.registry);
     const before = await stateOf(filed.caseFileId);
@@ -152,7 +152,7 @@ describe('«تصحيح التصنيف» is no act of the table any more (decisio
   });
 });
 
-describe('a classification corrected before decision 115 still reads on the file', () => {
+describe('a classification corrected before decision 120 still reads on the file', () => {
   it('shows the old event on the timeline with its label and basis, renders its notifications, and the chain verifies', async () => {
     const old = await fileCase(await login(cast.lawyer), secret, { exhibits: 1 });
     const file = await one<{ number: number; code: number; year: number }>(`SELECT number, code, year FROM "CaseFile" WHERE id = $1`, [old.caseFileId]);

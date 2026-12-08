@@ -40,7 +40,7 @@ import { caseTypeOf, checksOf, coveringIntent, draftFiler, loadDraft, parseCard,
 
 // The registration of a file (study, «المرحلة الثانية»: «في اللحظة التي يكتمل
 // فيها الإيداع والأداء، يقيد النظام القضية في السجل الإلكتروني ويمنحها رقما»;
-// decisions 53 and 58, amended by decision 115). Under the draft's lock, the
+// decisions 53 and 58, amended by decision 120). Under the draft's lock, the
 // platform checks again that the draft is open, gives the next number of the
 // court's register for the year and the national identifier, creates the file at
 // «مقيد» with its parties, claims, documents, fee and payment, decides and
@@ -263,7 +263,7 @@ export async function registrationBlocker(tx: Tx, fresh: DraftWithParts, prepare
   if (fresh.status !== 'DRAFT') return 'ALREADY_FILED';
   if (signature) {
     const standing = standingSignature(fresh);
-    // Signed by the draft's owner under the role that opened it (decision 115; memo row 36).
+    // Signed by the draft's owner under the role that opened it (decision 120; memo row 36).
     if (!standing || !sameSignature(standing, signature) || standing.signerUserId !== fresh.ownerUserId || standing.signerRoleAssignmentId !== fresh.ownerRoleAssignmentId) return 'UNSIGNED';
     const litigant = filesForHimself(standing.signerRole);
     const signer = await tx.roleAssignment.findFirst({
@@ -331,7 +331,7 @@ export async function registerInTransaction(
   const { court, rules, districts, legalBasis, year } = prepared;
   const draftId = fresh.id;
   const env = getEnv();
-  // A litigant who files for himself (decision 115, lot 3): his plaintiff carries the name and the identity
+  // A litigant who files for himself (decision 120, lot 3): his plaintiff carries the name and the identity
   // number of his account, written again here from the account (memo row 35), and no lawyer acts.
   const owner = await draftFiler(fresh, tx);
   const litigant = owner?.kind === 'LITIGANT' ? owner : null;
@@ -488,7 +488,7 @@ export async function registerInTransaction(
   }
   if (!applicationDocumentId || !applicationSha) throw new Error('registration: no application copy');
 
-  // The signature of the electronic application (art. 76), made by the lawyer before the fee (decision 115):
+  // The signature of the electronic application (art. 76), made by the lawyer before the fee (decision 120):
   // the file's circle is built from it, with the circle, the signer and the time the provider signed, and
   // «شهادة توقيع» the worker prints beside it carries them (decision 72).
   if (fresh.channel === 'ELECTRONIC') {
@@ -591,7 +591,7 @@ export async function submitDraft(draftId: string, actor: EventActor): Promise<S
 }
 
 // ---------------------------------------------------------------------------
-// The worker's sweep (decision 115; memo row 42)
+// The worker's sweep (decision 120; memo row 42)
 
 /**
  * Registers the electronic drafts paid and signed that are not registered: paid by the previous version

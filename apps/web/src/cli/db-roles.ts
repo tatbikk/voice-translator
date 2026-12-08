@@ -96,7 +96,7 @@ async function main(): Promise<void> {
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "CaseNote", "CaseReferral", "DocumentParagraph" FROM ${ident}`);
     await client.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON "SimulatedRegistryEntry" FROM ${ident}`);
     await client.query(`REVOKE DELETE, TRUNCATE ON "CaseFile", "CaseSequence", "FilingDraft", "FilingDocument" FROM ${ident}`);
-    // Decision 115 (memo rows 31 to 33): the lawyer's signature of a draft is never deleted; it changes
+    // Decision 120 (memo rows 31 to 33): the lawyer's signature of a draft is never deleted; it changes
     // only by its voiding or its link to the file, each once (trigger filing_signature_guard).
     await client.query(`REVOKE DELETE, TRUNCATE ON "FilingSignature" FROM ${ident}`);
     // An investigation is never deleted: the database marks the latest of a file on insertion and on a
