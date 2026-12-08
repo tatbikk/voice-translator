@@ -86,6 +86,37 @@ function addDays(day: string, days: number): string {
   return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);
 }
 
+/** Who signs the acts of station 3 in the demo: the presidents and the judge delegated (lot 3e). */
+const DEMO_SIGNERS_OF_STATION_3 = ['president.first-instance', 'president.appeal', 'panel.president'] as const;
+/** The demo delegation runs a year from the day it is seeded (decision 87; at most a year, SECURITY_POLICY.delegation). */
+const DEMO_DELEGATION_DAYS = 365;
+
+/**
+ * The president of the first-instance court has delegated «القاضي عين» (panel.president) to assign the
+ * rapporteur: one delegation, written once, with its event; a later run finds one in force and adds none.
+ */
+async function seedDemoDelegation(courtId: string, now: Date): Promise<boolean> {
+  const db = getDb();
+  const deputy = await db.user.findUniqueOrThrow({ where: { email: demoEmail('panel.president') }, select: { id: true } });
+  const inForce = await db.courtDelegation.findFirst({
+    where: { courtId, deputyUserId: deputy.id, startsAt: { lte: now }, endsAt: { gt: now }, endedAt: null },
+    select: { id: true },
+  });
+  if (inForce) return false;
+  const president = await db.user.findUniqueOrThrow({ where: { email: demoEmail('president.first-instance') }, select: { id: true } });
+  const role = await db.roleAssignment.findFirstOrThrow({ where: { userId: president.id, role: 'COURT_PRESIDENT', courtId, revokedAt: null }, select: { id: true } });
+  const endsAt = new Date(now.getTime() + DEMO_DELEGATION_DAYS * 86_400_000);
+  const row = await db.courtDelegation.create({
+    data: { courtId, grantedByUserId: president.id, grantedByRoleAssignmentId: role.id, deputyUserId: deputy.id, startsAt: now, endsAt, createdAt: now },
+    select: { id: true },
+  });
+  await appendStandaloneEvent({
+    action: 'court.delegation.granted',
+    details: { delegationId: row.id, courtId, deputyUserId: deputy.id, startsAt: now.toISOString(), endsAt: endsAt.toISOString() },
+  });
+  return true;
+}
+
 async function main(): Promise<void> {
   // The build marker first, like every process (review A-15).
   enforceBuild('seed');
@@ -293,10 +324,18 @@ async function main(): Promise<void> {
   }
   const referredFiled = await seedReferredFiling(env.SEED_DEMO_PASSWORD);
 
+  // Phase 3, lot 3e: the president and the judge he delegates sign their orders with a secret, and the
+  // president of the first-instance court has delegated «القاضي عين» to assign for a year (decision 87).
+  for (const key of DEMO_SIGNERS_OF_STATION_3) {
+    const signer = await db.user.findUniqueOrThrow({ where: { email: demoEmail(key) }, select: { id: true } });
+    if (!(await db.signingCredential.findUnique({ where: { userId: signer.id }, select: { id: true } }))) await setSigningSecret(signer.id, env.SEED_DEMO_PASSWORD);
+  }
+  const delegated = await seedDemoDelegation(courtIds.firstInstance, now);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated }));
   await closeDb();
 }
 

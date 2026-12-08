@@ -62,6 +62,10 @@ export const DEMO_USERS: readonly DemoUser[] = [
     ],
   },
   { key: 'judge.in-charge', fullName: 'القاضي سين', roles: [{ role: 'JUDGE_IN_CHARGE', court: 'firstInstance' }] },
+  // Phase 3, lot 3e: two more rapporteurs, so that the distribution rule proposes among four judges, one of
+  // them of the panel the rule specializes (rules/distribution.json).
+  { key: 'judge.rapporteur.second', fullName: 'القاضي باء دال', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiSecond' }] },
+  { key: 'judge.rapporteur.third', fullName: 'القاضية راء سين', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
   { key: 'panel.president', fullName: 'القاضي عين', roles: [{ role: 'PANEL_PRESIDENT', court: 'firstInstance', panel: 'fiFirst' }] },
   { key: 'panel.member', fullName: 'القاضية فاء', roles: [{ role: 'PANEL_MEMBER', court: 'firstInstance', panel: 'fiFirst' }] },
   { key: 'prosecution', fullName: 'السيد صاد', roles: [{ role: 'PUBLIC_PROSECUTOR', court: 'firstInstance' }] },
