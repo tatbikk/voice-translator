@@ -52,7 +52,8 @@ export function ConfirmDialog({
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-40 bg-ink-950/40" />
-        <AlertDialog.Content className="fixed inset-x-4 top-[10vh] z-50 mx-auto max-w-xl rounded-md border border-line bg-paper p-6 shadow-xl sm:p-7">
+        {/* Held within the screen and scrolled inside: a window with fields (a judge, a reason, the secret) stays reachable to its buttons. */}
+        <AlertDialog.Content className="fixed inset-x-4 top-[5vh] z-50 mx-auto max-h-[90vh] max-w-xl overflow-y-auto rounded-md border border-line bg-paper p-6 shadow-xl sm:top-[10vh] sm:max-h-[85vh] sm:p-7">
           <AlertDialog.Title className="font-naskh text-xl font-bold text-ink-900">{lines.title}</AlertDialog.Title>
           {children ? <div className="mt-4">{children}</div> : null}
           <AlertDialog.Description asChild>

@@ -120,6 +120,25 @@ export const DASHBOARD = {
 } as const;
 
 /** The case page (study «العناصر المشتركة», interface book). */
+/** Station 3 (Phase 3, lot 3): the conception's names for the two buttons, the study's for the change. */
+export const ASSIGNMENT = {
+  nav: 'تعيين القاضي المقرر', // the conception, president's interface
+  distributionNav: 'قواعد التوزيع', // study, «شاشة قواعد التوزيع»
+  filesNav: 'الملفات الرائجة', // the conception, «الولوج إلى جميع الملفات الرائجة بالمحكمة»
+  confirm: 'تعيين', // the conception: «زر التعيين»
+  other: 'تغيير', // the conception: «زر تغيير»
+  change: 'تغيير القاضي المقرر', // study, case page
+  judge: 'القاضي المقرر',
+  reason: 'التعليل', // the conception: «خانة لكتابة التعليل»
+  secret: 'الرمز السري للتوقيع',
+  ok: 'تأكيد',
+  windowLines: ['ما يترتب على الإجراء', 'من يبلغ به', 'السند'], // rule 1 of the prompt
+  wrongSecret: 'تعذر التوقيع: الرمز السري غير صحيح.',
+  delegations: 'تفويض النيابة في التعيين',
+  mainNav: 'القائمة الرئيسية', // the top bar's entries (shell.nav.main)
+  menu: 'القائمة', // the button that opens them on a phone
+} as const;
+
 export const CASE_PAGE = {
   tabs: ['الخط الزمني', 'الوثائق', 'الأطراف', 'الطلبات', 'التبليغات', 'الآجال', 'الأداءات', 'المقررات'] as const, // study, the eight tabs
   actionsTitle: 'شريط الإجراءات', // study «شريط للإجراءات», glossary case.actionBar
