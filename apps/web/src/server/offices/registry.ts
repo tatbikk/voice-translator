@@ -9,7 +9,6 @@ import {
   type UserSubject,
 } from '@mahkama/core';
 import { getDb } from '../db';
-import { caseTypeRules } from '../rules/store';
 import { caseSnapshot } from '../cases/snapshot';
 import { OLDEST_FIRST, scopesWhere } from '../cases/scope';
 import { emptyPage, PAGE_SIZE, readPage, withRows, type Page } from '../lists/paging';
@@ -152,14 +151,4 @@ export async function receivedDeposits(subject: UserSubject, context: Authorizat
     });
   }
   return withRows(read, out);
-}
-
-/**
- * The case types «تصحيح التصنيف» may offer on a file of this court: those of
- * its specialty, the only ones the act accepts (review P2-S-05, audit G067).
- */
-export async function caseTypesOfCourt(courtId: string | null, at: Date): Promise<{ readonly code: string }[]> {
-  if (!courtId) return [];
-  const [court, rules] = await Promise.all([getDb().court.findUnique({ where: { id: courtId }, select: { specialty: true } }), caseTypeRules(at)]);
-  return court ? rules.types.filter((type) => type.specialty === court.specialty) : [];
 }

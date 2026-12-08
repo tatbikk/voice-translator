@@ -9,13 +9,13 @@ import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog'
 
 // A procedural act executed from a button (decision 46): the server listed it
 // as available, the confirmation window shows its three lines, and the fields
-// the act needs sit above them — a case type to correct the classification, a
-// reason and a text for the note to the judge, a PDF for written conclusions,
+// the act needs sit above them — a reason and a text for the note to the judge,
+// a PDF for written conclusions,
 // and for the acts of station 3 the judge named, the reason of a departure or a
 // change, and the signing secret (decision 113). The server checks everything
 // again under the file's lock.
 
-export type ActKind = 'plain' | 'reclassify' | 'note' | 'upload' | 'confirm-assignment' | 'named-judge';
+export type ActKind = 'plain' | 'note' | 'upload' | 'confirm-assignment' | 'named-judge';
 
 /** A judge an act of station 3 may name, with his load as the distribution rule counted it. */
 export interface JudgeChoice {
@@ -31,9 +31,6 @@ export interface ActButtonProps {
   readonly label: string;
   readonly lines: Omit<ConfirmLines, 'confirm' | 'cancel' | 'title'>;
   readonly dict: Dict;
-  /** for «تصحيح التصنيف»: the case types of the table in force */
-  readonly caseTypes?: readonly { readonly code: string; readonly name: string }[];
-  readonly currentCaseType?: string | null;
   /** where to go once the act is done (the page shows the new state) */
   readonly after?: string;
   /** for «تعيين»: the judge the rule proposes, the only one it assigns, and his name shown in the window */
@@ -45,12 +42,11 @@ export interface ActButtonProps {
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 
-export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, caseTypes = [], currentCaseType = null, after, proposedUserId, proposedName, judges = [] }: ActButtonProps) {
+export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, after, proposedUserId, proposedName, judges = [] }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [caseType, setCaseType] = useState('');
   const [reason, setReason] = useState<NoteReason>('OTHER');
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -59,7 +55,6 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
   const id = `${code}-${caseFileId}`.replace(/[^a-z0-9-]/gi, '-');
 
   const bodyOf = (): Record<string, unknown> => {
-    if (kind === 'reclassify') return { caseType };
     if (kind === 'note') return { reason, text };
     if (kind === 'confirm-assignment') return { proposedUserId, secret };
     if (kind === 'named-judge') return { judgeUserId: judge, reason: text, secret };
@@ -106,23 +101,6 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
         onConfirm={() => void act()}
         lines={{ ...lines, title: label, confirm: t('common.confirm'), cancel: t('common.cancel') }}
       >
-        {kind === 'reclassify' ? (
-          <div>
-            <label htmlFor={`${id}-type`} className="mb-1.5 block font-medium">
-              {t('registry.reclassify.caseType')}
-            </label>
-            <select id={`${id}-type`} className={CONTROL} value={caseType} onChange={(e) => { setCaseType(e.target.value); }}>
-              <option value="">{t('filing.choose')}</option>
-              {caseTypes
-                .filter((c) => c.code !== currentCaseType)
-                .map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {t('filing.court.caseTypeOption', { code: c.code, name: c.name })}
-                  </option>
-                ))}
-            </select>
-          </div>
-        ) : null}
         {kind === 'note' ? (
           <div className="space-y-4">
             <div>

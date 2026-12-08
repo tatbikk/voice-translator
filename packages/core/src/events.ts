@@ -228,6 +228,12 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, ruleVersion: code, referrals: count, grounds: groundsList }),
   },
   'case.registration.stamped': { outcome: 'DONE', details: detailsOf({ caseFileId: id }) },
+  /**
+   * Historical: written by «تصحيح التصنيف» until decision 115 removed the act. No code writes it
+   * any more; it stays so that the files that carry it still verify and display (timeline label
+   * case.timeline.event.case.registration.reclassified), and so that a rollback still writes a
+   * known event.
+   */
   'case.registration.reclassified': { outcome: 'DONE', details: detailsOf({ caseFileId: id, fromCode: count, toCode: count }) },
   'case.note.added': {
     outcome: 'DONE',

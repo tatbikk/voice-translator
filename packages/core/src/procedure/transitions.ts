@@ -141,12 +141,10 @@ at(2, 'case.registration.stamp', {
   statuses: ['REGISTERED'], holders: [staff('CLERK_REGISTRATION')], when: [{ notFact: 'REGISTRATION_STAMPED' }],
   articles: [76, 628], awaited: true, sets: ['REGISTRATION_STAMPED'], level: 'HUMAN_DECISION',
 });
-at(2, 'case.registration.reclassify', {
-  statuses: ['REGISTERED'], holders: [staff('CLERK_REGISTRATION')], when: [{ notFact: 'REGISTRATION_STAMPED' }], articles: [628],
-  notifies: ['RAPPORTEUR', 'COUNSEL'], level: 'HUMAN_DECISION',
-});
-// The note rests on the registry's control of the registered file, as the two other buttons
-// of the office; on art. 619 too when its reason is a fee shortfall (notes.ts; open question 43).
+// No act changes a file's case type or code once it is numbered (decision 115): «تصحيح التصنيف»
+// is gone, and the registry raises a wrong code with a note whose reason is the classification.
+// The note rests on the registry's control of the registered file, as «تأشير»; on art. 619 too
+// when its reason is a fee shortfall (notes.ts; open question 43).
 at(2, 'case.registration.note-to-judge', {
   statuses: between('REGISTERED', 'READY'), holders: [staff('CLERK_REGISTRATION')], articles: [628],
   notifies: ['RAPPORTEUR_OR_PRESIDENT'], level: 'HUMAN_DECISION',

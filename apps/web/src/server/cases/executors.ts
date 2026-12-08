@@ -4,20 +4,13 @@ import { z } from 'zod';
 import {
   ACTIONS,
   authorize,
-  CAPACITY_STATUSES,
   moroccoDay,
   NOTE_REASONS,
   noteToJudgeBasis,
-  PUBLIC_ENTITY_KINDS,
-  referralsFor,
   SECURITY_POLICY,
-  sortReferrals,
   stripInvisible,
   type CaseSnapshot,
-  type CaseTypeRule,
   type NotifyTarget,
-  type Referral,
-  type ReferralRuleSet,
   type UserSubject,
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
@@ -30,18 +23,12 @@ import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor }
 import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { createNotification } from '../notifications/service';
-import { caseTypeRules, referralRules, ruleSetId } from '../rules/store';
 import { checkSigningSecret } from '../signature/service';
 import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '../assignment/assign';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
-import { groundsText, referralArticles } from '../filings/registration';
 import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid } from './effects';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
-
-/** A stored code, when the core knows it. */
-const oneOf = <T extends string>(value: string | null, allowed: readonly T[]): T | undefined =>
-  value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : undefined;
 
 // The executors of the procedural acts, from Phase 2 on (decision 46). The
 // route authorizes the act on a snapshot read before the transaction; the
@@ -147,7 +134,7 @@ async function inform(
 }
 
 // ---------------------------------------------------------------------------
-// Station 2: the registry office (three buttons, none to reject).
+// Station 2: the registry office (two buttons, none to reject, none to change the code: decision 115).
 
 const stamp: ActExecutor<null> = {
   input: 'json',
@@ -159,100 +146,6 @@ const stamp: ActExecutor<null> = {
     const { tx, caseFileId, actor, now } = context;
     await appendEvent(tx, { action: 'case.registration.stamped', details: { caseFileId }, caseFileId, actor, legalBasis: basisOfAct('case.registration.stamp', context) });
     return { data: { stampedAt: now.toISOString() } };
-  },
-};
-
-const ReclassifyBody = z.strictObject({ caseType: z.string().regex(/^\d{4}$/) });
-
-const reclassify: ActExecutor<{ caseType: string; rule: CaseTypeRule; rules: ReferralRuleSet; referralRuleSetId: string }> = {
-  input: 'json',
-  async prepare(input, _caseFileId, now) {
-    const parsed = ReclassifyBody.safeParse(input.body);
-    if (!parsed.success) return invalid('BODY');
-    const [types, rules] = await Promise.all([caseTypeRules(now), referralRules(now)]);
-    const rule = types.types.find((t) => t.code === parsed.data.caseType);
-    if (!rule) return invalid('UNKNOWN_CASE_TYPE');
-    return { ok: true, value: { caseType: parsed.data.caseType, rule, rules, referralRuleSetId: await ruleSetId('REFERRALS', rules.version) } };
-  },
-  async run(context) {
-    const { tx, caseFileId, actor, now, value } = context;
-    const file = await tx.caseFile.findUniqueOrThrow({
-      where: { id: caseFileId },
-      select: {
-        code: true,
-        caseType: true,
-        courtId: true,
-        referredToProsecutionAt: true,
-        referredToCommissionerAt: true,
-        court: { select: { specialty: true } },
-        parties: { select: { personKind: true, publicEntityKind: true, capacityStatus: true } },
-        referrals: { select: { target: true, ground: true, article: true, item: true, reasonCode: true } },
-      },
-    });
-    const toCode = Number(value.caseType);
-    if (file.caseType === value.caseType && file.code === toCode) throw new InputRefused('SAME_CASE_TYPE');
-    // A case type belongs to a specialty: it must be the court's own (review P2-S-05).
-    if (value.rule.specialty !== file.court.specialty) throw new InputRefused('CASE_TYPE_OF_ANOTHER_SPECIALTY');
-    // The number and the national identifier stay; only the code changes (decision 53).
-    await tx.caseFile.update({ where: { id: caseFileId }, data: { caseType: value.caseType, code: toCode, classificationCorrectedAt: now } });
-    await appendEvent(tx, {
-      action: 'case.registration.reclassified',
-      details: { caseFileId, fromCode: file.code, toCode },
-      caseFileId,
-      actor,
-      legalBasis: basisOfAct('case.registration.reclassify', context),
-    });
-
-    // The referrals the new type makes due are added (review P2-S-05); one already made stays.
-    const parties = file.parties.map((p) => ({
-      personKind: p.personKind,
-      publicEntityKind: oneOf(p.publicEntityKind, PUBLIC_ENTITY_KINDS),
-      capacityStatus: oneOf(p.capacityStatus, CAPACITY_STATUSES),
-    }));
-    const due = referralsFor({ courtSpecialty: file.court.specialty, caseType: value.rule, parties, rules: value.rules });
-    const added = due.filter((r) => !file.referrals.some((e) => e.target === r.target && e.ground === r.ground));
-    for (const referral of added) {
-      await tx.caseReferral.create({
-        data: { caseFileId, target: referral.target, ground: referral.ground, article: referral.article, item: referral.item, reasonCode: referral.reasonCode, ruleSetId: value.referralRuleSetId, createdAt: now },
-      });
-    }
-    const toProsecution = added.some((r) => r.target === 'PROSECUTION') && file.referredToProsecutionAt === null;
-    const toCommissioner = added.some((r) => r.target === 'ROYAL_COMMISSIONER') && file.referredToCommissionerAt === null;
-    if (toProsecution || toCommissioner) {
-      await tx.caseFile.update({
-        where: { id: caseFileId },
-        data: { ...(toProsecution ? { referredToProsecutionAt: now } : {}), ...(toCommissioner ? { referredToCommissionerAt: now } : {}) },
-      });
-    }
-    // The review records every referral the file now has, those made before included: «none due»
-    // is written only when there is none (fix review M4).
-    const standing: Referral[] = sortReferrals([
-      ...file.referrals.map((r) => ({ target: r.target, ground: r.ground, article: r.article, item: r.item, reasonCode: r.reasonCode }) as Referral),
-      ...added,
-    ]);
-    await appendEvent(tx, {
-      action: 'case.referrals.reviewed',
-      details: { caseFileId, ruleVersion: value.rules.version, referrals: standing.length, grounds: groundsText(standing) },
-      caseFileId,
-      legalBasis: referralArticles(value.rules),
-    });
-    await inform(tx, context, 'case.registration.reclassify', 'notifications.case.reclassified', { code: toCode });
-    const roles = [...(toProsecution ? (['PUBLIC_PROSECUTOR'] as const) : []), ...(toCommissioner ? (['ROYAL_COMMISSIONER'] as const) : [])];
-    if (roles.length > 0) {
-      const holders = await tx.roleAssignment.findMany({ where: { role: { in: [...roles] }, courtId: file.courtId, revokedAt: null }, select: { userId: true } });
-      const number = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { number: true, code: true, year: true } });
-      for (const userId of new Set(holders.map((h) => h.userId))) {
-        await createNotification(tx, {
-          userId,
-          kind: 'INFORMATION',
-          templateKey: 'notifications.case.referred-reclassified',
-          params: { number: `${String(number.number)}/${String(number.code)}/${String(number.year)}` },
-          targetPath: `/cases/${caseFileId}`,
-          caseFileId,
-        });
-      }
-    }
-    return { data: { code: toCode, referrals: added.length } };
   },
 };
 
@@ -440,7 +333,6 @@ function assignment(kind: AssignmentKind): ActExecutor<{ judgeUserId: string; re
 // Registered through the applier, which applies each act's declaration after it.
 const EXECUTORS = actExecutors({
   'case.registration.stamp': stamp as ActExecutor<never>,
-  'case.registration.reclassify': reclassify as ActExecutor<never>,
   'case.registration.note-to-judge': noteToJudge as ActExecutor<never>,
   'case.prosecution.conclusions': filedDocument('case.prosecution.conclusions') as ActExecutor<never>,
   'case.commissioner.opinion': filedDocument('case.commissioner.opinion') as ActExecutor<never>,

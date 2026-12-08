@@ -65,7 +65,7 @@ async function nextNumber(tx: Tx, courtId: string, year: number): Promise<number
   return Number(n);
 }
 
-/** «المعرف الوطني الموحد» (س35): prefix, year, court, number; never the code, which may be corrected. */
+/** «المعرف الوطني الموحد» (س35): prefix, year, court, number; never the case-type code. */
 export function nationalRefOf(mode: 'demo' | 'production', year: number, courtCode: string, number: number): string {
   const court = courtCode.toUpperCase().replace(/^DEMO-/, '').replace(/[^A-Z0-9-]/g, '');
   return `${mode === 'demo' ? 'DEMO' : 'MA'}-${String(year)}-${court}-${String(number).padStart(6, '0')}`;
@@ -123,12 +123,12 @@ function subjectOf(summary: string): string | null {
   return `${(space > 80 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
-/** The grounds of the referrals as the event records them (one code, «NONE» when none is due). */
 /** The articles the referral review applies, read from the rule set itself (arts. 18, 20 and 101 today). */
 export function referralArticles(rules: ReferralRuleSet): LegalBasis {
   return lawArticles(...[...new Set([rules.prosecution.principalParty.article, rules.prosecution.communication.article, rules.royalCommissioner.article])].sort((a, b) => a - b));
 }
 
+/** The grounds of the referrals as the event records them (one code, «NONE» when none is due). */
 export const groundsText = (referrals: readonly Referral[]) =>
   referrals.length === 0 ? 'NONE' : referrals.map((r) => [r.target, r.ground, r.article, r.item ?? 0].join('/')).join(':');
 

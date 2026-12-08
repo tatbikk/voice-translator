@@ -17,7 +17,6 @@ import { CaseActionButton, type ActKind } from '@/components/case/CaseActionButt
 import { dictionary } from '@/i18n/dictionary';
 import { actionViews } from '@/server/cases/actions-view';
 import { executorKind } from '@/server/cases/executors';
-import { caseTypesOfCourt } from '@/server/offices/registry';
 import { changeOptions, proposalChoices } from '@/server/assignment/screen';
 import { caseResource } from '@/server/cases/resources';
 import { caseView, type CaseView } from '@/server/cases/view';
@@ -33,7 +32,6 @@ const APPROACHING_MS = 3 * 86_400_000;
 /** The acts executed from the action bar (Phase 2), by the fields their window asks for. */
 const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.registration.stamp': 'plain',
-  'case.registration.reclassify': 'reclassify',
   'case.registration.note-to-judge': 'note',
   'case.prosecution.conclusions': 'upload',
   'case.commissioner.opinion': 'upload',
@@ -60,10 +58,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const actions = actionViews(t, context.subject, resource, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() });
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'filing.court.caseTypeOption', 'registry.', 'case.act.']);
-  const caseTypes = actions.some((a) => ACT_KINDS[a.code] === 'reclassify')
-    ? (await caseTypesOfCourt(resource.snapshot.courtId, clock.now())).map((c) => ({ code: c.code, name: t(`case.type.${c.code}`) }))
-    : [];
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.']);
   // The judges the acts of station 3 offer, read only when the subject holds one of them.
   const has = (code: string) => actions.some((a) => a.code === code);
   const choices =
@@ -164,8 +159,6 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       kind={ACT_KINDS[a.code] ?? 'plain'}
                       label={a.label}
                       dict={actDict}
-                      caseTypes={caseTypes}
-                      currentCaseType={h.caseType}
                       {...judgeProps(a.code)}
                       lines={{
                         effectLabel: t('actions.confirm.effect'),

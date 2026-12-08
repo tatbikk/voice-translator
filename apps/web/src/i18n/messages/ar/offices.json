@@ -25,7 +25,6 @@
   "registry.card.claims": "الطلبات",
   "registry.card.fee": "الرسم المؤدى",
   "registry.card.feeMismatch": "يختلف عن الرسم المحتسب للطلبات: {amount}",
-  "registry.reclassify.caseType": "نوع القضية الصحيح",
   "registry.note.reason": "موضوع الملاحظة",
   "registry.note.text": "نص الملاحظة",
   "registry.note.reasons.FEE_SHORTFALL": "نقص في الرسم المؤدى",
