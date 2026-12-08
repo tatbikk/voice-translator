@@ -103,6 +103,7 @@ const passingResource: Partial<Record<string, Resource>> = {
   'court.assignment.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.distribution.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.files.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
+  'court.hearing-roll.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [] },
   'case.file.open': rapporteurCase,
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
 };
@@ -177,6 +178,23 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'court.distribution.view': ['COURT_PRESIDENT', 'JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER'],
   'court.files.list': ['COURT_PRESIDENT'],
   'case.file.open': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
+  // «جدول الجلسة» (art. 90; lot 4هـ, memo row 43): the court's side of the court and its prosecution, never
+  // counsel, a party, the bailiff, the expert, the enforcement judge, nor the administrators.
+  'court.hearing-roll.view': [
+    'JUDGE_RAPPORTEUR',
+    'JUDGE_IN_CHARGE',
+    'COUNSELLOR_RAPPORTEUR',
+    'PANEL_PRESIDENT',
+    'PANEL_MEMBER',
+    'COURT_PRESIDENT',
+    'CLERK_REGISTRATION',
+    'CLERK_CASHIER',
+    'CLERK_NOTIFICATION',
+    'CLERK_HEARING',
+    'CLERK_COPIES_ENFORCEMENT',
+    'CHIEF_CLERK',
+    'PUBLIC_PROSECUTOR',
+  ],
 };
 
 describe('authorization matrix: every role against every action', () => {
@@ -215,6 +233,18 @@ describe('the president\'s delegation (decision 87)', () => {
     expect(authorize(president, 'court.files.list', court(COURT_ID), demo).allowed).toBe(true);
     expect(authorize(president, 'court.files.list', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
     expect(authorize(judge, 'court.files.list', court(COURT_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
+  });
+  it('opens «جدول الجلسة» to the court\'s side and its prosecution, in their own court only (memo row 43)', () => {
+    const prosecutor = { ...president, role: 'PUBLIC_PROSECUTOR' as const };
+    const clerk = { ...president, role: 'CLERK_HEARING' as const };
+    expect(authorize(prosecutor, 'court.hearing-roll.view', court(COURT_ID), demo).allowed).toBe(true);
+    expect(authorize(clerk, 'court.hearing-roll.view', court(COURT_ID), demo).allowed).toBe(true);
+    // The prosecution of another court: the roll of this one does not exist for it.
+    expect(authorize(prosecutor, 'court.hearing-roll.view', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize({ ...prosecutor, courtId: null }, 'court.hearing-roll.view', court(COURT_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    for (const role of ['LAWYER', 'LITIGANT', 'BAILIFF', 'EXPERT', 'ROYAL_COMMISSIONER', 'SYSTEM_ADMIN'] as const) {
+      expect(authorize({ ...president, role }, 'court.hearing-roll.view', court(COURT_ID), demo).allowed, role).toBe(false);
+    }
   });
   it('is granted and ended in his own court only: another court does not exist for him', () => {
     expect(authorize(president, 'court.delegation.grant', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });

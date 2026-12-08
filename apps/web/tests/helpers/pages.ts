@@ -52,6 +52,8 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   // Phase 3, lot 3d: the rule, its departures and the delegation; the court's running files.
   { path: '/court/distribution', guards: ['page'], actions: ['court.distribution.view'], title: PAGE_TITLES.distribution, session: 'active' },
   { path: '/court/files', guards: ['page'], actions: ['court.files.list'], title: PAGE_TITLES.courtFiles, session: 'active' },
+  // Phase 3, lot 4هـ: the roll of each hearing of the court, for its court side and its prosecution (art. 90).
+  { path: '/court/hearing-roll', guards: ['page'], actions: ['court.hearing-roll.view'], title: PAGE_TITLES.hearingRoll, session: 'active' },
   { path: '/reauth', guards: ['page'], actions: ['account.view-own'], title: PAGE_TITLES.reauth, session: 'active' },
   {
     path: '/admin/accounts',

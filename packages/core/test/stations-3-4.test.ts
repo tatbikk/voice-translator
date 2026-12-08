@@ -221,7 +221,10 @@ describe('the automatic transitions, declared in the table (IR-48, IR-51)', () =
 
   it('updates the hearing roll and tells the prosecution of the court each time a hearing is set (art. 90)', () => {
     const roll = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.hearing.roll');
-    expect(roll).toMatchObject({ after: ['case.hearing.set'], articles: [90], notifies: ['PROSECUTION_OF_COURT'], files: 'HEARING_ROLL', nextStatus: null });
+    // The roll is the hearing's, not a document of one file (lot 4هـ, plan decision 4): it records a new
+    // version of the roll of each hearing the act changed, and files nothing in the file.
+    expect(roll).toMatchObject({ after: ['case.hearing.set'], articles: [90], notifies: ['PROSECUTION_OF_COURT'], records: ['HEARING_ROLL'], files: null, nextStatus: null });
+    expect(AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.service.complete')?.records).toEqual([]);
     expect(automaticTransitionsAfter('case.hearing.set', snapshotWith({ status: 'IN_NOTIFICATION' }), NOW).map((t) => t.code)).toEqual(['auto.hearing.roll']);
   });
 

@@ -43,6 +43,8 @@ export const PAGE_TITLES = {
   assignment: 'تعيين القاضي المقرر', // the conception, president's interface: «تعيين القاضي المقرر أو المكلف بالقضية»
   distribution: 'قواعد التوزيع', // study, «شاشة قواعد التوزيع»
   courtFiles: 'الملفات الرائجة بالمحكمة', // the conception, president's interface: «الولوج إلى جميع الملفات الرائجة بالمحكمة»
+  // Phase 3, lot 4هـ: study, «جدول الجلسة. يولد النظام جدول كل جلسة من الملفات المدرجة فيها، ويبلغه إلى النيابة العامة»
+  hearingRoll: 'جدول الجلسة',
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */

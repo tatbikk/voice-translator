@@ -47,7 +47,7 @@ import { PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acc
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { capturingEvents, count, one, sql } from '../helpers/db';
-import { createCaseFile, createCourt, createUser, theCourt, type TestUser } from '../helpers/factories';
+import { createCaseFile, createCourt, createPanel, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { fileCase, giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
@@ -164,6 +164,9 @@ const proposedFor = async (caseFileId: string): Promise<string> => {
   return userId;
 };
 
+/** The hearing of its panel each file of «تعيين الجلسة» is set to (lot 4هـ). */
+const hearingOf = new Map<string, string>();
+
 const RUNS: Readonly<Record<string, ActRun>> = {
   'case.registration.reclassify': { file: registeredCase, as: () => login(registryUser), run: json('case.registration.reclassify', { caseType: '8203' }) },
   'case.registration.stamp': { file: registeredCase, as: () => login(registryUser), run: json('case.registration.stamp') },
@@ -217,6 +220,21 @@ const RUNS: Readonly<Record<string, ActRun>> = {
       const judge = (await assigners()).judges[1];
       return json('case.order.cure-defects', { text: 'نص الإنذار للاختبار', days: 10, secret: await giveSigningSecret(judge.id, 'Cure-secret-2026') })(client, caseFileId);
     },
+  },
+  // Station 4 (lot 4هـ): «تعيين الجلسة» by the rapporteur, a hearing of the file's panel; no signature.
+  'case.hearing.set': {
+    file: async () => {
+      const caseFileId = await waitingFile((await assigners()).judges[1]);
+      const court = await theCourt();
+      const panelId = await createPanel(court.id);
+      await sql(`UPDATE "CaseFile" SET "panelId" = $2 WHERE id = $1`, [caseFileId, panelId]);
+      const hearingId = randomUUID();
+      await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt") VALUES ($1, $2, $3, 'القاعة 1', now() + interval '40 days')`, [hearingId, court.id, panelId]);
+      hearingOf.set(caseFileId, hearingId);
+      return caseFileId;
+    },
+    as: async () => login((await assigners()).judges[1]),
+    run: (client, caseFileId) => json('case.hearing.set', { hearingId: hearingOf.get(caseFileId) })(client, caseFileId),
   },
 };
 
