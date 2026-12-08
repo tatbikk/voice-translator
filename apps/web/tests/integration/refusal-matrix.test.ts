@@ -37,7 +37,7 @@ import {
 import { Client, describeResponse, loadEndpoints, routePattern, type ApiResponse, type EndpointEntry } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
-import { createDraft, fileCase, giveSigningSecret, openPayment, payDraft, prepareDraft, upload } from '../helpers/filings';
+import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { MODEL_CASE, COMMERCIAL_PAYMENT, PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acceptance/model-case-filing.fixture';
 import { pdfBytes } from '../helpers/samples';
 import { storeDocument } from '@/server/documents/service';
@@ -478,6 +478,9 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
     expect(uploaded.status, describeResponse(uploaded)).toBe(200);
     const set = await ownerClient.post(`/api/v1/filings/${draftId}`, { caseType: COMMERCIAL_PAYMENT, courtId: court.id, card: MODEL_CASE, attest: ['PLAINTIFFS', 'DEFENDANTS', 'SUMMARY', 'CLAIMS'] });
     expect(set.status, describeResponse(set)).toBe(200);
+    // Signed before its fee (decision 115).
+    const signed = await sign(ownerClient, draftId, await giveSigningSecret(draftOwner.id));
+    expect(signed.status, describeResponse(signed)).toBe(200);
     const { intentId } = await openPayment(ownerClient, draftId);
     const elsewhere = await createCourt();
     const otherPresident = await createUser({ roles: [{ role: 'COURT_PRESIDENT', courtId: elsewhere.id }], label: 'president-elsewhere' });
@@ -758,24 +761,30 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
           actions: ['filing.document.updated'],
         };
       },
+      // Since decision 115 the lawyer signs before «أداء الرسوم القضائية», whose success registers the file.
       'POST /api/v1/filings/:draftId/payment': async () => {
-        const client = await login(await createUser({ roles: ['LAWYER'] }));
+        const lawyer = await createUser({ roles: ['LAWYER'] });
+        const secret = await giveSigningSecret(lawyer.id);
+        const client = await login(lawyer);
         const draftId = await prepareDraft(client, { exhibits: 1 });
+        expect((await sign(client, draftId, secret)).status).toBe(200);
         return { run: () => client.post(`/api/v1/filings/${draftId}/payment`, {}), actions: ['payment.intent.opened'] };
       },
       'POST /api/v1/payments/:intentId/outcome': async () => {
-        const client = await login(await createUser({ roles: ['LAWYER'] }));
+        const lawyer = await createUser({ roles: ['LAWYER'] });
+        const secret = await giveSigningSecret(lawyer.id);
+        const client = await login(lawyer);
         const draftId = await prepareDraft(client, { exhibits: 1 });
+        expect((await sign(client, draftId, secret)).status).toBe(200);
         const { intentId } = await openPayment(client, draftId);
-        return { run: () => client.post(`/api/v1/payments/${intentId}/outcome`, { outcome: 'SUCCEEDED' }), actions: ['payment.succeeded'] };
+        return { run: () => client.post(`/api/v1/payments/${intentId}/outcome`, { outcome: 'SUCCEEDED' }), actions: ['payment.succeeded', 'case.registered'] };
       },
       'POST /api/v1/filings/:draftId/submit': async () => {
         const lawyer = await createUser({ roles: ['LAWYER'] });
         const secret = await giveSigningSecret(lawyer.id);
         const client = await login(lawyer);
         const draftId = await prepareDraft(client, { exhibits: 1 });
-        await payDraft(client, draftId);
-        return { run: () => client.post(`/api/v1/filings/${draftId}/submit`, { secret }), actions: ['filing.submitted', 'case.registered'] };
+        return { run: () => client.post(`/api/v1/filings/${draftId}/submit`, { secret }), actions: ['filing.signed'] };
       },
       'POST /api/v1/cases/:caseId/actions/:action': async () => {
         const lawyer = await createUser({ roles: ['LAWYER'] });

@@ -1,7 +1,9 @@
 // The filing path of Phase 2 driven through its API, as the wizard drives it
 // (docs/phases/phase-2.md): a draft, its court and case type, the application
-// (pasted, or uploaded), the case card and its attestation, the exhibits, the
-// fee through the simulated gateway, then the signature and filing. Jobs of
+// (pasted, or uploaded), the case card and its attestation, the exhibits, then,
+// on the electronic channel, «التوقيع والإيداع» and «أداء الرسوم القضائية»
+// through the simulated gateway, whose success registers the file (decision
+// 115); on paper, the counter payment then the clerk's authentication. Jobs of
 // the worker (the fixed copy, the receipts) are run inline with runJobs().
 import { expect } from 'vitest';
 import { setSigningSecret } from '@/server/signature/service';
@@ -220,7 +222,10 @@ export async function prepareDraft(client: Client, options: PrepareOptions = {})
   return draftId;
 }
 
-/** Pays the fee of a prepared draft through the simulated gateway. */
+/**
+ * Pays the fee of a prepared draft through the simulated gateway: a paper draft at the counter, an
+ * electronic draft once signed (decision 115), whose payment then registers the file.
+ */
 export async function payDraft(client: Client, draftId: string): Promise<string> {
   const { intentId } = await openPayment(client, draftId);
   const res = await settle(client, intentId, 'SUCCEEDED');
@@ -229,12 +234,27 @@ export async function payDraft(client: Client, draftId: string): Promise<string>
   return intentId;
 }
 
+/**
+ * «التوقيع والإيداع» then «أداء الرسوم القضائية» of a prepared electronic draft: the payment that succeeds
+ * registers the file (decision 115). The settlement's answer, with the file it registered.
+ */
+export async function signAndPay(client: Client, draftId: string, secret: string): Promise<ApiResponse<{ status: string; operationRef: string | null; registered: FiledCase | null }>> {
+  const signed = await sign(client, draftId, secret);
+  expectOk(signed, 'sign');
+  const { intentId } = await openPayment(client, draftId);
+  return settle(client, intentId, 'SUCCEEDED');
+}
+
+/** The registration a signed and paid draft received, the jobs of the worker run. */
+export async function filedBy(res: ApiResponse<{ registered: FiledCase | null }>, draftId: string): Promise<FiledCase & { draftId: string }> {
+  expectOk(res, 'payment succeeded');
+  expect(res.data!.registered, 'the payment that succeeds registers the file').not.toBeNull();
+  await runJobs();
+  return { ...res.data!.registered!, draftId };
+}
+
 /** The whole electronic path, from the first screen to the receipt. */
 export async function fileCase(client: Client, secret: string, options: PrepareOptions = {}): Promise<FiledCase & { draftId: string }> {
   const draftId = await prepareDraft(client, options);
-  await payDraft(client, draftId);
-  const res = await submit(client, draftId, { secret });
-  expectOk(res, 'sign and file');
-  await runJobs();
-  return { ...res.data!, draftId };
+  return filedBy(await signAndPay(client, draftId, secret), draftId);
 }

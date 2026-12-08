@@ -48,7 +48,10 @@ export const PAGE_TITLES = {
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */
 export const FILING = {
   newCase: 'دعوى جديدة', // study
-  steps: ['نوع القضية والمحكمة', 'المقال', 'بطاقة الدعوى', 'المستندات', 'الرسم القضائي', 'التوقيع والإيداع'] as const, // study, the six screens (proposed short titles)
+  // The six screens of the electronic filing: «فحص المقال» and the signature before «أداء الرسوم القضائية» (decision 115)
+  steps: ['نوع القضية والمحكمة', 'المقال', 'بطاقة الدعوى', 'المستندات', 'فحص المقال والتوقيع', 'الرسم القضائي'] as const, // study, the six screens (proposed short titles)
+  // The paper filing keeps its order: the counter payment, then the clerk's authentication (decisions 59 and 60)
+  paperSteps: ['نوع القضية والمحكمة', 'المقال', 'بطاقة الدعوى', 'المستندات', 'الرسم القضائي', 'التوقيع والإيداع'] as const,
   demoNotice: /لا ترفعوا وثائق حقيقية/, // prompt rule 11
   caseType: 'نوع القضية', // study
   defendantLocality: 'موطن المدعى عليه', // study («تسأل المنصة عن نوع القضية وعن المدعى عليه»)
@@ -71,7 +74,10 @@ export const FILING = {
   natures: { ORIGINAL: 'أصلية', CERTIFIED_COPY: 'نسخة مطابقة للأصل', PHOTOCOPY: 'صورة شمسية' } as const, // study, art. 631
   next: 'التالي', // proposed
   save: 'حفظ', // proposed
-  pay: 'أداء الرسم', // proposed (study: «وسيلة أدائه»)
+  pay: 'أداء الرسوم القضائية', // the conception, line 153: «زر أداء الرسوم القضائية» (decision 115)
+  registersOnSuccess: /عند نجاح الأداء يقيد الملف في سجل المحكمة في الحين/, // decision 115: no second step
+  registered: 'قيد الملف في سجل المحكمة.', // decision 115
+  filingReceipt: 'وصل الإيداع', // art. 628; study
   uncertain: 'قيمة مؤقتة غير مؤكدة', // prompt rule 5
   succeed: 'نجاح الأداء', // prompt
   fail: 'فشل الأداء', // prompt

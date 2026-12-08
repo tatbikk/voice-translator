@@ -31,7 +31,7 @@ import {
 import { login } from '../helpers/auth';
 import { one, sql } from '../helpers/db';
 import { createUser, theCourt, type TestUser } from '../helpers/factories';
-import { fileCase, getDraft, giveSigningSecret, openPayment, prepareDraft, settle, type FiledCase } from '../helpers/filings';
+import { fileCase, getDraft, giveSigningSecret, openPayment, prepareDraft, settle, sign, type FiledCase } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { FILING } from '../helpers/labels';
 import { containsRightToLeft, pdfPages } from '../helpers/pdf-text';
@@ -152,6 +152,8 @@ describe('the fee as the screen «الرسم القضائي» details it', () =>
       ]);
       expect(fee?.excluded).toEqual([]);
 
+      // Signed before its fee (decision 115).
+      expect((await sign(lawyer, draftId, secret)).status).toBe(200);
       const { intentId, amountCents } = await openPayment(lawyer, draftId);
       expect(amountCents).toBe(PLEADING_FEE_CENTS);
       // The line is kept with the payment as it was opened.
@@ -169,6 +171,7 @@ describe('the mark goes with the amount wherever it is shown (independent review
   it('on «أداء (محاكاة)», before and after the payment', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    expect((await sign(lawyer, draftId, secret)).status).toBe(200);
     const { intentId } = await openPayment(lawyer, draftId);
     const pending = await intentView(intentId, new Date());
     expect(pending).toMatchObject({ status: 'PENDING', amountCents: BigInt(MODEL_CASE_FEE_CENTS), amountUncertain: true });

@@ -13,7 +13,7 @@ import { clock } from '@/server/clock';
 import { login } from '../helpers/auth';
 import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createUser, theCourt } from '../helpers/factories';
-import { giveSigningSecret, openPayment, prepareDraft, settle, submit } from '../helpers/filings';
+import { giveSigningSecret, openPayment, prepareDraft, settle, sign } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { forgetAppClockCache, useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -47,6 +47,7 @@ const MINUTE = 60_000;
 describe('a payment lapses when the platform clock passes its time (audit G098)', () => {
   it('is recorded a minute before its time', async () => {
     const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    expect((await sign(lawyer, draftId, secret)).status).toBe(200);
     const { intentId } = await openPayment(lawyer, draftId);
     await advance(TTL - MINUTE);
     const res = await settle(lawyer, intentId, 'SUCCEEDED');
@@ -57,6 +58,7 @@ describe('a payment lapses when the platform clock passes its time (audit G098)'
 
   it('is refused a minute past its time, with the refusal recorded; pays nothing, and the draft is not filed', async () => {
     const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    expect((await sign(lawyer, draftId, secret)).status).toBe(200);
     const { intentId } = await openPayment(lawyer, draftId);
     await advance(TTL + MINUTE);
     const { result, events } = await capturingEvents(() => settle(lawyer, intentId, 'SUCCEEDED'));
@@ -64,11 +66,12 @@ describe('a payment lapses when the platform clock passes its time (audit G098)'
     expect(events.map((e) => e.action)).toEqual(['access.denied']);
     expect(await count('SELECT count(*) FROM "Payment" WHERE "draftId" = $1', [draftId])).toBe(0);
     expect(await count('SELECT count(*) FROM "TreasuryEntry" WHERE "draftId" = $1', [draftId])).toBe(0);
-    const filed = await submit(lawyer, draftId, { secret });
-    expect(filed.status, describeResponse(filed)).toBe(403);
-    // A new payment, opened at the new platform time, is recorded.
+    // The draft is not filed (decision 115: only the payment that succeeds registers it).
+    expect(await count('SELECT count(*) FROM "CaseFile" f JOIN "FilingDraft" d ON d."caseFileId" = f.id WHERE d.id = $1', [draftId])).toBe(0);
+    // A new payment, opened at the new platform time, is recorded, and registers the signed draft.
     const again = await openPayment(lawyer, draftId);
     const paid = await settle(lawyer, again.intentId, 'SUCCEEDED');
     expect(paid.status, describeResponse(paid)).toBe(200);
+    expect(paid.data!.registered).not.toBeNull();
   });
 });

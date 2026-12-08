@@ -20,7 +20,7 @@ import { COMMERCIAL_PAYMENT, MODEL_CASE } from '../acceptance/model-case-filing.
 import { login } from '../helpers/auth';
 import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createCourt, createUser, theCourt, type TestUser } from '../helpers/factories';
-import { createPaperDraft, fileCase, getDraft, giveSigningSecret, openPayment, payDraft, prepareDraft, runJobs, settle, submit, updateDraft, upload } from '../helpers/filings';
+import { createPaperDraft, fileCase, getDraft, giveSigningSecret, openPayment, payDraft, prepareDraft, runJobs, settle, sign, submit, updateDraft, upload } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -72,6 +72,13 @@ const intentStatus = async (intentId: string) => (await one<{ status: string }>(
 const paymentsOf = (draftId: string) => count('SELECT count(*) FROM "Payment" WHERE "draftId" = $1', [draftId]);
 const treasuryOf = (draftId: string) => count('SELECT count(*) FROM "TreasuryEntry" WHERE "draftId" = $1', [draftId]);
 const withDebt = (cents: number) => ({ ...MODEL_CASE, claims: MODEL_CASE.claims.map((c) => (c.nature === 'DEBT' ? { ...c, amountCents: cents } : c)) });
+/** A prepared electronic draft, signed before its fee (decision 115). */
+async function signedDraft(client: Client): Promise<string> {
+  const draftId = await prepareDraft(client, { exhibits: 1 });
+  const res = await sign(client, draftId, secret);
+  expect(res.status, describeResponse(res)).toBe(200);
+  return draftId;
+}
 
 beforeAll(async () => {
   const court = await theCourt();
@@ -93,7 +100,7 @@ beforeAll(async () => {
 describe('a payment covers the claims and the court it was opened on (audit G025)', () => {
   it('lets a pending payment lapse as soon as the claims change, and records nothing as paid', async () => {
     const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const draftId = await signedDraft(lawyer);
     const { intentId } = await openPayment(lawyer, draftId);
     const changed = await updateDraft(lawyer, draftId, { card: withDebt(50_000_000), attest: [...CARD_SECTIONS] });
     expect(changed.status, describeResponse(changed)).toBe(200);
@@ -108,7 +115,7 @@ describe('a payment covers the claims and the court it was opened on (audit G025
 
   it('refuses to record a payment whose claims were changed behind the page, under the draft’s lock', async () => {
     const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const draftId = await signedDraft(lawyer);
     const { intentId } = await openPayment(lawyer, draftId);
     await sql(`UPDATE "FilingDraft" SET card = jsonb_set(card, '{claims,0,amountCents}', '60000000'::jsonb) WHERE id = $1`, [draftId]);
     const { result, events } = await capturingEvents(() => settle(lawyer, intentId, 'SUCCEEDED'));
@@ -123,7 +130,7 @@ describe('a payment covers the claims and the court it was opened on (audit G025
 
   it('records a payment whose claims did not change', async () => {
     const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const draftId = await signedDraft(lawyer);
     const { intentId } = await openPayment(lawyer, draftId);
     // A change that touches neither the claims nor the court keeps the payment pending.
     expect((await updateDraft(lawyer, draftId, { card: { ...MODEL_CASE, summary: `${MODEL_CASE.summary} ` } })).status).toBe(200);
@@ -136,7 +143,7 @@ describe('a payment covers the claims and the court it was opened on (audit G025
 describe('the cashier keeps what came in, at his own court (audit G029, G030; memo row 23)', () => {
   it('lists the successful payment of the court, not the failed attempt, and nothing to the cashier of another court', async () => {
     const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const draftId = await signedDraft(lawyer);
     const failed = await openPayment(lawyer, draftId);
     expect((await settle(lawyer, failed.intentId, 'FAILED')).status).toBe(200);
     const paid = await openPayment(lawyer, draftId);
@@ -234,12 +241,14 @@ async function paperDraft(lawyerUserId: string | null, depositor = 'السيد �
 }
 
 describe('the fixes hold under the review that followed them', () => {
+  // Since decision 115 an electronic payment that succeeds registers the file: a draft paid and still open is a
+  // paper draft, paid at the counter before the clerk's authentication.
   it('re-checks under the lock a payment recorded since the draft was read: the paid claims stay (M1)', async () => {
-    const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const clerk = await as('clerk');
+    const draftId = await paperDraft(null, 'السيد عين');
     const stale = await loadDraft(draftId);
-    await payDraft(lawyer, draftId);
-    const outcome = await updateDraftDirectly(stale!, await subjectOf(cast.lawyer), { card: withDebt(50_000_000) }, actorOf(cast.lawyer, 'LAWYER'));
+    await payDraft(clerk, draftId);
+    const outcome = await updateDraftDirectly(stale!, await subjectOf(cast.clerk), { card: withDebt(50_000_000) }, actorOf(cast.clerk, 'CLERK_REGISTRATION'));
     expect(outcome).toMatchObject({ ok: false, status: 409, code: 'CLAIMS_LOCKED' });
     const stored = await one<{ amount: string }>(`SELECT card->'claims'->0->>'amountCents' AS amount FROM "FilingDraft" WHERE id = $1`, [draftId]);
     expect(Number(stored.amount)).toBe(MODEL_CASE.claims[0]!.amountCents);

@@ -18,6 +18,7 @@ import { verifyEventChain } from '@/server/events/verify';
 import { casesOf } from '@/server/filings/lists';
 import { ruleSourceFiles } from '@/server/rules/store';
 import {
+  CARD_SECTIONS,
   COMMERCIAL_PAYMENT,
   MODEL_CASE,
   MODEL_CASE_FEE_CENTS,
@@ -32,7 +33,7 @@ import {
 import { login } from '../helpers/auth';
 import { capturingEvents, count, events, notificationsOf, one, runtime, sql, type EventRow } from '../helpers/db';
 import { createCourt, createUser, theCourt, type TestUser } from '../helpers/factories';
-import { fileCase, getDraft, giveSigningSecret, payDraft, prepareDraft, submit, updateDraft, type FiledCase } from '../helpers/filings';
+import { createPaperDraft, fileCase, getDraft, giveSigningSecret, openPayment, payDraft, prepareDraft, settle, sign, updateDraft, upload, type FiledCase } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { docxBytes, pdfBytes } from '../helpers/samples';
@@ -347,15 +348,26 @@ describe('the lawyer who files electronically is counsel of the plaintiffs (inde
     expect([...(view?.claims.find((c) => c.nature === interest!.nature)?.parties ?? [])].sort()).toEqual([first, SECOND_PLAINTIFF.name].sort());
   });
 
+  // Since decision 115 the electronic payment registers the file at once: a draft paid and still open is a
+  // paper draft, whose fee is paid at the counter before the clerk's authentication.
   it('lets the plaintiffs of a claim change after payment, since the fee does not depend on them, and keeps the claims themselves locked (IR-25, decision 57)', async () => {
-    const lawyer = await as('lawyer');
+    const clerk = await as('registry');
     const card = withParties(MODEL_CASE, [SECOND_PLAINTIFF]);
-    const draftId = await prepareDraft(lawyer, { card, exhibits: 1 });
-    await payDraft(lawyer, draftId);
+    const draftId = await createPaperDraft(clerk);
+    const saved = await updateDraft(clerk, draftId, {
+      caseType: COMMERCIAL_PAYMENT,
+      card,
+      paperDepositor: { name: 'السيد نون', idNumber: 'DEMO-CIN-0003', quality: 'ممثل الشركة المدعية' },
+      attest: [...CARD_SECTIONS],
+    });
+    expect(saved.status, describeResponse(saved)).toBe(200);
+    const scan = await upload(clerk, draftId, { kind: 'APPLICATION', name: 'scan.pdf', bytes: pdfBytes('scan-claimants'), pages: 2, location: 'خزانة التقييد، الرف 4' });
+    expect(scan.status, describeResponse(scan)).toBe(200);
+    await payDraft(clerk, draftId);
     const [debt, ...rest] = card.claims;
-    const named = await updateDraft(lawyer, draftId, { card: withClaims(card, [{ ...debt!, claimants: [SECOND_PLAINTIFF.key] }, ...rest]) });
+    const named = await updateDraft(clerk, draftId, { card: withClaims(card, [{ ...debt!, claimants: [SECOND_PLAINTIFF.key] }, ...rest]) });
     expect(named.status, describeResponse(named)).toBe(200);
-    const changed = await updateDraft(lawyer, draftId, { card: withClaims(card, [{ ...debt!, amountCents: (debt!.amountCents ?? 0) + 100 }, ...rest]) });
+    const changed = await updateDraft(clerk, draftId, { card: withClaims(card, [{ ...debt!, amountCents: (debt!.amountCents ?? 0) + 100 }, ...rest]) });
     expect({ status: changed.status, code: changed.code }).toEqual({ status: 409, code: 'CLAIMS_LOCKED' });
   });
 });
@@ -553,18 +565,21 @@ describe('the registry office: two buttons, and none to reject the application n
 
 describe('the number in the register (memo rows 7 and 8)', () => {
   // Memo row 7 says twenty filings at once (audit G057, G105).
+  // Since decision 115 each payment that succeeds registers its signed draft: twenty settlements at once.
   it('gives consecutive numbers without repetition, and distinct national identifiers, to twenty filings made at the same moment; the event log stays one chain', async () => {
     const lawyers = await Promise.all(Array.from({ length: 20 }, (_, i) => createUser({ roles: ['LAWYER'], label: `concurrent-${String(i)}` })));
-    const ready: { client: Client; draftId: string; secret: string }[] = [];
+    const ready: { client: Client; intentId: string }[] = [];
     for (const user of lawyers) {
       const own = await giveSigningSecret(user.id, `Concurrent-secret-${user.id.slice(0, 6)}`);
       const client = await login(user);
       const draftId = await prepareDraft(client, { exhibits: 1 });
-      await payDraft(client, draftId);
-      ready.push({ client, draftId, secret: own });
+      const signed = await sign(client, draftId, own);
+      expect(signed.status, describeResponse(signed)).toBe(200);
+      ready.push({ client, intentId: (await openPayment(client, draftId)).intentId });
     }
-    const results = await Promise.all(ready.map((r) => submit(r.client, r.draftId, { secret: r.secret })));
-    for (const res of results) expect(res.status, describeResponse(res)).toBe(200);
+    const settled = await Promise.all(ready.map((r) => settle(r.client, r.intentId, 'SUCCEEDED')));
+    for (const res of settled) expect(res.status, describeResponse(res)).toBe(200);
+    const results = settled.map((r) => ({ data: r.data!.registered }));
     const numbers = results.map((r) => r.data!.number).sort((a, b) => a - b);
     expect(numbers).toHaveLength(20);
     expect(new Set(numbers).size).toBe(numbers.length);

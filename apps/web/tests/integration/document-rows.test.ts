@@ -10,12 +10,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { login } from '../helpers/auth';
 import { events, sql } from '../helpers/db';
 import { createUser, theCourt, type TestUser } from '../helpers/factories';
-import { fileCase, giveSigningSecret, openPayment, payDraft, prepareDraft, runJobs, settle, submit } from '../helpers/filings';
+import { createPaperDraft, fileCase, giveSigningSecret, openPayment, payDraft, prepareDraft, runJobs, settle, sign, submit, updateDraft, upload } from '../helpers/filings';
 import { describeResponse } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
-import { PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acceptance/model-case-filing.fixture';
+import { CARD_SECTIONS, COMMERCIAL_PAYMENT, MODEL_CASE, PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acceptance/model-case-filing.fixture';
 
 useFreshDatabase();
 
@@ -63,15 +63,15 @@ function expectOneEventEach(rows: Awaited<ReturnType<typeof storedEventsOf>>): v
 describe('one document.stored event for every document of a file (review P2-A-11)', () => {
   it('for a file whose payment receipt is printed after it was filed: the receipt joins the file with its event', async () => {
     const { client, secret } = await filingLawyer();
-    // No job runs between the payment and the filing: the receipt is printed once the draft is a file.
+    // The payment that succeeds registers the signed draft (decision 115): the receipt is printed once the draft is a file.
     const draftId = await prepareDraft(client, { exhibits: 2 });
+    expect((await sign(client, draftId, secret)).status).toBe(200);
     const { intentId } = await openPayment(client, draftId);
-    expect((await settle(client, intentId, 'SUCCEEDED')).status).toBe(200);
-    const res = await submit(client, draftId, { secret });
+    const res = await settle(client, intentId, 'SUCCEEDED');
     expect(res.status, describeResponse(res)).toBe(200);
     expect(await sql(`SELECT id FROM "FilingDocument" WHERE "draftId" = $1 AND kind = 'PAYMENT_RECEIPT'`, [draftId])).toEqual([]);
     await runJobs();
-    const filed = { caseFileId: res.data!.caseFileId, draftId };
+    const filed = { caseFileId: res.data!.registered!.caseFileId, draftId };
     const rows = await storedEventsOf(filed.caseFileId);
     expect(rows.map((r) => r.doc.docType)).toEqual(expect.arrayContaining(['APPLICATION', 'EXHIBIT', 'PAYMENT_RECEIPT', 'FILING_RECEIPT', 'SIGNATURE_CERTIFICATE']));
     expectOneEventEach(rows);
@@ -88,12 +88,22 @@ describe('one document.stored event for every document of a file (review P2-A-11
     expect(issued[0]!.caseFileId).toBe(filed.caseFileId);
   });
 
+  // Since decision 115 a receipt printed before the filing is a counter payment's, before the clerk's authentication.
   it('for a file whose payment receipt was printed before it was filed: the registration brings it with its event', async () => {
-    const { client, secret } = await filingLawyer();
-    const draftId = await prepareDraft(client, { exhibits: 1 });
+    const clerkUser = await createUser({ roles: ['CLERK_REGISTRATION'], label: 'registration-clerk' });
+    const client = await login(clerkUser);
+    const draftId = await createPaperDraft(client);
+    const saved = await updateDraft(client, draftId, {
+      caseType: COMMERCIAL_PAYMENT,
+      card: MODEL_CASE,
+      paperDepositor: { name: 'السيد نون', idNumber: 'DEMO-CIN-0004', quality: 'ممثل الشركة المدعية' },
+      attest: [...CARD_SECTIONS],
+    });
+    expect(saved.status, describeResponse(saved)).toBe(200);
+    expect((await upload(client, draftId, { kind: 'APPLICATION', name: 'scan.pdf', bytes: pdfBytes('scan-receipt-first'), pages: 2, location: 'خزانة التقييد' })).status).toBe(200);
     await payDraft(client, draftId);
     await runJobs();
-    const res = await submit(client, draftId, { secret });
+    const res = await submit(client, draftId, {});
     expect(res.status, describeResponse(res)).toBe(200);
     await runJobs();
     const caseFileId = res.data!.caseFileId;

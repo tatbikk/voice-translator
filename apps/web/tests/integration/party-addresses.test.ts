@@ -31,7 +31,7 @@ import { login } from '../helpers/auth';
 import { migrateDeploy } from '../helpers/cli';
 import { capturingEvents, events, one, sql } from '../helpers/db';
 import { createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
-import { createDraft, fileCase, getDraft, giveSigningSecret, payDraft, prepareDraft, runJobs, submit, updateDraft, type FiledCase } from '../helpers/filings';
+import { createDraft, fileCase, getDraft, giveSigningSecret, prepareDraft, runJobs, signAndPay, updateDraft, type FiledCase } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -424,11 +424,10 @@ describe('what the card no longer shows for the kind of a party (review of IR-08
     const card = withParties(MODEL_CASE, OTHER_KIND);
     await sql(`UPDATE "FilingDraft" SET card = $2::jsonb, attestations = $3::jsonb WHERE id = $1`, [draftId, JSON.stringify(card), JSON.stringify(attestationsFor(card as FilingCard, {}, CARD_SECTIONS))]);
     expect((await getDraft(lawyer, draftId)).draft.card.parties.map((p) => p.key)).toEqual(card.parties.map((p) => p.key));
-    await payDraft(lawyer, draftId);
-    const filed = await submit(lawyer, draftId, { secret });
+    const filed = await signAndPay(lawyer, draftId, secret);
     expect(filed.status, describeResponse(filed)).toBe(200);
     await runJobs();
-    const caseFileId = filed.data!.caseFileId;
+    const caseFileId = filed.data!.registered!.caseFileId;
 
     const rows = await addressesOf(caseFileId);
     const of = (name: string) => rows.filter((r) => r.name === name).map((r) => [r.kind, r.locality, r.within]);

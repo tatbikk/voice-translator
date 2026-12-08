@@ -1,8 +1,8 @@
 // Independent review IR-24 (decision 91): a case is registered under a type of
 // the register of the court it is filed in. The first screen offers every type,
 // since the court is suggested from the type; but a type of another specialty
-// than the court chosen is a blocking check before signing, so no payment is
-// opened and nothing is filed, and the depositor chooses a type of the court or
+// than the court chosen is a blocking check before signing, so the draft is not
+// signed, no payment is opened and nothing is filed, and the depositor chooses a type of the court or
 // a court of the type. At the counter, the court is the clerk's own: only its
 // types are offered, and another is refused. Once numbered, no one changes the
 // file's type (decision 115): this check before signing is the only guard.
@@ -44,9 +44,13 @@ describe('a case type of another specialty than the court chosen (independent re
     const view = await getDraft(lawyer, draftId);
     expect(view.checks).toContainEqual(expect.objectContaining({ code: 'CASE_TYPE_OF_ANOTHER_SPECIALTY', level: 'BLOCKING' }));
 
-    const { result, events } = await capturingEvents(() => lawyer.post(`/api/v1/filings/${draftId}/payment`, {}));
+    // Since decision 115 the draft is signed before its fee: it is not signed for it, and no payment opens unsigned.
+    const { result, events } = await capturingEvents(() => lawyer.post(`/api/v1/filings/${draftId}/submit`, { secret: 'Any-secret-2026' }));
     expect({ status: result.status, code: result.code }, describeResponse(result)).toEqual({ status: 409, code: 'DRAFT_INCOMPLETE' });
     expect(events.map((e) => e.action)).toContain('filing.refused');
+    expect(await count('SELECT count(*) FROM "FilingSignature" WHERE "draftId" = $1', [draftId])).toBe(0);
+    const payment = await lawyer.post(`/api/v1/filings/${draftId}/payment`, {});
+    expect({ status: payment.status, code: payment.code }, describeResponse(payment)).toEqual({ status: 403, code: 'FORBIDDEN' });
     expect(await count('SELECT count(*) FROM "PaymentIntent" WHERE "draftId" = $1', [draftId])).toBe(0);
 
     expect((await updateDraft(lawyer, draftId, { caseType: COMMERCIAL_TYPE })).status).toBe(200);
