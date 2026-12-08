@@ -104,7 +104,7 @@ export default async function AssignmentPage({ searchParams }: { searchParams: P
                       <tr className={TABLE.headRow}>
                         <th scope="col" className={TABLE.th}>{t('assignment.judge')}</th>
                         <th scope="col" className={TABLE.th}>{t('assignment.load')}</th>
-                        <th scope="col" className={TABLE.th}>{t('assignment.proposed')}</th>
+                        <th scope="col" className={TABLE.th}>{t('assignment.standing')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -112,7 +112,7 @@ export default async function AssignmentPage({ searchParams }: { searchParams: P
                         <tr key={c.id} className={TABLE.row}>
                           <th scope="row" className={TABLE.rowHeader}>{c.name}</th>
                           <td className={TABLE.td}>{c.load}</td>
-                          <td className={TABLE.td}>{t(`assignment.excluded.${c.excludedFor ?? 'none'}`)}</td>
+                          <td className={TABLE.td}>{c.id === f.proposal.userId ? t('assignment.isProposed') : t(`assignment.excluded.${c.excludedFor ?? 'none'}`)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -131,7 +131,7 @@ export default async function AssignmentPage({ searchParams }: { searchParams: P
                       label={t(a.labelKey)}
                       dict={dict}
                       after="/court/assignment"
-                      {...(a.code === 'case.rapporteur.confirm' && f.proposal.userId ? { proposedUserId: f.proposal.userId } : {})}
+                      {...(a.code === 'case.rapporteur.confirm' && f.proposal.userId ? { proposedUserId: f.proposal.userId, ...(f.proposal.name ? { proposedName: f.proposal.name } : {}) } : {})}
                       {...(a.code === 'case.rapporteur.assign-other' ? { judges: f.others } : {})}
                       lines={{
                         effectLabel: t('actions.confirm.effect'),

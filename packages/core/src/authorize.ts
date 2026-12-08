@@ -48,6 +48,16 @@ export function knowsCase(subject: UserSubject, snapshot: CaseSnapshot): boolean
 }
 
 /**
+ * Whether the subject reads the file from the court's side: its judges and staff in their relation
+ * with it, and the judge the president delegated to assign. The prosecution, the royal commissioner,
+ * counsel and the parties do not (decision 71). What the court alone reads of an assignment — that the
+ * rule's proposal was departed from, the order, the reason — is read on this side only (decision 113).
+ */
+export function onCourtSide(subject: UserSubject, snapshot: CaseSnapshot): boolean {
+  return COURT_SIDE_HOLDERS.some((h) => holds(subject, snapshot, h)) || holds(subject, snapshot, PRESIDENT_DEPUTY_HOLDER);
+}
+
+/**
  * Whether a document of the given visibility, deposited by the given user (null
  * for what the platform printed), may be shown to the subject. The application as
  * uploaded in Word is its depositor's and the court's (decision 71): the person

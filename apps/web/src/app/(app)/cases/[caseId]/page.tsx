@@ -68,11 +68,11 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const choices =
     has('case.rapporteur.confirm') || has('case.rapporteur.assign-other')
       ? await proposalChoices(context.subject, resource.snapshot, clock.now())
-      : { proposedUserId: null, others: [] };
+      : { proposedUserId: null, proposedName: null, others: [] };
   const changeJudges = has('case.rapporteur.change') ? await changeOptions(context.subject, resource.snapshot, clock.now()) : [];
   const judgeProps = (code: string) =>
     code === 'case.rapporteur.confirm' && choices.proposedUserId
-      ? { proposedUserId: choices.proposedUserId }
+      ? { proposedUserId: choices.proposedUserId, ...(choices.proposedName ? { proposedName: choices.proposedName } : {}) }
       : code === 'case.rapporteur.assign-other'
         ? { judges: choices.others }
         : code === 'case.rapporteur.change'

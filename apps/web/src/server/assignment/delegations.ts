@@ -1,5 +1,5 @@
 import 'server-only';
-import { addDays, daysBetween, DEPUTY_ROLES, moroccoDay, SECURITY_POLICY, startOfMoroccoDay, type Resource, type UserSubject } from '@mahkama/core';
+import { addDays, DEPUTY_ROLES, formatMoroccoDate, moroccoDay, SECURITY_POLICY, startOfMoroccoDay, type Resource, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -89,9 +89,10 @@ export async function grantDelegation(input: GrantInput): Promise<DelegationOutc
   if (!courtId) return refuse(404, 'NOT_FOUND');
   const now = clock.now();
   const today = moroccoDay(now);
-  if (input.startsOn < today || input.endsOn < input.startsOn || daysBetween(input.startsOn, input.endsOn) >= SECURITY_POLICY.delegation.maxDays) {
-    return refuse(422, 'DELEGATION_PERIOD_INVALID');
-  }
+  if (input.startsOn < today || input.endsOn < input.startsOn) return refuse(422, 'DELEGATION_PERIOD_INVALID');
+  // The days it runs, the first and the last counted: at most a year (review C-1).
+  const days = Math.round((startOfMoroccoDay(addDays(input.endsOn, 1)).getTime() - startOfMoroccoDay(input.startsOn).getTime()) / 86_400_000);
+  if (days > SECURITY_POLICY.delegation.maxDays) return refuse(422, 'DELEGATION_PERIOD_INVALID');
   if (!(await eligibleDeputy(getDb(), courtId, input.deputyUserId, subject.userId))) return refuse(422, 'DEPUTY_NOT_ELIGIBLE');
   const secret = await secretRefusal(subject.userId, input.secret);
   if (secret) return secret;
@@ -124,7 +125,8 @@ export async function grantDelegation(input: GrantInput): Promise<DelegationOutc
       userId: input.deputyUserId,
       kind: 'INFORMATION',
       templateKey: 'notifications.court.delegation.granted',
-      params: { startsOn: input.startsOn, endsOn: input.endsOn },
+      // The days in the calendar's words, as the other notices write them (review L5).
+      params: { startsOn: formatMoroccoDate(startsAt), endsOn: formatMoroccoDate(new Date(endsAt.getTime() - 1)) },
     });
     return { ok: true as const, delegationId: row.id };
   });

@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { SECURITY_POLICY, moroccoCalendarDate, roleLabelKey } from '@mahkama/core';
 import { clock } from '@/server/clock';
 import { closeDb, getDb } from '@/server/db';
-import { appendStandaloneEvent } from '@/server/events/append';
+import { appendEvent, appendStandaloneEvent, eventTransaction } from '@/server/events/append';
 import { hashPassword } from '@/server/auth/passwords';
 import { enforceBuild } from '@/server/boot/build-info';
 import { migrationsMayDeploy } from './migration-guard';
@@ -106,13 +106,16 @@ async function seedDemoDelegation(courtId: string, now: Date): Promise<boolean> 
   const president = await db.user.findUniqueOrThrow({ where: { email: demoEmail('president.first-instance') }, select: { id: true } });
   const role = await db.roleAssignment.findFirstOrThrow({ where: { userId: president.id, role: 'COURT_PRESIDENT', courtId, revokedAt: null }, select: { id: true } });
   const endsAt = new Date(now.getTime() + DEMO_DELEGATION_DAYS * 86_400_000);
-  const row = await db.courtDelegation.create({
-    data: { courtId, grantedByUserId: president.id, grantedByRoleAssignmentId: role.id, deputyUserId: deputy.id, startsAt: now, endsAt, createdAt: now },
-    select: { id: true },
-  });
-  await appendStandaloneEvent({
-    action: 'court.delegation.granted',
-    details: { delegationId: row.id, courtId, deputyUserId: deputy.id, startsAt: now.toISOString(), endsAt: endsAt.toISOString() },
+  // The row and its event together: a run stopped between them would leave a delegation without its event (review C-3).
+  await eventTransaction(async (tx) => {
+    const row = await tx.courtDelegation.create({
+      data: { courtId, grantedByUserId: president.id, grantedByRoleAssignmentId: role.id, deputyUserId: deputy.id, startsAt: now, endsAt, createdAt: now },
+      select: { id: true },
+    });
+    await appendEvent(tx, {
+      action: 'court.delegation.granted',
+      details: { delegationId: row.id, courtId, deputyUserId: deputy.id, startsAt: now.toISOString(), endsAt: endsAt.toISOString() },
+    });
   });
   return true;
 }

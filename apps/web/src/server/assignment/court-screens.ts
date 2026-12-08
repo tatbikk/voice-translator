@@ -63,6 +63,11 @@ export interface Departure {
 /** The log of departures of the court, newest first: the log is read, never written, here. */
 export const DEPARTURES_SHOWN = 100;
 
+/** How many departures the court's log holds, so that the screen says when it shows the latest only (review L4). */
+export function departuresCount(courtId: string): Promise<number> {
+  return getDb().rapporteurAssignment.count({ where: { courtId, kind: { in: ['OTHER', 'CHANGE'] } } });
+}
+
 export async function departuresOf(courtId: string): Promise<Departure[]> {
   const rows = await getDb().rapporteurAssignment.findMany({
     where: { courtId, kind: { in: ['OTHER', 'CHANGE'] } },

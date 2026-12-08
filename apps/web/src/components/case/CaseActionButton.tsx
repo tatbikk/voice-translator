@@ -36,15 +36,16 @@ export interface ActButtonProps {
   readonly currentCaseType?: string | null;
   /** where to go once the act is done (the page shows the new state) */
   readonly after?: string;
-  /** for «تعيين»: the judge the rule proposes, the only one it assigns */
+  /** for «تعيين»: the judge the rule proposes, the only one it assigns, and his name shown in the window */
   readonly proposedUserId?: string;
+  readonly proposedName?: string;
   /** for «تغيير» and «تغيير القاضي المقرر»: the judges it may name */
   readonly judges?: readonly JudgeChoice[];
 }
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 
-export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, caseTypes = [], currentCaseType = null, after, proposedUserId, judges = [] }: ActButtonProps) {
+export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, caseTypes = [], currentCaseType = null, after, proposedUserId, proposedName, judges = [] }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -143,6 +144,11 @@ export function CaseActionButton({ caseFileId, code, kind, label, lines, dict, c
               <textarea id={`${id}-text`} rows={4} maxLength={2000} className={CONTROL} value={text} onChange={(e) => { setText(e.target.value); }} />
             </div>
           </div>
+        ) : null}
+        {kind === 'confirm-assignment' && proposedName ? (
+          <p>
+            <span className="font-semibold">{t('case.act.proposed')}</span> {proposedName}
+          </p>
         ) : null}
         {kind === 'named-judge' ? (
           <div className="space-y-4">

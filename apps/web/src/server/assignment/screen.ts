@@ -121,14 +121,19 @@ export async function waitingFiles(subject: UserSubject, context: AuthorizationC
 }
 
 /** What «تعيين» and «تغيير» offer on one file: the judge proposed, and the others «تغيير» may name with their load. */
-export async function proposalChoices(subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<{ proposedUserId: string | null; others: JudgeOption[] }> {
+export async function proposalChoices(
+  subject: UserSubject,
+  snapshot: CaseSnapshot,
+  now: Date,
+): Promise<{ proposedUserId: string | null; proposedName: string | null; others: JudgeOption[] }> {
   const computed = await proposalFor(snapshot.caseFileId, now);
-  if (!computed) return { proposedUserId: null, others: [] };
+  if (!computed) return { proposedUserId: null, proposedName: null, others: [] };
   const { proposal } = computed;
   const names = await namesOf(proposal.considered.map((c) => c.userId));
   const self = selfIfDeputy(subject, snapshot);
   return {
     proposedUserId: proposal.userId,
+    proposedName: proposal.userId ? (names.get(proposal.userId) ?? null) : null,
     others: proposal.considered
       .filter((c) => c.excludedFor !== 'IMPEDIMENT' && c.userId !== proposal.userId && c.userId !== self)
       .map((c) => ({ id: c.userId, name: names.get(c.userId) ?? '', load: c.load })),

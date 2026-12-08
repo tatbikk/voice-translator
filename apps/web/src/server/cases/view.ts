@@ -2,6 +2,7 @@ import 'server-only';
 import {
   documentVisible,
   holdsRelation,
+  onCourtSide,
   readsRegistryNotes,
   caseTabsFor,
   partyFieldsFor,
@@ -144,6 +145,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   if (!file) return null;
   const partyName = new Map(file.parties.map((p) => [p.id, p.displayName]));
   const panelSide = holdsRelation(subject, snapshot, 'PANEL') || holdsRelation(subject, snapshot, 'RAPPORTEUR');
+  const courtSide = onCourtSide(subject, snapshot);
   // Identity numbers and electronic contacts of the parties, as the table of the core gives them
   // (review P1-S-14, IR-54, decision 93): every party's to the court's side and counsel; to a
   // litigant, those of the party it is; to an administration, those of the party that is its organization.
@@ -183,7 +185,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       rapporteurName: file.rapporteur?.fullName ?? null,
     },
     timeline: events
-      .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide))
+      .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide))
       .filter((e) => e.action !== 'case.note.added' || notesKnown)
       .map((e) => ({
       seq: e.seq.toString(),
@@ -373,10 +375,18 @@ const OFF_TIMELINE: ReadonlySet<string> = new Set(['document.downloaded', 'signa
 /** Acts of the deliberation, secret until pronouncement (art. 108): the panel's alone. */
 const DELIBERATION_ACTS: ReadonlySet<string> = new Set(['case.deliberation.open', 'case.judgment.draft', 'case.judgment.sign', 'case.judgment.sign-substitute']);
 
-export function timelineVisible(action: string, details: unknown, visibleDocumentIds: ReadonlySet<string>, panelSide: boolean): boolean {
+/**
+ * The acts of station 3, the court's alone on the timeline (decision 113, review S-01): which of
+ * «تعيين», «تغيير» or «تغيير القاضي المقرر» assigned the rapporteur tells whether the rule's proposal
+ * was departed from. The parties read only who their rapporteur is, in the header.
+ */
+const ASSIGNMENT_ACTS: ReadonlySet<string> = new Set(['case.rapporteur.confirm', 'case.rapporteur.assign-other', 'case.rapporteur.change']);
+
+export function timelineVisible(action: string, details: unknown, visibleDocumentIds: ReadonlySet<string>, panelSide: boolean, courtSide: boolean): boolean {
   if (OFF_TIMELINE.has(action)) return false;
   const d = (typeof details === 'object' && details !== null ? details : {}) as { documentId?: unknown; action?: unknown };
   if (typeof d.documentId === 'string' && !visibleDocumentIds.has(d.documentId)) return false;
   if (action === 'case.transition.recorded' && typeof d.action === 'string' && DELIBERATION_ACTS.has(d.action) && !panelSide) return false;
+  if (!courtSide && (action === 'case.rapporteur.assigned' || (typeof d.action === 'string' && ASSIGNMENT_ACTS.has(d.action)))) return false;
   return true;
 }

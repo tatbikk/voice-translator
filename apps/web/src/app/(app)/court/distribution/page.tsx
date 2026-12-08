@@ -9,7 +9,7 @@ import { DelegationBlock, type DelegationRow } from '@/components/court/Delegati
 import { DeparturesTable } from '@/components/court/DeparturesTable';
 import { RuleStatementView } from '@/components/court/RuleStatementView';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { delegationsOf, departuresOf, eligibleDeputies, ruleStatement } from '@/server/assignment/court-screens';
+import { delegationsOf, departuresCount, departuresOf, eligibleDeputies, ruleStatement } from '@/server/assignment/court-screens';
 import { subjectCourt } from '@/server/assignment/delegations';
 import { clock } from '@/server/clock';
 import { screenMetadata } from '@/server/page-metadata';
@@ -31,9 +31,10 @@ export default async function DistributionPage() {
   if (court?.kind !== 'court') return null;
   const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now };
   const presides = authorize(context.subject, 'court.delegation.grant', court, authContext).allowed;
-  const [rule, departures, delegations, deputies] = await Promise.all([
+  const [rule, departures, departureTotal, delegations, deputies] = await Promise.all([
     ruleStatement(court.courtId, now),
     departuresOf(court.courtId),
+    departuresCount(court.courtId),
     presides ? delegationsOf(court.courtId, now) : Promise.resolve([]),
     presides ? eligibleDeputies(court.courtId, context.subject.userId) : Promise.resolve([]),
   ]);
@@ -68,6 +69,9 @@ export default async function DistributionPage() {
         <h2 id="departures-title" className="mb-2 text-2xl">{t('distribution.departures')}</h2>
         <p className="mb-4 max-w-3xl text-text-muted">{t('distribution.departures.intro')}</p>
         <DeparturesTable departures={departures} t={t} numberLabel={t('common.caseNumberLabel')} />
+        {departureTotal > departures.length ? (
+          <p className="mt-3 text-sm text-text-muted">{t('distribution.departures.cut', { shown: departures.length, total: departureTotal })}</p>
+        ) : null}
       </section>
       {presides ? (
         <section aria-labelledby="delegations-title" className="mt-10">

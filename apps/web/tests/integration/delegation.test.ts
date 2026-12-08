@@ -17,10 +17,21 @@ import { login } from '../helpers/auth';
 import { count, events, one, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, type CourtFixture, type TestUser } from '../helpers/factories';
 import { giveSigningSecret } from '../helpers/filings';
-import { describeResponse } from '../helpers/http';
+import { describeResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 
 useFreshDatabase();
+
+/** One session per user for the whole file: logging in at every request would lock the account. */
+const sessions = new Map<string, Client>();
+async function as(user: TestUser): Promise<Client> {
+  let client = sessions.get(user.id);
+  if (!client) {
+    client = await login(user);
+    sessions.set(user.id, client);
+  }
+  return client;
+}
 
 const NOW = new Date();
 const TODAY = moroccoDay(NOW);
@@ -87,7 +98,7 @@ beforeAll(async () => {
 
 describe('granting a delegation', () => {
   it('is the president\'s, in his court, signed with his secret, and is logged', async () => {
-    const client = await login(president);
+    const client = await as(president);
     const res = await client.post<{ delegationId: string }>('/api/v1/court/delegations', grant({}));
     expect(res.status, describeResponse(res)).toBe(200);
     const id = res.data?.delegationId ?? '';
@@ -105,16 +116,16 @@ describe('granting a delegation', () => {
 
   it('is refused to anyone but the president of the court', async () => {
     for (const user of [judge, clerk]) {
-      const res = await (await login(user)).post('/api/v1/court/delegations', grant({}));
+      const res = await (await as(user)).post('/api/v1/court/delegations', grant({}));
       expect([403, 404], describeResponse(res)).toContain(res.status);
     }
     // The president of another court delegates in his own court only: the judge is not of it.
-    const res = await (await login(otherPresident)).post('/api/v1/court/delegations', { ...grant({}), secret: 'Signing-secret-2026' });
+    const res = await (await as(otherPresident)).post('/api/v1/court/delegations', { ...grant({}), secret: 'Signing-secret-2026' });
     expect(res.status, describeResponse(res)).toBe(422);
   });
 
   it('is refused for a judge of another court, a clerk, the president himself, without the secret or with a wrong one, and for an end before the start', async () => {
-    const client = await login(president);
+    const client = await as(president);
     const before = await count('SELECT count(*) FROM "CourtDelegation"');
     const cases: [Record<string, unknown>, number][] = [
       [{ deputyUserId: elsewhere.id }, 422],
@@ -136,7 +147,7 @@ describe('granting a delegation', () => {
   });
 
   it('runs at most 366 days, the first and the last counted, and tells the deputy its days in the calendar\'s words (review C-1, L5)', async () => {
-    const client = await login(president);
+    const client = await as(president);
     const res = await client.post<{ delegationId: string }>('/api/v1/court/delegations', grant({ endsOn: addDays(TODAY, 365) }));
     expect(res.status, describeResponse(res)).toBe(200);
     const notice = await one<{ params: { startsOn: string; endsOn: string } }>(
@@ -170,17 +181,17 @@ describe('ending a delegation', () => {
   it('is refused to the president of another court and to the deputy', async () => {
     const id = await delegation(judge, new Date(NOW.getTime() - HOUR), new Date(NOW.getTime() + 48 * HOUR));
     for (const user of [otherPresident, judge]) {
-      const res = await (await login(user)).post(`/api/v1/court/delegations/${id}/end`, { secret });
+      const res = await (await as(user)).post(`/api/v1/court/delegations/${id}/end`, { secret });
       expect([403, 404], describeResponse(res)).toContain(res.status);
     }
     expect(await deputyFor(judge)).toBe(true);
-    const res = await (await login(president)).post(`/api/v1/court/delegations/${id}/end`, { secret: 'Wrong-secret-2026' });
+    const res = await (await as(president)).post(`/api/v1/court/delegations/${id}/end`, { secret: 'Wrong-secret-2026' });
     expect(res.status, describeResponse(res)).toBe(422);
-    expect((await (await login(president)).post(`/api/v1/court/delegations/${id}/end`, { secret })).status).toBe(200);
+    expect((await (await as(president)).post(`/api/v1/court/delegations/${id}/end`, { secret })).status).toBe(200);
     expect(await deputyFor(judge)).toBe(false);
     expect((await events('court.delegation.ended')).some((e) => e.details.delegationId === id)).toBe(true);
     // An ended delegation is not ended again.
-    expect((await (await login(president)).post(`/api/v1/court/delegations/${id}/end`, { secret })).status).toBe(409);
+    expect((await (await as(president)).post(`/api/v1/court/delegations/${id}/end`, { secret })).status).toBe(409);
   });
 });
 
