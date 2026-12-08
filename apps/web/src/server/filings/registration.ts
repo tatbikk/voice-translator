@@ -8,6 +8,7 @@ import {
   lawArticles,
   moroccoDay,
   referralsFor,
+  SECURITY_POLICY,
   shownForKind,
   type CardAddress,
   type CardParty,
@@ -383,14 +384,11 @@ export async function registerInTransaction(
     partyIds.set(party.key, id);
     // The litigant's own party is linked to his account, with his acceptance of electronic service made
     // when he signed, and the account's e-mail and phone, the ones his declaration names (art. 627; memo
-    // rows 37 and 39), in place of any the card states.
+    // rows 37 and 39), taken from the card he signed, which carries them from his account: what is
+    // registered for him is what he signed, never a value the card left out (NEW-2).
     const self = litigant !== null && party.side === 'PLAINTIFF' && party.representedByFiler === true;
     const addresses = self
-      ? [
-          ...addressesOf(party, now, within).filter((a) => a.kind !== 'ELECTRONIC' && a.kind !== 'PHONE'),
-          { kind: 'ELECTRONIC' as const, value: litigant.email, source: 'PLATFORM' as const, validFrom: now },
-          { kind: 'PHONE' as const, value: litigant.phone, source: 'PLATFORM' as const, validFrom: now },
-        ]
+      ? addressesOf(party, now, within).map((a) => (a.kind === 'ELECTRONIC' || a.kind === 'PHONE' ? { ...a, source: 'PLATFORM' as const } : a))
       : addressesOf(party, now, within);
     await tx.caseParty.create({
       data: {
@@ -628,19 +626,36 @@ export async function registerPaidSignedDrafts(limit = 25, stopping: StopCheck =
   return registered;
 }
 
+/** Why the sweep could not register a draft: a blocker, or a copy the store has not returned within the bound. */
+type FailureReason = Blocker | 'DOCUMENT_MISSING';
+
+/**
+ * Whether a copy the store does not return may still come back: within SECURITY_POLICY.filing.missingCopyRetryMs
+ * of platform time after the later of the settlement and the signature (NEW-1). Stateless, so the same
+ * answer on every worker: no count of attempts to keep.
+ */
+function stillRetryingMissingCopy(draft: DraftWithParts, signedAt: Date, now: Date): boolean {
+  const settledAt = draft.intents.flatMap((i) => (i.status === 'SUCCEEDED' && i.payment ? [i.payment.paidAt.getTime()] : []));
+  const since = Math.max(signedAt.getTime(), ...settledAt);
+  return now.getTime() - since < SECURITY_POLICY.filing.missingCopyRetryMs;
+}
+
 async function registerPaidSigned(draftId: string): Promise<'REGISTERED' | 'SKIPPED' | 'FAILED'> {
   const draft = await loadDraft(draftId);
   const row = draft?.signatures.find((s) => s.voidedAt === null && s.caseFileId === null) ?? null;
   if (!draft || draft.status !== 'DRAFT' || draft.channel !== 'ELECTRONIC' || !row) return 'SKIPPED';
   const now = clock.now();
-  let reason: Blocker;
+  let reason: FailureReason;
   const signature = await verifiedSignature(draft);
   const preparation = signature ? await prepareRegistration(draft, now) : null;
   if (!signature) reason = 'UNSIGNED';
   else if (preparation && !preparation.ok && preparation.missing) {
-    // The store did not return the copy this time: tried again on the next tick, nothing recorded (F3).
+    // The store did not return the copy: tried again on the next tick, nothing recorded (F3), within a
+    // bound; past it the copy is taken as lost, recorded once and told, and the draft drops to the
+    // second group of the sweep, behind the drafts it can register (NEW-1).
     log.warn('registration sweep: the copy was not returned by the store', { draftId });
-    return 'SKIPPED';
+    if (stillRetryingMissingCopy(draft, row.signedAt, now)) return 'SKIPPED';
+    reason = 'DOCUMENT_MISSING';
   } else if (!preparation?.ok) reason = preparation?.code === 'DOCUMENT_CHANGED' ? 'DOCUMENT_CHANGED' : 'DRAFT_INCOMPLETE';
   else {
     const prepared = preparation.prepared;
@@ -665,7 +680,7 @@ async function registerPaidSigned(draftId: string): Promise<'REGISTERED' | 'SKIP
  * Recorded once for a signature and its reason, under the event log's lock: a blocker that lasts does not
  * repeat itself, and another blocker met later on the same signature is recorded and told too (F3).
  */
-async function recordRegistrationFailure(draft: DraftWithParts, signatureId: string, reason: Blocker, now: Date): Promise<void> {
+async function recordRegistrationFailure(draft: DraftWithParts, signatureId: string, reason: FailureReason, now: Date): Promise<void> {
   await eventTransaction(async (tx) => {
     const recorded = await tx.$queryRaw<{ n: bigint }[]>`
       SELECT count(*) AS n FROM "Event" WHERE action = 'filing.registration.failed' AND details->>'signatureId' = ${signatureId} AND details->>'reason' = ${reason}`;

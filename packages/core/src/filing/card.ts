@@ -64,7 +64,10 @@ const blankObject = (field: string) => (value: unknown) =>
 const isBlank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
 const optionalAddress = z.preprocess(blankObject('value'), AddressSchema.optional());
 
-/** A party's e-mail and phone as the card takes them (also how the server checks an account's before writing them in). */
+/**
+ * A party's e-mail and phone as the card takes them. The one definition: an account's are checked with it
+ * when the account is created, so a litigant's card always carries those of his account (NEW-2).
+ */
 export const CardContactSchema = z
   .object({
     email: z.string().trim().max(200).pipe(z.email()),

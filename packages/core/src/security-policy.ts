@@ -86,6 +86,12 @@ export const SECURITY_POLICY = {
     openDraftWindowMs: 30 * DAY,
     writesPerSession: { max: 600, windowMs: HOUR },
     pastesPerSession: { max: 60, windowMs: HOUR },
+    /**
+     * The worker's sweep tries again, silently, a paid and signed draft whose copy the store does not
+     * return, for this long of platform time after the later of the settlement and the signature; past
+     * it, the miss is recorded once as DOCUMENT_MISSING with a notification (check after the fixes, NEW-1).
+     */
+    missingCopyRetryMs: HOUR,
   },
   /** the president's delegation to assign (decision 87): at most this many days, from today on */
   delegation: { maxDays: 366 },
