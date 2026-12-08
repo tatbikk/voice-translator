@@ -31,28 +31,23 @@ beforeAll(async () => {
 });
 
 describe('the opening of a file by its rapporteur (lot 4a)', () => {
-  it('is not written by reading the file or its page with GET', async () => {
+  it('is not written by reading the file with GET', async () => {
     const rapporteur = await as('rapporteur');
-    expect((await rapporteur.get(`/api/v1/cases/${scenario.caseFileId}`)).status).toBe(200);
-    expect((await rapporteur.get(`/cases/${scenario.caseFileId}`)).status).toBe(200);
+    expect((await rapporteur.get(`/api/v1/cases/${scenario.caseFileId}/available-actions`)).status).toBe(200);
     expect(await openings()).toBe(0);
   });
 
-  for (const name of ['otherRapporteur', 'otherCourtClerk', 'otherLawyer', 'bailiff', 'admin'] as const) {
-    it(`is refused to ${name}, who has no relation to the file, as for an unknown file, and writes nothing`, async () => {
-      const { result, events } = await capturingEvents(async () => (await as(name)).post(openPath(), {}));
-      expect(result.status).toBe(404);
-      expect(events.some((e) => e.action === 'access.denied')).toBe(true);
-      expect(events.some((e) => e.action === 'case.file.opened')).toBe(false);
-      expect(await openings()).toBe(0);
-    });
-  }
-
-  for (const name of ['plaintiffLawyer', 'panelPresident', 'registrationClerk'] as const) {
-    it(`is refused to ${name}, who sees the file but is not its rapporteur, and writes nothing`, async () => {
-      const { result, events } = await capturingEvents(async () => (await as(name)).post(openPath(), {}));
-      expect(result.status).toBe(403);
-      expect(events.some((e) => e.action === 'access.denied')).toBe(true);
+  // Whoever is not the file's rapporteur is answered as for an unknown file, whether he sees the file
+  // (its counsel, its panel, the registry office) or not: the same 404 for this file and for none.
+  for (const name of ['otherRapporteur', 'admin', 'plaintiffLawyer', 'otherLawyer', 'panelPresident', 'registrationClerk', 'otherCourtClerk', 'bailiff'] as const) {
+    it(`is refused to ${name}, who is not the file's rapporteur, as for an unknown file, and writes nothing`, async () => {
+      const client = await as(name);
+      for (const path of [openPath(), '/api/v1/cases/00000000-0000-4000-8000-000000000999/open']) {
+        const { result, events } = await capturingEvents(() => client.post(path, {}));
+        expect(result.status, path).toBe(404);
+        expect(events.some((e) => e.action === 'access.denied')).toBe(true);
+        expect(events.some((e) => e.action === 'case.file.opened')).toBe(false);
+      }
       expect(await openings()).toBe(0);
     });
   }
@@ -82,9 +77,9 @@ describe('the opening of a file by its rapporteur (lot 4a)', () => {
 
   it('is refused to the former rapporteur once the file has another, for whom the file is new again', async () => {
     await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [scenario.caseFileId, scenario.users.otherRapporteur.id]);
-    // The former rapporteur may still see the file as a member of its panel; he opens it no more.
+    // The former rapporteur holds the role, but not the file: as for an unknown file.
     const former = await capturingEvents(async () => (await as('rapporteur')).post(openPath(), {}));
-    expect([403, 404]).toContain(former.result.status);
+    expect(former.result.status).toBe(404);
     expect(former.events.some((e) => e.action === 'case.file.opened')).toBe(false);
     const current = await capturingEvents(async () => (await as('otherRapporteur')).post(openPath(), {}));
     expect(current.result.status).toBe(200);

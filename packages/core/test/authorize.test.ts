@@ -69,6 +69,12 @@ const counselledCase: Resource = {
   },
 };
 
+// A file the subject is the rapporteur of (case.file.open, lot 4a).
+const rapporteurCase: Resource = {
+  kind: 'case',
+  snapshot: { ...counselledCase.snapshot, status: 'RAPPORTEUR_ASSIGNED', courtId: COURT_ID, rapporteurUserId: USER_ID, parties: [] },
+};
+
 const passingResource: Partial<Record<string, Resource>> = {
   'notifications.mark-read-own': { kind: 'notification', ownerUserId: USER_ID },
   'admin.accounts.create': { kind: 'account-draft', role: 'LAWYER' },
@@ -96,12 +102,14 @@ const passingResource: Partial<Record<string, Resource>> = {
   'court.assignment.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.distribution.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.files.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
+  'case.file.open': rapporteurCase,
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
 };
 
 /** The subject of the matrix: of the court the court's actions name, of none otherwise. */
 const matrixSubject = (action: string, role: RoleCode): Subject =>
-  action.startsWith('court.') ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID } : userSubject(role, 2);
+  // A court's own actions, and the opening of a file by its rapporteur, are held in the subject's court.
+  action.startsWith('court.') || action === 'case.file.open' ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID } : userSubject(role, 2);
 
 // Independent statement of who may do what in Phase 0 (contract §4.2). It is
 // written out here on purpose, not derived from ACTIONS.
@@ -167,6 +175,7 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // «قواعد التوزيع»: the president, and the deputy who reads its log (lot 3d); the court's running files: the president alone.
   'court.distribution.view': ['COURT_PRESIDENT', 'JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER'],
   'court.files.list': ['COURT_PRESIDENT'],
+  'case.file.open': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
 };
 
 describe('authorization matrix: every role against every action', () => {

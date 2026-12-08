@@ -332,7 +332,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     const after = await snapshotOf(scenario.caseFileId);
     expect(after.deadlines).toContainEqual(expect.objectContaining({ code: 'REPLY', partyId: scenario.defendantPartyId, endsAt: expected.endsAt }));
     // An order opens no limit by itself: the status stays.
-    expect(after.status).toBe('RAPPORTEUR_ASSIGNED');
+    expect(after.status).toBe('IN_PREPARATION');
   });
 
   it('counts from the act itself, with today’s tables, when no trigger is given', async () => {
