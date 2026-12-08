@@ -1,0 +1,26 @@
+// The repairs a release writes in the event log are no act of the procedure: none of them shows on
+// the timeline of a file, for any reader (independent review of V-01 and V-03).
+import { describe, expect, it } from 'vitest';
+import { timelineVisible } from '@/server/cases/view';
+
+const FILE = '00000000-0000-4000-8000-000000000001';
+const DOCUMENT = '00000000-0000-4000-8000-000000000002';
+
+describe('the repairs of a release on the timeline', () => {
+  const repairs: [string, Record<string, unknown>][] = [
+    ['document.visibility.corrected', { documentId: DOCUMENT, caseFileId: FILE, fromVisibility: 'CASE', toVisibility: 'DEPOSITOR_AND_COURT', migration: 'm' }],
+    ['demo.parties.completed', { caseFileId: FILE, parties: 2, addresses: 2, unmatched: 0 }],
+    ['demo.case.type.recoded', { caseFileId: FILE, fromType: 'x', toType: '1201' }],
+  ];
+  for (const [action, details] of repairs) {
+    it(`${action} is shown to no one, not even the court that sees the document`, () => {
+      for (const [panelSide, courtSide] of [[true, true], [false, true], [false, false]] as const) {
+        expect(timelineVisible(action, details, new Set([DOCUMENT]), panelSide, courtSide)).toBe(false);
+      }
+    });
+  }
+
+  it('an act of the procedure still is', () => {
+    expect(timelineVisible('case.transition.recorded', { action: 'case.registry.stamp' }, new Set(), false, false)).toBe(true);
+  });
+});

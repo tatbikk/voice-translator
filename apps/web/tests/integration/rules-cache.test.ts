@@ -6,7 +6,7 @@
 // complete, then keeps it.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { distributionRules, forgetRuleCache, timeLimitRules } from '@/server/rules/store';
-import { sql } from '../helpers/db';
+import { one, sql } from '../helpers/db';
 import { loadRuleTables } from '../helpers/rules';
 import { useFreshDatabase } from '../helpers/reset';
 
@@ -37,6 +37,33 @@ describe('the rule tables in memory (review V-02)', () => {
     expect((await distributionRules(NOW)).version).toBe('2026-08-23.1');
     await sql(`DELETE FROM "RuleSet" WHERE kind = 'DISTRIBUTION'`);
     // Not kept: the deletion is seen.
+    await expect(distributionRules(NOW)).rejects.toThrow(/no DISTRIBUTION rule table in force/);
+    loadRuleTables();
+  });
+
+  it('are kept by a process whose version a later release closed, and only if nothing else of it changed', async () => {
+    // A later release closes the open version (rules.closed): its end date, nothing else; the hash
+    // follows the closed content. The content is read back from jsonb, keys in another order.
+    const closeWith = async (extra: string) => {
+      const row = await one<{ id: string }>(`SELECT id FROM "RuleSet" WHERE kind = 'DISTRIBUTION' AND version = '2026-08-23.1'`);
+      await sql(
+        `UPDATE "RuleSet" SET "validTo" = '2030-12-31', content = jsonb_set(content::jsonb, '{validTo}', '"2030-12-31"')${extra}, "contentSha256" = $2 WHERE id = $1`,
+        [row.id, 'f'.repeat(64)],
+      );
+    };
+    forgetRuleCache();
+    await closeWith('');
+    expect((await distributionRules(NOW)).version).toBe('2026-08-23.1');
+    await sql(`DELETE FROM "RuleSet" WHERE kind = 'DISTRIBUTION'`);
+    // Kept: the deletion is not seen.
+    expect((await distributionRules(NOW)).version).toBe('2026-08-23.1');
+    loadRuleTables();
+
+    // Closed, and its source changed too: not this process's version, not kept.
+    forgetRuleCache();
+    await closeWith(` #- '{source}' || jsonb_build_object('source', 'another')`);
+    expect((await distributionRules(NOW)).version).toBe('2026-08-23.1');
+    await sql(`DELETE FROM "RuleSet" WHERE kind = 'DISTRIBUTION'`);
     await expect(distributionRules(NOW)).rejects.toThrow(/no DISTRIBUTION rule table in force/);
     loadRuleTables();
   });

@@ -8,8 +8,8 @@
 //   - review V-03: the parties of the demo files seeded before their quality and
 //     the place of their address (Phase 1) get them from the fixture at the next
 //     run, one event per file and only once, and only where the party and its
-//     address are the fixture's own; a party the fixture does not know is left as
-//     it is.
+//     address are the fixture's own, by its name or, its name changed since, by
+//     its place and address; a party the fixture does not know is left as it is.
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS } from '@/cli/seed-data/accounts';
@@ -99,15 +99,22 @@ describe('the demo parties seeded before their quality and their place (review V
       `UPDATE "PartyAddress" a SET locality = NULL, "withinCourtDistrict" = NULL FROM "CaseParty" p JOIN "CaseFile" f ON f.id = p."caseFileId"
         WHERE a."partyId" = p.id AND a.kind IN ('DOMICILE', 'REGISTERED_OFFICE') AND f."isDemo" AND NOT EXISTS (SELECT 1 FROM "FilingDraft" d WHERE d."caseFileId" = f.id)`,
     );
-    // And one party the fixture does not know (another name).
+    // One party the fixture does not know (another name and another address).
     const stranger = seeded[0];
     if (!stranger) throw new Error('no demo party');
     await sql(`UPDATE "CaseParty" SET "displayName" = 'طرف لا تعرفه التهيئة' WHERE id = $1`, [stranger.id]);
+    await sql(`UPDATE "PartyAddress" SET value = 'عنوان لا تعرفه التهيئة' WHERE "partyId" = $1 AND kind IN ('DOMICILE', 'REGISTERED_OFFICE')`, [stranger.id]);
+    // And one filled before the fixture's names changed (the linguistic review of Phase 1): its old
+    // name, at its place, with the fixture's address.
+    const renamed = seeded.find((p) => p.id !== stranger.id);
+    if (!renamed) throw new Error('no second demo party');
+    await sql(`UPDATE "CaseParty" SET "displayName" = 'شركة حاء للبناء' WHERE id = $1`, [renamed.id]);
     const before = (await events('demo.parties.completed')).length;
 
     await seed();
     const after = await partiesOfDemo();
-    expect(after.filter((p) => p.id !== stranger.id)).toEqual(seeded.filter((p) => p.id !== stranger.id));
+    const restored = (p: (typeof seeded)[number]) => (p.id === renamed.id ? { ...p, displayName: 'شركة حاء للبناء' } : p);
+    expect(after.filter((p) => p.id !== stranger.id)).toEqual(seeded.filter((p) => p.id !== stranger.id).map(restored));
     expect(after.find((p) => p.id === stranger.id)).toMatchObject({ quality: null, locality: null, within: null });
     const completed = (await events('demo.parties.completed')).slice(before);
     const files = await one<{ n: string }>(

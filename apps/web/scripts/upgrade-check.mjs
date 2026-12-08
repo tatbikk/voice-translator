@@ -100,25 +100,29 @@ try {
   if ((await count(`SELECT count(*)::text AS n FROM pg_constraint WHERE conname = 'Document_application_source_visibility_check'`)) !== 1) fail('NO_VISIBILITY_GUARD');
   if ((await count(`SELECT count(*)::text AS n FROM "Document" WHERE "docType" = 'APPLICATION_SOURCE' AND visibility <> 'DEPOSITOR_AND_COURT'`)) !== 0) fail('WORD_ORIGINAL_VISIBLE');
   if ((await count(`SELECT count(*)::text AS n FROM "RuleSet" WHERE kind = 'DISTRIBUTION'`)) === 0) fail('NO_DISTRIBUTION_RULE');
-  const before = {
-    events: await count(`SELECT count(*)::text AS n FROM "Event"`),
-    users: await count(`SELECT count(*)::text AS n FROM "User"`),
-    files: await count(`SELECT count(*)::text AS n FROM "CaseFile"`),
-    delegations: await count(`SELECT count(*)::text AS n FROM "CourtDelegation"`),
+  // What a release writes when it has something to do: a second release must write none of it.
+  const REPAIR_EVENTS = ['document.visibility.corrected', 'demo.parties.completed', 'demo.case.type.recoded', 'rules.loaded', 'rules.closed', 'court.delegation.granted', 'demo.data.seeded'];
+  const snapshot = async (client) => {
+    const n = async (sql, params = []) => Number((await client.query(sql, params)).rows[0]?.n ?? 0);
+    const events = {};
+    for (const action of REPAIR_EVENTS) events[action] = await n(`SELECT count(*)::text AS n FROM "Event" WHERE action = $1`, [action]);
+    return {
+      users: await n(`SELECT count(*)::text AS n FROM "User"`),
+      files: await n(`SELECT count(*)::text AS n FROM "CaseFile"`),
+      delegations: await n(`SELECT count(*)::text AS n FROM "CourtDelegation"`),
+      events,
+    };
   };
+  const before = await snapshot(db);
   await db.end();
 
-  // A second release changes nothing but the boot record it leaves.
+  // A second release changes nothing and records no repair.
   step('this version: release again', process.execPath, [join('dist-server', 'seed.mjs')], { cwd: webRoot, env });
   const again = new pg.Client({ connectionString: owner });
   await again.connect();
-  const after = {
-    users: Number((await again.query(`SELECT count(*)::text AS n FROM "User"`)).rows[0].n),
-    files: Number((await again.query(`SELECT count(*)::text AS n FROM "CaseFile"`)).rows[0].n),
-    delegations: Number((await again.query(`SELECT count(*)::text AS n FROM "CourtDelegation"`)).rows[0].n),
-  };
+  const after = await snapshot(again);
   await again.end();
-  if (after.users !== before.users || after.files !== before.files || after.delegations !== before.delegations) fail('SECOND_RELEASE_CHANGED_DATA', { before, after });
+  if (JSON.stringify(after) !== JSON.stringify(before)) fail('SECOND_RELEASE_CHANGED_DATA', { before, after });
   console.log(JSON.stringify({ level: 'info', msg: 'upgrade check passed', ref, migrations: local.length, ...before }));
 } finally {
   spawnSync('git', ['-C', repoRoot, 'worktree', 'remove', '--force', worktree], { stdio: 'inherit' });
