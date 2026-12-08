@@ -142,6 +142,8 @@ export interface RoleSpec {
   readonly role: RoleCode;
   readonly courtId?: string | null;
   readonly organizationId?: string | null;
+  /** the panel of a judge's role */
+  readonly panelId?: string | null;
   readonly revoked?: boolean;
 }
 
@@ -198,9 +200,9 @@ export async function createUser(options: UserOptions): Promise<TestUser> {
           : null;
     const roleId = randomUUID();
     await sql(
-      `INSERT INTO "RoleAssignment" (id, "userId", role, "courtId", "organizationId", "verificationStatus", "verificationSource", "revokedAt")
-       VALUES ($1, $2, $3::"RoleCode", $4, $5, 'VERIFIED_SIMULATED', 'test-fixture', CASE WHEN $6 THEN now() ELSE NULL END)`,
-      [roleId, id, spec.role, courtId, organizationId, spec.revoked ?? false],
+      `INSERT INTO "RoleAssignment" (id, "userId", role, "courtId", "organizationId", "panelId", "verificationStatus", "verificationSource", "revokedAt")
+       VALUES ($1, $2, $3::"RoleCode", $4, $5, $6, 'VERIFIED_SIMULATED', 'test-fixture', CASE WHEN $7 THEN now() ELSE NULL END)`,
+      [roleId, id, spec.role, courtId, organizationId, spec.panelId ?? null, spec.revoked ?? false],
     );
     roles.push({ id: roleId, role: spec.role });
   }
