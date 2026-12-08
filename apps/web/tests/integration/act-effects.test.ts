@@ -264,13 +264,13 @@ describe('the applier of what an act declares (independent review IR-10, decisio
   });
 
   it('opens a declared limit with its start, its end and the rule version, computed with the time-limit table of its trigger’s day and the calendar known on the day of the computation', async () => {
-    scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    scenario = await caseScenario({ status: 'IN_PREPARATION' });
     // A file registered before the trigger: a trigger is bounded by the file's registration.
     await sql(`UPDATE "CaseFile" SET "registeredAt" = $2 WHERE id = $1`, [scenario.caseFileId, moroccoInstant('2026-08-25 09:00')]);
     const trigger = moroccoInstant('2026-09-01 10:00');
     const statement = { partyId: scenario.defendantPartyId, trigger, electronic: true, fixedDate: '2026-09-21' };
     const { events } = await capturingEvents(() =>
-      apply(scenario.caseFileId, declaration('case.order.cure-defects'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), { CURE_DEFECTS: [statement] }),
+      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), { REPLY: [statement] }),
     );
 
     // What the engine computes with the time-limit table in force on 1 September 2026 and the
@@ -279,7 +279,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     const rules = await timeLimitRules(trigger);
     const calendar = await holidayCalendar(clock.now());
     expect(calendar.version, 'the calendar of the day of the computation, not the trigger’s').not.toBe((await holidayCalendar(trigger)).version);
-    const rule = rules.rules.find((r) => r.code === 'CURE_DEFECTS')!;
+    const rule = rules.rules.find((r) => r.code === 'REPLY')!;
     const expected = computeTimeLimit({ rule, settings: rules.settings, trigger, electronic: true, calendar, fixedDate: '2026-09-21' });
 
     const rows = await sql<{ id: string; ruleCode: string; partyId: string | null; startsAt: Date; endsAt: Date; lastDay: string; electronic: boolean; status: string; computation: Record<string, unknown>; version: string }>(
@@ -290,7 +290,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     expect(rows).toHaveLength(1);
     const limit = rows[0]!;
     expect(limit).toMatchObject({
-      ruleCode: 'CURE_DEFECTS',
+      ruleCode: 'REPLY',
       partyId: scenario.defendantPartyId,
       startsAt: trigger,
       endsAt: expected.endsAt,
@@ -301,7 +301,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     });
     // What the computation relied on is kept with it, as for the seeded limits (review P1-A-09).
     expect(limit.computation).toMatchObject({
-      action: 'case.order.cure-defects',
+      action: 'case.order.reply-deadline',
       ruleVersion: rules.version,
       calendarVersion: calendar.version,
       coversUntil: calendar.coversUntil,
@@ -316,12 +316,12 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     expect(opened).toHaveLength(1);
     expect(opened[0]).toMatchObject({
       caseFileId: scenario.caseFileId,
-      legalBasis: basisOf('case.order.cure-defects'),
+      legalBasis: basisOf('case.order.reply-deadline'),
       details: {
         caseFileId: scenario.caseFileId,
         timeLimitId: limit.id,
-        action: 'case.order.cure-defects',
-        ruleCode: 'CURE_DEFECTS',
+        action: 'case.order.reply-deadline',
+        ruleCode: 'REPLY',
         ruleVersion: rules.version,
         calendarVersion: calendar.version,
         partyId: scenario.defendantPartyId,
@@ -330,17 +330,17 @@ describe('the applier of what an act declares (independent review IR-10, decisio
       },
     });
     const after = await snapshotOf(scenario.caseFileId);
-    expect(after.deadlines).toContainEqual(expect.objectContaining({ code: 'CURE_DEFECTS', partyId: scenario.defendantPartyId, endsAt: expected.endsAt }));
+    expect(after.deadlines).toContainEqual(expect.objectContaining({ code: 'REPLY', partyId: scenario.defendantPartyId, endsAt: expected.endsAt }));
     // An order opens no limit by itself: the status stays.
     expect(after.status).toBe('RAPPORTEUR_ASSIGNED');
   });
 
   it('counts from the act itself, with today’s tables, when no trigger is given', async () => {
-    scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const now = clock.now();
     const fixedDate = addDays(moroccoDay(now), 15);
-    await apply(scenario.caseFileId, declaration('case.order.cure-defects'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), {
-      CURE_DEFECTS: [{ partyId: scenario.defendantPartyId, electronic: false, fixedDate }],
+    await apply(scenario.caseFileId, declaration('case.order.reply-deadline'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), {
+      REPLY: [{ partyId: scenario.defendantPartyId, electronic: false, fixedDate }],
     });
     const limit = await one<{ startsAt: Date; status: string; computation: { calendarVersion: string; fixedDate: string } }>(
       `SELECT "startsAt", status::text, computation FROM "TimeLimit" WHERE "caseFileId" = $1`,
@@ -354,20 +354,20 @@ describe('the applier of what an act declares (independent review IR-10, decisio
   });
 
   it('refuses a declared limit the executor did not state, and a limit the act does not declare: nothing is written', async () => {
-    scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const rapporteur = actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR');
     const before = await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId]);
-    await expect(apply(scenario.caseFileId, declaration('case.order.cure-defects'), rapporteur)).rejects.toBeInstanceOf(DeclaredEffectError);
+    await expect(apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur)).rejects.toBeInstanceOf(DeclaredEffectError);
     await expect(
-      apply(scenario.caseFileId, declaration('case.order.cure-defects'), rapporteur, {
-        CURE_DEFECTS: [{ partyId: scenario.defendantPartyId, electronic: true, fixedDate: '2026-12-30' }],
+      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur, {
+        REPLY: [{ partyId: scenario.defendantPartyId, electronic: true, fixedDate: '2026-12-30' }],
         APPEAL: [{ partyId: scenario.defendantPartyId, electronic: true }],
       }),
     ).rejects.toBeInstanceOf(DeclaredEffectError);
     // A limit against someone who is not a party of the file.
     await expect(
-      apply(scenario.caseFileId, declaration('case.order.cure-defects'), rapporteur, {
-        CURE_DEFECTS: [{ partyId: scenario.users.rapporteur.id, electronic: true, fixedDate: '2026-12-30' }],
+      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur, {
+        REPLY: [{ partyId: scenario.users.rapporteur.id, electronic: true, fixedDate: '2026-12-30' }],
       }),
     ).rejects.toBeInstanceOf(DeclaredEffectError);
     expect(await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [scenario.caseFileId])).toBe(0);
@@ -375,13 +375,13 @@ describe('the applier of what an act declares (independent review IR-10, decisio
   });
 
   it('refuses a trigger later than the act or earlier than the file’s registration, and a judge’s day before the trigger’s: nothing is written', async () => {
-    scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const rapporteur = actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR');
-    const cure = declaration('case.order.cure-defects');
+    const reply = declaration('case.order.reply-deadline');
     const now = clock.now();
     const before = await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId]);
     const refused = async (statement: readonly LimitStatement[], reason: RegExp) => {
-      const error = await apply(scenario.caseFileId, cure, rapporteur, { CURE_DEFECTS: statement }).then(
+      const error = await apply(scenario.caseFileId, reply, rapporteur, { REPLY: statement }).then(
         () => null,
         (e: unknown) => e,
       );
@@ -390,11 +390,11 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     };
     const party = scenario.defendantPartyId;
     // An event that has not happened yet.
-    await refused([{ partyId: party, trigger: new Date(now.getTime() + 86_400_000), electronic: true, fixedDate: addDays(moroccoDay(now), 20) }], /^TRIGGER_AFTER_ACT:CURE_DEFECTS$/);
+    await refused([{ partyId: party, trigger: new Date(now.getTime() + 86_400_000), electronic: true, fixedDate: addDays(moroccoDay(now), 20) }], /^TRIGGER_AFTER_ACT:REPLY$/);
     // An event before the file existed in the register (the file was registered at the scenario's creation).
-    await refused([{ partyId: party, trigger: new Date(now.getTime() - 30 * 86_400_000), electronic: true, fixedDate: addDays(moroccoDay(now), 20) }], /^TRIGGER_BEFORE_FILE:CURE_DEFECTS$/);
+    await refused([{ partyId: party, trigger: new Date(now.getTime() - 30 * 86_400_000), electronic: true, fixedDate: addDays(moroccoDay(now), 20) }], /^TRIGGER_BEFORE_FILE:REPLY$/);
     // A day fixed by the judge before the day the limit runs from.
-    await refused([{ partyId: party, electronic: true, fixedDate: addDays(moroccoDay(now), -1) }], /^FIXED_DATE_BEFORE_TRIGGER:CURE_DEFECTS$/);
+    await refused([{ partyId: party, electronic: true, fixedDate: addDays(moroccoDay(now), -1) }], /^FIXED_DATE_BEFORE_TRIGGER:REPLY$/);
     expect(await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [scenario.caseFileId])).toBe(0);
     expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId])).toBe(before);
   });

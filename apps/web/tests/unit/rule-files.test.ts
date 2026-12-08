@@ -44,6 +44,18 @@ describe('the rule files of the repository', () => {
     }
   });
 
+  it('give every case type of the case-type table in force an indicative deadline, every value provisional (decision 109, s64)', () => {
+    expect(files.some((f) => f.kind === 'INDICATIVE_DEADLINES'), 'the indicative deadlines are a rule table like the others').toBe(true);
+    const types = (files.find((f) => f.kind === 'CASE_TYPES' && f.validTo === null)?.content as { types: { code: string }[] }).types;
+    const current = files.filter((f) => f.kind === 'INDICATIVE_DEADLINES' && f.validTo === null);
+    expect(current).toHaveLength(1);
+    const table = current[0]?.content as { uncertain: boolean; source: string; deadlines: { caseType: string; days: number }[] };
+    expect(table.uncertain).toBe(true);
+    expect(table.source).toMatch(/س64/);
+    for (const type of types) expect(table.deadlines.filter((d) => d.caseType === type.code), type.code).toHaveLength(1);
+    for (const d of table.deadlines) expect(d.days, d.caseType).toBeGreaterThan(0);
+  });
+
   it('declare the horizon of the holiday list in force (review P1-A-08)', () => {
     const current = files.filter((f) => f.kind === 'HOLIDAYS' && f.validTo === null);
     expect(current).toHaveLength(1);
@@ -196,6 +208,9 @@ describe('an invalid rule file is refused before loading (review P1-S-10)', () =
       'FEES',
       (c) => Object.assign(c, { version: '2027-01-01.1', validFrom: '2027-01-01', validTo: null, schedule: { ...(c.schedule as object), method: { value: 'BAND_RATE_ON_WHOLE_BASE', uncertain: true, articles: [619] } } }),
     ],
+    ['an indicative deadline of no day', 'INDICATIVE_DEADLINES', (c) => ((c.deadlines as { days: number }[])[0]!.days = 0)],
+    ['a case type twice in the indicative deadlines', 'INDICATIVE_DEADLINES', (c) => (c.deadlines as unknown[]).push((c.deadlines as unknown[])[0])],
+    ['indicative deadlines not marked provisional', 'INDICATIVE_DEADLINES', (c) => delete c.uncertain],
     ['an item art. 20 does not have', 'REFERRALS', (c) => ((c.prosecution as { communication: { anyPublicLawPerson?: number } }).communication.anyPublicLawPerson = 6)],
   ];
   for (const [what, kind, change] of cases) {

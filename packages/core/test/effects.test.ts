@@ -62,14 +62,14 @@ describe('the effects an act declares, checked on the snapshot after it (indepen
   });
 
   it('names a declared limit with no statement, and a stated limit absent from the snapshot', () => {
-    const cure = declared('case.order.cure-defects');
-    const before: CaseSnapshot = { ...base, status: 'RAPPORTEUR_ASSIGNED' };
-    expect(effectViolations(cure, before, before, [], NOW)).toEqual([{ kind: 'NOT_OPENED', code: 'CURE_DEFECTS', partyId: null }]);
-    expect(effectViolations(cure, before, before, [{ code: 'CURE_DEFECTS', partyId: PARTY }], NOW)).toEqual([
-      { kind: 'NOT_OPENED', code: 'CURE_DEFECTS', partyId: PARTY },
+    const reply = declared('case.order.reply-deadline');
+    const before: CaseSnapshot = { ...base, status: 'IN_PREPARATION' };
+    expect(effectViolations(reply, before, before, [], NOW)).toEqual([{ kind: 'NOT_OPENED', code: 'REPLY', partyId: null }]);
+    expect(effectViolations(reply, before, before, [{ code: 'REPLY', partyId: PARTY }], NOW)).toEqual([
+      { kind: 'NOT_OPENED', code: 'REPLY', partyId: PARTY },
     ]);
-    const after: CaseSnapshot = { ...before, deadlines: [{ code: 'CURE_DEFECTS', partyId: PARTY, endsAt: later, status: 'RUNNING' }] };
-    expect(effectViolations(cure, before, after, [{ code: 'CURE_DEFECTS', partyId: PARTY }], NOW)).toEqual([]);
+    const after: CaseSnapshot = { ...before, deadlines: [{ code: 'REPLY', partyId: PARTY, endsAt: later, status: 'RUNNING' }] };
+    expect(effectViolations(reply, before, after, [{ code: 'REPLY', partyId: PARTY }], NOW)).toEqual([]);
   });
 
   it('names a limit opened that the act does not declare', () => {
