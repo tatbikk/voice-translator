@@ -45,8 +45,8 @@ const NOTIFIED: Readonly<Record<string, string>> = {
 /** The three levels of the conception (decision 95). */
 const LEVELS: Readonly<Record<string, string>> = {
   HUMAN_DECISION: 'قرار بشري',
-  SCRIPT: 'قاعدة',
-  AI_ASSIST: 'اقتراح آلي',
+  SCRIPT: 'سكريبت',
+  AI_ASSIST: 'ذكاء اصطناعي مساعد',
 };
 
 const label = (key: string) => ar[key] ?? key;
