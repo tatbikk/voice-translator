@@ -71,11 +71,12 @@ async function registeredFile(
 
 async function allPages(read: (page: number) => Promise<Page<ReceivedDeposit>>): Promise<ReceivedDeposit[]> {
   const rows: ReceivedDeposit[] = [];
-  for (let page = 1; ; page += 1) {
+  for (let page = 1; page < 100; page += 1) {
     const result = await read(page);
     rows.push(...result.rows);
-    if (result.page >= result.pages) return rows;
+    if (result.to >= result.total) return rows;
   }
+  throw new Error('more than 100 pages');
 }
 
 beforeAll(async () => {

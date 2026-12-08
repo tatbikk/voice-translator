@@ -99,6 +99,52 @@ export async function incomingFiles(subject: UserSubject, context: Authorization
   return withRows(read, out);
 }
 
+/** The state «الإيداعات الواردة» shows (the conception, line 275); null for a file that left the path without a rapporteur. */
+export type DepositState = 'REGISTERED' | 'AWAITING_RAPPORTEUR' | 'ASSIGNED';
+
+export interface ReceivedDeposit {
+  readonly caseFileId: string;
+  readonly number: { readonly number: number; readonly code: number; readonly year: number };
+  readonly caseType: string | null;
+  readonly channel: 'ELECTRONIC' | 'PAPER' | null;
+  readonly registeredAt: Date;
+  readonly status: string;
+  readonly state: DepositState | null;
+}
+
+/** «مقيد» before the office's stamp, «في انتظار تعيين المقرر» after it, «معين» once a rapporteur is assigned. */
+export function depositState(file: { status: string; registrationStampedAt: Date | null; rapporteurUserId: string | null }): DepositState | null {
+  if (file.status === 'REGISTERED' && file.rapporteurUserId === null) return file.registrationStampedAt ? 'AWAITING_RAPPORTEUR' : 'REGISTERED';
+  return file.rapporteurUserId ? 'ASSIGNED' : null;
+}
+
+/**
+ * «الإيداعات الواردة» (the conception, line 275): every file registered at the
+ * clerk's court, in the serial order of its receipt in the electronic register
+ * (arts 76 and 628), with its state, a page at a time with the total. The
+ * office reads it and changes neither the order nor a number: no button here.
+ */
+export async function receivedDeposits(subject: UserSubject, context: AuthorizationContext, page = 1): Promise<Page<ReceivedDeposit>> {
+  if (!authorize(subject, 'registry.incoming.list', undefined, context).allowed || !subject.courtId || !context.now) return emptyPage(PAGE_SIZE.received);
+  const db = getDb();
+  const where = { AND: [scopesWhere(subject, context.now), { courtId: subject.courtId, registeredAt: { not: null } }] };
+  const read = await readPage(PAGE_SIZE.received, page, () => db.caseFile.count({ where }), (window) => db.caseFile.findMany({
+    where,
+    orderBy: [...OLDEST_FIRST],
+    ...window,
+    select: { id: true, number: true, code: true, year: true, caseType: true, filingChannel: true, registeredAt: true, registrationStampedAt: true, rapporteurUserId: true, status: true },
+  }));
+  return withRows(read, read.rows.flatMap((f) => (f.registeredAt ? [{
+    caseFileId: f.id,
+    number: { number: f.number, code: f.code, year: f.year },
+    caseType: f.caseType,
+    channel: f.filingChannel,
+    registeredAt: f.registeredAt,
+    status: f.status,
+    state: depositState(f),
+  }] : [])));
+}
+
 /**
  * The case types «تصحيح التصنيف» may offer on a file of this court: those of
  * its specialty, the only ones the act accepts (review P2-S-05, audit G067).

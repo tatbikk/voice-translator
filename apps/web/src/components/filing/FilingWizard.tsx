@@ -298,8 +298,8 @@ function ApplicationStep({ view, t, busy, run, refresh, base }: StepProps) {
           <fieldset className="mb-5">
             <legend className="mb-2 font-medium">{t('filing.application.mode')}</legend>
             <div className="flex flex-wrap gap-6">
-              <Choice name="applicationMode" checked={mode === 'UPLOAD'} onChange={() => { setMode('UPLOAD'); }} label={t('filing.application.upload')} />
               <Choice name="applicationMode" checked={mode === 'PASTE'} onChange={() => { setMode('PASTE'); }} label={t('filing.application.paste')} />
+              <Choice name="applicationMode" checked={mode === 'UPLOAD'} onChange={() => { setMode('UPLOAD'); }} label={t('filing.application.upload')} />
             </div>
           </fieldset>
           {mode === 'PASTE' ? (

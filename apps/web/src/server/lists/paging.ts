@@ -16,6 +16,8 @@ export const PAGE_SIZE = {
   drafts: 25,
   /** «الملفات الواردة» of the registry office */
   incoming: 10,
+  /** «الإيداعات الواردة» of the registry office */
+  received: 25,
   /** each ground of «الإحالات» */
   referrals: 10,
   /** «ينتظر إجراء مني», in files */
