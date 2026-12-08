@@ -182,7 +182,14 @@ function CourtStep({ view, dict, t, busy, update }: StepProps) {
           <p className="mt-2">{t('filing.court.selfFiling.intro')}</p>
           <ul className="mt-2 list-disc space-y-1 ps-6">
             <li>{t('filing.court.selfFiling.oral', { types: view.caseTypes.filter((c) => c.oral).map((c) => t(`case.type.${c.code}`)).join(t('filing.listSeparator')) })}</li>
-            {filer.lastInstanceCeilingCents !== null ? <li>{t('filing.court.selfFiling.lastInstance', { ceiling: money(dict, filer.lastInstanceCeilingCents) })}</li> : null}
+            {filer.lastInstanceCeilingCents !== null && filer.lastInstanceCaseTypes.length > 0 ? (
+              <li>
+                {t('filing.court.selfFiling.lastInstance', {
+                  ceiling: money(dict, filer.lastInstanceCeilingCents),
+                  types: filer.lastInstanceCaseTypes.map((code) => t(`case.type.${code}`)).join(t('filing.listSeparator')),
+                })}
+              </li>
+            ) : null}
           </ul>
           <p className="mt-2">{t('filing.court.selfFiling.otherwise')}</p>
         </section>
@@ -507,12 +514,18 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
             <fieldset className="mb-6 rounded border border-line px-4 py-4">
               <legend className="px-1 font-semibold">{t('filing.sign.eService.legend')}</legend>
               <p className="mb-3 text-sm">{t('filing.sign.eService.effects')}</p>
-              <p className="mb-3 text-sm text-text-muted">
-                {t('filing.sign.eService.uncertain')} — {t('common.provisionalValue')}
-              </p>
+              {/* The values the declaration names, those of the account, which registration writes (review C115-03). */}
+              <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                <dt className="text-text-muted">{t('filing.card.email')}</dt>
+                <dd dir="ltr" className="text-start">{litigant.email}</dd>
+                <dt className="text-text-muted">{t('filing.card.phone')}</dt>
+                <dd dir="ltr" className="text-start">{litigant.phone}</dd>
+              </dl>
+              {/* A question the text leaves open, said as such: not a value to mark as provisional (review C115-07). */}
+              <p className="mb-3 text-sm text-text-muted">{t('filing.sign.eService.uncertain')}</p>
               <label className="flex items-start gap-2">
                 <input id="eServiceAccepted" type="checkbox" className="mt-1" checked={eServiceAccepted} onChange={(e) => { setEServiceAccepted(e.target.checked); }} />
-                <span>{t('filing.sign.eService.label')}</span>
+                <span>{t('filing.sign.eService.label', { email: litigant.email, phone: litigant.phone })}</span>
               </label>
             </fieldset>
           ) : null}

@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   CARD_SECTIONS,
+  CardContactSchema,
   EMPTY_CARD,
   FilingCardSchema,
   SECURITY_POLICY,
@@ -332,12 +333,22 @@ const checkFiler = (filer: DraftFiler | null) =>
  */
 export function withLitigantIdentity(card: FilingCard, filer: DraftFiler | null): FilingCard {
   if (filer?.kind !== 'LITIGANT') return card;
+  // The e-mail and phone his declaration of art. 627 names, those of his account, the ones registration
+  // writes for him: the card he signs shows the same (review C115-03). A value the card's schema would
+  // not take is left out rather than spoiling the card.
+  const contact = (field: 'email' | 'phone', value: string) => (CardContactSchema.shape[field].safeParse(value).success ? { [field]: value } : {});
   return {
     ...card,
     parties: card.parties.map((party) => {
       if (party.side !== 'PLAINTIFF' || party.representedByFiler !== true) return party;
-      const { idNumber: _typed, ...rest } = party;
-      return { ...rest, name: filer.fullName, ...(filer.identityNumber && party.personKind !== 'PUBLIC' ? { idNumber: filer.identityNumber } : {}) };
+      const { idNumber: _typed, email: _email, phone: _phone, ...rest } = party;
+      return {
+        ...rest,
+        name: filer.fullName,
+        ...(filer.identityNumber && party.personKind !== 'PUBLIC' ? { idNumber: filer.identityNumber } : {}),
+        ...contact('email', filer.email),
+        ...contact('phone', filer.phone),
+      };
     }),
   };
 }
@@ -348,7 +359,7 @@ export async function checksOf(draft: DraftWithParts, at: Date): Promise<FilingC
     caseTypeOf(draft.caseType, at),
     referralRules(at),
     jurisdictionRules(at),
-    draft.courtId ? getDb().court.findUnique({ where: { id: draft.courtId }, select: { specialty: true } }) : Promise.resolve(null),
+    draft.courtId ? getDb().court.findUnique({ where: { id: draft.courtId }, select: { specialty: true, degree: true } }) : Promise.resolve(null),
     draftFiler(draft),
   ]);
   const application = draft.documents.find((d) => d.kind === 'APPLICATION_COPY') ?? null;
@@ -370,7 +381,9 @@ export async function checksOf(draft: DraftWithParts, at: Date): Promise<FilingC
       })),
     filer: checkFiler(filer),
     caseType,
+    caseTypeCode: draft.caseType,
     courtSpecialty: court?.specialty ?? null,
+    courtDegree: court?.degree ?? null,
     referrals,
     jurisdiction,
     paperDepositor: typeof depositor?.name === 'string' ? { name: depositor.name } : null,
@@ -434,7 +447,20 @@ export interface DraftView {
    * what his account says of him, and the ceiling of art. 30 under which he files a general case alone
    * (decision 115, lot 3).
    */
-  readonly filer: { readonly kind: 'LAWYER' | 'CLERK' } | { readonly kind: 'LITIGANT'; readonly fullName: string; readonly identityNumber: string | null; readonly verified: boolean; readonly lastInstanceCeilingCents: number | null };
+  readonly filer:
+    | { readonly kind: 'LAWYER' | 'CLERK' }
+    | {
+        readonly kind: 'LITIGANT';
+        readonly fullName: string;
+        readonly identityNumber: string | null;
+        /** the e-mail and phone of his account, which his declaration of art. 627 names (review C115-03) */
+        readonly email: string;
+        readonly phone: string;
+        readonly verified: boolean;
+        readonly lastInstanceCeilingCents: number | null;
+        /** the case types the ceiling of art. 30 applies to, before a general court (review C115-05) */
+        readonly lastInstanceCaseTypes: readonly string[];
+      };
   readonly localities: readonly string[];
   readonly lawyers: readonly { readonly userId: string; readonly name: string }[];
 }
@@ -523,7 +549,16 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
     caseTypes: offeredTypes.map((t) => ({ code: t.code, specialty: t.specialty, oral: t.procedure?.kind === 'ORAL' })),
     filer:
       filer?.kind === 'LITIGANT'
-        ? { kind: 'LITIGANT', fullName: filer.fullName, identityNumber: filer.identityNumber, verified: filer.verified, lastInstanceCeilingCents: jurisdiction.lastInstance?.ceilingCents ?? null }
+        ? {
+            kind: 'LITIGANT',
+            fullName: filer.fullName,
+            identityNumber: filer.identityNumber,
+            email: filer.email,
+            phone: filer.phone,
+            verified: filer.verified,
+            lastInstanceCeilingCents: jurisdiction.lastInstance?.ceilingCents ?? null,
+            lastInstanceCaseTypes: jurisdiction.lastInstance?.caseTypes ?? [],
+          }
         : { kind: draft.channel === 'PAPER' ? 'CLERK' : 'LAWYER' },
     localities: districts.localities,
     lawyers,

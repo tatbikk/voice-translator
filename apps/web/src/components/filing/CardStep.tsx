@@ -238,6 +238,8 @@ export function CardStep({ view, t, busy, update }: StepProps) {
                 <Field id={`${party.key}-id`} label={t('filing.card.idNumber')}>
                   <input id={`${party.key}-id`} className={CONTROL} dir="ltr" readOnly={isSelf(party)} value={party.idNumber ?? ''} onChange={(e) => { setParty(index, { idNumber: e.target.value }); }} />
                 </Field>
+                {/* A litigant files for himself, in full capacity and without an agent (review SEC-115-03): not asked of his own party. */}
+                {isSelf(party) ? null : (
                 <Field id={`${party.key}-capacity`} label={t('filing.card.capacityStatus')} hint={t('filing.card.capacityHint')}>
                   <select
                     id={`${party.key}-capacity`}
@@ -253,6 +255,7 @@ export function CardStep({ view, t, busy, update }: StepProps) {
                     ))}
                   </select>
                 </Field>
+                )}
               </>
             ) : null}
             {party.personKind === 'LEGAL' ? (
@@ -319,7 +322,7 @@ export function CardStep({ view, t, busy, update }: StepProps) {
             </>
           )}
 
-          {party.side === 'PLAINTIFF' ? (
+          {party.side === 'PLAINTIFF' && !isSelf(party) ? (
             <div className="grid gap-x-6 sm:grid-cols-2">
               <Field id={`${party.key}-agent`} label={t('filing.card.agentName')} hint={t('filing.card.agentHint')}>
                 <input
@@ -341,11 +344,12 @@ export function CardStep({ view, t, busy, update }: StepProps) {
           ) : null}
 
           <div className="grid gap-x-6 sm:grid-cols-2">
-            <Field id={`${party.key}-email`} label={t('filing.card.email')}>
-              <input id={`${party.key}-email`} type="email" dir="ltr" className={CONTROL} value={party.email ?? ''} onChange={(e) => { setParty(index, { email: e.target.value }); }} />
+            {/* His own e-mail and phone are his account's, those his declaration of art. 627 names (review C115-03). */}
+            <Field id={`${party.key}-email`} label={t('filing.card.email')} {...(isSelf(party) ? { hint: t('filing.card.litigantContactHint') } : {})}>
+              <input id={`${party.key}-email`} type="email" dir="ltr" className={CONTROL} readOnly={isSelf(party)} value={party.email ?? ''} onChange={(e) => { setParty(index, { email: e.target.value }); }} />
             </Field>
             <Field id={`${party.key}-phone`} label={t('filing.card.phone')}>
-              <input id={`${party.key}-phone`} type="tel" dir="ltr" className={CONTROL} value={party.phone ?? ''} onChange={(e) => { setParty(index, { phone: e.target.value }); }} />
+              <input id={`${party.key}-phone`} type="tel" dir="ltr" className={CONTROL} readOnly={isSelf(party)} value={party.phone ?? ''} onChange={(e) => { setParty(index, { phone: e.target.value }); }} />
             </Field>
           </div>
 

@@ -30,6 +30,7 @@ import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { enqueue } from '../jobs/queue';
 import { log, errorFields } from '../log';
+import type { StopCheck } from '../jobs/stop';
 import { createNotification } from '../notifications/service';
 import { districtRules, referralRules, ruleSetId } from '../rules/store';
 import { completeCircleFromPriorSignature } from '../signature/service';
@@ -177,12 +178,15 @@ export interface Prepared {
  * The reads of a registration, before its transaction: the copy is there and its bytes in the store
  * still have its hash (memo row 20), the case type and the rule tables in force, the court.
  */
-export async function prepareRegistration(draft: DraftWithParts, now: Date): Promise<{ readonly ok: true; readonly prepared: Prepared } | Refusal> {
+export async function prepareRegistration(draft: DraftWithParts, now: Date): Promise<{ readonly ok: true; readonly prepared: Prepared } | (Refusal & { readonly missing?: true })> {
   const incomplete: Refusal = { ok: false, status: 409, code: 'DRAFT_INCOMPLETE' };
   const copy = draft.documents.find((d) => d.kind === 'APPLICATION_COPY');
   if (!copy || !draft.courtId || !draft.caseType) return incomplete;
   const stored = await documentStore().get(copy.storageKey);
-  if (!stored || sha256Hex(stored) !== copy.sha256) return { ok: false, status: 409, code: 'DOCUMENT_CHANGED' };
+  // A copy the store does not return is refused as changed, but may come back: the sweep tries again
+  // rather than record a failure (review F3). Bytes that no longer have the hash are a lasting change.
+  if (!stored) return { ok: false, status: 409, code: 'DOCUMENT_CHANGED', missing: true };
+  if (sha256Hex(stored) !== copy.sha256) return { ok: false, status: 409, code: 'DOCUMENT_CHANGED' };
   const card = parseCard(draft.card);
   if (card.parties.length === 0) return incomplete;
   const [caseType, rules, districts, court] = await Promise.all([
@@ -595,19 +599,26 @@ export async function submitDraft(draftId: string, actor: EventActor): Promise<S
  * Registers the electronic drafts paid and signed that are not registered: paid by the previous version
  * of the code during a deployment, or left so by any failure. Under the draft's lock, with the blockers
  * of every registration; no person acts (actor none, level «سكريبت»), the basis is that of the filing.
- * A registration it cannot make is recorded once for the signature, with a notification to the lawyer,
- * who changes the draft and signs again (signing a paid draft registers it). Run on the worker's tick,
- * never as a job: the previous worker would not know such a job (findings V-13).
+ * A registration it cannot make is recorded once for the signature and its reason, with a notification
+ * to the lawyer, who changes the draft and signs again (signing a paid draft registers it). Run on the
+ * worker's tick, never as a job: the previous worker would not know such a job (findings V-13).
+ *
+ * The drafts whose standing signature has not met a failure come first, the oldest first; those known
+ * to fail fill what room is left, so that they never hold back a draft the sweep can register (review
+ * F1). It stops between two drafts once the worker is stopping.
  */
-export async function registerPaidSignedDrafts(limit = 25): Promise<number> {
-  const candidates = await getDb().filingDraft.findMany({
-    where: { status: 'DRAFT', channel: 'ELECTRONIC', intents: { some: { status: 'SUCCEEDED' } }, signatures: { some: { voidedAt: null, caseFileId: null } } },
-    select: { id: true },
-    orderBy: { createdAt: 'asc' },
-    take: limit,
-  });
+export async function registerPaidSignedDrafts(limit = 25, stopping: StopCheck = () => false): Promise<number> {
+  const candidates = await getDb().$queryRaw<{ id: string }[]>`
+    SELECT d.id::text AS id
+      FROM "FilingDraft" d
+      JOIN "FilingSignature" s ON s."draftId" = d.id AND s."voidedAt" IS NULL AND s."caseFileId" IS NULL
+     WHERE d.status = 'DRAFT' AND d.channel = 'ELECTRONIC'
+       AND EXISTS (SELECT 1 FROM "PaymentIntent" i WHERE i."draftId" = d.id AND i.status = 'SUCCEEDED')
+     ORDER BY EXISTS (SELECT 1 FROM "Event" e WHERE e.action = 'filing.registration.failed' AND e.details->>'signatureId' = s.id::text), d."createdAt", d.id
+     LIMIT ${limit}`;
   let registered = 0;
   for (const { id } of candidates) {
+    if (stopping()) break;
     try {
       if ((await registerPaidSigned(id)) === 'REGISTERED') registered += 1;
     } catch (error) {
@@ -626,7 +637,11 @@ async function registerPaidSigned(draftId: string): Promise<'REGISTERED' | 'SKIP
   const signature = await verifiedSignature(draft);
   const preparation = signature ? await prepareRegistration(draft, now) : null;
   if (!signature) reason = 'UNSIGNED';
-  else if (!preparation?.ok) reason = preparation?.code === 'DOCUMENT_CHANGED' ? 'DOCUMENT_CHANGED' : 'DRAFT_INCOMPLETE';
+  else if (preparation && !preparation.ok && preparation.missing) {
+    // The store did not return the copy this time: tried again on the next tick, nothing recorded (F3).
+    log.warn('registration sweep: the copy was not returned by the store', { draftId });
+    return 'SKIPPED';
+  } else if (!preparation?.ok) reason = preparation?.code === 'DOCUMENT_CHANGED' ? 'DOCUMENT_CHANGED' : 'DRAFT_INCOMPLETE';
   else {
     const prepared = preparation.prepared;
     const outcome = await eventTransaction(async (tx): Promise<Blocker | Registered> => {
@@ -646,11 +661,14 @@ async function registerPaidSigned(draftId: string): Promise<'REGISTERED' | 'SKIP
   return 'FAILED';
 }
 
-/** Recorded once for a signature, under the event log's lock: a blocker that lasts does not repeat itself. */
+/**
+ * Recorded once for a signature and its reason, under the event log's lock: a blocker that lasts does not
+ * repeat itself, and another blocker met later on the same signature is recorded and told too (F3).
+ */
 async function recordRegistrationFailure(draft: DraftWithParts, signatureId: string, reason: Blocker, now: Date): Promise<void> {
   await eventTransaction(async (tx) => {
     const recorded = await tx.$queryRaw<{ n: bigint }[]>`
-      SELECT count(*) AS n FROM "Event" WHERE action = 'filing.registration.failed' AND details->>'signatureId' = ${signatureId}`;
+      SELECT count(*) AS n FROM "Event" WHERE action = 'filing.registration.failed' AND details->>'signatureId' = ${signatureId} AND details->>'reason' = ${reason}`;
     if (Number(recorded[0]?.n ?? 0) > 0) return;
     await appendEvent(tx, { action: 'filing.registration.failed', details: { draftId: draft.id, signatureId, reason }, actor: null, legalBasis: basisOf('filing.draft.submit', now) });
     await createNotification(tx, { userId: draft.ownerUserId, kind: 'INFORMATION', templateKey: 'notifications.filing.registrationFailed', targetPath: `/filings/${draft.id}` });

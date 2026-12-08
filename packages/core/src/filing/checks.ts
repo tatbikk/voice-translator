@@ -19,6 +19,7 @@
 // mandatory (Law 66.23, art. 38; Law 58.25, arts. 30 and 96): LAWYER_REQUIRED.
 import { CARD_SECTIONS, type CardParty, type CardSection, type FilingCard } from './card';
 import { principalValueCents, type CaseTypeRule, type JurisdictionRuleSet, type ReferralRuleSet, type Specialty } from './rules';
+import type { CourtDegree } from '../roles';
 import { selfFilingGround } from './self-filing';
 
 export const CHECK_CODES = [
@@ -30,6 +31,7 @@ export const CHECK_CODES = [
   'PAPER_ORIGINAL_UNRECORDED',
   'PAPER_DEPOSITOR_MISSING',
   'CASE_TYPE_MISSING',
+  'CASE_TYPE_WITHDRAWN',
   'COURT_MISSING',
   'NO_PLAINTIFF',
   'FILER_REPRESENTS_NO_PLAINTIFF',
@@ -40,6 +42,7 @@ export const CHECK_CODES = [
   'LITIGANT_OTHER_PLAINTIFF',
   'LITIGANT_NOT_NATURAL_PERSON',
   'LITIGANT_IDENTITY_MISSING',
+  'LITIGANT_THROUGH_AGENT',
   'LAWYER_REQUIRED',
   // warnings (art. 77)
   'NO_DEFENDANT',
@@ -109,7 +112,14 @@ export interface CheckInput {
    */
   readonly filer: LawyerFiler | LitigantFiler | null;
   readonly caseType: CaseTypeRule | null;
+  /**
+   * The code the draft holds, even when no type of that code is in force (review of decision 115, F2):
+   * a type withdrawn by a newer table is named as such, not asked for as if none were chosen.
+   */
+  readonly caseTypeCode?: string | null | undefined;
   readonly courtSpecialty: Specialty | null;
+  /** the degree of the court; unknown, a litigant has no ground to file alone (review of decision 115, C115-04) */
+  readonly courtDegree?: CourtDegree | null | undefined;
   readonly referrals: ReferralRuleSet;
   readonly jurisdiction: JurisdictionRuleSet;
   /** the person who deposits the paper application at the counter */
@@ -178,6 +188,11 @@ function litigantChecks(plaintiffs: readonly CardParty[]): FilingCheck[] {
   for (const other of others) out.push(check('LITIGANT_OTHER_PLAINTIFF', 'BLOCKING', 76, { section: 'PLAINTIFFS', partyKey: other.key }));
   for (const party of self.slice(0, 1)) {
     if (party.personKind !== 'NATURAL') out.push(check('LITIGANT_NOT_NATURAL_PERSON', 'BLOCKING', null, { partyKey: party.key }));
+    // He files for himself (memo row 37): not through an agent (art. 77), nor as one who lacks capacity
+    // or is absent, for whom another acts; an agent filing for another is not built (s79; review SEC-115-03).
+    if (party.agent !== undefined || (party.capacityStatus !== undefined && party.capacityStatus !== 'FULL')) {
+      out.push(check('LITIGANT_THROUGH_AGENT', 'BLOCKING', 77, { section: 'PLAINTIFFS', partyKey: party.key }));
+    }
   }
   return out;
 }
@@ -187,7 +202,7 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
   const out: FilingCheck[] = [];
 
   // What the filing cannot do without.
-  if (!input.caseType) out.push(check('CASE_TYPE_MISSING', 'BLOCKING', null));
+  if (!input.caseType) out.push(check(blank(input.caseTypeCode) ? 'CASE_TYPE_MISSING' : 'CASE_TYPE_WITHDRAWN', 'BLOCKING', null));
   if (!input.courtSpecialty) out.push(check('COURT_MISSING', 'BLOCKING', null));
   // A case is registered under a type of the register of its court (IR-24, decision 91): the
   // depositor chooses a type of the court, or a court of the type. The ruling on jurisdiction
@@ -221,7 +236,7 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
     // A lawyer is mandatory but in the cases of the oral procedure (Law 66.23, art. 38; Law 58.25,
     // art. 96), read from the dated tables. Asked once the case type and the court are chosen: the
     // checks above already block without them.
-    if (input.caseType && input.courtSpecialty && selfFilingGround({ caseType: input.caseType, courtSpecialty: input.courtSpecialty, claims: card.claims, jurisdiction: input.jurisdiction }) === null) {
+    if (input.caseType && input.courtSpecialty && selfFilingGround({ caseType: input.caseType, courtSpecialty: input.courtSpecialty, courtDegree: input.courtDegree ?? null, claims: card.claims, jurisdiction: input.jurisdiction }) === null) {
       out.push(check('LAWYER_REQUIRED', 'BLOCKING', null));
     }
   }

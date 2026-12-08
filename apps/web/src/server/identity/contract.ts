@@ -1,5 +1,5 @@
 import 'server-only';
-import { ROLE_CODES } from '@mahkama/core';
+import { ROLE_CODES, filesForHimself } from '@mahkama/core';
 import type { ContractCheck } from '../messaging/contract';
 import type { ProfessionalIdentityProvider } from './provider';
 
@@ -28,6 +28,7 @@ export const IDENTITY_CONTRACT: readonly ContractCheck<ProfessionalIdentityProvi
           fullName: 'probe',
           email: 'probe@demo.mahkama.example',
           organizationName: null,
+          nationalIdNumber: filesForHimself(role) ? 'PROBE-0001' : null,
         });
         assert(['VERIFIED_SIMULATED', 'VERIFIED', 'UNVERIFIED'].includes(result.status), `status for ${role}`);
         assert(result.source.length > 0, `source for ${role}`);

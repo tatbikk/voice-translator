@@ -59,6 +59,8 @@ export interface DraftView {
   readonly suggestion: { readonly courtId: string | null; readonly thresholdExceeded: boolean | null } | null;
   readonly bailiffs: readonly { readonly userId: string; readonly name: string }[];
   readonly caseTypes: readonly { readonly code: string; readonly specialty: string }[];
+  /** who files, as the server reads him from the account (decision 115, lot 3) */
+  readonly filer: { readonly kind: string; readonly [field: string]: unknown };
 }
 
 export interface FiledCase {

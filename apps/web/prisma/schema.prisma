@@ -143,7 +143,7 @@ model User {
   /// Decision 115, lot 3: the national identity number of a litigant's account, captured by the
   /// system administrator (fictitious in the demo); the server writes it into the plaintiff the
   /// litigant files as. Personal data: never in an event or a log.
-  nationalIdNumber   String?
+  nationalIdNumber   String?   @unique
 
   roles              RoleAssignment[]
   sessions           Session[]

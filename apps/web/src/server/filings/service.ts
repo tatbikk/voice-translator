@@ -7,6 +7,7 @@ import {
   CARD_SECTIONS,
   FilingCardSchema,
   SECURITY_POLICY,
+  authorize,
   canonicalJson,
   claimsWithoutClaimants,
   filesForHimself,
@@ -18,6 +19,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
+import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
@@ -200,13 +202,15 @@ const placeless = (address: CardAddress): CardAddress => {
  * it is, typed again or of another company (review of IR-08). Its place unknown,
  * so is whether it lies within the court's district (decision 69).
  */
-async function withRegisterSources(card: FilingCard): Promise<FilingCard> {
+async function withRegisterSources(card: FilingCard, mayReadRegister: boolean): Promise<FilingCard> {
   const parties = await Promise.all(
     card.parties.map(async (party) => {
       const claimed = ADDRESS_FIELDS.filter((field) => party[field]?.source === 'COMMERCIAL_REGISTER');
       if (claimed.length === 0) return party;
+      // The register is asked for whoever may look it up himself (memo row 40): a litigant's card never
+      // asks it, so that it cannot confirm guesses of a company's name and address (review SEC-115-02).
       const entry =
-        party.personKind === 'LEGAL' && party.idNumber ? await commercialRegister().lookup(party.idNumber).catch(() => null) : null;
+        mayReadRegister && party.personKind === 'LEGAL' && party.idNumber ? await commercialRegister().lookup(party.idNumber).catch(() => null) : null;
       const next = { ...party };
       const sameCompany = entry !== null && sameText(entry.name, party.name);
       for (const field of claimed) {
@@ -253,7 +257,9 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
     if (Object.keys(unknown).length > 0) return refused(draft.id, actor, 422, 'INVALID_INPUT', unknown);
     // What the card shows for each party's kind of person, and nothing hidden with it (review of IR-08);
     // a litigant's own plaintiff with the name and the identity number of his account (memo row 35).
-    card = withLitigantIdentity(await withRegisterSources({ ...parsed.data, parties: parsed.data.parties.map(shownForKind) }), await draftFiler(draft));
+    const env = getEnv();
+    const mayReadRegister = authorize(subject, 'registers.commercial.lookup', undefined, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed;
+    card = withLitigantIdentity(await withRegisterSources({ ...parsed.data, parties: parsed.data.parties.map(shownForKind) }, mayReadRegister), await draftFiler(draft));
     // A section the server rewrote (a field the card does not show for the party, an address no
     // longer «from the register») is not attested in this request: the depositor attests what he
     // sees, and sees it again first.

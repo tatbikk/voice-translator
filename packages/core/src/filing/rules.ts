@@ -164,8 +164,22 @@ export const JurisdictionRuleSetSchema = z
      * Art. 30: the first-instance courts judge «ابتدائيا وانتهائيا إلى غاية عشرة آلاف (10.000) درهم»,
      * up to and including the ceiling; the cases of art. 96, item 1, under the oral procedure. Since
      * version 2026-12-08.1 (decision 115, lot 3); a version without it allows no claim on this ground.
+     * The ceiling applies to the types it lists only, before a general first-instance court.
      */
-    lastInstance: z.object({ article: z.literal(30), ceilingCents: z.number().int().positive() }).strict().optional(),
+    lastInstance: z
+      .object({
+        article: z.literal(30),
+        ceilingCents: z.number().int().positive(),
+        /**
+         * The case types whose claims are judged by their value under art. 30 (review of decision 115,
+         * C115-01): a money claim, not a matter of family, nationality or capacity that a small amount
+         * typed beside it would turn into a claim of value. Assumed codes (s21); a type not listed has
+         * no ground here, and an empty list allows none.
+         */
+        caseTypes: z.array(code),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type JurisdictionRuleSet = z.infer<typeof JurisdictionRuleSetSchema> & Dated;

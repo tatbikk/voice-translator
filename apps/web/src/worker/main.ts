@@ -39,7 +39,7 @@ async function main(): Promise<void> {
   // A draft paid and signed is registered by its payment; one the previous web version paid during a
   // deployment, or left so by any failure, is registered here (memo row 42). A task of the tick, not a
   // job: the previous worker, still draining, would declare an unknown job dead (findings V-13).
-  scheduler.every(THROTTLE_EVERY_MS, 'register-paid-signed-drafts', () => registerPaidSignedDrafts());
+  scheduler.every(THROTTLE_EVERY_MS, 'register-paid-signed-drafts', (stopping) => registerPaidSignedDrafts(25, stopping));
   scheduler.every(MAINTENANCE_EVERY_MS, 'chain-verification', (stopping) => verifyEventChain({ stopping }));
   scheduler.every(MAINTENANCE_EVERY_MS, 'cleanup', () => cleanupExpired());
 

@@ -64,6 +64,14 @@ const blankObject = (field: string) => (value: unknown) =>
 const isBlank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
 const optionalAddress = z.preprocess(blankObject('value'), AddressSchema.optional());
 
+/** A party's e-mail and phone as the card takes them (also how the server checks an account's before writing them in). */
+export const CardContactSchema = z
+  .object({
+    email: z.string().trim().max(200).pipe(z.email()),
+    phone: z.string().trim().regex(/^\+?[0-9][0-9 ]{5,19}$/),
+  })
+  .strict();
+
 const PartySchema = z
   .object({
     key,
@@ -82,8 +90,8 @@ const PartySchema = z
     residence: optionalAddress,
     registeredOffice: optionalAddress,
     branch: optionalAddress,
-    email: optional(z.string().trim().max(200).pipe(z.email())),
-    phone: optional(z.string().trim().regex(/^\+?[0-9][0-9 ]{5,19}$/)),
+    email: optional(CardContactSchema.shape.email),
+    phone: optional(CardContactSchema.shape.phone),
     /** the plaintiff's agent and his domicile (art. 77) */
     agent: z.preprocess(blankObject('name'), z.object({ name: text(200), address: optional(text(300)) }).strict().optional()),
     /**
