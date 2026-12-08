@@ -315,6 +315,19 @@ describe('acts racing on one file (memo row 8)', () => {
     expect(await logOf(fileId)).toHaveLength(1);
   });
 
+  it('two «تعيين» on two files of the court: the second reads the log the first wrote, and the turn is not given twice (review C-2)', async () => {
+    const [first, second] = [await registeredFile(), await registeredFile()];
+    const judgeId = await proposed(first);
+    expect(await proposed(second)).toBe(judgeId);
+    const results = await Promise.all([
+      asPresident.post(path(first, 'confirm'), { proposedUserId: judgeId, secret: presidentSecret }),
+      asPresident.clone().post(path(second, 'confirm'), { proposedUserId: judgeId, secret: presidentSecret }),
+    ]);
+    // The event log's lock serializes the acts: the later one finds the proposal moved on.
+    expect(results.map((r) => r.status).sort(), results.map(describeResponse).join(' | ')).toEqual([200, 422]);
+    expect(results.find((r) => r.status === 422)?.code).toBe('NOT_THE_PROPOSAL');
+  });
+
   it('«تعيين» against «تغيير»: one assignment', async () => {
     const fileId = await registeredFile();
     const judgeId = await proposed(fileId);
@@ -519,6 +532,12 @@ describe('what the parties see (memo row 36)', () => {
       expect(view?.documents.map((d) => d.id)).not.toContain(documentId);
       expect(JSON.stringify(view, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v))).not.toContain(REASON);
       expect(view?.header.rapporteurName).toBe(named.fullName);
+      // Nor that the rule's proposal was departed from: no row of the assignment on the party's timeline (review S-01).
+      const assignmentRows = (view?.timeline ?? []).filter((e) => e.action === 'case.rapporteur.assigned' || (e.detailAction ?? '').startsWith('case.rapporteur.'));
+      expect(assignmentRows, party.email).toEqual([]);
     }
+    // The court sees the act on the timeline.
+    const courtView = await caseView(fileId, await subjectOf(president), snapshot);
+    expect((courtView?.timeline ?? []).some((e) => e.detailAction === 'case.rapporteur.assign-other')).toBe(true);
   });
 });

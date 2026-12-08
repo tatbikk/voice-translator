@@ -62,6 +62,8 @@ interface ActButton {
   readonly caseFileId: string;
   readonly code: string;
   readonly proposedUserId?: string;
+  /** the judge «تعيين» assigns, named in its window (review L1) */
+  readonly proposedName?: string;
   readonly judges?: readonly { readonly id: string; readonly name: string; readonly load?: number }[];
 }
 function actButtons(tree: ReactNode): ActButton[] {
@@ -143,6 +145,7 @@ describe('what the assignment screen lists', () => {
     const proposal = (await proposalFor(waiting, new Date()))?.proposal;
     const confirm = buttons.find((b) => b.caseFileId === waiting && b.code === 'case.rapporteur.confirm');
     expect(confirm?.proposedUserId).toBe(proposal?.userId);
+    expect(confirm?.proposedName).toBe(judges.find((j) => j.id === proposal?.userId)?.fullName);
     const other = buttons.find((b) => b.caseFileId === waiting && b.code === 'case.rapporteur.assign-other');
     const offered = (other?.judges ?? []).map((j) => j.id);
     expect(offered.length).toBeGreaterThan(0);
@@ -165,6 +168,16 @@ describe('what the assignment screen lists', () => {
     expect(buttons.map((b) => b.caseFileId)).toContain(waitingElsewhere);
     // No rapporteur in that court: no proposal, so «تغيير» alone.
     expect(buttons.filter((b) => b.caseFileId === waitingElsewhere).map((b) => b.code)).toEqual(['case.rapporteur.assign-other']);
+  });
+});
+
+describe('«تعيين» on the case page', () => {
+  it('names the judge the rule proposes (review L1)', async () => {
+    const buttons = actButtons(rendered(await renderPage(CASE_PAGE, await as(president), `/cases/${waiting}`, { caseId: waiting })));
+    const confirm = buttons.find((b) => b.code === 'case.rapporteur.confirm');
+    const proposal = (await proposalFor(waiting, new Date()))?.proposal;
+    expect(confirm?.proposedUserId).toBe(proposal?.userId);
+    expect(confirm?.proposedName).toBe(judges.find((j) => j.id === proposal?.userId)?.fullName);
   });
 });
 

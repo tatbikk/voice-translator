@@ -125,12 +125,26 @@ describe('granting a delegation', () => {
       [{ secret: undefined }, 422],
       [{ endsOn: addDays(TODAY, -1) }, 422],
       [{ startsOn: addDays(TODAY, -1) }, 422],
+      // At most a year: 366 days counted with the first and the last (review C-1).
+      [{ endsOn: addDays(TODAY, 366) }, 422],
     ];
     for (const [body, status] of cases) {
       const res = await client.post('/api/v1/court/delegations', grant(body));
       expect(res.status, `${JSON.stringify(body)}: ${describeResponse(res)}`).toBe(status);
     }
     expect(await count('SELECT count(*) FROM "CourtDelegation"')).toBe(before);
+  });
+
+  it('runs at most 366 days, the first and the last counted, and tells the deputy its days in the calendar\'s words (review C-1, L5)', async () => {
+    const client = await login(president);
+    const res = await client.post<{ delegationId: string }>('/api/v1/court/delegations', grant({ endsOn: addDays(TODAY, 365) }));
+    expect(res.status, describeResponse(res)).toBe(200);
+    const notice = await one<{ params: { startsOn: string; endsOn: string } }>(
+      `SELECT params FROM "Notification" WHERE "userId" = $1 AND "templateKey" = 'notifications.court.delegation.granted' ORDER BY "createdAt" DESC LIMIT 1`,
+      [judge.id],
+    );
+    for (const day of [notice.params.startsOn, notice.params.endsOn]) expect(day).not.toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect((await client.post(`/api/v1/court/delegations/${res.data?.delegationId ?? ''}/end`, { secret })).status).toBe(200);
   });
 });
 

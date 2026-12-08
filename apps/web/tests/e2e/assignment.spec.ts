@@ -5,7 +5,7 @@
 // the file leaves the list, its page naming its rapporteur. On the case page he
 // changes the rapporteur with a reason; «قواعد التوزيع» then shows the change
 // with its reason. The deputy he delegated opens the assignment screen and the
-// rule's screen, without the delegations; a lawyer meets a 404. The one
+// rule's screen, without the delegations; a litigant meets a 404. The one
 // seeded waiting file is acted on once, on the desktop project; the reading
 // checks run on the phone too.
 import { expect, test, type Page } from '@playwright/test';
@@ -95,7 +95,7 @@ test.describe('station 3: the assignment of the rapporteur (Phase 3, lot 3)', ()
     });
   });
 
-  test('the deputy opens the assignment screen and the rule, without the delegations; a lawyer meets a 404', async ({ page, browser }) => {
+  test('the deputy opens the assignment screen and the rule, without the delegations; a litigant meets a 404', async ({ page, browser }) => {
     await signIn(page, 'panel.president');
     await navTo(page, ASSIGNMENT.nav);
     await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.assignment);
@@ -107,10 +107,10 @@ test.describe('station 3: the assignment of the rapporteur (Phase 3, lot 3)', ()
 
     const other = await browser.newContext();
     try {
-      const lawyerPage = await other.newPage();
-      await signIn(lawyerPage, 'lawyer.plaintiff');
-      expect(await navOffers(lawyerPage, ASSIGNMENT.nav)).toBe(false);
-      for (const path of ['/court/assignment', '/court/distribution', '/court/files']) expect((await lawyerPage.goto(path))?.status(), path).toBe(404);
+      const partyPage = await other.newPage();
+      await signIn(partyPage, 'litigant');
+      expect(await navOffers(partyPage, ASSIGNMENT.nav)).toBe(false);
+      for (const path of ['/court/assignment', '/court/distribution', '/court/files']) expect((await partyPage.goto(path))?.status(), path).toBe(404);
     } finally {
       await other.close();
     }
