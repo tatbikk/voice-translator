@@ -58,6 +58,32 @@ export function onCourtSide(subject: UserSubject, snapshot: CaseSnapshot): boole
 }
 
 /**
+ * «الفحص الأولي» (Phase 3, lot 4c): its checklist is the file's rapporteur's, who warns to cure.
+ */
+export function seesPreliminaryReview(subject: UserSubject, snapshot: CaseSnapshot): boolean {
+  return holdsRelation(subject, snapshot, 'RAPPORTEUR');
+}
+
+/** Whether the subject presides over the file's court. */
+const presidesFileCourt = (subject: UserSubject, snapshot: CaseSnapshot) => subject.role === 'COURT_PRESIDENT' && subject.courtId === snapshot.courtId;
+
+/**
+ * The files related to this one by a party of the same identifier (arts. 179 and 180; decision 64):
+ * the rapporteur's, and the president's and his deputy's, who assign the file. Never counsel's.
+ */
+export function seesRelatedFiles(subject: UserSubject, snapshot: CaseSnapshot): boolean {
+  return seesPreliminaryReview(subject, snapshot) || presidesFileCourt(subject, snapshot) || holdsRelation(subject, snapshot, 'PRESIDENT_DEPUTY');
+}
+
+/**
+ * The alert of art. 605, a judicial agent not brought in: to the rapporteur and the registry office of
+ * the file's court (the conception, line 409). Never counsel's.
+ */
+export function seesJudicialAgentAlert(subject: UserSubject, snapshot: CaseSnapshot): boolean {
+  return seesPreliminaryReview(subject, snapshot) || (subject.role === 'CLERK_REGISTRATION' && subject.courtId === snapshot.courtId);
+}
+
+/**
  * Whether a document of the given visibility, deposited by the given user (null
  * for what the platform printed), may be shown to the subject. The application as
  * uploaded in Word is its depositor's and the court's (decision 71): the person

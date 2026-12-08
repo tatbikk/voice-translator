@@ -45,6 +45,10 @@ export const CHECK_CODES = [
   'NO_CLAIM',
   'CLAIM_AMOUNT_MISSING',
   'FILER_DATA_MISSING',
+  // warnings of the preliminary review of a registered file (Phase 3, lot 4c)
+  'APPLICATION_NOT_SIGNED',
+  'APPLICATION_SIGNATURE_ON_PAPER',
+  'COURT_FEE_NOT_PAID',
   // warnings (art. 605, 35)
   'STATE_JUDICIAL_AGENT_MISSING',
   'LOCAL_AUTHORITIES_AGENT_MISSING',
@@ -97,14 +101,37 @@ const check = (
 
 const blank = (value: string | undefined | null) => value === undefined || value === null || value.trim() === '';
 
-function partyChecks(party: CardParty): FilingCheck[] {
+/**
+ * What the statements of art. 77 read of a party: a party of the card, or of a registered file
+ * (the preliminary review, lot 4c). The side is the file's; an appellant counts as a plaintiff.
+ */
+export interface ReviewParty {
+  readonly key: string;
+  readonly side: string;
+  readonly personKind: CardParty['personKind'];
+  readonly quality?: string | undefined;
+  readonly idNumber?: string | undefined;
+  readonly legalForm?: string | undefined;
+  readonly legalRepresentative?: string | undefined;
+  readonly publicEntityKind?: CardParty['publicEntityKind'];
+  readonly domicile?: { readonly source?: string } | undefined;
+  readonly residence?: { readonly source?: string } | undefined;
+  readonly registeredOffice?: { readonly source?: string } | undefined;
+  readonly branch?: { readonly source?: string } | undefined;
+  readonly email?: string | undefined;
+  readonly agent?: { readonly address?: string | undefined } | undefined;
+}
+
+const PLAINTIFF_SIDES: readonly string[] = ['PLAINTIFF', 'APPELLANT'];
+
+function partyChecks(party: ReviewParty): FilingCheck[] {
   const out: FilingCheck[] = [];
   const at = { partyKey: party.key };
   if (blank(party.quality)) out.push(check('PARTY_QUALITY_MISSING', 'WARNING', 77, at));
   // The address the card shows for the kind of person (shownForKind): a company's domicile is not one.
   const address = party.personKind === 'NATURAL' ? party.domicile ?? party.residence : party.registeredOffice ?? party.branch;
   if (!address) out.push(check('PARTY_ADDRESS_MISSING', 'WARNING', 77, at));
-  if (party.side === 'PLAINTIFF' && party.personKind !== 'PUBLIC' && blank(party.idNumber)) out.push(check('PLAINTIFF_ID_MISSING', 'WARNING', 77, at));
+  if (PLAINTIFF_SIDES.includes(party.side) && party.personKind !== 'PUBLIC' && blank(party.idNumber)) out.push(check('PLAINTIFF_ID_MISSING', 'WARNING', 77, at));
   if (party.agent && blank(party.agent.address)) out.push(check('AGENT_ADDRESS_MISSING', 'WARNING', 77, at));
   if (party.personKind !== 'NATURAL') {
     // «إذا تعلق الأمر بشخص اعتباري، اسمه وممثله القانوني ونوعه ومقره الاجتماعي
@@ -119,20 +146,48 @@ function partyChecks(party: CardParty): FilingCheck[] {
   return out;
 }
 
+/** What the warning of art. 605 reads: the parties, the natures of the claims, the case type, the referral table. */
+export interface JudicialAgentInput {
+  readonly parties: readonly ReviewParty[];
+  readonly claims: readonly { readonly nature: string }[];
+  readonly caseType: CaseTypeRule | null;
+  readonly referrals: ReferralRuleSet;
+}
+
 /** Art. 605: the judicial agent to bring in when the claims seek to declare a public debtor's debt. */
-function judicialAgentChecks(input: CheckInput): FilingCheck[] {
-  const { card, caseType, referrals } = input;
+export function judicialAgentChecks(input: JudicialAgentInput): FilingCheck[] {
+  const { parties, claims, caseType, referrals } = input;
   const out: FilingCheck[] = [];
-  const debtors = card.parties.filter((p) => p.side !== 'PLAINTIFF' && p.personKind === 'PUBLIC');
+  const debtors = parties.filter((p) => !PLAINTIFF_SIDES.includes(p.side) && p.personKind === 'PUBLIC');
   // Only a public-law person is a judicial agent: a kind kept from another person counts for nothing.
-  const present = new Set(card.parties.filter((p) => p.personKind === 'PUBLIC').map((p) => p.publicEntityKind).filter((k) => k !== undefined));
+  const present = new Set(parties.filter((p) => p.personKind === 'PUBLIC').map((p) => p.publicEntityKind).filter((k) => k !== undefined));
   for (const rule of referrals.judicialAgents) {
     if (caseType && rule.exemptFlags.some((flag) => caseType.flags.includes(flag))) continue;
     if (!debtors.some((p) => p.publicEntityKind !== undefined && rule.debtorKinds.includes(p.publicEntityKind))) continue;
-    if (!card.claims.some((c) => rule.claimNatures.includes(c.nature))) continue;
+    if (!claims.some((c) => (rule.claimNatures as readonly string[]).includes(c.nature))) continue;
     if (present.has(rule.agentKind)) continue;
     const code = rule.agentKind === 'STATE_JUDICIAL_AGENT' ? 'STATE_JUDICIAL_AGENT_MISSING' : 'LOCAL_AUTHORITIES_AGENT_MISSING';
     out.push(check(code, 'WARNING', rule.article, { uncertain: rule.uncertain }));
+  }
+  return out;
+}
+
+/** The statements of art. 77 (warnings): a defendant, each party's, the summary of the facts, the claims and their amounts. */
+function statementChecks(
+  parties: readonly ReviewParty[],
+  summary: string,
+  claims: readonly { readonly nature: string; readonly amountCents: number | null }[],
+): FilingCheck[] {
+  const out: FilingCheck[] = [];
+  if (!parties.some((p) => !PLAINTIFF_SIDES.includes(p.side))) out.push(check('NO_DEFENDANT', 'WARNING', 77));
+  for (const party of parties) out.push(...partyChecks(party));
+  if (blank(summary)) out.push(check('SUMMARY_MISSING', 'WARNING', 77, { section: 'SUMMARY' }));
+  if (claims.length === 0) out.push(check('NO_CLAIM', 'WARNING', 77, { section: 'CLAIMS' }));
+  for (const claim of claims) {
+    // An amount of zero is no amount, here as in the fee (decision 68).
+    if ((claim.nature === 'DEBT' || claim.nature === 'DAMAGES') && (claim.amountCents === null || claim.amountCents === 0)) {
+      out.push(check('CLAIM_AMOUNT_MISSING', 'WARNING', 77, { section: 'CLAIMS' }));
+    }
   }
   return out;
 }
@@ -181,22 +236,13 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
   }
 
   // The statements of art. 77: warnings.
-  if (!card.parties.some((p) => p.side !== 'PLAINTIFF')) out.push(check('NO_DEFENDANT', 'WARNING', 77));
-  for (const party of card.parties) out.push(...partyChecks(party));
-  if (blank(card.summary)) out.push(check('SUMMARY_MISSING', 'WARNING', 77, { section: 'SUMMARY' }));
-  if (card.claims.length === 0) out.push(check('NO_CLAIM', 'WARNING', 77, { section: 'CLAIMS' }));
-  for (const claim of card.claims) {
-    // An amount of zero is no amount, here as in the fee (decision 68).
-    if ((claim.nature === 'DEBT' || claim.nature === 'DAMAGES') && (claim.amountCents === null || claim.amountCents === 0)) {
-      out.push(check('CLAIM_AMOUNT_MISSING', 'WARNING', 77, { section: 'CLAIMS' }));
-    }
-  }
+  out.push(...statementChecks(card.parties, card.summary, card.claims));
   if (channel === 'ELECTRONIC' && input.filer && (blank(input.filer.professionalNumber) || blank(input.filer.professionalBody) || blank(input.filer.email))) {
     out.push(check('FILER_DATA_MISSING', 'WARNING', 77));
   }
 
   // Art. 605 and art. 35: recalled while it is still time.
-  out.push(...judicialAgentChecks(input));
+  out.push(...judicialAgentChecks({ parties: card.parties, claims: card.claims, caseType: input.caseType, referrals: input.referrals }));
   if (input.courtSpecialty === 'COMMERCIAL') {
     const principal = principalValueCents(card.claims, input.jurisdiction) ?? 0;
     if (principal <= input.jurisdiction.commercial.thresholdCents) out.push(check('COMMERCIAL_THRESHOLD_NOT_EXCEEDED', 'WARNING', 35));
@@ -207,4 +253,33 @@ export function preSignatureChecks(input: CheckInput): FilingCheck[] {
 /** True when nothing blocks the filing. */
 export function filingReady(checks: readonly FilingCheck[]): boolean {
   return !checks.some((c) => c.level === 'BLOCKING');
+}
+
+/** What «الفحص الأولي» reads of a registered file (Phase 3, lot 4c). */
+export interface ReviewInput {
+  readonly parties: readonly ReviewParty[];
+  readonly summary: string;
+  readonly claims: readonly { readonly nature: string; readonly amountCents: number | null }[];
+  readonly caseType: CaseTypeRule | null;
+  readonly referrals: ReferralRuleSet;
+  /** the application signed in the circle of its electronic filing (art. 76), unsigned, or filed on paper */
+  readonly applicationSignature: 'SIGNED' | 'NOT_SIGNED' | 'ON_PAPER';
+  /** the court fee paid (art. 619), not paid, or none due */
+  readonly courtFee: 'PAID' | 'NOT_PAID' | 'NONE_DUE';
+}
+
+/**
+ * «الفحص الأولي» (study, station 4; the conception, line 69; Phase 3, lot 4c): the checklist of a
+ * registered file for its rapporteur, a script (decision 95). The statements of art. 77, the signature
+ * of the application (art. 77: «داخل أجل تحدده المحكمة»; read on the original of a paper filing), the
+ * court fee (art. 619) and the judicial agent of art. 605. Warnings only (decision 55): the warning to
+ * cure, and its time limit, are the judge's.
+ */
+export function preliminaryReview(input: ReviewInput): FilingCheck[] {
+  const out = statementChecks(input.parties, input.summary, input.claims);
+  if (input.applicationSignature === 'NOT_SIGNED') out.push(check('APPLICATION_NOT_SIGNED', 'WARNING', 77));
+  if (input.applicationSignature === 'ON_PAPER') out.push(check('APPLICATION_SIGNATURE_ON_PAPER', 'WARNING', 77));
+  if (input.courtFee === 'NOT_PAID') out.push(check('COURT_FEE_NOT_PAID', 'WARNING', 619));
+  out.push(...judicialAgentChecks(input));
+  return out;
 }

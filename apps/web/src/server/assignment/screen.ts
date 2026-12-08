@@ -1,4 +1,5 @@
 import 'server-only';
+import { relatedFilesFor, type RelatedFile } from '../cases/review';
 import {
   actionScope,
   authorize,
@@ -59,6 +60,8 @@ export interface WaitingFile {
   readonly considered: readonly { readonly id: string; readonly name: string; readonly load: number; readonly excludedFor: 'SPECIALTY' | 'IMPEDIMENT' | null }[];
   /** «تغيير»: another judge than the proposal, without an apparent impediment, not the deputy himself */
   readonly others: readonly JudgeOption[];
+  /** the files of the platform with a party of the same identifier (decision 64, lot 4c) */
+  readonly related: readonly RelatedFile[];
   readonly actions: readonly AssignmentAction[];
 }
 
@@ -113,6 +116,7 @@ export async function waitingFiles(subject: UserSubject, context: AuthorizationC
       others: proposal.considered
         .filter((c) => c.excludedFor !== 'IMPEDIMENT' && c.userId !== proposal.userId && c.userId !== self)
         .map((c) => ({ id: c.userId, name: names.get(c.userId) ?? '', load: c.load })),
+      related: await relatedFilesFor(f.id, subject, snapshot, now),
       // «تعيين» needs a proposal: with none, «تغيير» alone.
       actions: actions.filter((a) => a.code !== 'case.rapporteur.confirm' || proposal.userId !== null),
     });

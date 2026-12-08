@@ -22,6 +22,8 @@ import { caseResource } from '@/server/cases/resources';
 import { caseView, type CaseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
 import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
+import { PreliminaryReview } from '@/components/case/PreliminaryReview';
+import { reviewOf } from '@/server/cases/review';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
 
@@ -58,6 +60,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const view = await caseView(resource.snapshot.caseFileId, context.subject, resource.snapshot);
   if (!view) return null;
   const actions = actionViews(t, context.subject, resource, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() });
+  // «الفحص الأولي» (lot 4c): each part to whom the core gives it, none to a party or its counsel.
+  const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
   const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'filing.court.caseTypeOption', 'registry.', 'case.act.']);
@@ -119,6 +123,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
           ) : null}
         </dl>
       </PageHeader>
+      <PreliminaryReview t={t} review={review} numberLabel={numberLabel} partyName={(id) => view.parties.find((p) => p.id === id)?.displayName ?? null} />
       {view.notes.length > 0 ? (
         <section aria-labelledby="notes-title" className="card mb-8 px-5 py-5">
           <h2 id="notes-title" className="text-xl">{t('case.notes.title')}</h2>

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { statusLabelKey } from '@mahkama/core';
 import { dictionary } from '@/i18n/dictionary';
 import { translator } from '@/i18n/translate';
 import { Frame } from '@/components/shell/Frames';
@@ -96,6 +97,26 @@ export default async function AssignmentPage({ searchParams }: { searchParams: P
                   </dd>
                 </div>
               </dl>
+              {f.related.length > 0 ? (
+                // The related files (decision 64, lot 4c): their number, court and status, a link where it may be followed.
+                <div className="mt-3 text-sm">
+                  <p className="font-semibold text-approaching">{t('review.related')}</p>
+                  <ul className="mt-1 space-y-1">
+                    {f.related.map((r) => (
+                      <li key={`${r.courtName}:${String(r.number.year)}:${String(r.number.number)}`}>
+                        {r.caseFileId ? (
+                          <a href={`/cases/${r.caseFileId}`}>
+                            <CaseNumber value={r.number} labelTemplate={numberLabel} />
+                          </a>
+                        ) : (
+                          <CaseNumber value={r.number} labelTemplate={numberLabel} />
+                        )}
+                        <span className="text-text-muted"> — {r.courtName} — {t(statusLabelKey(r.status as Parameters<typeof statusLabelKey>[0]))}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {f.considered.length > 0 ? (
                 <TableFrame label={t('assignment.loads')}>
                   <table className={`${TABLE.table} mt-4`}>

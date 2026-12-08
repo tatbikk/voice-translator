@@ -300,5 +300,14 @@
   "case.indicative.running": "الأجل: {days}. المنقضي: {elapsed}. الباقي: {remaining}.",
   "case.indicative.reached": "الأجل: {days}. انقضى كله اليوم.",
   "case.indicative.overdue": "الأجل: {days}. الزائد عليه: {overdue}.",
-  "case.indicative.note": "أجل استرشادي لا أثر قانونيا له."
+  "case.indicative.note": "أجل استرشادي لا أثر قانونيا له.",
+  "review.title": "الفحص الأولي",
+  "review.checklist": "لائحة المراقبة الشكلية",
+  "review.checklistNote": "تراجع القواعد البيانات المنظمة للملف. والتنبيهات لا تمنع شيئا، والإنذار بتدارك البيانات وأجله للقاضي (المادة 77).",
+  "review.checklistClear": "لم تكشف المراقبة نقصا في البيانات المنظمة للملف.",
+  "review.article": "المادة {article}",
+  "review.judicialAgent": "تنبيه إلى إدخال الوكيل القضائي",
+  "review.related": "الدعاوى المرتبطة",
+  "review.relatedNote": "ملفات أخرى في المنصة فيها طرف برقم التعريف نفسه (المادتان 179 و180). ولا يعرض منها إلا رقمها ومحكمتها وحالتها، والضم قرار المحكمة.",
+  "review.relatedNone": "لا ملف آخر في المنصة فيه طرف برقم التعريف نفسه."
 }

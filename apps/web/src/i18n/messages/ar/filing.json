@@ -291,5 +291,8 @@
   "documents.signatureCertificate.signedAt": "تاريخ التوقيع وساعته",
   "documents.signatureCertificate.kind": "خاتم التوقيع",
   "documents.signatureCertificate.hash": "البصمة الرقمية للوثيقة الموقعة",
-  "documents.signatureCertificate.closing": "تحفظ هذه الشهادة في الملف مقترنة بالوثيقة الموقعة، ولا تغير شيئا من الوثيقة ولا من بصمتها الرقمية. ويثبت أن الوثيقة لم تتغير بعد توقيعها متى طابقت بصمتها الرقمية البصمة المبينة أعلاه."
+  "documents.signatureCertificate.closing": "تحفظ هذه الشهادة في الملف مقترنة بالوثيقة الموقعة، ولا تغير شيئا من الوثيقة ولا من بصمتها الرقمية. ويثبت أن الوثيقة لم تتغير بعد توقيعها متى طابقت بصمتها الرقمية البصمة المبينة أعلاه.",
+  "filing.check.APPLICATION_NOT_SIGNED": "لم يوقع المقال الافتتاحي في دائرة توقيع الإيداع الإلكتروني.",
+  "filing.check.APPLICATION_SIGNATURE_ON_PAPER": "أودع المقال ورقيا، فيتحقق من توقيعه في الأصل الورقي.",
+  "filing.check.COURT_FEE_NOT_PAID": "لم يدون في الملف أداء الرسم القضائي."
 }
