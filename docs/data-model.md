@@ -185,7 +185,7 @@
 | الجدول | الغاية | الأعمدة الأساسية |
 | --- | --- | --- |
 | `CaseSequence` | سجل المحكمة للسنة | `courtId`، `year`، `lastNumber`؛ صف واحد لكل محكمة وسنة يزاد بقفل داخل معاملة الإيداع |
-| `CaseFile` (أعمدة مضافة) | الملف المقيد | `filingChannel`، `filingDraftId` (فريد)، `filedByUserId`، `designatedBailiffUserId`، `classificationCorrectedAt`، `referredToCommissionerAt`. وقيد فريد على المحكمة والرقم والسنة؛ وقادح يمنع تعديل الرقم والسنة والمحكمة والمعرف الوطني |
+| `CaseFile` (أعمدة مضافة) | الملف المقيد | `filingChannel`، `filingDraftId` (فريد)، `filedByUserId`، `designatedBailiffUserId`، `classificationCorrectedAt` (لا يكتبه شيء منذ حذف «تصحيح التصنيف» بالقرار 115، ويبقى لما كتب قبله)، `referredToCommissionerAt`. وقيد فريد على المحكمة والرقم والسنة؛ وقادح يمنع تعديل الرقم والسنة والمحكمة والمعرف الوطني |
 | `CaseReferral` | الإحالة التلقائية | `caseFileId`، `target` (`PROSECUTION`، `ROYAL_COMMISSIONER`)، `ground` (`PRINCIPAL_PARTY` م 18، `COMMUNICATION` م 20، `ADMINISTRATIVE_COURT` م 101)، `article`، `item`، `reasonCode`، `ruleSetId`، `createdAt`. والمراجعة التي لم تجد موجبا تدون حدثا |
 | `CaseNote` | ملاحظة مكتب التقييد إلى القاضي | `caseFileId`، `authorUserId`، `authorRole`، `reason` (`FEE_SHORTFALL` رسم ناقص، `CLASSIFICATION`، `PARTIES`، `OTHER`)، `text`، `addressedToUserId`، `createdAt`. لا تعدل ولا تحذف |
 
