@@ -78,9 +78,14 @@ test.describe('the electronic deposit and the receipt notice (Phase 3, شطر 5�
       const { page, mon } = plaintiff;
       expect((await page.goto(caseUrl))?.status()).toBe(200);
       const documents = page.getByRole('tabpanel');
-      await page.getByRole('tab', { name: DEPOSIT.documentsTab, exact: true }).click();
-      // The summons and its printed copy, both titled alike: two rows for one party, four if the other's were seen.
-      await expect(documents.getByRole('rowheader').filter({ hasText: DEPOSIT.summons })).toHaveCount(2);
+      // The summons and its printed copy, both titled alike: two rows for one party, four if the other's were seen. The
+      // copy is printed by the worker, behind the jobs the seed left (the demo files of every lot): the page is read again
+      // until it is there.
+      await expect(async () => {
+        await page.reload();
+        await page.getByRole('tab', { name: DEPOSIT.documentsTab, exact: true }).click();
+        await expect(documents.getByRole('rowheader').filter({ hasText: DEPOSIT.summons })).toHaveCount(2, { timeout: 2_000 });
+      }).toPass({ timeout: 60_000 });
       const notifications = await tabText(page, DEPOSIT.notificationsTab);
       expect(notifications).toContain(DEPOSIT.legalNotification);
       expect(notifications).toContain(number);
