@@ -280,7 +280,75 @@ const RUNS: Readonly<Record<string, ActRun>> = {
         secret: await giveSigningSecret((await notificationClerk()).id, 'Dispatch-secret-2026'),
       })(client, caseFileId),
   },
+  // «تأكيد التمديد» (lot «سجل الأعطال والشهادة الورقية»; decision 111): a limit of the rapporteur's file extended
+  // provisionally by a recorded outage, confirmed signed.
+  'case.time-limit.confirm-extension': {
+    file: async () => {
+      const caseFileId = await waitingFile(await referringJudge());
+      const admin = await createUser({ roles: ['SYSTEM_ADMIN'], label: 'outage-admin' });
+      const outageId = randomUUID();
+      await sql(
+        `INSERT INTO "PlatformOutage" (id, "startedAt", "endedAt", "recordedByUserId", "recordedAt", "endedByUserId", "endRecordedAt")
+         VALUES ($1, now() - interval '400 days 2 hours', now() - interval '400 days 1 hour', $2, now(), $2, now())`,
+        [outageId, admin.id],
+      );
+      const ruleSet = await one<{ id: string }>(`SELECT id FROM "RuleSet" WHERE kind = 'TIME_LIMITS' ORDER BY id LIMIT 1`);
+      await sql(
+        `INSERT INTO "TimeLimit" (id, "caseFileId", "ruleCode", "ruleSetId", "startsAt", "endsAt", "lastDay", "baseEndsAt", "baseLastDay", "outageIds", status, computation)
+         VALUES (gen_random_uuid(), $1, 'REPLY', $2, now(), now() + interval '30 days', '2099-01-02', now() + interval '29 days', '2099-01-01', ARRAY[$3::uuid], 'RUNNING', $4::jsonb)`,
+        [caseFileId, ruleSet.id, outageId, JSON.stringify({ uncertainties: [{ kind: 'OUTAGE', outageIds: [outageId] }] })],
+      );
+      return caseFileId;
+    },
+    as: async () => login(await referringJudge()),
+    run: async (client, caseFileId) =>
+      json('case.time-limit.confirm-extension', {
+        timeLimitId: (await one<{ id: string }>(`SELECT id FROM "TimeLimit" WHERE "caseFileId" = $1`, [caseFileId])).id,
+        secret: await giveSigningSecret((await referringJudge()).id, 'Referral-secret-2026'),
+      })(client, caseFileId),
+  },
+  // The paper certificate of an envelope dispatched by the clerk (art. 85; lot «سجل الأعطال والشهادة الورقية»).
+  ...Object.fromEntries(
+    (['served', 'refused', 'failed'] as const).map((outcome) => [
+      `case.certificate.record-paper.${outcome}`,
+      {
+        file: async () => paperFile(),
+        as: async () => login(await notificationClerk()),
+        run: async (client: Client, caseFileId: string) =>
+          client.post(`/api/v1/cases/${caseFileId}/uploads/case.certificate.record-paper.${outcome}`, undefined, {
+            query: {
+              name: 'certificate.pdf',
+              envelopeId: (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1`, [caseFileId])).id,
+              occurredAt: new Date(clock.now().getTime() - 3_600_000).toISOString(),
+              agentSigned: 'true',
+              ...(outcome === 'failed' ? { ground: 'MOVED' } : { recipientName: 'متسلم الاختبار', recipientIdNumber: 'T000000' }),
+              ...(outcome === 'served' ? { recipientCapacity: 'SELF', recipientSignature: 'SIGNED' } : {}),
+            },
+            rawBody: Buffer.from(pdfBytes(`paper ${outcome}`)),
+            headers: { 'content-type': 'application/octet-stream' },
+          }),
+      } satisfies ActRun,
+    ]),
+  ),
 };
+
+/** A file in notification whose one defendant's summons the clerk dispatched on paper yesterday. */
+async function paperFile(): Promise<string> {
+  const caseFileId = await summonedFile('IN_NOTIFICATION');
+  const partyId = partyOf.get(caseFileId) ?? '';
+  const doc = randomUUID();
+  await sql(
+    `INSERT INTO "Document" (id, "caseFileId", "docType", title, "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt")
+     VALUES ($1, $2, 'SUMMONS', 'استدعاء', 'application/pdf', 10, repeat('a', 64), $3, 'CASE', 'ELECTRONIC', true, now())`,
+    [doc, caseFileId, `test/${doc}`],
+  );
+  await sql(
+    `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "dispatchedAt", "documentId", "createdAt")
+     VALUES (gen_random_uuid(), $1, $2, 'SUMMONS', 'CLERK', 'DISPATCHED', now() - interval '1 day', $3, now() - interval '2 days')`,
+    [caseFileId, partyId, doc],
+  );
+  return caseFileId;
+}
 
 let clerkOfNotification: Promise<TestUser> | undefined;
 /** The notification clerk of the court (شطر 5أ). */

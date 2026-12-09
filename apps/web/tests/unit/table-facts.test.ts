@@ -1,14 +1,15 @@
 // Every file fact an act of stations 1 to 4 requires is established by a
 // declared act or derived by the snapshot from the file's data: a condition no
 // act can make true would leave its act, and those after it, unreachable
-// (review of the corrected table, R1), written before the fix. The one fact the
-// dispatch's executor will establish when it is built (lot 5) is named, so that
-// the list shrinks as the lots are built and never grows unseen.
+// (review of the corrected table, R1), written before the fix. A fact a later lot
+// establishes is named, so that the list shrinks as the lots are built and never
+// grows unseen. «شهادة ورقية منتظرة» is derived from the envelopes since the lot
+// «سجل الأعطال والشهادة الورقية» (RV-01).
 import { describe, expect, it } from 'vitest';
 import { AUTOMATIC_TRANSITIONS, PROCEDURE_ACTIONS, type CaseFact, type Condition, type EnvelopeCondition, type EnvelopeFact, type PartyCondition, type PartyFact } from '@mahkama/core';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 
-const PENDING_LOT_5: readonly CaseFact[] = ['PAPER_CERTIFICATE_PENDING'];
+const PENDING_LOT_5: readonly CaseFact[] = [];
 
 function requiredFacts(conditions: readonly Condition[]): CaseFact[] {
   return conditions.flatMap((c) => ('fact' in c ? [c.fact] : 'anyOf' in c ? requiredFacts(c.anyOf) : []));

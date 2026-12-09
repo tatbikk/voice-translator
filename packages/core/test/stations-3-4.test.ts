@@ -151,7 +151,20 @@ describe('station 4: hearing, summons and service', () => {
     expect(PROCEDURE_ACTIONS.filter((a) => a.code.startsWith('envelope.certificate.')).map((a) => a.code).sort()).toEqual(
       ['envelope.certificate.failed', 'envelope.certificate.refused', 'envelope.certificate.served'],
     );
-    expect(action('case.certificate.record-paper').files).toBe('DELIVERY_CERTIFICATE');
+    // The paper certificate the notification office records (art. 85; lot «سجل الأعطال والشهادة الورقية», RV-01):
+    // the same three outcomes, with the same effects as the bailiff's.
+    expect(PROCEDURE_ACTIONS.filter((a) => a.code.startsWith('case.certificate.record-paper')).map((a) => a.code).sort()).toEqual(
+      ['case.certificate.record-paper.failed', 'case.certificate.record-paper.refused', 'case.certificate.record-paper.served'],
+    );
+    for (const outcome of ['served', 'refused', 'failed'] as const) {
+      const paper = action(`case.certificate.record-paper.${outcome}`);
+      const bailiffs = action(`envelope.certificate.${outcome}`);
+      expect(paper, outcome).toMatchObject({ files: 'DELIVERY_CERTIFICATE', when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], level: 'HUMAN_DECISION' });
+      expect({ setsParty: paper.setsParty, opens: paper.opens, articles: paper.articles }, outcome).toEqual({ setsParty: bailiffs.setsParty, opens: bailiffs.opens, articles: bailiffs.articles });
+      expect(paper.holders.map((holder) => holder.roles), outcome).toEqual([['CLERK_NOTIFICATION']]);
+      // A warning is dispatched while the file is still «معين مقرره» (decision 127): its paper certificate too.
+      expect(paper.statuses, outcome).toContain('RAPPORTEUR_ASSIGNED');
+    }
     expect(action('envelope.certificate.served').setsParty).toEqual(['SERVED']);
     expect(action('envelope.certificate.refused').opens).toEqual(['DEEMED_SERVICE_AFTER_REFUSAL']);
     expect(action('envelope.certificate.failed')).toMatchObject({ setsParty: ['SERVICE_FAILED'], articles: [85, 86] });
@@ -218,7 +231,7 @@ describe('the automatic transitions, declared in the table (IR-48, IR-51)', () =
 
   it('follows only the acts that may complete service', () => {
     const complete = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.service.complete');
-    expect([...(complete?.after ?? [])].sort()).toEqual(['case.certificate.record-paper', 'case.envelopes.dispatch', 'case.service.exhausted', 'envelope.certificate.served'].sort());
+    expect([...(complete?.after ?? [])].sort()).toEqual(['case.certificate.record-paper.served', 'case.envelopes.dispatch', 'case.service.exhausted', 'envelope.certificate.served'].sort());
     for (const code of complete?.after ?? []) expect(PROCEDURE_ACTIONS.some((a) => a.code === code), code).toBe(true);
   });
 
