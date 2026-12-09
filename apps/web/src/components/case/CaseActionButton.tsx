@@ -16,9 +16,10 @@ import {
   type NoteReason,
   type OrderedChannel,
 } from '@mahkama/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { composeCureText, type CureTextParts } from '@/components/case/cure-text';
 import { apiPost, apiPostBytes, navigate } from '@/components/client/api';
+import { clearRequestKey, requestKeyFor } from '@/components/client/request-key';
 import { errorText, tr, type Dict } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog';
@@ -238,6 +239,8 @@ export function CaseActionButton({
   const accountWithheld = !fixedPartyIds && partyIds.length > 0 && channels.includes('ELECTRONIC') && !offered.includes('ELECTRONIC');
   const fixedNames = (fixedPartyIds ?? []).map((p) => summonsParties.find((s) => s.id === p)?.name ?? '').filter((n) => n !== '');
   // One window per button: a button beside a party has its own ids.
+  const requestKey = useRef('');
+  const keyCode = fixedPartyIds ? `${code}:${fixedPartyIds.join(',')}` : code;
   const id = `${code}-${caseFileId}${fixedPartyIds ? `-${fixedPartyIds.join('-')}` : ''}`.replace(/[^a-z0-9-]/gi, '-');
 
   const bodyOf = (): Record<string, unknown> => {
@@ -318,11 +321,15 @@ export function CaseActionButton({
         ? file
           ? await apiPostBytes(`/api/v1/cases/${caseFileId}/uploads/${code}`, { name: file.name }, file)
           : { ok: false as const, error: { code: 'INVALID_INPUT', messageKey: 'errors.INVALID_INPUT' } }
-        : await apiPost(`/api/v1/cases/${caseFileId}/actions/${code}`, bodyOf());
+        : await apiPost(`/api/v1/cases/${caseFileId}/actions/${code}`, bodyOf(), { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, keyCode) });
     setBusy(false);
     if (!res.ok) {
       setError(errorText(dict, res.error.messageKey));
       return;
+    }
+    if (kind !== 'upload') {
+      clearRequestKey(caseFileId, keyCode);
+      requestKey.current = '';
     }
     setOpen(false);
     setSecret('');
@@ -348,6 +355,7 @@ export function CaseActionButton({
           setChannel('');
           if (kind === 'order-channel' || kind === 'prosecution-refer') setText('');
           setReferral('');
+          requestKey.current = requestKeyFor(caseFileId, keyCode);
           setOpen(true);
         }}
       >

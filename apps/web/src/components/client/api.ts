@@ -21,14 +21,18 @@ async function csrfToken(): Promise<string | null> {
   }
 }
 
-export async function apiPost<T = Record<string, unknown>>(path: string, body: unknown = {}): Promise<ApiResult<T>> {
+export async function apiPost<T = Record<string, unknown>>(
+  path: string,
+  body: unknown = {},
+  extraHeaders: Readonly<Record<string, string>> = {},
+): Promise<ApiResult<T>> {
   const token = await csrfToken();
   try {
     const res = await fetch(path, {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token ?? '' },
+      headers: { ...extraHeaders, 'Content-Type': 'application/json', 'X-CSRF-Token': token ?? '' },
       body: JSON.stringify(body),
     });
     return (await res.json()) as ApiResult<T>;

@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { SECURITY_POLICY } from '@mahkama/core';
 import { apiPost, navigate } from '@/components/client/api';
+import { clearRequestKey, requestKeyFor } from '@/components/client/request-key';
 import { errorText, type Dict } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog';
@@ -35,16 +36,22 @@ export function ConfirmExtensionButton({
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState('');
   const field = `secret-${timeLimitId}`;
+  const code = 'case.time-limit.confirm-extension';
+  const requestKey = useRef('');
 
   const act = async () => {
     setBusy(true);
     setError(null);
-    const res = await apiPost(`/api/v1/cases/${caseFileId}/actions/case.time-limit.confirm-extension`, { timeLimitId, secret });
+    const res = await apiPost(`/api/v1/cases/${caseFileId}/actions/case.time-limit.confirm-extension`, { timeLimitId, secret }, {
+      'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, `${code}:${timeLimitId}`),
+    });
     setBusy(false);
     if (!res.ok) {
       setError(errorText(dict, res.error.messageKey));
       return;
     }
+    clearRequestKey(caseFileId, `${code}:${timeLimitId}`);
+    requestKey.current = '';
     setOpen(false);
     setSecret('');
     navigate(window.location.pathname);
@@ -57,6 +64,7 @@ export function ConfirmExtensionButton({
         onClick={() => {
           setError(null);
           setSecret('');
+          requestKey.current = requestKeyFor(caseFileId, `${code}:${timeLimitId}`);
           setOpen(true);
         }}
       >
