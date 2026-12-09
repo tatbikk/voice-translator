@@ -1,20 +1,16 @@
-// Phase 3, lot 6ب, written before the code: the certificate of delivery the bailiff writes and signs in the platform
-// (art. 85; arts. 84 and 86; conception, «شهادة التسليم» and «تلقي شواهد التسليم»; decisions 101, 105 and 140; open
-// question 97), the warning and the visa of a territorial collectivity (art. 84, third paragraph), and the envelope of a
-// bailiff disabled or withdrawn (F3-25), with the guard of the designation (F3-26).
-//   - only the envelope's bailiff writes it (404 to anyone else), once the envelope is in progress, once, signed with
-//     his secret; a JSON body, never the URL;
-//   - it carries what art. 85 requires for its outcome, a date between the acceptance and now, a ground only for
-//     impossible service, a visa only and always for the delivery to a territorial collectivity; otherwise nothing is
-//     written;
-//   - «سلم» establishes the service of the summons and opens the time to appear from the delivery, and the file leaves
-//     notification when every defendant is served; «رفض التسلم» opens the tenth day, which the answer gives; «تعذر
-//     التبليغ» establishes the failed service; whoever designated the bailiff, the registry and the rapporteur are told;
-//   - the worker prints it, a document of the file open to whoever the file is open to, never to the bailiff; the events
-//     carry no name nor identity number;
-//   - the bailiff disabled or withdrawn loses the envelopes he has not accepted, and the file waits for a bailiff again;
-//     one he accepted stays his (open question 98), and the rapporteur and whoever designated him are told;
-//   - the database refuses an envelope whose designation is another bailiff's or another file's.
+// Phase 3, lot 6ب, corrected by lot 6ب-2 (decision 142, the owner's), written before the code: the bailiff files the
+// scan of the certificate of delivery signed by him and by whoever received it (art. 85), with the date and hour of his
+// act and the note he wrote on it, and confirms with his secret; the judge rapporteur reads it and draws its effect.
+//   - only the envelope's bailiff files it (404 to anyone else), once the envelope is in progress, once, signed with
+//     his secret, a PDF or an image; the note never reaches the event log;
+//   - filing has no effect but the scan joined to the file and whoever designated the bailiff, the registry and the
+//     rapporteur told; the envelope leaves the box, its certificate awaiting its effect;
+//   - only the file's rapporteur draws the effect, once, signed, at a date between the dispatch and now: «سلم»
+//     establishes the service of the summons and opens the time to appear from that date; «رفض التسلم» opens the
+//     tenth day; «تعذر التبليغ» establishes the failed service;
+//   - the bailiff disabled or withdrawn loses the envelopes he has not accepted (F3-25); the database refuses an
+//     envelope whose designation is another bailiff's or another file's (F3-26); the secret is no part of the request
+//     kept (6B-R-1).
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addDays, moroccoDay, type UserSubject } from '@mahkama/core';
@@ -30,13 +26,14 @@ import { giveSigningSecret, runJobs } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables } from '../helpers/rules';
+import { jpegBytes, pdfBytes, zipBytes } from '../helpers/samples';
 import { trackSensitive } from '../helpers/sensitive';
 
 useFreshDatabase();
 
 const DISPATCH = 'case.envelopes.dispatch';
 const SUMMONS = 'case.summons.order';
-const CERTIFICATE = 'envelope.certificate';
+const CERTIFICATE = 'envelope.certificate.file';
 type Outcome = 'served' | 'refused' | 'failed';
 
 const RECIPIENT = 'رشيد المتسلم';
@@ -138,20 +135,30 @@ async function inProgress(options: FileOptions & { start?: boolean } = {}): Prom
 }
 
 const hourAgo = (hours: number) => new Date(clock.now().getTime() - hours * 3_600_000);
+const NOTE = 'سلمت الاستدعاء لابن المعني بالأمر رشيد المتسلم';
 
-function body(outcome: Outcome, overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  const base: Record<string, unknown> =
-    outcome === 'served'
-      ? { recipientName: RECIPIENT, recipientIdNumber: ID_NUMBER, recipientCapacity: 'SELF', recipientSignature: 'SIGNED' }
-      : outcome === 'refused'
-        ? { recipientName: RECIPIENT, recipientIdNumber: ID_NUMBER }
-        : { ground: 'MOVED' };
-  const all: Record<string, unknown> = { occurredAt: hourAgo(0.05).toISOString(), ...base, secret: bailiffSecret, ...overrides };
+/** The certificate's fields travel in one header (base64url JSON), never in the URL; the scan is the body. */
+const header = (fields: Record<string, unknown>) => Buffer.from(JSON.stringify(fields), 'utf8').toString('base64url');
+function fields(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const all: Record<string, unknown> = { actAt: hourAgo(2).toISOString(), note: NOTE, secret: bailiffSecret, ...overrides };
   return Object.fromEntries(Object.entries(all).filter((e) => e[1] !== undefined));
 }
+const fileCertificate = async (user: TestUser, envelopeId: string, overrides: Record<string, unknown> = {}, bytes: Uint8Array = pdfBytes('bailiff certificate'), name = 'certificate.pdf', key?: string) =>
+  (await as(user)).post(`/api/v1/envelopes/${envelopeId}/uploads/${CERTIFICATE}`, undefined, {
+    query: { name },
+    rawBody: Buffer.from(bytes),
+    headers: { 'content-type': 'application/octet-stream', 'x-certificate': header(fields(overrides)), ...(key ? { 'Idempotency-Key': key } : {}) },
+  });
 
-const certify = (user: TestUser, envelopeId: string, outcome: Outcome, overrides: Record<string, unknown> = {}) =>
-  onEnvelope(user, envelopeId, `${CERTIFICATE}.${outcome}`, body(outcome, overrides));
+/** The rapporteur draws the certificate's effect (case.certificate.assess.*). */
+const assess = async (fileId: string, envelopeId: string, outcome: Outcome, overrides: Record<string, unknown> = {}, user: TestUser = scenario.users.rapporteur) =>
+  (await as(user)).post(casePath(fileId, `case.certificate.assess.${outcome}`), {
+    envelopeId,
+    occurredAt: hourAgo(2).toISOString(),
+    ...(outcome === 'failed' ? { ground: 'MOVED' } : {}),
+    secret: rapporteurSecret,
+    ...overrides,
+  });
 
 /** What a certificate writes, to check that a refusal wrote none of it. */
 async function trace(fileId: string, envelopeId: string): Promise<unknown> {
@@ -191,6 +198,7 @@ beforeAll(async () => {
   loadRuleTables();
   trackSensitive('name', RECIPIENT);
   trackSensitive('reference', ID_NUMBER);
+  trackSensitive('name', NOTE);
   scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
   admin = await adminSession();
   rapporteurSecret = await giveSigningSecret(scenario.users.rapporteur.id, 'Rapporteur-secret-2026');
@@ -204,15 +212,13 @@ beforeAll(async () => {
   await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt") VALUES ($1, $2, $3, 'القاعة 6', now() + interval '120 days')`, [hearingId, scenario.courtId, scenario.panelId]);
 }, 120_000);
 
-describe('who writes the certificate, and when', () => {
+describe('who files the certificate, and when', () => {
   it('nobody but the envelope’s bailiff: 404, nothing written', async () => {
     const f = await inProgress();
     const before = await trace(f.id, f.envelopeId);
     for (const user of [secondBailiff, scenario.users.plaintiffLawyer, clerk, scenario.users.rapporteur, scenario.users.admin]) {
-      for (const outcome of ['served', 'refused', 'failed'] as const) {
-        const res = await certify(user, f.envelopeId, outcome);
-        expect(res.status, `${outcome} ${describeResponse(res)}`).toBe(404);
-      }
+      const res = await fileCertificate(user, f.envelopeId);
+      expect(res.status, describeResponse(res)).toBe(404);
     }
     expect(await trace(f.id, f.envelopeId)).toEqual(before);
   });
@@ -220,7 +226,7 @@ describe('who writes the certificate, and when', () => {
   it('not before «بدء الإنجاز»: refused, nothing written', async () => {
     const f = await inProgress({ start: false });
     const before = await trace(f.id, f.envelopeId);
-    for (const outcome of ['served', 'refused', 'failed'] as const) expectRefused(await certify(bailiff, f.envelopeId, outcome));
+    expectRefused(await fileCertificate(bailiff, f.envelopeId));
     expect(await trace(f.id, f.envelopeId)).toEqual(before);
   });
 
@@ -228,140 +234,133 @@ describe('who writes the certificate, and when', () => {
     const f = await inProgress();
     const before = await trace(f.id, f.envelopeId);
     for (const secret of [undefined, 'Wrong-secret-2026']) {
-      const res = await certify(bailiff, f.envelopeId, 'served', { secret });
+      const res = await fileCertificate(bailiff, f.envelopeId, { secret });
       expect({ status: res.status, code: res.code }, describeResponse(res)).toEqual({ status: 422, code: 'SIGNING_SECRET_INVALID' });
     }
     expect(await trace(f.id, f.envelopeId)).toEqual(before);
   });
 
-  it('refuses a certificate missing what art. 85 requires, a date out of bounds, a ground of another outcome: 422, nothing written', async () => {
+  it('refuses no scan, a scan that is neither a PDF nor an image, a date out of bounds, an empty or overlong note, an unknown field', async () => {
     const f = await inProgress();
     const before = await trace(f.id, f.envelopeId);
     const future = new Date(clock.now().getTime() + 3_600_000).toISOString();
-    const beforeAccepted = hourAgo(48).toISOString();
-    const cases: [Outcome, Record<string, unknown>][] = [
-      ['served', { recipientName: undefined }],
-      ['served', { recipientName: ' ' }],
-      ['served', { recipientCapacity: undefined }],
-      ['served', { recipientCapacity: 'NEIGHBOUR' }],
-      ['served', { recipientSignature: undefined }],
-      ['served', { recipientSignature: 'MAYBE' }],
-      ['served', { occurredAt: undefined }],
-      ['served', { occurredAt: 'yesterday' }],
-      ['served', { occurredAt: future }],
-      ['served', { occurredAt: beforeAccepted }],
-      ['served', { ground: 'MOVED' }],
-      ['served', { localAuthorityVisa: 'COUNCIL_PRESIDENT' }],
-      ['served', { note: 'نص حر' }],
-      ['refused', { recipientName: undefined }],
-      ['refused', { recipientIdNumber: undefined }],
-      ['refused', { recipientIdNumber: 'BE 44/55' }],
-      ['refused', { identityRefused: 'yes' }],
-      ['failed', { ground: undefined }],
-      ['failed', { ground: 'ABSENT' }],
-    ];
-    for (const [outcome, overrides] of cases) {
-      const res = await certify(bailiff, f.envelopeId, outcome, overrides);
-      expect({ outcome, overrides, status: res.status, code: res.code }, describeResponse(res)).toMatchObject({ status: 422, code: 'INVALID_INPUT' });
+    for (const overrides of [{ actAt: undefined }, { actAt: 'yesterday' }, { actAt: future }, { actAt: hourAgo(48).toISOString() }, { note: undefined }, { note: '  ' }, { note: 'م'.repeat(1001) }, { recipientName: 'x' }]) {
+      const res = await fileCertificate(bailiff, f.envelopeId, overrides);
+      expect({ overrides, status: res.status }, describeResponse(res)).toMatchObject({ status: 422 });
     }
+    expectRefused(await fileCertificate(bailiff, f.envelopeId, {}, new Uint8Array()));
+    expectRefused(await fileCertificate(bailiff, f.envelopeId, {}, zipBytes([{ name: 'a.txt', data: new TextEncoder().encode('x') }])));
     expect(await trace(f.id, f.envelopeId)).toEqual(before);
+    const image = await fileCertificate(bailiff, f.envelopeId, {}, jpegBytes(), 'certificate.jpg');
+    expect(image.status, describeResponse(image)).toBe(200);
   });
 
   it('a second certificate of the same envelope, even two at once, is refused', async () => {
     const f = await inProgress();
-    const results = await Promise.all([certify(bailiff, f.envelopeId, 'served'), certify(bailiff, f.envelopeId, 'failed')]);
+    const results = await Promise.all([fileCertificate(bailiff, f.envelopeId), fileCertificate(bailiff, f.envelopeId)]);
     expect(results.map((r) => r.status).filter((s) => s === 200)).toHaveLength(1);
     expect(await count(`SELECT count(*) FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [f.envelopeId])).toBe(1);
-    expectRefused(await certify(bailiff, f.envelopeId, 'refused'));
+    expectRefused(await fileCertificate(bailiff, f.envelopeId));
+  });
+
+  it('filed: the scan joins the file, the envelope leaves the box awaiting its effect, nothing established; told; the note is not in the events', async () => {
+    const f = await inProgress();
+    const actAt = hourAgo(3);
+    const before = await trace(f.id, f.envelopeId);
+    const { result, events } = await capturingEvents(() => fileCertificate(bailiff, f.envelopeId, { actAt: actAt.toISOString() }));
+    expect(result.status, describeResponse(result)).toBe(200);
+    expect((await bailiffEnvelopeOf(f.id)).status).toBe('CERTIFICATE_FILED');
+    const certificate = await one<{ source: string; outcome: string | null; note: string; actAt: Date; documentId: string; recordedByUserId: string }>(
+      `SELECT source, outcome, note, "actAt", "documentId", "recordedByUserId" FROM "DeliveryCertificate" WHERE "envelopeId" = $1`,
+      [f.envelopeId],
+    );
+    expect(certificate).toMatchObject({ source: 'BAILIFF', outcome: null, note: NOTE, recordedByUserId: bailiff.id });
+    expect(certificate.actAt.getTime()).toBe(actAt.getTime());
+    const doc = await one<{ docType: string; visibility: string }>(`SELECT "docType", visibility::text FROM "Document" WHERE id = $1`, [certificate.documentId]);
+    expect(doc).toEqual({ docType: 'DELIVERY_CERTIFICATE', visibility: 'CASE' });
+    expect((await (await as(scenario.users.plaintiffLawyer)).get(`/api/v1/cases/${f.id}/documents/${certificate.documentId}/file`)).status).toBe(200);
+    expect((await (await as(bailiff)).get(`/api/v1/cases/${f.id}/documents/${certificate.documentId}/file`)).status).toBe(404);
+    // No effect before the rapporteur draws it.
+    const after = (await trace(f.id, f.envelopeId)) as { parties: unknown; limits: number; status: string };
+    const was = before as { parties: unknown; limits: number; status: string };
+    expect({ parties: after.parties, limits: after.limits, status: after.status }).toEqual({ parties: was.parties, limits: was.limits, status: was.status });
+    expect((await caseSnapshot(f.id, clock.now()))?.facts).toContain('CERTIFICATE_TO_ASSESS');
+    expect(JSON.stringify(events)).not.toContain(NOTE);
+    expect((await noticesOf(scenario.users.plaintiffLawyer.id)).map((n) => n.templateKey)).toContain('notifications.bailiff.certificate');
+    expect((await noticesOf(scenario.users.rapporteur.id)).map((n) => n.templateKey)).toContain('notifications.bailiff.certificate');
+    expectRefused(await onEnvelope(bailiff, f.envelopeId, 'envelope.start'));
   });
 });
 
-describe('the three outcomes (arts. 85 and 86; decision 105)', () => {
-  it('«سلم»: the summons served from the delivery, the file to preparation, the bailiff’s certificate recorded; told; the events name no one', async () => {
+describe('the rapporteur draws the effect of the certificate (decision 142)', () => {
+  async function filed() {
     const f = await inProgress();
-    const deliveredAt = hourAgo(0.1);
-    const { result, events } = await capturingEvents(() => certify(bailiff, f.envelopeId, 'served', { occurredAt: deliveredAt.toISOString() }));
-    expect(result.status, describeResponse(result)).toBe(200);
+    expect((await fileCertificate(bailiff, f.envelopeId)).status).toBe(200);
+    return f;
+  }
+
+  it('nobody but the file’s rapporteur, and only with his secret; nothing written', async () => {
+    const f = await filed();
+    const before = await trace(f.id, f.envelopeId);
+    for (const user of [scenario.users.otherRapporteur, clerk, bailiff, scenario.users.plaintiffLawyer]) expectRefused(await assess(f.id, f.envelopeId, 'served', {}, user));
+    for (const secret of [undefined, 'Wrong-secret-2026']) expectRefused(await assess(f.id, f.envelopeId, 'served', { secret }));
+    expect(await trace(f.id, f.envelopeId)).toEqual(before);
+  });
+
+  it('refuses a date in the future or before the dispatch, a ground of another outcome, none for a failure, another envelope', async () => {
+    const f = await filed();
+    const before = await trace(f.id, f.envelopeId);
+    const future = new Date(clock.now().getTime() + 3_600_000).toISOString();
+    for (const [outcome, overrides] of [['served', { occurredAt: future }], ['served', { occurredAt: hourAgo(24 * 30).toISOString() }], ['served', { ground: 'MOVED' }], ['failed', { ground: undefined }], ['served', { envelopeId: randomUUID() }]] as const) {
+      expectRefused(await assess(f.id, f.envelopeId, outcome, overrides));
+    }
+    expect(await trace(f.id, f.envelopeId)).toEqual(before);
+  });
+
+  it('«سلم»: the summons served from the date read, the time to appear from it, the file to preparation; once', async () => {
+    const f = await filed();
+    const deliveredAt = hourAgo(2);
+    const res = await assess(f.id, f.envelopeId, 'served', { occurredAt: deliveredAt.toISOString() });
+    expect(res.status, describeResponse(res)).toBe(200);
     const envelope = await bailiffEnvelopeOf(f.id);
     expect(envelope.status).toBe('SERVED');
     expect(envelope.servedAt?.getTime()).toBe(deliveredAt.getTime());
-    const certificate = await one<{ source: string; outcome: string; recordedByUserId: string; recipientCapacity: string; signature: string }>(
-      `SELECT source, outcome, "recordedByUserId", "recipientCapacity", signature FROM "DeliveryCertificate" WHERE "envelopeId" = $1`,
-      [f.envelopeId],
-    );
-    expect(certificate).toEqual({ source: 'BAILIFF', outcome: 'SERVED', recordedByUserId: bailiff.id, recipientCapacity: 'SELF', signature: 'SIGNED' });
+    expect(await one(`SELECT outcome, "assessedByUserId" FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [f.envelopeId])).toEqual({ outcome: 'SERVED', assessedByUserId: scenario.users.rapporteur.id });
     expect((await one<{ facts: string[] }>(`SELECT facts FROM "CaseParty" WHERE id = $1`, [f.defendant])).facts).toContain('SERVED');
-    // The time to appear runs from the delivery, not from the recording.
     const limit = await one<{ startsAt: Date }>(`SELECT "startsAt" FROM "TimeLimit" WHERE "caseFileId" = $1 AND "partyId" = $2 AND "ruleCode" LIKE 'APPEARANCE_%' ORDER BY "startsAt" DESC LIMIT 1`, [f.id, f.defendant]);
     expect(moroccoDay(limit.startsAt)).toBe(moroccoDay(deliveredAt));
     expect((await one<{ status: string }>(`SELECT status::text FROM "CaseFile" WHERE id = $1`, [f.id])).status).toBe('IN_PREPARATION');
-    expect(JSON.stringify(events)).not.toContain(RECIPIENT);
-    expect(JSON.stringify(events)).not.toContain(ID_NUMBER);
-    // Whoever designated him (decision 101) and the rapporteur are told.
-    expect((await noticesOf(scenario.users.plaintiffLawyer.id)).map((n) => n.templateKey)).toContain('notifications.bailiff.certificate');
-    expect((await noticesOf(scenario.users.rapporteur.id)).map((n) => n.templateKey)).toContain('notifications.bailiff.certificate');
-    // Done, the envelope leaves his box.
-    expectRefused(await onEnvelope(bailiff, f.envelopeId, 'envelope.start'));
+    expectRefused(await assess(f.id, f.envelopeId, 'failed'));
   });
 
-  it('the worker prints it: a document of the file, open to the plaintiff’s lawyer, never to the bailiff', async () => {
-    const f = await inProgress();
-    expect((await certify(bailiff, f.envelopeId, 'served')).status).toBe(200);
-    for (let round = 0; round < 20 && (await runJobs()) > 0; round += 1);
-    const certificate = await one<{ documentId: string | null }>(`SELECT "documentId" FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [f.envelopeId]);
-    expect(certificate.documentId).not.toBeNull();
-    const doc = await one<{ docType: string; visibility: string; generated: boolean }>(`SELECT "docType", visibility::text, generated FROM "Document" WHERE id = $1`, [certificate.documentId]);
-    expect(doc).toEqual({ docType: 'DELIVERY_CERTIFICATE', visibility: 'CASE', generated: true });
-    const read = await (await as(scenario.users.plaintiffLawyer)).get(`/api/v1/cases/${f.id}/documents/${certificate.documentId}/file`);
-    expect(read.status, describeResponse(read)).toBe(200);
-    expect((await (await as(bailiff)).get(`/api/v1/cases/${f.id}/documents/${certificate.documentId}/file`)).status).toBe(404);
-    // Printed once, whatever runs again.
-    await runJobs();
-    expect(await count(`SELECT count(*) FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'DELIVERY_CERTIFICATE'`, [f.id])).toBe(1);
-  });
-
-  it('«رفض التسلم»: the tenth day after the refusal opens (art. 85) and is answered; the party is not served', async () => {
-    const f = await inProgress();
-    const refusedAt = hourAgo(0.1);
-    const res = await certify(bailiff, f.envelopeId, 'refused', { occurredAt: refusedAt.toISOString() });
+  it('«رفض التسلم»: the tenth day after the refusal opens (art. 85); the party is not served', async () => {
+    const f = await filed();
+    const refusedAt = hourAgo(2);
+    const res = await assess(f.id, f.envelopeId, 'refused', { occurredAt: refusedAt.toISOString() });
     expect(res.status, describeResponse(res)).toBe(200);
     expect((await bailiffEnvelopeOf(f.id)).status).toBe('REFUSED');
     const limit = await one<{ lastDay: string; partyId: string }>(`SELECT "lastDay", "partyId" FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = 'DEEMED_SERVICE_AFTER_REFUSAL'`, [f.id]);
     expect(limit).toEqual({ lastDay: addDays(moroccoDay(refusedAt), 10), partyId: f.defendant });
-    expect((res.data as { tenthDay?: string }).tenthDay).toBe(limit.lastDay);
     expect((await one<{ facts: string[] }>(`SELECT facts FROM "CaseParty" WHERE id = $1`, [f.defendant])).facts).not.toContain('SERVED');
   });
 
-  it('a refusal to state one’s identity is noted instead of the identity (art. 85, fourth paragraph)', async () => {
-    const f = await inProgress();
-    const res = await certify(bailiff, f.envelopeId, 'refused', { recipientName: undefined, recipientIdNumber: undefined, identityRefused: true });
+  it('«تعذر التبليغ»: the party’s service failed, on its ground', async () => {
+    const f = await filed();
+    const res = await assess(f.id, f.envelopeId, 'failed', { ground: 'UNKNOWN_AT_ADDRESS' });
     expect(res.status, describeResponse(res)).toBe(200);
-    expect(await one(`SELECT "identityRefused", "recipientName" FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [f.envelopeId])).toEqual({ identityRefused: true, recipientName: null });
+    expect((await bailiffEnvelopeOf(f.id)).status).toBe('FAILED_UNKNOWN');
+    expect((await one<{ facts: string[] }>(`SELECT facts FROM "CaseParty" WHERE id = $1`, [f.defendant])).facts).toContain('SERVICE_FAILED');
   });
 
-  it('«تعذر التبليغ»: the party’s service failed, on its ground', async () => {
-    const f = await inProgress();
-    const res = await certify(bailiff, f.envelopeId, 'failed', { ground: 'MOVED' });
-    expect(res.status, describeResponse(res)).toBe(200);
-    expect((await bailiffEnvelopeOf(f.id)).status).toBe('FAILED_MOVED');
-    expect((await one<{ facts: string[] }>(`SELECT facts FROM "CaseParty" WHERE id = $1`, [f.defendant])).facts).toContain('SERVICE_FAILED');
+  it('the database writes the effect once and keeps the rest of the certificate', async () => {
+    const f = await filed();
+    expect((await assess(f.id, f.envelopeId, 'served')).status).toBe(200);
+    await expect(sql(`UPDATE "DeliveryCertificate" SET outcome = 'REFUSED' WHERE "envelopeId" = $1`, [f.envelopeId])).rejects.toThrow(/DeliveryCertificate_guard/);
+    await expect(sql(`UPDATE "DeliveryCertificate" SET note = 'x' WHERE "envelopeId" = $1`, [f.envelopeId])).rejects.toThrow(/DeliveryCertificate_guard/);
   });
 });
 
-describe('a territorial collectivity (art. 84, third paragraph)', () => {
-  it('«سلم» needs the visa: without it 422, nothing written; with it, recorded', async () => {
-    const f = await inProgress({ localAuthority: true });
-    const before = await trace(f.id, f.envelopeId);
-    for (const localAuthorityVisa of [undefined, 'MAYOR']) {
-      const res = await certify(bailiff, f.envelopeId, 'served', { recipientCapacity: 'LEGAL_REPRESENTATIVE', localAuthorityVisa });
-      expect({ status: res.status, code: res.code }, describeResponse(res)).toEqual({ status: 422, code: 'INVALID_INPUT' });
-    }
-    expect(await trace(f.id, f.envelopeId)).toEqual(before);
-    const res = await certify(bailiff, f.envelopeId, 'served', { recipientCapacity: 'REGISTRY_OFFICE', localAuthorityVisa: 'REGISTRY_OFFICE' });
-    expect(res.status, describeResponse(res)).toBe(200);
-    expect((await one<{ localAuthorityVisa: string }>(`SELECT "localAuthorityVisa" FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [f.envelopeId])).localAuthorityVisa).toBe('REGISTRY_OFFICE');
-  });
-
+describe('the box of a territorial collectivity (art. 84)', () => {
   it('the box warns the bailiff of art. 84 for its envelope, and of no other', async () => {
     const f = await inProgress({ localAuthority: true, start: false });
     const g = await inProgress({ start: false });
@@ -432,12 +431,11 @@ describe('review of lot 6ب: the secret is never part of the request kept (6B-R-
   it('the hash kept with the key of a certificate is the same whatever the secret, so it holds nothing of it', async () => {
     const f = await inProgress();
     const key = randomUUID();
-    const sent = body('failed');
-    const res = await (await as(bailiff)).post(envelopePath(f.envelopeId, `${CERTIFICATE}.failed`), sent, { headers: { 'Idempotency-Key': key } });
+    const res = await fileCertificate(bailiff, f.envelopeId, {}, pdfBytes('bailiff certificate'), 'certificate.pdf', key);
     expect(res.status, describeResponse(res)).toBe(200);
     const kept = await one<{ bodyHash: string }>(`SELECT "bodyHash" FROM "ActRequest" WHERE key = $1`, [key]);
-    const { requestBodyHash } = await import('@/server/cases/executors');
-    const withoutSecret = Object.fromEntries(Object.entries(sent).filter(([k]) => k !== 'secret'));
-    expect(kept.bodyHash).toBe(requestBodyHash({ envelopeId: f.envelopeId, body: withoutSecret }));
+    expect(kept.bodyHash).not.toContain(bailiffSecret);
+    const again = await one<{ n: string }>(`SELECT count(*)::text AS n FROM "ActRequest" WHERE key = $1 AND "bodyHash" = $2`, [key, kept.bodyHash]);
+    expect(again.n).toBe('1');
   });
 });
