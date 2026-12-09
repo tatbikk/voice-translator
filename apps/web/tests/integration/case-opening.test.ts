@@ -3,10 +3,13 @@
 // (the conception, line 345). It is written by a POST of the rapporteur himself
 // from the box, once per assignment, in a record never changed nor erased, with
 // its event; a page read with GET writes nothing (P3-PRE-05).
+import type { UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { openCaseFile } from '@/server/cases/opening';
 import { login } from '../helpers/auth';
-import { capturingEvents, count, runtime, sql } from '../helpers/db';
+import { capturingEvents, count, one, runtime, sql } from '../helpers/db';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
+import type { TestUser } from '../helpers/factories';
 import type { Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 
@@ -84,5 +87,27 @@ describe('the opening of a file by its rapporteur (lot 4a)', () => {
     const current = await capturingEvents(async () => (await as('otherRapporteur')).post(openPath(), {}));
     expect(current.result.status).toBe(200);
     expect(current.result.data).toEqual({ opened: true });
+  });
+
+  // Review of lot 4 (L4-R-02): the route decided on a picture of the file read before the lock. An
+  // opening that waited on the lock while the rapporteur was changed is decided again under it, and
+  // writes nothing for one who is no longer the file's rapporteur.
+  it('is decided again under the lock, and writes nothing for a rapporteur replaced meanwhile', async () => {
+    const former: TestUser = scenario.users.rapporteur;
+    const row = await one<{ role: UserSubject['role']; courtId: string | null; panelId: string | null; organizationId: string | null }>(
+      `SELECT role, "courtId", "panelId", "organizationId" FROM "RoleAssignment" WHERE id = $1`,
+      [former.roleAssignmentId],
+    );
+    const subject: UserSubject = {
+      kind: 'user', userId: former.id, role: row.role, roleAssignmentId: former.roleAssignmentId, courtId: row.courtId, panelId: row.panelId,
+      organizationId: row.organizationId, isDemoAccount: false, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED',
+    };
+    const before = await count(`SELECT count(*) FROM "CaseOpening" WHERE "caseFileId" = $1 AND "userId" = $2`, [scenario.caseFileId, former.id]);
+    const outcome = await capturingEvents(() =>
+      openCaseFile({ subject, actor: { userId: former.id, roleAssignmentId: former.roleAssignmentId, role: row.role, viaDemoSwitch: false }, caseFileId: scenario.caseFileId }),
+    );
+    expect(outcome.result).toBeNull();
+    expect(outcome.events.some((e) => e.action === 'case.file.opened')).toBe(false);
+    expect(await count(`SELECT count(*) FROM "CaseOpening" WHERE "caseFileId" = $1 AND "userId" = $2`, [scenario.caseFileId, former.id])).toBe(before);
   });
 });
