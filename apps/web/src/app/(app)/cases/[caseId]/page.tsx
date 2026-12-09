@@ -610,7 +610,11 @@ function Services({ t, view }: { t: Translator; view: CaseView }) {
                 {s.servedAt ? dateTime(t, s.servedAt) : s.dispatchedAt ? dateTime(t, s.dispatchedAt) : '—'}
                 {s.deemedServedAt ? <p className="mt-1 text-sm">{t('case.services.deemed', { date: formatMoroccoDate(s.deemedServedAt) })}</p> : null}
               </td>
-              <td className={TABLE.td}>{s.proof ? t(`case.services.proof.${s.proof}`) : t('case.services.proof.none')}</td>
+              <td className={TABLE.td}>
+                {s.proof ? t(`case.services.proof.${s.proof}`) : t('case.services.proof.none')}
+                {s.proof === 'RECEIPT_NOTICE' && s.servedAt ? <p className="mt-1 text-sm">{dateTime(t, s.servedAt)}</p> : null}
+                {s.proof === 'RECEIPT_NOTICE' && s.receiptProvisional ? <ProvisionalMark text={t('common.provisionalValue')} /> : null}
+              </td>
             </tr>
           ))}
         </tbody>

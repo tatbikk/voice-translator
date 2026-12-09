@@ -100,6 +100,8 @@ export interface CaseView {
     servedAt: Date | null;
     deemedServedAt: Date | null;
     proof: 'CERTIFICATE' | 'RECEIPT_NOTICE' | null;
+    /** the receipt notice is in an account that is not a lawyer's: «قيمة مؤقتة غير مؤكدة» (open question 2) */
+    receiptProvisional: boolean;
   }[];
   readonly deadlines: readonly {
     id: string;
@@ -148,7 +150,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       },
       claims: { orderBy: { filedAt: 'asc' }, include: { claimants: { select: { partyId: true } } } },
       documents: { orderBy: { depositedAt: 'asc' }, include: { circles: { include: { signatures: { select: { provider: true } } } } } },
-      envelopes: { where: seesReady ? {} : { status: { notIn: ['READY', 'SUPERSEDED'] } }, orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true } } } },
+      envelopes: { where: seesReady ? {} : { status: { notIn: ['READY', 'SUPERSEDED'] } }, orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true, provisional: true } } } },
       timeLimits: { orderBy: { endsAt: 'asc' } },
       fees: { orderBy: { assessedAt: 'asc' } },
       payments: { orderBy: { paidAt: 'asc' }, include: { intent: { select: { breakdown: true } } } },
@@ -284,6 +286,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       servedAt: e.servedAt,
       deemedServedAt: e.deemedServedAt,
       proof: e.certificate ? 'CERTIFICATE' : e.receipt ? 'RECEIPT_NOTICE' : null,
+      receiptProvisional: e.receipt?.provisional === true,
     })),
     deadlines: file.timeLimits.map((t) => {
       const rule = tables.get(t.ruleSetId)?.rules.find((r) => r.code === t.ruleCode);
@@ -418,6 +421,8 @@ const OFF_TIMELINE: ReadonlySet<string> = new Set([
   'demo.parties.completed',
   'demo.case.type.recoded',
   'case.hearing.listing.restored',
+  // A repeated request answered with its first result (L4D-C7): a technical fact, not an act.
+  'case.action.replayed',
 ]);
 /** Acts of the deliberation, secret until pronouncement (art. 108): the panel's alone. */
 const DELIBERATION_ACTS: ReadonlySet<string> = new Set(['case.deliberation.open', 'case.judgment.draft', 'case.judgment.sign', 'case.judgment.sign-substitute']);
@@ -465,6 +470,8 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.envelope.dispatched',
   'case.envelopes.dispatched',
   'case.summons.printed',
+  // The redirection of a warning to the bailiff (F3-04) is the office's work (lot 5د).
+  'case.envelope.redirected',
   // The rapporteur opening a file from «ملفات جديدة» (lot 4a): the court's own work, which would
   // date the assignment kept from the parties (decision 113; review of lot 4, L4-R-01).
   'case.file.opened',
