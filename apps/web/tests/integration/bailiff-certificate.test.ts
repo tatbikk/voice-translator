@@ -319,6 +319,18 @@ describe('the rapporteur draws the effect of the certificate (decision 142)', ()
     expect(await trace(f.id, f.envelopeId)).toEqual(before);
   });
 
+  it('refuses a date after the certificate was filed, or before the bailiff accepted the envelope (6B2-R-1)', async () => {
+    const f = await filed();
+    const before = await trace(f.id, f.envelopeId);
+    await sql(`ALTER TABLE "DeliveryCertificate" DISABLE TRIGGER "DeliveryCertificate_guard"`);
+    await sql(`UPDATE "DeliveryCertificate" SET "recordedAt" = now() - interval '1 hour' WHERE "envelopeId" = $1`, [f.envelopeId]);
+    await sql(`ALTER TABLE "DeliveryCertificate" ENABLE TRIGGER "DeliveryCertificate_guard"`);
+    for (const occurredAt of [hourAgo(0.5).toISOString(), hourAgo(36).toISOString()]) {
+      expect((await assess(f.id, f.envelopeId, 'served', { occurredAt })).status).toBe(422);
+    }
+    expect(await trace(f.id, f.envelopeId)).toEqual(before);
+  });
+
   it('«سلم»: the summons served from the date read, the time to appear from it, the file to preparation; once', async () => {
     const f = await filed();
     const deliveredAt = hourAgo(2);
