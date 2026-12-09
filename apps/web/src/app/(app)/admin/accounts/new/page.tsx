@@ -42,7 +42,7 @@ export default async function NewAccountPage() {
       <div className="card max-w-2xl px-5 py-6 sm:px-7">
         <CreateAccountForm
           roles={roles}
-          courts={courts}
+          courts={courts.map((g) => ({ label: t(`courts.category.${g.category}`), courts: g.courts.map((c) => ({ id: c.id, name: c.name })) }))}
           messages={{ ...dictionary(context.locale, ['errors.']), 'screens.admin-accounts': t('screens.admin-accounts') }}
           labels={{
             fullName: t('admin.form.fullName'),

@@ -1,5 +1,6 @@
 import { formatMoroccoDate, formatMoroccoTime, moroccoCalendarDate } from '@mahkama/core';
 import { translator } from '@/i18n/translate';
+import { CourtOptions } from '@/components/ui/CourtOptions';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, SelectInput, TextInput } from '@/components/ui/Field';
@@ -24,7 +25,8 @@ export default async function HearingsPage({ searchParams }: { searchParams: Pro
   const context = await requireGate('hearings');
   const t = translator(context.locale);
   const params = await searchParams;
-  const courts = await publicCourts();
+  const groups = await publicCourts();
+  const courts = groups.flatMap((g) => g.courts);
   const courtId = one(params.courtId) || (courts[0]?.id ?? '');
   const date = /^\d{4}-\d{2}-\d{2}$/.test(one(params.date)) ? one(params.date) : moroccoCalendarDate(clock.now());
 
@@ -45,11 +47,7 @@ export default async function HearingsPage({ searchParams }: { searchParams: Pro
         <div className="min-w-64 flex-1">
           <Field id="courtId" label={t('terms.court')}>
             <SelectInput id="courtId" defaultValue={courtId}>
-              {courts.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              <CourtOptions groups={groups.map((g) => ({ label: t(`courts.category.${g.category}`), courts: g.courts }))} />
             </SelectInput>
           </Field>
         </div>

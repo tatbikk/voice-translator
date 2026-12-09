@@ -100,7 +100,9 @@ export const FILING = {
   selfFiling: 'ما يجوز لكم إيداعه دون محام', // proposed (Law 66.23, art. 38; Law 58.25, art. 96)
   selfPlaintiff: 'أنا هذا المدعي، وأودع المقال لنفسي', // proposed
   eServiceDeclaration: /أصرح بقبول تبليغي جميع مساطر وإجراءات الدعوى/, // art. 627
-  generalCourt: 'المحكمة الابتدائية النموذجية', // the demo's general court (decision 120)
+  // Decision 134: the court select groups the first-instance courts of the judicial map (law 38.15, art. 1)
+  courtGroups: ['المحاكم الابتدائية', 'المحاكم الابتدائية التجارية', 'المحاكم الابتدائية الإدارية'],
+  courtFilter: 'تصفية قائمة المحاكم', // proposed
   // The review of decision 120 (C115-03, C115-08)
   eServiceEffects: /ما يترتب على هذا التصريح/, // conception: the declaration «تبين ما يترتب عليه»
   notSigned: /لا يفتح الأداء قبل التوقيع على المقال/, // decision 120: the signature before «أداء الرسوم القضائية»

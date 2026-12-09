@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { ActionButton } from '@/components/ui/ActionButton';
+import { CourtOptions, type CourtOptionGroup } from '@/components/ui/CourtOptions';
 import type { ConfirmLines } from '@/components/ui/ConfirmDialog';
 import { Field, SelectInput, TextInput } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/Notice';
@@ -44,7 +45,8 @@ export function CreateAccountForm({
     reauthLink: string;
   };
   roles: readonly RoleOption[];
-  courts: readonly { id: string; name: string }[];
+  /** the courts by category (decision 134) */
+  courts: readonly CourtOptionGroup[];
   messages: Record<string, string>;
   /** templates of the confirmation window; {role} is replaced by the chosen role */
   confirm: Omit<ConfirmLines, 'basis'> & { effectTemplate: string };
@@ -122,11 +124,7 @@ export function CreateAccountForm({
         <Field id="courtId" label={labels.court} error={form.fields.courtId}>
           <SelectInput id="courtId" defaultValue="">
             <option value="">{labels.courtNone}</option>
-            {courts.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            <CourtOptions groups={courts} />
           </SelectInput>
         </Field>
       ) : null}

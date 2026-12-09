@@ -9,8 +9,8 @@ const ON = '2026-11-26';
 const districts = ruleInForce(readRules<DistrictRuleSet[]>('districts.json'), ON)!;
 
 const COURT_CODES: Record<string, string> = {
-  'المحكمة الابتدائية التجارية النموذجية': 'demo-fi-commercial',
-  'محكمة الاستئناف التجارية النموذجية': 'demo-ap-commercial',
+  'المحكمة الابتدائية التجارية بالدار البيضاء': 'demo-fi-commercial',
+  'محكمة الاستئناف التجارية بالدار البيضاء': 'demo-ap-commercial',
   'محكمة لا يذكرها الجدول': 'demo-fi-general',
 };
 const LOCALITIES: Record<string, string> = {

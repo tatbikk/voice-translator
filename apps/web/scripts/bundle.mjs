@@ -33,6 +33,7 @@ const entryPoints = {
   'db-roles': 'src/cli/db-roles.ts',
   release: 'src/cli/release.ts',
   'load-rules': 'src/cli/load-rules.ts',
+  'load-courts': 'src/cli/load-courts.ts',
   'release-repairs': 'src/cli/release-repairs.ts',
 };
 

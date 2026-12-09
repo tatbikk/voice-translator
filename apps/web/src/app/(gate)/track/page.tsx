@@ -1,6 +1,7 @@
 import { formatMoroccoDate, formatMoroccoTime, parseCaseNumberParts } from '@mahkama/core';
 import { translator } from '@/i18n/translate';
 import { Button } from '@/components/ui/Button';
+import { CourtOptions } from '@/components/ui/CourtOptions';
 import { Field, SelectInput, TextInput } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -21,7 +22,8 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
   const context = await requireGate('track');
   const t = translator(context.locale);
   const params = await searchParams;
-  const courts = await publicCourts();
+  const groups = await publicCourts();
+  const courts = groups.flatMap((g) => g.courts);
   const query = { courtId: one(params.courtId), number: one(params.number), code: one(params.code), year: one(params.year) };
   const submitted = query.courtId !== '' || query.number !== '';
 
@@ -48,11 +50,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
             <option value="" disabled>
               {t('terms.court')}
             </option>
-            {courts.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            <CourtOptions groups={groups.map((g) => ({ label: t(`courts.category.${g.category}`), courts: g.courts }))} />
           </SelectInput>
         </Field>
         <p className="mb-3 text-sm text-text-muted">{t('track.hint')}</p>

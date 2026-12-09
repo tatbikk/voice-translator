@@ -10,11 +10,15 @@
 //     run, one event per file and only once, and only where the party and its
 //     address are the fixture's own, by its name or, its name changed since, by
 //     its place and address; a party the fixture does not know is left as it is.
+// And what the release of the judicial map must repair (decision 134): the three
+// model courts the published demo holds under their fictitious names take the
+// names of their real counterparts at the next release, in place (the same rows,
+// with their staff, panels and files), one event each, without a twin, and only once.
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { DEMO_ACCOUNTS } from '@/cli/seed-data/accounts';
+import { DEMO_ACCOUNTS, DEMO_COURTS } from '@/cli/seed-data/accounts';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { WEB_ROOT } from '../helpers/env';
 import { count, events, one, sql } from '../helpers/db';
@@ -172,4 +176,43 @@ describe('a demo summons envelope ready without its summons, its hearing past (r
     await seed();
     expect(await counts()).toEqual(before);
   }, 900_000);
+});
+
+describe('the model courts of the published demo (decision 134)', () => {
+  const OLD_NAMES = {
+    firstInstance: 'المحكمة الابتدائية التجارية النموذجية',
+    appeal: 'محكمة الاستئناف التجارية النموذجية',
+    general: 'المحكمة الابتدائية النموذجية',
+  } as const;
+  const modelCourts = () =>
+    sql<{ id: string; code: string; name: string; appealCourtId: string | null; staff: string; files: string; panels: string }>(
+      `SELECT c.id, c.code, c.name, c."appealCourtId",
+              (SELECT count(*) FROM "RoleAssignment" r WHERE r."courtId" = c.id)::text AS staff,
+              (SELECT count(*) FROM "CaseFile" f WHERE f."courtId" = c.id)::text AS files,
+              (SELECT count(*) FROM "Panel" p WHERE p."courtId" = c.id)::text AS panels
+         FROM "Court" c WHERE c.code = ANY($1::text[]) ORDER BY c.code`,
+      [Object.values(DEMO_COURTS).map((c) => c.code)],
+    );
+
+  it('take the names of their real counterparts at the next release, in place, one event each, without a twin, and only once', async () => {
+    const seeded = await modelCourts();
+    expect(seeded).toHaveLength(3);
+    for (const [key, court] of Object.entries(DEMO_COURTS)) expect(seeded.find((r) => r.code === court.code)?.name, key).toBe(court.name);
+    expect(Number(seeded.find((r) => r.code === DEMO_COURTS.firstInstance.code)?.staff), 'the commercial court keeps its staff').toBeGreaterThan(0);
+    const totalCourts = (await one<{ n: string }>('SELECT count(*)::text AS n FROM "Court"')).n;
+
+    // The published database: the fictitious names, and the general court without its appeal court.
+    for (const [key, name] of Object.entries(OLD_NAMES)) await sql(`UPDATE "Court" SET name = $2 WHERE code = $1`, [DEMO_COURTS[key as keyof typeof OLD_NAMES].code, name]);
+    await sql(`UPDATE "Court" SET "appealCourtId" = NULL WHERE code = $1`, [DEMO_COURTS.general.code]);
+    const before = (await events('court.updated')).length;
+
+    await seed();
+    expect(await modelCourts(), 'the same rows, their names back, with their staff, files and panels').toEqual(seeded);
+    expect((await one<{ n: string }>('SELECT count(*)::text AS n FROM "Court"')).n, 'no twin').toBe(totalCourts);
+    const updated = (await events('court.updated')).slice(before);
+    expect(updated.map((e) => e.details.courtId).sort()).toEqual(seeded.map((r) => r.id).sort());
+
+    await seed();
+    expect((await events('court.updated')).length, 'only once').toBe(before + 3);
+  }, 600_000);
 });

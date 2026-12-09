@@ -154,7 +154,10 @@ function CourtStep({ view, dict, t, busy, update }: StepProps) {
   const [caseType, setCaseType] = useState(d.caseType ?? '');
   const [locality, setLocality] = useState(d.defendantLocality ?? '');
   const [courtId, setCourtId] = useState(d.courtId ?? '');
+  const [courtFilter, setCourtFilter] = useState('');
   const suggestion = view.suggestion;
+  const groups = courtGroups(view.courts, courtFilter, courtId);
+  const shownCourts = groups.reduce((n, g) => n + g.courts.length, 0);
 
   useEffect(() => {
     setCourtId(view.draft.courtId ?? '');
@@ -235,13 +238,40 @@ function CourtStep({ view, dict, t, busy, update }: StepProps) {
         </section>
       ) : null}
 
+      {paper ? null : (
+        // Some hundred courts (decision 134): a filter narrows the select by name, the court chosen kept.
+        <div className="mb-3">
+          <label htmlFor="courtFilter" className="mb-1.5 block font-medium text-ink-900">
+            {t('filing.court.filter')}
+          </label>
+          <p id="courtFilterHint" className="mb-2 text-sm text-text-muted">
+            {t('filing.court.filterHint')}
+          </p>
+          <input
+            id="courtFilter"
+            type="search"
+            className={CONTROL}
+            value={courtFilter}
+            autoComplete="off"
+            aria-describedby="courtFilterHint courtFilterCount"
+            onChange={(e) => { setCourtFilter(e.target.value); }}
+          />
+          <p id="courtFilterCount" className="mt-1 text-sm text-text-muted" aria-live="polite">
+            {t('filing.court.filterCount', { count: shownCourts })}
+          </p>
+        </div>
+      )}
       <Field id="courtId" label={t('filing.court.court')}>
         <select id="courtId" className={CONTROL} value={courtId} disabled={paper} onChange={(e) => { setCourtId(e.target.value); }}>
           <option value="">{t('filing.choose')}</option>
-          {view.courts.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
+          {groups.map((group) => (
+            <optgroup key={group.category} label={t(`courts.category.${group.category}`)}>
+              {group.courts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </Field>
@@ -250,6 +280,32 @@ function CourtStep({ view, dict, t, busy, update }: StepProps) {
       </Button>
     </div>
   );
+}
+
+/** Arabic text compared without the forms of alif, final yā' and diacritics, so «اكادير» finds «أكادير». */
+function folded(text: string): string {
+  return text
+    .normalize('NFC')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[\u0622\u0623\u0625\u0671]/g, String.fromCharCode(0x0627))
+    .replace(/\u0649/g, String.fromCharCode(0x064a))
+    .trim();
+}
+
+/**
+ * The courts of the select by category, in the server's order (decision 134), narrowed to the names that
+ * hold the filter; the court chosen stays whatever the filter, and a category left empty is not shown.
+ */
+function courtGroups(courts: DraftView['courts'], filter: string, chosenId: string): { category: string; courts: DraftView['courts'] }[] {
+  const wanted = folded(filter);
+  const groups: { category: string; courts: DraftView['courts'][number][] }[] = [];
+  for (const court of courts) {
+    if (wanted !== '' && court.id !== chosenId && !folded(court.name).includes(wanted)) continue;
+    const last = groups.at(-1);
+    if (last && last.category === court.category) last.courts.push(court);
+    else groups.push({ category: court.category, courts: [court] });
+  }
+  return groups;
 }
 
 function basisOf(t: StepProps['t'], articles: readonly number[]): string {

@@ -23,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** The messages the six screens read, resolved here for the locale. */
-const WIZARD_MESSAGES = ['filing.', 'errors.', 'case.claims.nature.', 'case.nature.', 'case.type.', 'case.amount', 'localities.', 'common.', 'registers.', 'actions.basis.', 'actions.confirm.', 'terms.', 'fees.basis.'];
+const WIZARD_MESSAGES = ['filing.', 'courts.category.', 'errors.', 'case.claims.nature.', 'case.nature.', 'case.type.', 'case.amount', 'localities.', 'common.', 'registers.', 'actions.basis.', 'actions.confirm.', 'terms.', 'fees.basis.'];
 
 // «دعوى جديدة»: the six screens of a draft, to its author only (decision 56). A paper
 // draft is titled with the registry clerk's function, «إيداع ورقي» (study, «واجهة كتابة
