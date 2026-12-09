@@ -66,8 +66,8 @@ describe('the case file and its available actions', () => {
 
   it('refuses a direct request for an action its holder may do in another state only, and records the refusal (IR-21)', async () => {
     // The file is in preparation. The rapporteur orders the first summons once assigned only, and opens
-    // the deliberation and drafts the judgment in deliberation; the registry office stamps and
-    // reclassifies a file still registered (the hand-written table of action-refusal-matrix.test.ts).
+    // the deliberation and drafts the judgment in deliberation; the registry office stamps a file
+    // still registered (the hand-written table of action-refusal-matrix.test.ts).
     const rapporteur = await as('rapporteur');
     const listed = (await rapporteur.get(`${casePath()}/available-actions`)).data as { actions: { code: string }[] };
     expect(listed.actions.map((a) => a.code), 'its own list holds what the state allows').toContain('case.declare-ready');
@@ -76,14 +76,14 @@ describe('the case file and its available actions', () => {
       await expectDenied(() => rapporteur.post(`${casePath()}/actions/${code}`, {}), 403);
     }
     const clerk = await as('registrationClerk');
-    for (const code of ['case.registration.stamp', 'case.registration.reclassify']) {
-      await expectDenied(() => clerk.post(`${casePath()}/actions/${code}`, {}), 403);
-    }
+    await expectDenied(() => clerk.post(`${casePath()}/actions/case.registration.stamp`, {}), 403);
   });
 
   it('refuses an unknown action code as a resource that does not exist', async () => {
     const lawyer = await as('plaintiffLawyer');
     await expectDenied(() => lawyer.post(`${casePath()}/actions/case.reject-application`, {}), 404);
+    // «تصحيح التصنيف», an act until decision 120, is unknown to its former holder in any state.
+    await expectDenied(async () => (await as('registrationClerk')).post(`${casePath()}/actions/case.registration.reclassify`, { caseType: '8203' }), 404);
   });
 
   it('does not execute from the generic route an action whose screen is not built (decision 45)', async () => {

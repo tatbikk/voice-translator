@@ -64,6 +64,17 @@ const blankObject = (field: string) => (value: unknown) =>
 const isBlank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
 const optionalAddress = z.preprocess(blankObject('value'), AddressSchema.optional());
 
+/**
+ * A party's e-mail and phone as the card takes them. The one definition: an account's are checked with it
+ * when the account is created, so a litigant's card always carries those of his account (NEW-2).
+ */
+export const CardContactSchema = z
+  .object({
+    email: z.string().trim().max(200).pipe(z.email()),
+    phone: z.string().trim().regex(/^\+?[0-9][0-9 ]{5,19}$/),
+  })
+  .strict();
+
 const PartySchema = z
   .object({
     key,
@@ -82,11 +93,16 @@ const PartySchema = z
     residence: optionalAddress,
     registeredOffice: optionalAddress,
     branch: optionalAddress,
-    email: optional(z.string().trim().max(200).pipe(z.email())),
-    phone: optional(z.string().trim().regex(/^\+?[0-9][0-9 ]{5,19}$/)),
+    email: optional(CardContactSchema.shape.email),
+    phone: optional(CardContactSchema.shape.phone),
     /** the plaintiff's agent and his domicile (art. 77) */
     agent: z.preprocess(blankObject('name'), z.object({ name: text(200), address: optional(text(300)) }).strict().optional()),
-    /** the filing lawyer acts for this party: a plaintiff only (the card's refinement below) */
+    /**
+     * the filing lawyer acts for this party: a plaintiff only (the card's refinement below). When a
+     * litigant files without a lawyer, the same key marks the plaintiff he is himself (decision 120,
+     * lot 3): a new key would make the previous version, still running during a deployment, read the
+     * strict card as empty.
+     */
     representedByFiler: z.boolean().optional(),
   })
   .strict();
@@ -171,8 +187,9 @@ export const EMPTY_CARD: FilingCard = { parties: [], summary: '', claims: [] };
  * keeps another counsel. On paper the clerk ticks nothing: the lawyer he picks from the roster
  * acts for the plaintiffs the card marks, or for all of them (decision 59). Never another side.
  */
-export function filerCounselByDefault(channel: 'ELECTRONIC' | 'PAPER', side: CardParty['side']): boolean {
-  return channel === 'ELECTRONIC' && side === 'PLAINTIFF';
+export function filerCounselByDefault(channel: 'ELECTRONIC' | 'PAPER', side: CardParty['side'], filer: 'LAWYER' | 'LITIGANT' = 'LAWYER'): boolean {
+  // A litigant ticks himself only, the plaintiff his draft opens with (decision 120, lot 3): another plaintiff starts unticked.
+  return channel === 'ELECTRONIC' && side === 'PLAINTIFF' && filer === 'LAWYER';
 }
 
 /**

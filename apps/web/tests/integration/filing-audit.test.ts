@@ -7,21 +7,20 @@
 //   - the lawyer the registry clerk picks on a paper filing is counsel of the
 //     plaintiffs and opens the file (G063);
 //   - a download of a draft's document is recorded (G100);
-//   - «تصحيح التصنيف» offers the case types of the court's specialty only (G067);
+//   - (G067, the case types «تصحيح التصنيف» offered, closed with the act by decision 120);
 //   - the signed application carries the stamp «توقيع تجريبي» (G046).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARD_SECTIONS, SECURITY_POLICY, type UserSubject } from '@mahkama/core';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { cashierLedger } from '@/server/offices/cashier';
-import { caseTypesOfCourt } from '@/server/offices/registry';
 import { loadDraft } from '@/server/filings/drafts';
 import { updateDraft as updateDraftDirectly } from '@/server/filings/service';
-import { COMMERCIAL_PAYMENT, MODEL_CASE, PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acceptance/model-case-filing.fixture';
+import { COMMERCIAL_PAYMENT, MODEL_CASE } from '../acceptance/model-case-filing.fixture';
 import { login } from '../helpers/auth';
 import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createCourt, createUser, theCourt, type TestUser } from '../helpers/factories';
-import { createPaperDraft, fileCase, getDraft, giveSigningSecret, openPayment, payDraft, prepareDraft, runJobs, settle, submit, updateDraft, upload } from '../helpers/filings';
+import { createPaperDraft, fileCase, getDraft, giveSigningSecret, openPayment, payDraft, prepareDraft, runJobs, settle, sign, submit, updateDraft, upload } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -39,7 +38,6 @@ interface Cast {
 
 let cast: Cast;
 let secret: string;
-let courtId: string;
 const clients = new Map<string, Client>();
 async function as(name: keyof Cast): Promise<Client> {
   let client = clients.get(name);
@@ -74,10 +72,16 @@ const intentStatus = async (intentId: string) => (await one<{ status: string }>(
 const paymentsOf = (draftId: string) => count('SELECT count(*) FROM "Payment" WHERE "draftId" = $1', [draftId]);
 const treasuryOf = (draftId: string) => count('SELECT count(*) FROM "TreasuryEntry" WHERE "draftId" = $1', [draftId]);
 const withDebt = (cents: number) => ({ ...MODEL_CASE, claims: MODEL_CASE.claims.map((c) => (c.nature === 'DEBT' ? { ...c, amountCents: cents } : c)) });
+/** A prepared electronic draft, signed before its fee (decision 120). */
+async function signedDraft(client: Client): Promise<string> {
+  const draftId = await prepareDraft(client, { exhibits: 1 });
+  const res = await sign(client, draftId, secret);
+  expect(res.status, describeResponse(res)).toBe(200);
+  return draftId;
+}
 
 beforeAll(async () => {
   const court = await theCourt();
-  courtId = court.id;
   loadRuleTables();
   await makeModelCourt(court.id);
   const otherCourt = await createCourt();
@@ -96,7 +100,7 @@ beforeAll(async () => {
 describe('a payment covers the claims and the court it was opened on (audit G025)', () => {
   it('lets a pending payment lapse as soon as the claims change, and records nothing as paid', async () => {
     const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const draftId = await signedDraft(lawyer);
     const { intentId } = await openPayment(lawyer, draftId);
     const changed = await updateDraft(lawyer, draftId, { card: withDebt(50_000_000), attest: [...CARD_SECTIONS] });
     expect(changed.status, describeResponse(changed)).toBe(200);
@@ -111,7 +115,7 @@ describe('a payment covers the claims and the court it was opened on (audit G025
 
   it('refuses to record a payment whose claims were changed behind the page, under the draft’s lock', async () => {
     const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const draftId = await signedDraft(lawyer);
     const { intentId } = await openPayment(lawyer, draftId);
     await sql(`UPDATE "FilingDraft" SET card = jsonb_set(card, '{claims,0,amountCents}', '60000000'::jsonb) WHERE id = $1`, [draftId]);
     const { result, events } = await capturingEvents(() => settle(lawyer, intentId, 'SUCCEEDED'));
@@ -126,7 +130,7 @@ describe('a payment covers the claims and the court it was opened on (audit G025
 
   it('records a payment whose claims did not change', async () => {
     const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const draftId = await signedDraft(lawyer);
     const { intentId } = await openPayment(lawyer, draftId);
     // A change that touches neither the claims nor the court keeps the payment pending.
     expect((await updateDraft(lawyer, draftId, { card: { ...MODEL_CASE, summary: `${MODEL_CASE.summary} ` } })).status).toBe(200);
@@ -139,7 +143,7 @@ describe('a payment covers the claims and the court it was opened on (audit G025
 describe('the cashier keeps what came in, at his own court (audit G029, G030; memo row 23)', () => {
   it('lists the successful payment of the court, not the failed attempt, and nothing to the cashier of another court', async () => {
     const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const draftId = await signedDraft(lawyer);
     const failed = await openPayment(lawyer, draftId);
     expect((await settle(lawyer, failed.intentId, 'FAILED')).status).toBe(200);
     const paid = await openPayment(lawyer, draftId);
@@ -202,16 +206,6 @@ describe('every download of a draft’s document is recorded (audit G100, decisi
   });
 });
 
-describe('«تصحيح التصنيف» offers the case types of the court’s specialty only (audit G067)', () => {
-  it('lists commercial types for the commercial model court, and none of another specialty', async () => {
-    const types = (await caseTypesOfCourt(courtId, new Date())) as readonly { code: string; specialty?: string }[];
-    expect(types.length).toBeGreaterThan(0);
-    expect(types.map((t) => t.code)).toContain(COMMERCIAL_PAYMENT);
-    expect(types.every((t) => t.specialty === 'COMMERCIAL')).toBe(true);
-    expect(await caseTypesOfCourt(null, new Date())).toEqual([]);
-  });
-});
-
 describe('the signed application carries the stamp «توقيع تجريبي» (audit G046)', () => {
   it('marks the application signed by the simulated provider', async () => {
     const lawyer = await as('lawyer');
@@ -247,12 +241,14 @@ async function paperDraft(lawyerUserId: string | null, depositor = 'السيد �
 }
 
 describe('the fixes hold under the review that followed them', () => {
+  // Since decision 120 an electronic payment that succeeds registers the file: a draft paid and still open is a
+  // paper draft, paid at the counter before the clerk's authentication.
   it('re-checks under the lock a payment recorded since the draft was read: the paid claims stay (M1)', async () => {
-    const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    const clerk = await as('clerk');
+    const draftId = await paperDraft(null, 'السيد عين');
     const stale = await loadDraft(draftId);
-    await payDraft(lawyer, draftId);
-    const outcome = await updateDraftDirectly(stale!, await subjectOf(cast.lawyer), { card: withDebt(50_000_000) }, actorOf(cast.lawyer, 'LAWYER'));
+    await payDraft(clerk, draftId);
+    const outcome = await updateDraftDirectly(stale!, await subjectOf(cast.clerk), { card: withDebt(50_000_000) }, actorOf(cast.clerk, 'CLERK_REGISTRATION'));
     expect(outcome).toMatchObject({ ok: false, status: 409, code: 'CLAIMS_LOCKED' });
     const stored = await one<{ amount: string }>(`SELECT card->'claims'->0->>'amountCents' AS amount FROM "FilingDraft" WHERE id = $1`, [draftId]);
     expect(Number(stored.amount)).toBe(MODEL_CASE.claims[0]!.amountCents);
@@ -270,19 +266,6 @@ describe('the fixes hold under the review that followed them', () => {
     );
     const created = await client.post('/api/v1/filings', {});
     expect(created.status, describeResponse(created)).toBe(200);
-  });
-
-  it('records after a reclassification every referral the file has, not only the new ones (M4)', async () => {
-    const referred = await fileCase(await as('lawyer'), secret, { card: withParties(PUBLIC_DEFENDANT_CASE, [PUBLIC_ESTABLISHMENT]), exhibits: 1 });
-    const standing = await count('SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1', [referred.caseFileId]);
-    expect(standing).toBeGreaterThan(0);
-    const res = await (await as('clerk')).post(`/api/v1/cases/${referred.caseFileId}/actions/case.registration.reclassify`, { caseType: '8203' });
-    expect(res.status, describeResponse(res)).toBe(200);
-    const last = await one<{ referrals: number }>(
-      `SELECT (details->>'referrals')::int AS referrals FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.referrals.reviewed' ORDER BY seq DESC LIMIT 1`,
-      [referred.caseFileId],
-    );
-    expect(last.referrals).toBe(standing);
   });
 
   it('refuses the paper filing when the lawyer picked has left the roster since (L1)', async () => {

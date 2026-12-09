@@ -17,7 +17,7 @@ import { ListCut } from '@/components/ui/ListCut';
 import { listCutLines } from '@/components/shell/list-cut-lines';
 import { clock } from '@/server/clock';
 import { pageHref, pagesFrom } from '@/server/lists/paging';
-import { caseTypesOfCourt, incomingFiles, receivedDeposits } from '@/server/offices/registry';
+import { incomingFiles, receivedDeposits } from '@/server/offices/registry';
 import { screenMetadata } from '@/server/page-metadata';
 import { requirePage } from '@/server/permissions/guard';
 
@@ -25,13 +25,13 @@ export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens
 
 const KINDS: Readonly<Record<string, ActKind>> = {
   'case.registration.stamp': 'plain',
-  'case.registration.reclassify': 'reclassify',
   'case.registration.note-to-judge': 'note',
 };
 
 // «مكتب التقييد» (study, «واجهة كتابة الضبط»): «الملفات الواردة», each with its
-// «بطاقة الدعوى» and three buttons — «تأشير» «تصحيح التصنيف» «ملاحظة إلى
-// القاضي» — and no button to reject the application (study, «الأصل القبول»).
+// «بطاقة الدعوى» and two buttons — «تأشير» «ملاحظة إلى القاضي» — and no button
+// to reject the application (study, «الأصل القبول») nor to change the code of a
+// numbered file (decision 120 removed «تصحيح التصنيف»).
 // «إيداع ورقي» records an application deposited at the office. The files come
 // the one registered longest ago first, a page at a time (?page=N), and the
 // list says how many it shows of how many (independent review IR-11).
@@ -44,10 +44,9 @@ export default async function RegistryPage({ searchParams }: { searchParams: Pro
   const now = clock.now();
   const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now };
   const asked = pagesFrom(await searchParams, ['page', 'received']);
-  const [page, received, types] = await Promise.all([
+  const [page, received] = await Promise.all([
     incomingFiles(context.subject, authContext, asked.page),
     receivedDeposits(context.subject, authContext, asked.received),
-    caseTypesOfCourt(context.subject.courtId ?? null, now),
   ]);
   const files = page.rows;
   const pages = { page: page.page, received: received.page };
@@ -62,8 +61,7 @@ export default async function RegistryPage({ searchParams }: { searchParams: Pro
     hrefFor: (n) => pageHref('/registry', pages, 'received', n),
   });
   const canFilePaper = authorize(context.subject, 'filing.paper', { kind: 'new-filing' }, authContext).allowed;
-  const dict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'filing.court.caseTypeOption', 'registry.']);
-  const caseTypes = types.map((c) => ({ code: c.code, name: t(`case.type.${c.code}`) }));
+  const dict = dictionary(context.locale, ['errors.', 'common.', 'registry.']);
   const numberLabel = t('common.caseNumberLabel');
   return (
     <Frame context={context}>
@@ -135,8 +133,6 @@ export default async function RegistryPage({ searchParams }: { searchParams: Pro
                       kind={KINDS[a.code] ?? 'plain'}
                       label={t(a.labelKey)}
                       dict={dict}
-                      caseTypes={caseTypes}
-                      currentCaseType={f.caseType}
                       after="/registry"
                       lines={{
                         effectLabel: t('actions.confirm.effect'),

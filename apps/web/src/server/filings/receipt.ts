@@ -85,6 +85,9 @@ export interface IntentView {
   readonly payment: { readonly operationRef: string; readonly paidAt: Date; readonly status: string } | null;
   /** the generated «وصل الأداء», once printed */
   readonly receiptDocumentId: string | null;
+  readonly channel: 'ELECTRONIC' | 'PAPER';
+  /** the draft is a file: online, the payment that succeeded registered it (decision 120) */
+  readonly filed: boolean;
 }
 
 export async function intentView(intentId: string, now: Date): Promise<IntentView | null> {
@@ -101,7 +104,7 @@ export async function intentView(intentId: string, now: Date): Promise<IntentVie
       method: true,
       expiresAt: true,
       payment: { select: { operationRef: true, paidAt: true, status: true } },
-      draft: { select: { court: { select: { name: true } } } },
+      draft: { select: { channel: true, status: true, court: { select: { name: true } } } },
     },
   });
   if (!intent) return null;
@@ -117,5 +120,7 @@ export async function intentView(intentId: string, now: Date): Promise<IntentVie
     courtName: intent.draft.court?.name ?? null,
     payment: intent.payment,
     receiptDocumentId: receipt?.id ?? null,
+    channel: intent.draft.channel,
+    filed: intent.draft.status === 'FILED',
   };
 }

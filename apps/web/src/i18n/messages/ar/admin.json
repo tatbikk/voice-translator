@@ -28,5 +28,7 @@
   "admin.form.roleAdded": "أسندت الصفة إلى الحساب القائم.",
   "admin.form.reauthNeeded": "يقتضي إنشاء الحساب إعادة التحقق من هويتكم.",
   "admin.form.reauthLink": "إعادة التحقق من الهوية",
-  "admin.accounts.roleWithCourt": "{role}، {court}"
+  "admin.accounts.roleWithCourt": "{role}، {court}",
+  "admin.form.nationalIdNumber": "رقم البطاقة الوطنية للتعريف",
+  "admin.form.nationalIdNumberHint": "يدون كما ورد في الطلب الموثق، ويحمله المتقاضي في مقاله حين يودعه لنفسه دون محام: تكتبه المنصة مع اسمه في بطاقة الدعوى."
 }

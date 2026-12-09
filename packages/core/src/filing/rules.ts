@@ -3,13 +3,15 @@
 // them into RuleSet and hands the version in force to the functions of this
 // module. The schemas below validate a file before it is loaded.
 //   rules/case-types.json   the codes of case types (fictitious, س21), their
-//                           specialty, and those that make the prosecution a
-//                           principal party (art. 18)
+//                           specialty, those that make the prosecution a
+//                           principal party (art. 18), and their procedure
+//                           (arts. 95 and 96)
 //   rules/districts.json    the localities of each court's district (art. 66)
 //   rules/referrals.json    referrals to the prosecution (art. 18, 20) and to
 //                           the royal commissioner (art. 101), and the judicial
 //                           agents to bring in (art. 605)
-//   rules/jurisdiction.json the threshold of the commercial courts (art. 35)
+//   rules/jurisdiction.json the threshold of the commercial courts (art. 35) and
+//                           the ceiling of the first and last instance (art. 30)
 import { z } from 'zod';
 import type { Dated } from '../rules/in-force';
 import type { ClaimNature } from '../rules/fees';
@@ -63,6 +65,19 @@ export const CaseTypeRuleSetSchema = z
               .object({ ground: z.literal('PRINCIPAL_PARTY'), article: z.literal(18), item: z.number().int().min(1).max(4) })
               .strict()
               .nullable(),
+            /**
+             * The procedure of the type before the first-instance courts (arts. 95 and 96): oral, with
+             * its item of art. 96, or written. Since version 2026-12-08.1 (decision 120, lot 3); a type
+             * without it is read as written. Law 66.23, art. 38, makes a lawyer optional in the cases of
+             * the oral procedure: the one ground, with the ceiling of art. 30, on which a litigant files
+             * alone (selfFilingGround).
+             */
+            procedure: z
+              .discriminatedUnion('kind', [
+                z.object({ kind: z.literal('ORAL'), article: z.literal(96), item: z.number().int().min(1).max(6) }).strict(),
+                z.object({ kind: z.literal('WRITTEN'), article: z.literal(95) }).strict(),
+              ])
+              .optional(),
           })
           .strict(),
       )
@@ -145,6 +160,26 @@ export const JurisdictionRuleSetSchema = z
         excludedNatures: z.array(z.enum(CLAIM_NATURES)),
       })
       .strict(),
+    /**
+     * Art. 30: the first-instance courts judge «ابتدائيا وانتهائيا إلى غاية عشرة آلاف (10.000) درهم»,
+     * up to and including the ceiling; the cases of art. 96, item 1, under the oral procedure. Since
+     * version 2026-12-08.1 (decision 120, lot 3); a version without it allows no claim on this ground.
+     * The ceiling applies to the types it lists only, before a general first-instance court.
+     */
+    lastInstance: z
+      .object({
+        article: z.literal(30),
+        ceilingCents: z.number().int().positive(),
+        /**
+         * The case types whose claims are judged by their value under art. 30 (review of decision 120,
+         * C115-01): a money claim, not a matter of family, nationality or capacity that a small amount
+         * typed beside it would turn into a claim of value. Assumed codes (s21); a type not listed has
+         * no ground here, and an empty list allows none.
+         */
+        caseTypes: z.array(code),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type JurisdictionRuleSet = z.infer<typeof JurisdictionRuleSetSchema> & Dated;

@@ -50,7 +50,10 @@ export const PAGE_TITLES = {
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */
 export const FILING = {
   newCase: 'دعوى جديدة', // study
-  steps: ['نوع القضية والمحكمة', 'المقال', 'بطاقة الدعوى', 'المستندات', 'الرسم القضائي', 'التوقيع والإيداع'] as const, // study, the six screens (proposed short titles)
+  // The six screens of the electronic filing: «فحص المقال» and the signature before «أداء الرسوم القضائية» (decision 120)
+  steps: ['نوع القضية والمحكمة', 'المقال', 'بطاقة الدعوى', 'المستندات', 'فحص المقال والتوقيع', 'الرسم القضائي'] as const, // study, the six screens (proposed short titles)
+  // The paper filing keeps its order: the counter payment, then the clerk's authentication (decisions 59 and 60)
+  paperSteps: ['نوع القضية والمحكمة', 'المقال', 'بطاقة الدعوى', 'المستندات', 'الرسم القضائي', 'التوقيع والإيداع'] as const,
   demoNotice: /لا ترفعوا وثائق حقيقية/, // prompt rule 11
   caseType: 'نوع القضية', // study
   defendantLocality: 'موطن المدعى عليه', // study («تسأل المنصة عن نوع القضية وعن المدعى عليه»)
@@ -73,7 +76,10 @@ export const FILING = {
   natures: { ORIGINAL: 'أصلية', CERTIFIED_COPY: 'نسخة مطابقة للأصل', PHOTOCOPY: 'صورة شمسية' } as const, // study, art. 631
   next: 'التالي', // proposed
   save: 'حفظ', // proposed
-  pay: 'أداء الرسم', // proposed (study: «وسيلة أدائه»)
+  pay: 'أداء الرسوم القضائية', // the conception, line 153: «زر أداء الرسوم القضائية» (decision 120)
+  registersOnSuccess: /عند نجاح الأداء يقيد الملف في سجل المحكمة في الحين/, // decision 120: no second step
+  registered: 'قيد الملف في سجل المحكمة.', // decision 120
+  filingReceipt: 'وصل الإيداع', // art. 628; study
   uncertain: 'قيمة مؤقتة غير مؤكدة', // prompt rule 5
   succeed: 'نجاح الأداء', // prompt
   fail: 'فشل الأداء', // prompt
@@ -87,13 +93,25 @@ export const FILING = {
   paperFile: 'المصادقة على البطاقة وتسليم الوصل', // proposed (study: «ويصادق الموظف على البطاقة بحضور المودع، ويسلمه الوصل»)
   pages: 'عدد الصفحات', // study
   originalLocation: 'مكان حفظ الأصل', // study
+  // Decision 120, lot 3: the litigant who files for himself
+  selfFiling: 'ما يجوز لكم إيداعه دون محام', // proposed (Law 66.23, art. 38; Law 58.25, art. 96)
+  selfPlaintiff: 'أنا هذا المدعي، وأودع المقال لنفسي', // proposed
+  eServiceDeclaration: /أصرح بقبول تبليغي جميع مساطر وإجراءات الدعوى/, // art. 627
+  generalCourt: 'المحكمة الابتدائية النموذجية', // the demo's general court (decision 120)
+  // The review of decision 120 (C115-03, C115-08)
+  eServiceEffects: /ما يترتب على هذا التصريح/, // conception: the declaration «تبين ما يترتب عليه»
+  notSigned: /لا يفتح الأداء قبل التوقيع على المقال/, // decision 120: the signature before «أداء الرسوم القضائية»
+  lawyerRequired: 'يلزم المحامي في هذه القضية', // Law 66.23, art. 38
+  filingsNav: 'مشاريع الإيداع', // the top bar's entry
+  stepsNav: 'شاشات الإيداع', // filing.steps.label
+  mainNav: 'القائمة الرئيسية', // shell.nav.main
 } as const;
 
 /** The registry office, the cashier and the prosecution (study «دفتر الواجهات»). */
 export const OFFICES = {
   incoming: 'الملفات الواردة', // study
   stamp: 'تأشير', // study
-  reclassify: 'تصحيح التصنيف', // study
+  reclassify: 'تصحيح التصنيف', // study; removed by decision 120, its absence is checked
   noteToJudge: 'ملاحظة إلى القاضي', // study
   paperFiling: 'إيداع ورقي', // study
   caseCard: 'بطاقة الدعوى', // study
@@ -165,7 +183,7 @@ export const RAPPORTEUR_PATH = {
 } as const;
 
 export const CASE_PAGE = {
-  tabs: ['الخط الزمني', 'الوثائق', 'الأطراف', 'الطلبات', 'التبليغات', 'الآجال', 'الأداءات', 'المقررات'] as const, // study, the eight tabs
+  tabs: ['الخط الزمني', 'الوثائق', 'الأطراف', 'الطلبات', 'التبليغات', 'الآجال', 'الأداءات', 'المقررات', 'الإشعارات'] as const, // study, the eight tabs, and «الإشعارات» of the conception (line 164; decision 119)
   actionsTitle: 'شريط الإجراءات', // study «شريط للإجراءات», glossary case.actionBar
   dispatch: 'تنفيذ', // study, «واجهة كتابة الضبط» (envelopes ready)
   challengeDeadline: 'أجل طلب تجريح الخبير', // case.deadlines.rule.EXPERT_CHALLENGE

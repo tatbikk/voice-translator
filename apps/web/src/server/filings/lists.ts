@@ -26,7 +26,8 @@ export interface DraftRow {
 export async function draftsOf(subject: UserSubject, context: AuthorizationContext, page = 1): Promise<Page<DraftRow>> {
   if (!authorize(subject, 'filing.drafts.list', undefined, context).allowed) return emptyPage(PAGE_SIZE.drafts);
   const db = getDb();
-  const where = { ownerUserId: subject.userId };
+  // The drafts of the role the user acts in: those he opened under another role are not his here (decision 120; memo row 36).
+  const where = { ownerUserId: subject.userId, ownerRoleAssignmentId: subject.roleAssignmentId };
   const read = await readPage(
     PAGE_SIZE.drafts,
     page,

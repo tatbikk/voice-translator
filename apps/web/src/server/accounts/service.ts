@@ -1,5 +1,5 @@
 import 'server-only';
-import { ROLES, accountCreationBasis, canCombineRoles, isRoleCode, roleLabelKey, type CourtDegree, type RoleCode } from '@mahkama/core';
+import { ROLES, accountCreationBasis, canCombineRoles, filesForHimself, isRoleCode, roleLabelKey, type CourtDegree, type RoleCode } from '@mahkama/core';
 import type { OrganizationKind } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -9,6 +9,13 @@ import { messaging } from '../messaging';
 import { createNotification } from '../notifications/service';
 import { activationExpiresAt, activationLink, createActivationToken } from '../auth/activation';
 import { sha256Hex } from '../auth/tokens';
+
+const NATIONAL_ID_TAKEN = 'errors.field.nationalIdTaken';
+/** A write refused by the unique index on the national identity number. */
+const nationalIdTaken = (error: unknown): boolean => {
+  const e = error as { code?: unknown; meta?: { target?: unknown; driverAdapterError?: unknown } } | null;
+  return e?.code === 'P2002' && JSON.stringify(e.meta ?? {}).includes('nationalIdNumber');
+};
 
 // Account administration (contract §6): the system administrator creates an
 // account with any role, on a documented request, after re-authenticating.
@@ -65,6 +72,8 @@ export interface CreateAccountInput {
   readonly role: string;
   readonly courtId?: string | undefined;
   readonly organizationName?: string | undefined;
+  /** the national identity number of a litigant's account (decision 120); refused for any other role */
+  readonly nationalIdNumber?: string | undefined;
   readonly requestReference: string;
 }
 
@@ -104,85 +113,110 @@ export async function createAccount(
   if (existing && !canCombineRoles(existing.roles.map((r) => r.role), role)) {
     return { kind: 'not-combinable' };
   }
+  // A litigant files for himself bound by the national identity number of his account (decision 120,
+  // lot 3): required for the role, never kept for another, and never changed on an existing account.
+  const nationalIdNumber = input.nationalIdNumber?.trim() || null;
+  const selfFiler = filesForHimself(role);
+  if (!selfFiler && nationalIdNumber) return { kind: 'invalid', fields: { nationalIdNumber: 'errors.field.invalid' } };
+  if (selfFiler) {
+    if (!nationalIdNumber && !existing?.nationalIdNumber) return { kind: 'invalid', fields: { nationalIdNumber: 'errors.field.required' } };
+    if (nationalIdNumber && existing?.nationalIdNumber && existing.nationalIdNumber !== nationalIdNumber) return { kind: 'invalid', fields: { nationalIdNumber: 'errors.field.invalid' } };
+    // One number binds one account (review of decision 120, SEC-115-01); the unique index refuses a race.
+    if (nationalIdNumber && (await db.user.findFirst({ where: { nationalIdNumber, ...(existing ? { id: { not: existing.id } } : {}) }, select: { id: true } }))) {
+      return { kind: 'invalid', fields: { nationalIdNumber: NATIONAL_ID_TAKEN } };
+    }
+  }
 
   const verification = await professionalIdentity().verify({
     role,
     fullName: input.fullName,
     email,
     organizationName: input.organizationName ?? null,
+    nationalIdNumber: selfFiler ? (nationalIdNumber ?? existing?.nationalIdNumber ?? null) : null,
   });
   const legalBasis = accountCreationBasis({ kind: 'account-draft', role });
 
-  const result = await eventTransaction(async (tx) => {
-    const user =
-      existing ??
-      (await tx.user.create({
+  let result;
+  try {
+    result = await eventTransaction(async (tx) => {
+      const user =
+        existing ??
+        (await tx.user.create({
+          data: {
+            email,
+            fullName: input.fullName.trim(),
+            phone: input.phone.trim(),
+            isDemo: false,
+            createdByUserId: admin.actor.userId,
+            createdInSessionId: admin.sessionId,
+            createdAt: clock.now(),
+            nationalIdNumber: selfFiler ? nationalIdNumber : null,
+          },
+        }));
+      if (existing && selfFiler && !existing.nationalIdNumber && nationalIdNumber) {
+        await tx.user.update({ where: { id: existing.id }, data: { nationalIdNumber } });
+      }
+      const organization =
+        organizationKind && input.organizationName
+          ? await tx.organization.create({ data: { kind: organizationKind, name: input.organizationName.trim(), createdAt: clock.now() } })
+          : null;
+      await tx.roleAssignment.create({
         data: {
-          email,
-          fullName: input.fullName.trim(),
-          phone: input.phone.trim(),
-          isDemo: false,
-          createdByUserId: admin.actor.userId,
-          createdInSessionId: admin.sessionId,
+          userId: user.id,
+          role,
+          courtId,
+          organizationId: organization?.id ?? null,
+          verificationStatus: verification.status,
+          verificationSource: verification.source,
           createdAt: clock.now(),
         },
-      }));
-    const organization =
-      organizationKind && input.organizationName
-        ? await tx.organization.create({ data: { kind: organizationKind, name: input.organizationName.trim(), createdAt: clock.now() } })
-        : null;
-    await tx.roleAssignment.create({
-      data: {
-        userId: user.id,
-        role,
-        courtId,
-        organizationId: organization?.id ?? null,
-        verificationStatus: verification.status,
-        verificationSource: verification.source,
-        createdAt: clock.now(),
-      },
-    });
-    const token = existing?.passwordHash ? null : await createActivationToken(tx, user.id, admin.actor.userId);
-    await createNotification(tx, {
-      userId: user.id,
-      kind: 'INFORMATION',
-      templateKey: 'notifications.roleGranted',
-      params: { roleKey },
-    });
-    const otherAdmins = await tx.roleAssignment.findMany({
-      where: { role: 'SYSTEM_ADMIN', revokedAt: null, userId: { not: admin.actor.userId } },
-      select: { userId: true },
-    });
-    for (const other of otherAdmins) {
+      });
+      const token = existing?.passwordHash ? null : await createActivationToken(tx, user.id, admin.actor.userId);
       await createNotification(tx, {
-        userId: other.userId,
+        userId: user.id,
         kind: 'INFORMATION',
-        templateKey: 'notifications.adminAccountCreated',
+        templateKey: 'notifications.roleGranted',
         params: { roleKey },
-        targetPath: '/admin/accounts',
       });
-    }
-    const requestReferenceHash = sha256Hex(input.requestReference.trim());
-    if (existing) {
-      // A role added to an account that already existed is not a new account.
-      await appendEvent(tx, {
-        action: 'admin.role.granted',
-        details: { userId: user.id, role, courtId, requestReferenceHash },
-        actor: admin.actor,
-        clientIdHash: admin.clientIdHash,
-        legalBasis,
+      const otherAdmins = await tx.roleAssignment.findMany({
+        where: { role: 'SYSTEM_ADMIN', revokedAt: null, userId: { not: admin.actor.userId } },
+        select: { userId: true },
       });
-    } else {
-      await appendEvent(tx, {
-        action: 'admin.account.created',
-        details: { newUserId: user.id, role, courtId, requestReferenceHash },
-        actor: admin.actor,
-        clientIdHash: admin.clientIdHash,
-        legalBasis,
-      });
-    }
-    return { user, token };
-  });
+      for (const other of otherAdmins) {
+        await createNotification(tx, {
+          userId: other.userId,
+          kind: 'INFORMATION',
+          templateKey: 'notifications.adminAccountCreated',
+          params: { roleKey },
+          targetPath: '/admin/accounts',
+        });
+      }
+      const requestReferenceHash = sha256Hex(input.requestReference.trim());
+      if (existing) {
+        // A role added to an account that already existed is not a new account.
+        await appendEvent(tx, {
+          action: 'admin.role.granted',
+          details: { userId: user.id, role, courtId, requestReferenceHash },
+          actor: admin.actor,
+          clientIdHash: admin.clientIdHash,
+          legalBasis,
+        });
+      } else {
+        await appendEvent(tx, {
+          action: 'admin.account.created',
+          details: { newUserId: user.id, role, courtId, requestReferenceHash },
+          actor: admin.actor,
+          clientIdHash: admin.clientIdHash,
+          legalBasis,
+        });
+      }
+      return { user, token };
+    });
+  } catch (error) {
+    // Another account took the number between the check and the write (SEC-115-01).
+    if (nationalIdTaken(error)) return { kind: 'invalid', fields: { nationalIdNumber: NATIONAL_ID_TAKEN } };
+    throw error;
+  }
 
   if (result.token) {
     await messaging().send({

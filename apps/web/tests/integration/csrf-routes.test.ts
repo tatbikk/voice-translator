@@ -18,7 +18,7 @@ import { accessCode, login, startLogin, visitor } from '../helpers/auth';
 import { caseScenario } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createUser, theCourt, type TestUser } from '../helpers/factories';
-import { createDraft, fileCase, giveSigningSecret, openPayment, payDraft, prepareDraft, upload } from '../helpers/filings';
+import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { Client, describeResponse, loadEndpoints, type ApiResponse, type EndpointEntry, type RequestOptions } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -241,14 +241,17 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const documentId = uploaded.data!.documentId;
     return { witness: 'changes', send: (o) => c.post(`/api/v1/filings/${draftId}/documents/${documentId}`, { title: 'عنوان جديد' }, o) };
   },
+  // Since decision 120 the lawyer signs before «أداء الرسوم القضائية».
   'filings.payment.open': async () => {
-    const c = await lawyerSession();
+    const { client: c, secret } = await filingLawyer();
     const draftId = await prepareDraft(c, { exhibits: 1 });
+    expect((await sign(c, draftId, secret)).status).toBe(200);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/filings/${draftId}/payment`, {}, o) };
   },
   'payments.outcome': async () => {
-    const c = await lawyerSession();
+    const { client: c, secret } = await filingLawyer();
     const draftId = await prepareDraft(c, { exhibits: 1 });
+    expect((await sign(c, draftId, secret)).status).toBe(200);
     const { intentId } = await openPayment(c, draftId);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/payments/${intentId}/outcome`, { outcome: 'SUCCEEDED' }, o) };
   },
@@ -265,7 +268,6 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'filings.submit': async () => {
     const { client: c, secret } = await filingLawyer();
     const draftId = await prepareDraft(c, { exhibits: 1 });
-    await payDraft(c, draftId);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/filings/${draftId}/submit`, { secret }, o) };
   },
   // Phase 3, lot 4a: «فتح» in «ملفات جديدة» (review of lot 4d, S-3).

@@ -2,7 +2,10 @@
 // code they guard. The three cases the prompt names for this phase:
 //   - a file whose content contradicts its extension (memo row 1, with 13, 14, 15, 17);
 //   - a lawyer reading another lawyer's draft (row 2), and the payment page of another (row 2);
-//   - completing a filing without payment (rows 3 to 5, 27);
+//   - completing a filing without payment (rows 3 to 5, 27). Since decision 120 the
+//     electronic draft is signed before «أداء الرسوم القضائية», whose success
+//     registers it: no file without a payment and a signature that stands
+//     (tests/integration/signing-before-payment.test.ts holds memo rows 30 to 34 and 42);
 // and the other rows of the memo that concern the draft: filing twice (6),
 // the signing secret (19, 20), the bailiff (21), the paper filing (24), a
 // filed draft (26). Every refusal must leave a record in the event log.
@@ -33,6 +36,8 @@ import {
   prepareDraft,
   runJobs,
   settle,
+  sign,
+  signAndPay,
   submit,
   updateDocument,
   updateDraft,
@@ -106,6 +111,27 @@ async function expectRefused(fn: () => Promise<ApiResponse>, status: number, cod
 const storedObjects = () => count('SELECT count(*) FROM "FilingDocument"');
 const caseFiles = () => count('SELECT count(*) FROM "CaseFile"');
 
+/** «التوقيع والإيداع» of a prepared electronic draft, before its fee (decision 120). */
+async function signed(client: Client, draftId: string, withSecret = secret): Promise<void> {
+  const res = await sign(client, draftId, withSecret);
+  expect(res.status, describeResponse(res)).toBe(200);
+}
+
+/** A paper draft ready for the counter payment: its type, card, depositor, attestation and scan (decisions 59 and 60). */
+async function paperDraft(clerk: Client, card = MODEL_CASE): Promise<string> {
+  const draftId = await createPaperDraft(clerk);
+  const saved = await updateDraft(clerk, draftId, {
+    caseType: COMMERCIAL_PAYMENT,
+    card,
+    paperDepositor: { name: 'السيد نون', idNumber: 'DEMO-CIN-0001', quality: 'ممثل الشركة المدعية' },
+    attest: [...CARD_SECTIONS],
+  });
+  expect(saved.status, describeResponse(saved)).toBe(200);
+  const scan = await upload(clerk, draftId, { kind: 'APPLICATION', name: 'scan.pdf', bytes: pdfBytes(`scan-${draftId}`), pages: 3, location: 'خزانة التقييد، الرف 1' });
+  expect(scan.status, describeResponse(scan)).toBe(200);
+  return draftId;
+}
+
 beforeAll(async () => {
   const court = await theCourt();
   loadRuleTables();
@@ -139,8 +165,9 @@ describe('a draft belongs to its author alone (memo row 2)', () => {
     const res = await upload(lawyer, draftId, { kind: 'APPLICATION', name: 'maqal.pdf', bytes: pdfBytes('secret application') });
     expect(res.status, describeResponse(res)).toBe(200);
     documentId = res.data!.documentId;
-    // A draft complete enough to be paid (decision 55): its sections attested.
+    // A draft complete enough to be signed and paid (decisions 55 and 120): its sections attested.
     await updateDraft(lawyer, draftId, { caseType: COMMERCIAL_PAYMENT, courtId: (await theCourt()).id, card: MODEL_CASE, attest: [...CARD_SECTIONS] });
+    await signed(lawyer, draftId);
     intentId = (await openPayment(lawyer, draftId)).intentId;
   });
 
@@ -363,27 +390,41 @@ describe('a file is known by its content, not by its name (memo rows 1, 13, 14, 
 // ---------------------------------------------------------------------------
 
 describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
-  it('refuses to file a draft that was never paid, and creates no file and no number', async () => {
+  it('registers no file for a draft signed but never paid, and consumes no number (decision 120)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
     const before = await caseFiles();
-    const events = await expectRefused(() => submit(lawyer, draftId, { secret }), 403, 'FORBIDDEN');
-    expect(deniedEvents(events).some((e) => e.details.step === 'AUTHZ')).toBe(true);
+    const res = await sign(lawyer, draftId, secret);
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect(res.data!.registered).toBeNull();
     expect(await caseFiles()).toBe(before);
     expect(await count('SELECT count(*) FROM "CaseSequence"')).toBe(0);
+    expect((await getDraft(lawyer, draftId)).draft.status).toBe('DRAFT');
   });
 
-  it('refuses to file after a failed payment, a cancelled payment, or an expired one', async () => {
+  it('registers nothing after a failed payment, a cancelled payment, or an expired one', async () => {
     const lawyer = await as('lawyer');
+    const unfiled = async (draftId: string) => {
+      expect((await getDraft(lawyer, draftId)).draft.status).toBe('DRAFT');
+      // Signing again registers nothing either: the fee is not paid.
+      const again = await sign(lawyer, draftId, secret);
+      expect(again.status, describeResponse(again)).toBe(200);
+      expect(again.data!.registered).toBeNull();
+    };
     for (const outcome of ['FAILED', 'CANCELLED'] as const) {
       const draftId = await prepareDraft(lawyer);
+      await signed(lawyer, draftId);
+      const before = await caseFiles();
       const { intentId } = await openPayment(lawyer, draftId);
       const settled = await settle(lawyer, intentId, outcome);
       expect(settled.status, describeResponse(settled)).toBe(200);
+      expect(settled.data!.registered).toBeNull();
       expect(await count('SELECT count(*) FROM "TreasuryEntry" WHERE "draftId" = $1', [draftId])).toBe(0);
-      await expectRefused(() => submit(lawyer, draftId, { secret }), 403, 'FORBIDDEN');
+      expect(await caseFiles()).toBe(before);
+      await unfiled(draftId);
     }
     const draftId = await prepareDraft(lawyer);
+    await signed(lawyer, draftId);
     const { intentId } = await openPayment(lawyer, draftId);
     // Thirty minutes pass (the intent's amount and expiry are guarded: the guard is set aside for this arrangement only).
     await sql(`ALTER TABLE "PaymentIntent" DISABLE TRIGGER payment_intent_guard`);
@@ -392,13 +433,16 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
     } finally {
       await sql(`ALTER TABLE "PaymentIntent" ENABLE TRIGGER payment_intent_guard`);
     }
+    const before = await caseFiles();
     await expectRefused(() => settle(lawyer, intentId, 'SUCCEEDED'), 409, 'PAYMENT_LAPSED');
-    await expectRefused(() => submit(lawyer, draftId, { secret }), 403, 'FORBIDDEN');
+    expect(await caseFiles()).toBe(before);
+    await unfiled(draftId);
   });
 
   it('computes the amount on the server and ignores any amount sent by the client', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
+    await signed(lawyer, draftId);
     // The body of the payment request is closed: an amount is not the client's to give.
     await expectRefused(() => lawyer.post(`/api/v1/filings/${draftId}/payment`, { amountCents: 100 }), 422, 'INVALID_INPUT');
     const { intentId, amountCents } = await openPayment(lawyer, draftId);
@@ -407,22 +451,34 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
     expect(Number(intent.amountCents)).toBe(MODEL_CASE_FEE_CENTS);
   });
 
-  it('locks the claims once the fee is paid, and refuses a filing whose claims no longer match the payment', async () => {
-    const lawyer = await as('lawyer');
-    const draftId = await prepareDraft(lawyer);
-    await payDraft(lawyer, draftId);
+  // Decision 120: online the payment that succeeds registers the file at once, so the claims of an electronic
+  // draft are never paid and still open; the lock of decision 57 holds where the fee is paid before the
+  // registration, at the counter.
+  it('locks the claims once the fee is paid at the counter, and refuses a filing whose claims no longer match the payment', async () => {
+    const clerk = await as('clerk');
+    const draftId = await paperDraft(clerk);
+    await payDraft(clerk, draftId);
     const smaller = { ...MODEL_CASE, claims: [{ key: 'debt', nature: 'DEBT', amountCents: 100_000 }] };
-    await expectRefused(() => updateDraft(lawyer, draftId, { card: smaller }), 409, 'CLAIMS_LOCKED');
+    await expectRefused(() => updateDraft(clerk, draftId, { card: smaller }), 409, 'CLAIMS_LOCKED');
     // Even if the claims changed behind the platform's back, the payment no longer covers them.
     await sql(`UPDATE "FilingDraft" SET card = jsonb_set(card, '{claims}', '[{"key":"debt","nature":"DEBT","amountCents":100000}]'::jsonb) WHERE id = $1`, [draftId]);
     const before = await caseFiles();
-    await expectRefused(() => submit(lawyer, draftId, { secret }), 403, 'FORBIDDEN');
+    await expectRefused(() => submit(clerk, draftId, {}), 403, 'FORBIDDEN');
     expect(await caseFiles()).toBe(before);
+  });
+
+  it('closes an electronic draft to any change once its payment succeeded: it is a file', async () => {
+    const lawyer = await as('lawyer');
+    const draftId = await prepareDraft(lawyer);
+    expect((await signAndPay(lawyer, draftId, secret)).data!.registered).not.toBeNull();
+    const smaller = { ...MODEL_CASE, claims: [{ key: 'debt', nature: 'DEBT', amountCents: 100_000 }] };
+    await expectRefused(() => updateDraft(lawyer, draftId, { card: smaller }), 403, 'FORBIDDEN');
   });
 
   it('records no second payment for a draft already paid or filed, whatever intent is presented (review P2-S-10)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    await signed(lawyer, draftId);
     const first = await payDraft(lawyer, draftId);
     // A second pending intent, written behind the API, for the same draft.
     const second = '00000000-0000-4000-8000-0000000000a2';
@@ -440,6 +496,7 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
   it('completes a payment once: a second click, or two at once, leave one payment and one treasury entry', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
+    await signed(lawyer, draftId);
     const { intentId } = await openPayment(lawyer, draftId);
     const [a, b] = await Promise.all([settle(lawyer, intentId, 'SUCCEEDED'), settle(lawyer.clone(), intentId, 'SUCCEEDED')]);
     expect([a.status, b.status].filter((s) => s === 200)).toHaveLength(1);
@@ -452,6 +509,7 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
   it('refuses a second payment of a draft already paid', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
+    await signed(lawyer, draftId);
     await payDraft(lawyer, draftId);
     await expectRefused(() => lawyer.post(`/api/v1/filings/${draftId}/payment`, {}), 403, 'FORBIDDEN');
   });
@@ -459,6 +517,7 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
   it('never deletes a payment or a treasury entry, and only links them to the file', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
+    await signed(lawyer, draftId);
     await payDraft(lawyer, draftId);
     await expect(runtime().query('DELETE FROM "Payment" WHERE "draftId" = $1', [draftId])).rejects.toThrow();
     await expect(runtime().query('DELETE FROM "TreasuryEntry" WHERE "draftId" = $1', [draftId])).rejects.toThrow();
@@ -469,6 +528,7 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
   it('keeps the fee assessed and the payment opened as they were computed (review P2-S-14)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    await signed(lawyer, draftId);
     await payDraft(lawyer, draftId);
     for (const statement of [
       'UPDATE "FeeAssessment" SET "totalCents" = 1 WHERE "draftId" = $1',
@@ -489,32 +549,38 @@ describe('no filing without payment (memo rows 3, 4, 5, 27)', () => {
 // ---------------------------------------------------------------------------
 
 describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
-  it('files once: two submissions at once give one file', async () => {
+  it('files once: two signatures at once leave one standing, and the payment gives one file (decision 120)', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
-    await payDraft(lawyer, draftId);
     const before = await caseFiles();
-    const [a, b] = await Promise.all([submit(lawyer, draftId, { secret }), submit(lawyer.clone(), draftId, { secret })]);
-    expect([a.status, b.status].filter((s) => s === 200), `${describeResponse(a)} / ${describeResponse(b)}`).toHaveLength(1);
-    expect([403, 409]).toContain([a, b].find((r) => r.status !== 200)!.status);
+    const [a, b] = await Promise.all([sign(lawyer, draftId, secret), sign(lawyer.clone(), draftId, secret)]);
+    expect([a.status, b.status].filter((s) => s === 200).length, `${describeResponse(a)} / ${describeResponse(b)}`).toBeGreaterThan(0);
+    for (const r of [a, b]) expect([200, 409], describeResponse(r)).toContain(r.status);
+    expect(await count(`SELECT count(*) FROM "FilingSignature" WHERE "draftId" = $1 AND "voidedAt" IS NULL`, [draftId])).toBe(1);
+    expect(await caseFiles()).toBe(before);
+    const { intentId } = await openPayment(lawyer, draftId);
+    const settled = await settle(lawyer, intentId, 'SUCCEEDED');
+    expect(settled.status, describeResponse(settled)).toBe(200);
     expect(await caseFiles()).toBe(before + 1);
   });
 
   it('builds the file from the draft as it stands under the lock: an edit racing the filing never leaves a referral or a check behind (review P2-A-01)', async () => {
     const lawyer = await as('lawyer');
     const withPublic = withParties(MODEL_CASE, [PUBLIC_ESTABLISHMENT]);
+    // Since decision 120 the payment that succeeds files the draft: the edit races the settlement.
     for (let round = 0; round < 4; round += 1) {
       const draftId = await prepareDraft(lawyer, { exhibits: 1 });
-      await payDraft(lawyer, draftId);
+      await signed(lawyer, draftId);
+      const { intentId } = await openPayment(lawyer, draftId);
       const [filed] = await Promise.all([
-        submit(lawyer, draftId, { secret }),
+        settle(lawyer, intentId, 'SUCCEEDED'),
         updateDraft(lawyer.clone(), draftId, { card: withPublic, attest: [...CARD_SECTIONS] }),
       ]);
-      if (filed.status !== 200) {
-        expect([403, 409]).toContain(filed.status);
+      if (filed.status !== 200 || !filed.data!.registered) {
+        expect([200, 403, 409]).toContain(filed.status);
         continue;
       }
-      const caseFileId = filed.data!.caseFileId;
+      const caseFileId = filed.data!.registered.caseFileId;
       const publicParties = await count(`SELECT count(*) FROM "CaseParty" WHERE "caseFileId" = $1 AND "publicEntityKind" = 'PUBLIC_ESTABLISHMENT'`, [caseFileId]);
       const referrals = await count(`SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1 AND target = 'PROSECUTION' AND article = 20`, [caseFileId]);
       // The parties registered and the referrals recorded come from one and the same reading of the draft.
@@ -525,9 +591,9 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
   it('refuses any change to a filed draft', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
-    await payDraft(lawyer, draftId);
-    const filed = await submit(lawyer, draftId, { secret });
+    const filed = await signAndPay(lawyer, draftId, secret);
     expect(filed.status, describeResponse(filed)).toBe(200);
+    expect(filed.data!.registered).not.toBeNull();
     await expectRefused(() => updateDraft(lawyer, draftId, { card: MODEL_CASE }), 403, 'FORBIDDEN');
     await expectRefused(() => upload(lawyer, draftId, { kind: 'EXHIBIT', name: 'late.pdf', bytes: pdfBytes(), nature: 'ORIGINAL' }), 403, 'FORBIDDEN');
     await expectRefused(() => submit(lawyer, draftId, { secret }), 403, 'FORBIDDEN');
@@ -538,7 +604,6 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     const own = await giveSigningSecret(lawyer2.id, 'Right-secret-2026');
     const client = await login(lawyer2);
     const draftId = await prepareDraft(client);
-    await payDraft(client, draftId);
     const before = await caseFiles();
     // As for every signature (Phase 1, decision 39): three wrong secrets, the third locks.
     for (let i = 0; i < 3; i += 1) {
@@ -548,12 +613,12 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     const locked = await submit(client, draftId, { secret: own });
     expect(locked.status, describeResponse(locked)).toBe(423);
     expect(await caseFiles()).toBe(before);
+    expect(await count(`SELECT count(*) FROM "FilingSignature" WHERE "draftId" = $1`, [draftId])).toBe(0);
   });
 
   it('signs the fixed copy the lawyer saw: a byte changed in the store forbids the filing', async () => {
     const lawyer = await as('lawyer');
     const draftId = await prepareDraft(lawyer);
-    await payDraft(lawyer, draftId);
     const copy = await one<{ storageKey: string }>(`SELECT "storageKey" FROM "FilingDocument" WHERE "draftId" = $1 AND kind = 'APPLICATION_COPY' AND "removedAt" IS NULL`, [draftId]);
     const { documentStore } = await import('@/server/documents/store');
     const stored = await documentStore().get(copy.storageKey);
@@ -565,6 +630,7 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(res.status, describeResponse(res)).toBe(409);
     expect(res.code).toBe('DOCUMENT_CHANGED');
     expect(await caseFiles()).toBe(before);
+    expect(await count(`SELECT count(*) FROM "FilingSignature" WHERE "draftId" = $1`, [draftId])).toBe(0);
   });
 
   it('accepts as bailiff only a bailiff of the chosen court', async () => {
@@ -581,17 +647,19 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
 
   it('refuses to file without the application, without the declared nature of an exhibit, or without the attestation', async () => {
     const lawyer = await as('lawyer');
-    // no application
+    // no application: the draft is not signed for it, and no payment opens for a draft not signed (decision 120)
     const bare = await createDraft(lawyer);
     await updateDraft(lawyer, bare, { caseType: COMMERCIAL_PAYMENT, courtId: (await theCourt()).id, card: MODEL_CASE });
-    await expectRefused(() => lawyer.post(`/api/v1/filings/${bare}/payment`, {}), 409, 'DRAFT_INCOMPLETE');
+    await expectRefused(() => sign(lawyer, bare, secret), 409, 'DRAFT_INCOMPLETE');
+    await expectRefused(() => lawyer.post(`/api/v1/filings/${bare}/payment`, {}), 403, 'FORBIDDEN');
     // an exhibit without its declared nature (art. 631)
     const draftId = await prepareDraft(lawyer, { exhibits: 0 });
     const res = await upload(lawyer, draftId, { kind: 'EXHIBIT', name: 'nature-missing.pdf', bytes: pdfBytes() });
     expect(res.status, describeResponse(res)).toBe(200);
     const view = await getDraft(lawyer, draftId);
     expect(view.checks.some((c) => c.level === 'BLOCKING' && c.code === 'EXHIBIT_NATURE_MISSING')).toBe(true);
-    await expectRefused(() => lawyer.post(`/api/v1/filings/${draftId}/payment`, {}), 409, 'DRAFT_INCOMPLETE');
+    await expectRefused(() => sign(lawyer, draftId, secret), 409, 'DRAFT_INCOMPLETE');
+    await expectRefused(() => lawyer.post(`/api/v1/filings/${draftId}/payment`, {}), 403, 'FORBIDDEN');
     // a section no longer attested after it changed
     const other = await prepareDraft(lawyer);
     await updateDraft(lawyer, other, { card: { ...MODEL_CASE, summary: `${MODEL_CASE.summary} (مصحح)` } });
@@ -614,30 +682,33 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(view.checks.filter((c) => c.level === 'BLOCKING')).toEqual([
       expect.objectContaining({ code: 'PUBLIC_ENTITY_KIND_MISSING', level: 'BLOCKING', article: null, partyKey: PUBLIC_PERSON_WITHOUT_KIND.key }),
     ]);
-    // The fee is not paid for it.
-    const payment = await expectRefused(() => lawyer.post(`/api/v1/filings/${unpaid}/payment`, {}), 409, 'DRAFT_INCOMPLETE');
-    expect(refusalOf(payment, unpaid)).toEqual(['DRAFT_INCOMPLETE']);
+    // It is not signed for it, and the fee is not paid for it (decision 120: no payment before the signature).
+    const signing = await expectRefused(() => sign(lawyer, unpaid, secret), 409, 'DRAFT_INCOMPLETE');
+    expect(refusalOf(signing, unpaid)).toEqual(['DRAFT_INCOMPLETE']);
+    await expectRefused(() => lawyer.post(`/api/v1/filings/${unpaid}/payment`, {}), 403, 'FORBIDDEN');
     expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE "draftId" = $1`, [unpaid])).toBe(0);
 
-    // Nor is it filed: a draft paid with the category, from which the category is then removed.
+    // Nor is it filed: a draft signed with the category, from which the category is then removed. The change
+    // voids the signature, and the draft is not signed again while the category is missing.
     const draftId = await prepareDraft(lawyer, { card: categorised, exhibits: 1 });
-    await payDraft(lawyer, draftId);
+    await signed(lawyer, draftId);
     const removed = await updateDraft(lawyer, draftId, { card: uncategorised, attest: [...CARD_SECTIONS] });
     expect(removed.status, describeResponse(removed)).toBe(200);
-    expect(removed.data!.payment.status, 'the fee paid still covers the claims').toBe('SUCCEEDED');
+    expect(removed.data!.signature.status).toBe('VOID');
     expect(removed.data!.checks.filter((c) => c.level === 'BLOCKING').map((c) => c.code)).toEqual(['PUBLIC_ENTITY_KIND_MISSING']);
     const before = { files: await caseFiles(), referrals: await count('SELECT count(*) FROM "CaseReferral"') };
-    const filing = await expectRefused(() => submit(lawyer, draftId, { secret }), 409, 'DRAFT_INCOMPLETE');
+    const filing = await expectRefused(() => sign(lawyer, draftId, secret), 409, 'DRAFT_INCOMPLETE');
     expect(refusalOf(filing, draftId)).toEqual(['DRAFT_INCOMPLETE']);
+    await expectRefused(() => lawyer.post(`/api/v1/filings/${draftId}/payment`, {}), 403, 'FORBIDDEN');
     expect(await caseFiles()).toBe(before.files);
     expect((await getDraft(lawyer, draftId)).draft.status).toBe('DRAFT');
 
-    // The category given, the same draft is filed, and the file is communicated to the prosecution (art. 20).
+    // The category given, the same draft is signed and paid, and the file is communicated to the prosecution (art. 20).
     const restored = await updateDraft(lawyer, draftId, { card: categorised, attest: [...CARD_SECTIONS] });
     expect(restored.status, describeResponse(restored)).toBe(200);
-    const filed = await submit(lawyer, draftId, { secret });
+    const filed = await signAndPay(lawyer, draftId, secret);
     expect(filed.status, describeResponse(filed)).toBe(200);
-    expect(await count(`SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1 AND target = 'PROSECUTION' AND article = 20 AND item = 1`, [filed.data!.caseFileId])).toBe(1);
+    expect(await count(`SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1 AND target = 'PROSECUTION' AND article = 20 AND item = 1`, [filed.data!.registered!.caseFileId])).toBe(1);
     expect(await count('SELECT count(*) FROM "CaseReferral"')).toBe(before.referrals + 1);
   });
 
@@ -664,6 +735,53 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE "draftId" = $1`, [draftId])).toBe(0);
   });
 
+  it('records the lapse of a pending payment that a new one replaces, with its reason (findings IR-29; decision 119)', async () => {
+    const lawyer = await as('lawyer');
+    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    await signed(lawyer, draftId);
+    const first = await openPayment(lawyer, draftId);
+    const { result: second, events } = await capturingEvents(() => lawyer.post<{ intentId: string }>(`/api/v1/filings/${draftId}/payment`, {}));
+    expect(second.status, describeResponse(second)).toBe(200);
+    expect(events.filter((e) => e.action === 'payment.expired').map((e) => e.details)).toEqual([{ intentId: first.intentId, reason: 'REPLACED' }]);
+    expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE id = $1 AND status = 'EXPIRED'`, [first.intentId])).toBe(1);
+  });
+
+  it('records no payment for a draft that became blocked after its payment was opened: the payment lapses (decisions 66 and 67, findings «IR-02 (الأداء بعد المنع)», V-23)', async () => {
+    const lawyer = await as('lawyer');
+    const lapses = async (intentId: string) =>
+      (await sql<{ reason: string }>(`SELECT details->>'reason' AS reason FROM "Event" WHERE action = 'payment.expired' AND details->>'intentId' = $1 ORDER BY seq`, [intentId])).map((r) => r.reason);
+    const draftId = await prepareDraft(lawyer, { exhibits: 1 });
+    await signed(lawyer, draftId);
+    const { intentId } = await openPayment(lawyer, draftId);
+    // The box unticked while the payment page is open: the claims and the court are unchanged, so the fee is the same.
+    // The card changed, the signature is voided, and the payment lapses with it as UNSIGNED (decision 120).
+    const unticked = withCounselBox(MODEL_CASE, () => false);
+    const changed = await updateDraft(lawyer, draftId, { card: unticked, attest: [...CARD_SECTIONS] });
+    expect(changed.status, describeResponse(changed)).toBe(200);
+    expect(changed.data!.checks.some((c) => c.level === 'BLOCKING' && c.code === 'FILER_REPRESENTS_NO_PLAINTIFF')).toBe(true);
+    const { result } = await capturingEvents(() => settle(lawyer, intentId, 'SUCCEEDED'));
+    expect(result.status, describeResponse(result)).toBe(409);
+    expect(result.code).toBe('PAYMENT_LAPSED');
+    // The log says why it lapsed, apart from a time run out or claims changed (review of the conformance, L2).
+    expect(await lapses(intentId)).toEqual(['UNSIGNED']);
+    expect(await count(`SELECT count(*) FROM "Payment" WHERE "draftId" = $1`, [draftId])).toBe(0);
+    expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE id = $1 AND status = 'EXPIRED'`, [intentId])).toBe(1);
+
+    // What blocks without a change of what the signature is bound to (the attestations erased behind the API)
+    // leaves the signature standing: the payment lapses as DRAFT_BLOCKED, read again under the draft's lock.
+    const other = await prepareDraft(lawyer, { exhibits: 1 });
+    await signed(lawyer, other);
+    const opened = await openPayment(lawyer, other);
+    await sql(`UPDATE "FilingDraft" SET attestations = '{}'::jsonb WHERE id = $1`, [other]);
+    const view = await getDraft(lawyer, other);
+    expect(view.signature.status).toBe('VALID');
+    expect(view.checks.some((c) => c.level === 'BLOCKING' && c.code === 'SECTION_NOT_ATTESTED')).toBe(true);
+    const blocked = await settle(lawyer, opened.intentId, 'SUCCEEDED');
+    expect(blocked.status, describeResponse(blocked)).toBe(409);
+    expect(await lapses(opened.intentId)).toEqual(['DRAFT_BLOCKED']);
+    expect(await count(`SELECT count(*) FROM "Payment" WHERE "draftId" = $1`, [other])).toBe(0);
+  });
+
   it('refuses to pay or to file an electronic draft whose lawyer acts for no plaintiff, lists the check that blocks, and files once he acts for one (independent review IR-02)', async () => {
     const lawyer = await as('lawyer');
     // The box «ينوب المحامي المودع عن هذا الطرف» never sent, and the box unticked.
@@ -680,34 +798,37 @@ describe('signing and filing (memo rows 6, 19, 20, 21, 26)', () => {
     expect(view.draft.card.parties.map((p) => p.representedByFiler)).toEqual([undefined, undefined, undefined]);
     expect(view.draft.attestations).toContain('PLAINTIFFS');
     expect(view.checks.filter((c) => c.level === 'BLOCKING')).toEqual(blocks);
-    // The fee is not paid for it.
-    const payment = await expectRefused(() => lawyer.post(`/api/v1/filings/${unpaid}/payment`, {}), 409, 'DRAFT_INCOMPLETE');
-    expect(refusalOf(payment, unpaid)).toEqual(['DRAFT_INCOMPLETE']);
+    // It is not signed for it, and the fee is not paid for it (decision 120: no payment before the signature).
+    const signing = await expectRefused(() => sign(lawyer, unpaid, secret), 409, 'DRAFT_INCOMPLETE');
+    expect(refusalOf(signing, unpaid)).toEqual(['DRAFT_INCOMPLETE']);
+    await expectRefused(() => lawyer.post(`/api/v1/filings/${unpaid}/payment`, {}), 403, 'FORBIDDEN');
     expect(await count(`SELECT count(*) FROM "PaymentIntent" WHERE "draftId" = $1`, [unpaid])).toBe(0);
 
-    // Nor is it filed: a draft paid by the plaintiff's counsel, who then unticks the box.
+    // Nor is it filed: a draft signed by the plaintiff's counsel, who then unticks the box. The change voids
+    // the signature, and the draft is not signed again while he acts for no plaintiff.
     const draftId = await prepareDraft(lawyer, { exhibits: 1 });
-    await payDraft(lawyer, draftId);
+    await signed(lawyer, draftId);
     const removed = await updateDraft(lawyer, draftId, { card: unticked, attest: [...CARD_SECTIONS] });
     expect(removed.status, describeResponse(removed)).toBe(200);
-    expect(removed.data!.payment.status, 'the fee paid still covers the claims').toBe('SUCCEEDED');
+    expect(removed.data!.signature.status).toBe('VOID');
     expect(removed.data!.checks.filter((c) => c.level === 'BLOCKING')).toEqual(blocks);
     const before = { files: await caseFiles(), counsel: await counselOf(cast.lawyer.id) };
-    const filing = await expectRefused(() => submit(lawyer, draftId, { secret }), 409, 'DRAFT_INCOMPLETE');
+    const filing = await expectRefused(() => sign(lawyer, draftId, secret), 409, 'DRAFT_INCOMPLETE');
     expect(refusalOf(filing, draftId)).toEqual(['DRAFT_INCOMPLETE']);
+    await expectRefused(() => lawyer.post(`/api/v1/filings/${draftId}/payment`, {}), 403, 'FORBIDDEN');
     expect(await caseFiles(), 'no file is registered without counsel of the plaintiff').toBe(before.files);
     expect(await counselOf(cast.lawyer.id)).toBe(before.counsel);
     expect((await getDraft(lawyer, draftId)).draft.status).toBe('DRAFT');
 
-    // The box ticked, the same draft is filed, and he is counsel of the plaintiff in the file.
+    // The box ticked, the same draft is signed and paid, and he is counsel of the plaintiff in the file.
     const restored = await updateDraft(lawyer, draftId, { card: MODEL_CASE, attest: [...CARD_SECTIONS] });
     expect(restored.status, describeResponse(restored)).toBe(200);
     expect(restored.data!.checks.filter((c) => c.level === 'BLOCKING')).toEqual([]);
-    const filed = await submit(lawyer, draftId, { secret });
+    const filed = await signAndPay(lawyer, draftId, secret);
     expect(filed.status, describeResponse(filed)).toBe(200);
     const counsel = await sql<{ side: string }>(
       `SELECT p.side::text AS side FROM "Representation" r JOIN "CaseParty" p ON p.id = r."partyId" WHERE p."caseFileId" = $1 AND r."lawyerUserId" = $2`,
-      [filed.data!.caseFileId, cast.lawyer.id],
+      [filed.data!.registered!.caseFileId, cast.lawyer.id],
     );
     expect(counsel.map((c) => c.side)).toEqual(['PLAINTIFF']);
   });
@@ -827,18 +948,23 @@ describe('the filing lawyer acts for the plaintiff only (review P2-S-02)', () =>
       const card = { ...MODEL_CASE, parties: MODEL_CASE.parties.map((p) => (p.key === key ? { ...p, representedByFiler: true } : p)) };
       await expectRefused(() => updateDraft(lawyer, draftId, { card }), 422, 'INVALID_INPUT');
     }
-    // Written into the draft behind the API, the card is refused at filing, and no counsel is registered for the other side.
+    // Written into the draft behind the API after the signature, the card is refused at the payment, and no
+    // counsel is registered for the other side: the card no longer reads as a card, so neither the signature
+    // nor the fee covers it (decision 120).
     const filed = await prepareDraft(lawyer, { exhibits: 1 });
-    await payDraft(lawyer, filed);
+    await signed(lawyer, filed);
+    const { intentId } = await openPayment(lawyer, filed);
     await sql(
       `UPDATE "FilingDraft" SET card = jsonb_set(card, '{parties,1,representedByFiler}', 'true'::jsonb) WHERE id = $1`,
       [filed],
     );
     const before = await caseFiles();
-    const res = await submit(lawyer, filed, { secret });
-    // The card no longer reads as a card, so no fee it calls for is covered: the
-    // refusal comes at authorization (unpaid) or at the checks, never a filing.
+    const res = await settle(lawyer, intentId, 'SUCCEEDED');
     expect([403, 409, 422], describeResponse(res)).toContain(res.status);
+    expect(await caseFiles()).toBe(before);
+    // Nor does a signature made on it file anything.
+    const again = await sign(lawyer, filed, secret);
+    expect([403, 409, 422], describeResponse(again)).toContain(again.status);
     expect(await caseFiles()).toBe(before);
   });
 });

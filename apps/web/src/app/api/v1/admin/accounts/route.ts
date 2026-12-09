@@ -3,7 +3,7 @@ import { SECURITY_POLICY, isRoleCode } from '@mahkama/core';
 import { createAccount, listAccounts } from '@/server/accounts/service';
 import { defineEndpoint } from '@/server/http/endpoint';
 import { fail, ok } from '@/server/http/responses';
-import { emailSchema, nameSchema, phoneSchema, uuidSchema } from '@/server/http/schemas';
+import { accountEmailSchema, nameSchema, phoneSchema, uuidSchema } from '@/server/http/schemas';
 
 export const GET = defineEndpoint({
   id: 'admin.accounts.list',
@@ -29,11 +29,18 @@ export const POST = defineEndpoint({
   },
   body: z.object({
     fullName: nameSchema,
-    email: emailSchema,
+    email: accountEmailSchema,
     phone: phoneSchema,
     role: z.string().regex(/^[A-Z_]{2,40}$/),
     courtId: uuidSchema.optional(),
     organizationName: z.string().trim().max(SECURITY_POLICY.fields.name).optional(),
+    // The national identity number of a litigant's account (decision 120): letters, digits and hyphens.
+    nationalIdNumber: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9][A-Z0-9-]{3,19}$/)
+      .optional(),
     requestReference: z
       .string()
       .trim()

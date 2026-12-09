@@ -1,55 +1,47 @@
-import { formatMoroccoDate, formatMoroccoTime } from '@mahkama/core';
+import { z } from 'zod';
 import { translator } from '@/i18n/translate';
-import { MarkReadButton } from '@/components/forms/MarkReadButton';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { NotificationItem } from '@/components/ui/NotificationItem';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { ListCut } from '@/components/ui/ListCut';
 import { Frame } from '@/components/shell/Frames';
-import { notificationText } from '@/components/shell/notification-text';
-import { listNotifications } from '@/server/notifications/service';
+import { NotificationList } from '@/components/shell/NotificationList';
+import { listCutLines } from '@/components/shell/list-cut-lines';
+import { pageFrom } from '@/server/lists/paging';
+import { notificationPage } from '@/server/notifications/service';
 import { requirePage } from '@/server/permissions/guard';
 import type { Metadata } from 'next';
 import { screenMetadata } from '@/server/page-metadata';
 
 export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens.notifications');
 
-export default async function NotificationsPage() {
+/** The address of a page of the list, keeping the file it is filtered by. */
+function hrefOf(page: number, file: string | undefined): string {
+  const query = new URLSearchParams();
+  if (file) query.set('file', file);
+  if (page > 1) query.set('page', String(page));
+  const text = query.toString();
+  return text ? `/notifications?${text}` : '/notifications';
+}
+
+// «الإشعارات»: the user's own notifications, in pages (independent review IR-11);
+// those of one file when the address names it (the link of the case page's tab).
+export default async function NotificationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const context = await requirePage('notifications', 'notifications.view-own');
   const t = translator(context.locale);
-  const items = await listNotifications(context.subject.userId);
+  const params = await searchParams;
+  const fileParam = Array.isArray(params.file) ? params.file[0] : params.file;
+  const file = z.uuid().safeParse(fileParam).success ? fileParam : undefined;
+  const page = await notificationPage(context.subject.userId, pageFrom(params.page), file);
+  const cut = listCutLines(t, page, { list: t('screens.notifications'), hrefFor: (n) => hrefOf(n, file) });
   return (
     <Frame context={context}>
       <PageHeader title={t('screens.notifications')} />
-      {items.length === 0 ? (
-        <EmptyState text={t('notifications.empty')} />
-      ) : (
-        <ul className="max-w-3xl space-y-3">
-          {items.map((n) => (
-            <li key={n.id}>
-              <NotificationItem
-                kind={n.kind}
-                kindLabel={t(`notificationKinds.${n.kind}`)}
-                text={notificationText(t, n.templateKey, n.params)}
-                when={
-                  <time dateTime={n.createdAt.toISOString()}>
-                    {t('common.dateTime', { date: formatMoroccoDate(n.createdAt), time: formatMoroccoTime(n.createdAt) })}
-                  </time>
-                }
-                read={n.read}
-                readLabel={t('notifications.read')}
-                action={
-                  <span className="flex flex-wrap gap-4">
-                    {n.targetPath ? <a href={n.targetPath}>{t('notifications.open')}</a> : null}
-                    {n.read ? null : (
-                      <MarkReadButton id={n.id} label={t('notifications.markRead')} doneLabel={t('notifications.read')} />
-                    )}
-                  </span>
-                }
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+      {file ? (
+        <p className="mb-4 text-sm">
+          {t('notifications.filtered')} <a href="/notifications">{t('notifications.everyFile')}</a>
+        </p>
+      ) : null}
+      <NotificationList t={t} items={page.rows} emptyKey="notifications.empty" />
+      <ListCut lines={cut} />
     </Frame>
   );
 }

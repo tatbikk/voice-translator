@@ -59,7 +59,11 @@ const dirhamsOf = (cents: number | null) => (cents === null ? '' : String(cents 
 
 export function CardStep({ view, t, busy, update }: StepProps) {
   const channel = view.draft.channel;
-  const [parties, setParties] = useState<Party[]>(view.draft.card.parties.length > 0 ? [...view.draft.card.parties] : [blankParty([], channel)]);
+  // A litigant files for himself (decision 120): his own plaintiff carries what his account says of him.
+  const filer = view.filer.kind === 'LITIGANT' ? 'LITIGANT' : 'LAWYER';
+  const litigant = filer === 'LITIGANT';
+  const isSelf = (party: Party) => litigant && party.side === 'PLAINTIFF' && party.representedByFiler === true;
+  const [parties, setParties] = useState<Party[]>(view.draft.card.parties.length > 0 ? [...view.draft.card.parties] : [blankParty([], channel, filer)]);
   const [summary, setSummary] = useState(view.draft.card.summary);
   const [claims, setClaims] = useState<Claim[]>(view.draft.card.claims.length > 0 ? [...view.draft.card.claims] : [blankClaim([])]);
   const [amounts, setAmounts] = useState<string[]>(claims.map((c) => dirhamsOf(c.amountCents)));
@@ -169,7 +173,7 @@ export function CardStep({ view, t, busy, update }: StepProps) {
                   const side = e.target.value as Party['side'];
                   // What belongs to a plaintiff alone does not follow a party to another side; and a party
                   // that becomes a plaintiff takes the default of a new plaintiff (decision 67).
-                  setParty(index, side === 'PLAINTIFF' ? { side, ...counselDefault(channel, side) } : { side, representedByFiler: false, agent: undefined });
+                  setParty(index, side === 'PLAINTIFF' ? { side, ...counselDefault(channel, side, filer) } : { side, representedByFiler: false, agent: undefined });
                 }}
               >
                 {SIDES.map((s) => (
@@ -209,9 +213,12 @@ export function CardStep({ view, t, busy, update }: StepProps) {
               <Field id={`${party.key}-rc`} label={t('filing.card.registerNumber')}>
                 <input id={`${party.key}-rc`} className={CONTROL} dir="ltr" value={party.idNumber ?? ''} onChange={(e) => { setParty(index, { idNumber: e.target.value }); }} />
               </Field>
-              <Button variant="secondary" disabled={busy || !party.idNumber} onClick={() => void lookup(index)}>
-                {t('filing.card.register.lookup')}
-              </Button>
+              {/* The register is looked up by the lawyer and the registry office only (memo row 40). */}
+              {litigant ? null : (
+                <Button variant="secondary" disabled={busy || !party.idNumber} onClick={() => void lookup(index)}>
+                  {t('filing.card.register.lookup')}
+                </Button>
+              )}
               {sources[party.key] ? <p className="mt-2 inline-block rounded-full border border-line-strong px-2.5 py-0.5 text-sm text-text-muted">{sources[party.key]}</p> : null}
               <p aria-live="polite" className={lookupError[party.key] ? 'mt-2 text-sm text-elapsed' : 'sr-only'}>
                 {lookupError[party.key] ?? ''}
@@ -220,8 +227,8 @@ export function CardStep({ view, t, busy, update }: StepProps) {
           ) : null}
 
           <div className="grid gap-x-6 sm:grid-cols-2">
-            <Field id={`${party.key}-name`} label={t('filing.card.name')}>
-              <input id={`${party.key}-name`} className={CONTROL} value={party.name} onChange={(e) => { setParty(index, { name: e.target.value }); }} />
+            <Field id={`${party.key}-name`} label={t('filing.card.name')} {...(isSelf(party) ? { hint: t('filing.card.litigantIdentityHint') } : {})}>
+              <input id={`${party.key}-name`} className={CONTROL} readOnly={isSelf(party)} value={party.name} onChange={(e) => { setParty(index, { name: e.target.value }); }} />
             </Field>
             <Field id={`${party.key}-quality`} label={t('filing.card.quality')}>
               <input id={`${party.key}-quality`} className={CONTROL} value={party.quality ?? ''} onChange={(e) => { setParty(index, { quality: e.target.value }); }} />
@@ -229,8 +236,10 @@ export function CardStep({ view, t, busy, update }: StepProps) {
             {party.personKind === 'NATURAL' ? (
               <>
                 <Field id={`${party.key}-id`} label={t('filing.card.idNumber')}>
-                  <input id={`${party.key}-id`} className={CONTROL} dir="ltr" value={party.idNumber ?? ''} onChange={(e) => { setParty(index, { idNumber: e.target.value }); }} />
+                  <input id={`${party.key}-id`} className={CONTROL} dir="ltr" readOnly={isSelf(party)} value={party.idNumber ?? ''} onChange={(e) => { setParty(index, { idNumber: e.target.value }); }} />
                 </Field>
+                {/* A litigant files for himself, in full capacity and without an agent (review SEC-115-03): not asked of his own party. */}
+                {isSelf(party) ? null : (
                 <Field id={`${party.key}-capacity`} label={t('filing.card.capacityStatus')} hint={t('filing.card.capacityHint')}>
                   <select
                     id={`${party.key}-capacity`}
@@ -246,6 +255,7 @@ export function CardStep({ view, t, busy, update }: StepProps) {
                     ))}
                   </select>
                 </Field>
+                )}
               </>
             ) : null}
             {party.personKind === 'LEGAL' ? (
@@ -312,7 +322,7 @@ export function CardStep({ view, t, busy, update }: StepProps) {
             </>
           )}
 
-          {party.side === 'PLAINTIFF' ? (
+          {party.side === 'PLAINTIFF' && !isSelf(party) ? (
             <div className="grid gap-x-6 sm:grid-cols-2">
               <Field id={`${party.key}-agent`} label={t('filing.card.agentName')} hint={t('filing.card.agentHint')}>
                 <input
@@ -334,17 +344,18 @@ export function CardStep({ view, t, busy, update }: StepProps) {
           ) : null}
 
           <div className="grid gap-x-6 sm:grid-cols-2">
-            <Field id={`${party.key}-email`} label={t('filing.card.email')}>
-              <input id={`${party.key}-email`} type="email" dir="ltr" className={CONTROL} value={party.email ?? ''} onChange={(e) => { setParty(index, { email: e.target.value }); }} />
+            {/* His own e-mail and phone are his account's, those his declaration of art. 627 names (review C115-03). */}
+            <Field id={`${party.key}-email`} label={t('filing.card.email')} {...(isSelf(party) ? { hint: t('filing.card.litigantContactHint') } : {})}>
+              <input id={`${party.key}-email`} type="email" dir="ltr" className={CONTROL} readOnly={isSelf(party)} value={party.email ?? ''} onChange={(e) => { setParty(index, { email: e.target.value }); }} />
             </Field>
             <Field id={`${party.key}-phone`} label={t('filing.card.phone')}>
-              <input id={`${party.key}-phone`} type="tel" dir="ltr" className={CONTROL} value={party.phone ?? ''} onChange={(e) => { setParty(index, { phone: e.target.value }); }} />
+              <input id={`${party.key}-phone`} type="tel" dir="ltr" className={CONTROL} readOnly={isSelf(party)} value={party.phone ?? ''} onChange={(e) => { setParty(index, { phone: e.target.value }); }} />
             </Field>
           </div>
 
           <div className="flex flex-wrap items-center gap-6">
             {party.side !== 'PLAINTIFF' ? null : (
-              <Check checked={party.representedByFiler === true} onChange={(checked) => { setParty(index, { representedByFiler: checked }); }} label={t(paper ? 'filing.card.representedByPaperLawyer' : 'filing.card.representedByFiler')} />
+              <Check checked={party.representedByFiler === true} onChange={(checked) => { setParty(index, { representedByFiler: checked }); }} label={t(paper ? 'filing.card.representedByPaperLawyer' : litigant ? 'filing.card.representedByFilerLitigant' : 'filing.card.representedByFiler')} />
             )}
             {parties.length > 1 ? (
               <Button
@@ -362,7 +373,7 @@ export function CardStep({ view, t, busy, update }: StepProps) {
           </div>
         </fieldset>
       ))}
-      <Button variant="secondary" onClick={() => { unattest('DEFENDANTS'); setParties((list) => [...list, blankParty(list.map((p) => p.key), channel)]); }}>
+      <Button variant="secondary" onClick={() => { unattest('DEFENDANTS'); setParties((list) => [...list, blankParty(list.map((p) => p.key), channel, filer)]); }}>
         {t('filing.card.addParty')}
       </Button>
 
@@ -577,13 +588,13 @@ function NaturalPersonAddress({
 }
 
 /** The box «ينوب المحامي المودع عن هذا الطرف» of a party new to its side: ticked where the core says so, absent otherwise. */
-function counselDefault(channel: 'ELECTRONIC' | 'PAPER', side: Party['side']): Pick<Party, 'representedByFiler'> {
-  return filerCounselByDefault(channel, side) ? { representedByFiler: true } : {};
+function counselDefault(channel: 'ELECTRONIC' | 'PAPER', side: Party['side'], filer: 'LAWYER' | 'LITIGANT'): Pick<Party, 'representedByFiler'> {
+  return filerCounselByDefault(channel, side, filer) ? { representedByFiler: true } : {};
 }
 
-function blankParty(keys: readonly string[], channel: 'ELECTRONIC' | 'PAPER'): Party {
+function blankParty(keys: readonly string[], channel: 'ELECTRONIC' | 'PAPER', filer: 'LAWYER' | 'LITIGANT'): Party {
   const side = keys.length === 0 ? 'PLAINTIFF' : 'DEFENDANT';
-  return { key: nextKey('p', keys), side, personKind: 'LEGAL', name: '', ...counselDefault(channel, side) };
+  return { key: nextKey('p', keys), side, personKind: 'LEGAL', name: '', ...counselDefault(channel, side, filer) };
 }
 
 function blankClaim(keys: readonly string[]): Claim {

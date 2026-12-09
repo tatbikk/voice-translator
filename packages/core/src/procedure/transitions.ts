@@ -153,12 +153,10 @@ at(2, 'case.registration.stamp', {
   statuses: ['REGISTERED'], holders: [staff('CLERK_REGISTRATION')], when: [{ notFact: 'REGISTRATION_STAMPED' }],
   articles: [76, 628], awaited: true, sets: ['REGISTRATION_STAMPED'], level: 'HUMAN_DECISION',
 });
-at(2, 'case.registration.reclassify', {
-  statuses: ['REGISTERED'], holders: [staff('CLERK_REGISTRATION')], when: [{ notFact: 'REGISTRATION_STAMPED' }], articles: [628],
-  notifies: ['RAPPORTEUR', 'COUNSEL'], level: 'HUMAN_DECISION',
-});
-// The note rests on the registry's control of the registered file, as the two other buttons
-// of the office; on art. 619 too when its reason is a fee shortfall (notes.ts; open question 43).
+// No act changes a file's case type or code once it is numbered (decision 120): «تصحيح التصنيف»
+// is gone, and the registry raises a wrong code with a note whose reason is the classification.
+// The note rests on the registry's control of the registered file, as «تأشير»; on art. 619 too
+// when its reason is a fee shortfall (notes.ts; open question 43).
 at(2, 'case.registration.note-to-judge', {
   statuses: between('REGISTERED', 'READY'), holders: [staff('CLERK_REGISTRATION')], articles: [628],
   notifies: ['RAPPORTEUR_OR_PRESIDENT'], level: 'HUMAN_DECISION',
@@ -689,21 +687,22 @@ enforcementAction('case.enforcement.confirm-release', {
 });
 
 // The bailiff's enforcement envelope (station 11).
-const enforcementEnvelope = (code: string, articles: number[], extra: readonly EnvelopeCondition[] = []) =>
+// Each call states its level (decision 95): the helper passes it on, and gives none of its own.
+const enforcementEnvelope = (code: string, level: ProcedureAction['level'], articles: number[], extra: readonly EnvelopeCondition[] = []) =>
   at(11, code, {
     resource: 'envelope', statuses: [], holders: [bailiff],
-    envelopeWhen: [{ purpose: 'ENFORCEMENT' }, { envelopeStatus: 'IN_PROGRESS' }, ...extra], articles, awaited: true, level: 'HUMAN_DECISION',
+    envelopeWhen: [{ purpose: 'ENFORCEMENT' }, { envelopeStatus: 'IN_PROGRESS' }, ...extra], articles, awaited: true, level,
   });
 for (const outcome of ['complied', 'asked-delay', 'refused', 'unable'] as const) {
-  enforcementEnvelope(`envelope.demand.${outcome}`, [486], [{ notEnvelopeFact: 'DEMAND_RECORDED' }]);
+  enforcementEnvelope(`envelope.demand.${outcome}`, 'HUMAN_DECISION', [486], [{ notEnvelopeFact: 'DEMAND_RECORDED' }]);
 }
-enforcementEnvelope('envelope.collect', [487]);
-enforcementEnvelope('envelope.executory-seizure', [489], [
+enforcementEnvelope('envelope.collect', 'HUMAN_DECISION', [487]);
+enforcementEnvelope('envelope.executory-seizure', 'HUMAN_DECISION', [489], [
   { envelopeFact: 'DEBTOR_REFUSED' },
   { envelopeDeadline: 'EXECUTORY_SEIZURE', state: 'OPEN' },
 ]);
-enforcementEnvelope('envelope.garnishment', [575, 576], [{ envelopeFact: 'DEBTOR_REFUSED' }]);
-enforcementEnvelope('envelope.raise-difficulty', [492]);
+enforcementEnvelope('envelope.garnishment', 'HUMAN_DECISION', [575, 576], [{ envelopeFact: 'DEBTOR_REFUSED' }]);
+enforcementEnvelope('envelope.raise-difficulty', 'HUMAN_DECISION', [492]);
 
 // ---------------------------------------------------------------------------
 // The litigant (interface book, «واجهة المتقاضي»)
@@ -721,7 +720,8 @@ at(0, 'case.litigant.pay', {
 // Actions outside a file: built with their screens (filing, Phase 2; the
 // litigant's account, Phase 3). Declared here so that the table is complete.
 
-at(1, 'filing.new', { resource: 'new-filing', statuses: [], holders: [h(['LAWYER'])], articles: [76, 77, 628], signature: true, level: 'HUMAN_DECISION', });
+// The litigant files for himself without a lawyer (decision 120): «موقعا من قبل المدعي» (art. 76).
+at(1, 'filing.new', { resource: 'new-filing', statuses: [], holders: [h(['LAWYER', 'LITIGANT'])], articles: [76, 77, 628], signature: true, level: 'HUMAN_DECISION', });
 at(1, 'filing.paper', { resource: 'new-filing', statuses: [], holders: [h(['CLERK_REGISTRATION'])], articles: [76, 631], level: 'HUMAN_DECISION', });
 at(0, 'litigant.accept-e-service', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });
 at(0, 'litigant.change-contact', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });

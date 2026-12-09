@@ -60,7 +60,7 @@ export function referralsFor(input: ReferralInput): Referral[] {
   return sortReferrals(found);
 }
 
-/** The order referrals are recorded in, at registration and after a reclassification alike. */
+/** The order referrals are recorded in at registration. */
 export function sortReferrals<T extends Pick<Referral, 'target' | 'ground'>>(referrals: readonly T[]): T[] {
   const order = (r: T) => (r.target === 'PROSECUTION' ? (r.ground === 'PRINCIPAL_PARTY' ? 0 : 1) : 2);
   return [...referrals].sort((a, b) => order(a) - order(b));

@@ -1,7 +1,9 @@
 // The filing path of Phase 2 driven through its API, as the wizard drives it
 // (docs/phases/phase-2.md): a draft, its court and case type, the application
-// (pasted, or uploaded), the case card and its attestation, the exhibits, the
-// fee through the simulated gateway, then the signature and filing. Jobs of
+// (pasted, or uploaded), the case card and its attestation, the exhibits, then,
+// on the electronic channel, «التوقيع والإيداع» and «أداء الرسوم القضائية»
+// through the simulated gateway, whose success registers the file (decision
+// 115); on paper, the counter payment then the clerk's authentication. Jobs of
 // the worker (the fixed copy, the receipts) are run inline with runJobs().
 import { expect } from 'vitest';
 import { setSigningSecret } from '@/server/signature/service';
@@ -50,11 +52,15 @@ export interface DraftView {
   readonly documents: readonly DraftDocumentView[];
   readonly fee: { readonly totalCents: number; readonly uncertain: boolean; readonly lines: readonly { kind: string; amountCents: number; basis: string; uncertain: boolean; claimNature?: string | null }[]; readonly excluded: readonly string[] } | null;
   readonly payment: { readonly status: 'NONE' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED'; readonly intentId: string | null; readonly operationRef: string | null };
+  /** the lawyer's signature of the electronic draft, made before the fee is paid (decision 120) */
+  readonly signature: { readonly status: 'NONE' | 'VALID' | 'VOID'; readonly signedAt: string | null };
   readonly claimsLocked: boolean;
   readonly checks: readonly CheckView[];
   readonly suggestion: { readonly courtId: string | null; readonly thresholdExceeded: boolean | null } | null;
   readonly bailiffs: readonly { readonly userId: string; readonly name: string }[];
   readonly caseTypes: readonly { readonly code: string; readonly specialty: string }[];
+  /** who files, as the server reads him from the account (decision 120, lot 3) */
+  readonly filer: { readonly kind: string; readonly [field: string]: unknown };
 }
 
 export interface FiledCase {
@@ -150,12 +156,21 @@ export async function openPayment(client: Client, draftId: string): Promise<{ in
   return res.data!;
 }
 
-export function settle(client: Client, intentId: string, outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED'): Promise<ApiResponse<{ status: string; operationRef: string | null }>> {
+export function settle(
+  client: Client,
+  intentId: string,
+  outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED',
+): Promise<ApiResponse<{ status: string; operationRef: string | null; registered: FiledCase | null }>> {
   return client.post(`/api/v1/payments/${intentId}/outcome`, { outcome });
 }
 
 export function submit(client: Client, draftId: string, body: Record<string, unknown> = {}): Promise<ApiResponse<FiledCase>> {
   return client.post<FiledCase>(`/api/v1/filings/${draftId}/submit`, body);
+}
+
+/** «التوقيع والإيداع» of an electronic draft: the signature, and the registration when the fee is paid already (decision 120). */
+export function sign(client: Client, draftId: string, secret: string): Promise<ApiResponse<{ signatureId: string; registered: FiledCase | null }>> {
+  return client.post<{ signatureId: string; registered: FiledCase | null }>(`/api/v1/filings/${draftId}/submit`, { secret });
 }
 
 export async function attestAll(client: Client, draftId: string): Promise<void> {
@@ -209,7 +224,10 @@ export async function prepareDraft(client: Client, options: PrepareOptions = {})
   return draftId;
 }
 
-/** Pays the fee of a prepared draft through the simulated gateway. */
+/**
+ * Pays the fee of a prepared draft through the simulated gateway: a paper draft at the counter, an
+ * electronic draft once signed (decision 120), whose payment then registers the file.
+ */
 export async function payDraft(client: Client, draftId: string): Promise<string> {
   const { intentId } = await openPayment(client, draftId);
   const res = await settle(client, intentId, 'SUCCEEDED');
@@ -218,12 +236,27 @@ export async function payDraft(client: Client, draftId: string): Promise<string>
   return intentId;
 }
 
+/**
+ * «التوقيع والإيداع» then «أداء الرسوم القضائية» of a prepared electronic draft: the payment that succeeds
+ * registers the file (decision 120). The settlement's answer, with the file it registered.
+ */
+export async function signAndPay(client: Client, draftId: string, secret: string): Promise<ApiResponse<{ status: string; operationRef: string | null; registered: FiledCase | null }>> {
+  const signed = await sign(client, draftId, secret);
+  expectOk(signed, 'sign');
+  const { intentId } = await openPayment(client, draftId);
+  return settle(client, intentId, 'SUCCEEDED');
+}
+
+/** The registration a signed and paid draft received, the jobs of the worker run. */
+export async function filedBy(res: ApiResponse<{ registered: FiledCase | null }>, draftId: string): Promise<FiledCase & { draftId: string }> {
+  expectOk(res, 'payment succeeded');
+  expect(res.data!.registered, 'the payment that succeeds registers the file').not.toBeNull();
+  await runJobs();
+  return { ...res.data!.registered!, draftId };
+}
+
 /** The whole electronic path, from the first screen to the receipt. */
 export async function fileCase(client: Client, secret: string, options: PrepareOptions = {}): Promise<FiledCase & { draftId: string }> {
   const draftId = await prepareDraft(client, options);
-  await payDraft(client, draftId);
-  const res = await submit(client, draftId, { secret });
-  expectOk(res, 'sign and file');
-  await runJobs();
-  return { ...res.data!, draftId };
+  return filedBy(await signAndPay(client, draftId, secret), draftId);
 }

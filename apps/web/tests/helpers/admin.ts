@@ -17,6 +17,8 @@ export interface AccountDraft {
   role: RoleCode;
   courtId?: string;
   organizationName?: string;
+  /** the national identity number of a litigant's account (decision 120) */
+  nationalIdNumber?: string;
   requestReference?: string;
 }
 

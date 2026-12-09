@@ -77,10 +77,21 @@ export const SECURITY_POLICY = {
    */
   filing: {
     maxOpenDrafts: 50,
+    /**
+     * A litigant files for himself (decision 120): his account holds fewer open drafts than a
+     * lawyer's, each of which may store its documents (a platform parameter, not law).
+     */
+    maxOpenDraftsLitigant: 10,
     /** a draft untouched for this long no longer counts toward the cap: no account is locked out for good */
     openDraftWindowMs: 30 * DAY,
     writesPerSession: { max: 600, windowMs: HOUR },
     pastesPerSession: { max: 60, windowMs: HOUR },
+    /**
+     * The worker's sweep tries again, silently, a paid and signed draft whose copy the store does not
+     * return, for this long of platform time after the later of the settlement and the signature; past
+     * it, the miss is recorded once as DOCUMENT_MISSING with a notification (check after the fixes, NEW-1).
+     */
+    missingCopyRetryMs: HOUR,
   },
   /** the president's delegation to assign (decision 87): at most this many days, from today on */
   delegation: { maxDays: 366 },

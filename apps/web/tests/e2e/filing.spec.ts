@@ -8,6 +8,10 @@
 //      and no button to reject the application, stamps it, and files a paper
 //      application; the cashier sees the payment; the prosecution sees its
 //      referrals by ground.
+//   4. a litigant without a lawyer files for himself a case of the oral procedure
+//      (decision 120, lot 3): the first screen tells him what he may file alone,
+//      his card opens with himself as the plaintiff, he declares his acceptance of
+//      electronic service (art. 627), signs, pays, and opens his file.
 // The full path runs on the desktop project; the phone project walks the
 // same path for the lawyer (the study wants every interface usable on a phone).
 import { expect, test, type Page } from '@playwright/test';
@@ -52,9 +56,9 @@ async function incomingArticle(page: Page, caseNumber: string) {
 /** The confirmation window of an act (an alert dialog, as in the other specs). */
 const dialogOf = (page: Page) => page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
 
-async function next(page: Page, step: number): Promise<void> {
+async function next(page: Page, step: number, steps: readonly string[] = FILING.steps): Promise<void> {
   await page.getByRole('button', { name: FILING.next }).click();
-  await expect(page.getByRole('heading', { level: 2, name: FILING.steps[step] ?? '' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: steps[step] ?? '' })).toBeVisible();
 }
 
 /** The six screens of «دعوى جديدة» for the model case; returns the receipt page's text. */
@@ -145,12 +149,32 @@ async function fileModelCase(page: Page): Promise<string> {
   await page.getByRole('button', { name: FILING.save }).click();
   await next(page, 4);
 
-  // 5. The court fee, detailed with its basis, then the simulated payment page.
-  const fee = page.getByRole('region', { name: FILING.steps[4] });
+  // 5. «فحص المقال والتوقيع»: the check before signature warns about the defendant's e-mail, the bailiff,
+  // then the signature (decision 120). Nothing is registered yet: on to the fee.
+  const checks = page.getByRole('region', { name: FILING.checks });
+  await expect(checks).toContainText('البريد الإلكتروني');
+  // Before the signature, «أداء الرسوم القضائية» is closed and says why (decision 120; review C115-08).
+  await next(page, 5);
+  await expect(page.getByText(FILING.notSigned)).toBeVisible();
+  await expect(page.getByRole('button', { name: FILING.pay })).toBeDisabled();
+  await page.getByRole('navigation', { name: FILING.stepsNav }).getByRole('link', { name: FILING.steps[4] }).click();
+  await expect(page.getByRole('heading', { level: 2, name: FILING.steps[4] })).toBeVisible();
+  await page.getByLabel(FILING.bailiff).selectOption({ index: 1 });
+  await page.getByLabel(FILING.signingSecret).fill(secrets().seedPassword);
+  await page.getByRole('button', { name: FILING.signAndFile }).click();
+  const dialog = dialogOf(page);
+  await expect(dialog).toContainText(/76/);
+  await dialog.getByRole('button', { name: FORMS.account.confirm }).click();
+
+  // 6. The court fee, detailed with its basis, then the simulated payment page, whose success registers the file.
+  await expect(page.getByRole('heading', { level: 2, name: FILING.steps[5] })).toBeVisible();
+  const fee = page.getByRole('region', { name: FILING.steps[5] });
   await expect(fee).toContainText(/5[.\u202F\u00A0 ]?570/);
   await expect(fee).toContainText(FILING.uncertain);
+  await expect(fee).toContainText(FILING.registersOnSuccess);
   await page.getByRole('button', { name: FILING.pay }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.payment);
+  await expect(page.locator('main')).toContainText(FILING.registersOnSuccess);
   // The amount rests on rates not checked on the official text: the mark goes with it (independent review IR-26).
   await expect(page.locator('main')).toContainText(/5[.\u202F\u00A0 ]?570/);
   await expect(page.locator('main')).toContainText(FILING.uncertain);
@@ -158,19 +182,11 @@ async function fileModelCase(page: Page): Promise<string> {
   await expect(page.getByRole('button', { name: FILING.cancel })).toBeVisible();
   await page.getByRole('button', { name: FILING.succeed }).click();
   await expect(page.getByRole('heading', { name: FILING.paymentReceipt })).toBeVisible();
-  await expect(page.getByRole('region', { name: FILING.paymentReceipt })).toContainText(FILING.uncertain);
-  await page.getByRole('link', { name: FILING.backToDraft }).click();
-
-  // 6. The check before signature warns about the defendant's e-mail, then signature and filing.
-  await expect(page.getByRole('heading', { level: 2, name: FILING.steps[5] })).toBeVisible();
-  const checks = page.getByRole('region', { name: FILING.checks });
-  await expect(checks).toContainText('البريد الإلكتروني');
-  await page.getByLabel(FILING.bailiff).selectOption({ index: 1 });
-  await page.getByLabel(FILING.signingSecret).fill(secrets().seedPassword);
-  await page.getByRole('button', { name: FILING.signAndFile }).click();
-  const dialog = dialogOf(page);
-  await expect(dialog).toContainText(/76/);
-  await dialog.getByRole('button', { name: FORMS.account.confirm }).click();
+  const paid = page.getByRole('region', { name: FILING.paymentReceipt });
+  await expect(paid).toContainText(FILING.uncertain);
+  // No second step: the file is registered, and «وصل الإيداع» is one link away.
+  await expect(paid).toContainText(FILING.registered);
+  await paid.getByRole('link', { name: FILING.filingReceipt, exact: true }).click();
 
   await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.receipt);
   const receipt = page.locator('main');
@@ -206,7 +222,7 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await expect(page.locator('main')).toContainText('مراجعة الإحالات الواجبة: لم يوجد موجب للإحالة');
   });
 
-  test('the registry finds three buttons and none to reject, stamps the file, and files a paper application', async ({ page, context }) => {
+  test('the registry finds two buttons and none to reject nor to reclassify, stamps the file, and files a paper application', async ({ page, context }) => {
     test.skip(test.info().project.name !== 'desktop', 'one registry run per suite (code issuance cap)');
     await useOwnAddress(context);
     await passGateUi(page, '/login');
@@ -222,9 +238,10 @@ test.describe('the filing and the registration (Phase 2)', () => {
     // The fee paid rests on rates not checked on the official text: the card says so (independent review IR-26).
     await expect(first).toContainText(FILING.uncertain);
     await expect(first.getByRole('button', { name: OFFICES.stamp })).toBeVisible();
-    await expect(first.getByRole('button', { name: OFFICES.reclassify })).toBeVisible();
     await expect(first.getByRole('button', { name: OFFICES.noteToJudge })).toBeVisible();
-    await expect(first.getByRole('button')).toHaveCount(3);
+    // «تصحيح التصنيف» was removed by decision 120: the code of a numbered file never changes.
+    await expect(page.getByRole('button', { name: OFFICES.reclassify })).toHaveCount(0);
+    await expect(first.getByRole('button')).toHaveCount(2);
     await expect(page.getByRole('button', { name: /رد المقال|رفض المقال|رد|رفض/ })).toHaveCount(0);
 
     await first.getByRole('button', { name: OFFICES.stamp }).click();
@@ -237,13 +254,13 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await expect(page.getByText(FILING.demoNotice)).toBeVisible();
     await page.getByLabel(FILING.caseType).selectOption('8201');
     await page.getByRole('button', { name: FILING.save }).click();
-    await next(page, 1);
+    await next(page, 1, FILING.paperSteps);
     await page.getByLabel(FILING.uploadFile).setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: PDF('paper application scan') });
     await page.getByLabel(FILING.pages).fill('3');
     await page.getByLabel(FILING.originalLocation).fill('خزانة مكتب التقييد، الرف 2');
     await page.getByRole('button', { name: FILING.save }).click();
-    await expect(page.getByRole('heading', { level: 2, name: FILING.steps[1] })).toBeVisible();
-    await next(page, 2);
+    await expect(page.getByRole('heading', { level: 2, name: FILING.paperSteps[1] })).toBeVisible();
+    await next(page, 2, FILING.paperSteps);
 
     // 3. The card the clerk authenticates with the depositor: typed by hand.
     const plaintiff = page.getByRole('group', { name: /الطرف 1/ });
@@ -260,8 +277,8 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await claim.getByLabel('المبلغ بالدرهم').fill('20000');
     for (const box of await page.getByRole('checkbox', { name: FILING.conforms }).all()) await box.check();
     await page.getByRole('button', { name: FILING.save }).click();
-    await next(page, 3);
-    await next(page, 4);
+    await next(page, 3, FILING.paperSteps);
+    await next(page, 4, FILING.paperSteps);
 
     // 5. The depositor first, then the fee at the court's counter (decision 60).
     await page.getByLabel('اسم المودع').fill('السيد فاء');
@@ -274,7 +291,7 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await page.getByRole('link', { name: FILING.backToDraft }).click();
 
     // 6. The clerk authenticates the card and hands over the receipt: no electronic signature (decision 59).
-    await expect(page.getByRole('heading', { level: 2, name: FILING.steps[5] })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: FILING.paperSteps[5] })).toBeVisible();
     await page.getByRole('button', { name: FILING.paperFile }).click();
     await dialogOf(page).getByRole('button', { name: FORMS.account.confirm }).click();
     await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.receipt);
@@ -284,6 +301,115 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await page.goto('/filings');
     await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.filings);
     await expect(page.getByRole('button', { name: FILING.newCase })).toHaveCount(0);
+  });
+
+  test('a litigant without a lawyer files for himself a case of the oral procedure, and opens his file', async ({ page, context }) => {
+    test.skip(test.info().project.name !== 'desktop', 'one litigant run per suite (code issuance cap)');
+    await useOwnAddress(context);
+    const mon = await monitor(context, page);
+    await passGateUi(page, '/login');
+    await loginUi(page, account('litigant.self'));
+    // Her space's own entry, not an address typed (review C115-08).
+    await page.getByRole('navigation', { name: FILING.mainNav }).getByRole('link', { name: FILING.filingsNav, exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.filings);
+    await page.getByRole('button', { name: FILING.newCase }).click();
+    await expect(page).toHaveURL(/\/filings\/[0-9a-f-]{36}/);
+
+    // 1. What he may file himself, read from the dated tables; a case of the oral procedure before the general court.
+    const allowed = page.getByRole('region', { name: FILING.selfFiling });
+    await expect(allowed).toContainText(/38/);
+    await expect(allowed).toContainText('قضية متعلقة بالحالة المدنية');
+    await expect(allowed).toContainText(/10[.\u202F\u00A0 ]?000/);
+    await page.getByLabel(FILING.caseType).selectOption('1602');
+    await page.getByLabel(FILING.court).selectOption({ label: FILING.generalCourt });
+    await page.getByRole('button', { name: FILING.save }).click();
+    await expect(page.getByLabel(FILING.court)).toHaveValue(/[0-9a-f-]{36}/);
+    await next(page, 1);
+
+    // 2. The application, pasted.
+    await page.getByLabel(FILING.applicationText).fill('تلتمس المدعية الحكم على المدعى عليه بأداء نفقتها.');
+    await page.getByRole('button', { name: FILING.save }).click();
+    await expect(page.getByText(FILING.fixedCopyReady)).toBeVisible({ timeout: 60_000 });
+    await next(page, 2);
+
+    // 3. The card opens with herself as the plaintiff, her name from her account, which she does not change.
+    const self = page.getByRole('group', { name: /الطرف 1/ });
+    await expect(self.getByLabel('الاسم')).toHaveValue('السيدة هاء لام');
+    await expect(self.getByLabel('الاسم')).toHaveAttribute('readonly', '');
+    await expect(self.getByLabel(FILING.selfPlaintiff)).toBeChecked();
+    // The commercial register is not hers to look up (memo row 40).
+    await expect(page.getByRole('button', { name: FILING.lookupRegister })).toHaveCount(0);
+    await page.getByRole('button', { name: FILING.addParty }).click();
+    const defendant = page.getByRole('group', { name: /الطرف 2/ });
+    await defendant.getByLabel('مركز الطرف في الدعوى').selectOption('DEFENDANT');
+    await defendant.getByLabel('نوع الشخص').selectOption('NATURAL');
+    await defendant.getByLabel('الاسم').fill('السيد عين لام');
+    await page.getByLabel('موجز الموضوع والوقائع والأسباب').fill('تطالب المدعية بنفقتها.');
+    await page.getByRole('group', { name: /الطلب 1/ }).getByLabel('طبيعة الطلب').selectOption('OTHER');
+    for (const box of await page.getByRole('checkbox', { name: FILING.conforms }).all()) await box.check();
+    await page.getByRole('button', { name: FILING.save }).click();
+    await next(page, 3);
+    await next(page, 4);
+
+    // 5. Nothing blocks: a lawyer is not mandatory in the oral procedure. The declaration of art. 627 is hers to tick.
+    const checks = page.getByRole('region', { name: FILING.checks });
+    await expect(checks).not.toContainText('يلزم المحامي');
+    const declaration = page.getByLabel(FILING.eServiceDeclaration);
+    await expect(declaration).not.toBeChecked();
+    // What the declaration entails, and the e-mail and phone it names, those of her account (review C115-03).
+    const eService = page.getByRole('group', { name: 'التصريح بقبول التبليغ الإلكتروني' });
+    await expect(eService).toContainText(FILING.eServiceEffects);
+    await expect(eService).toContainText(account('litigant.self').email);
+    await page.getByLabel(FILING.signingSecret).fill(secrets().seedPassword);
+    await expect(page.getByRole('button', { name: FILING.signAndFile })).toBeDisabled();
+    await declaration.check();
+    await page.getByRole('button', { name: FILING.signAndFile }).click();
+    await dialogOf(page).getByRole('button', { name: FORMS.account.confirm }).click();
+
+    // 6. «أداء الرسوم القضائية», whose success registers the file; then her file.
+    await expect(page.getByRole('heading', { level: 2, name: FILING.steps[5] })).toBeVisible();
+    await page.getByRole('button', { name: FILING.pay }).click();
+    await page.getByRole('button', { name: FILING.succeed }).click();
+    const paid = page.getByRole('region', { name: FILING.paymentReceipt });
+    await expect(paid).toContainText(FILING.registered);
+    await paid.getByRole('link', { name: FILING.filingReceipt, exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.receipt);
+    await expect(page.locator('main')).toContainText(/\d+\/1602\/\d{4}/);
+    await expectNoViolation(page, mon, 'litigant filing path');
+    await page.getByRole('link', { name: /صفحة الملف/ }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.caseFile);
+    await expect(page.locator('main')).toContainText('مقيد');
+
+    // A civil case above the ceiling of art. 30: «فحص المقال» says a lawyer is required, and nothing is signed (review C115-08).
+    await page.getByRole('navigation', { name: FILING.mainNav }).getByRole('link', { name: FILING.filingsNav, exact: true }).click();
+    await page.getByRole('button', { name: FILING.newCase }).click();
+    await expect(page).toHaveURL(/\/filings\/[0-9a-f-]{36}/);
+    await page.getByLabel(FILING.caseType).selectOption('1201');
+    await page.getByLabel(FILING.court).selectOption({ label: FILING.generalCourt });
+    await page.getByRole('button', { name: FILING.save }).click();
+    await expect(page.getByLabel(FILING.court)).toHaveValue(/[0-9a-f-]{36}/);
+    await next(page, 1);
+    await page.getByLabel(FILING.applicationText).fill('تلتمس المدعية الحكم على المدعى عليه بأداء دين قدره عشرون ألف درهم.');
+    await page.getByRole('button', { name: FILING.save }).click();
+    await expect(page.getByText(FILING.fixedCopyReady)).toBeVisible({ timeout: 60_000 });
+    await next(page, 2);
+    await page.getByRole('button', { name: FILING.addParty }).click();
+    const debtor = page.getByRole('group', { name: /الطرف 2/ });
+    await debtor.getByLabel('مركز الطرف في الدعوى').selectOption('DEFENDANT');
+    await debtor.getByLabel('نوع الشخص').selectOption('NATURAL');
+    await debtor.getByLabel('الاسم').fill('السيد عين لام');
+    await page.getByLabel('موجز الموضوع والوقائع والأسباب').fill('تطالب المدعية بدين لم يؤد.');
+    const debt = page.getByRole('group', { name: /الطلب 1/ });
+    await debt.getByLabel('طبيعة الطلب').selectOption('DEBT');
+    await debt.getByLabel('المبلغ بالدرهم').fill('20000');
+    for (const box of await page.getByRole('checkbox', { name: FILING.conforms }).all()) await box.check();
+    await page.getByRole('button', { name: FILING.save }).click();
+    await next(page, 3);
+    await next(page, 4);
+    await expect(page.getByRole('region', { name: FILING.checks })).toContainText(FILING.lawyerRequired);
+    await page.getByLabel(FILING.signingSecret).fill(secrets().seedPassword);
+    await page.getByLabel(FILING.eServiceDeclaration).check();
+    await expect(page.getByRole('button', { name: FILING.signAndFile })).toBeDisabled();
   });
 
   test('the cashier sees the incoming payment and its match with the claims', async ({ page, context }) => {

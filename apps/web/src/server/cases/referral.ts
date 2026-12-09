@@ -28,7 +28,7 @@ import { fileSignedOrder } from './summons';
 // prosecution a principal party (art. 18) or the file communicated to it (art. 20). The referral is recorded
 // as registration records it (CaseReferral, with the table in force), with its own reason code
 // (COURT_REFERRAL); a ground already recorded for the file, at registration or by an earlier referral, is
-// refused, as registration and the reclassification keep one referral per target and ground. The order is a
+// refused, as registration keeps one referral per target and ground. The order is a
 // fixed record of the file for the court alone, signed by the rapporteur alone in the act's transaction and
 // printed by the worker; it alone holds the reason. The event holds identifiers and codes. The applier makes
 // the file referred to the prosecution (REFERRED_TO_PROSECUTION, its first moment kept), and the executor
@@ -80,7 +80,7 @@ export async function referToProsecution(tx: Tx, input: ReferralOrderInput): Pro
   const rules = await referralRules(now);
   const ground = courtReferralGround(rules, value.ground, value.item);
   if (!ground) return { ok: false, refusal: 'UNKNOWN_GROUND' };
-  // One referral per target and ground, as registration and the reclassification record them.
+  // One referral per target and ground, as registration records them.
   const recorded = await tx.caseReferral.findFirst({ where: { caseFileId, target: 'PROSECUTION', ground: ground.ground }, select: { id: true } });
   if (recorded) return { ok: false, refusal: 'ALREADY_RECORDED' };
 

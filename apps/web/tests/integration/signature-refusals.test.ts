@@ -19,7 +19,7 @@ import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { activeLockouts, count, events, expireLockouts, one, sql } from '../helpers/db';
 import { createUser, theCourt } from '../helpers/factories';
-import { payDraft, prepareDraft, submit } from '../helpers/filings';
+import { prepareDraft, submit } from '../helpers/filings';
 import { describeResponse } from '../helpers/http';
 import { forgetAppClockCache, useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -143,8 +143,8 @@ describe('the signature at the filing (audit G050)', () => {
   it('refuses a lawyer without a signing secret, and an empty secret, and files nothing', async () => {
     const lawyer = await createUser({ roles: ['LAWYER'], label: 'lawyer-without-secret' });
     const client = await login(lawyer);
+    // Since decision 120 the lawyer signs before the fee: the signature is refused on an unpaid draft.
     const draftId = await prepareDraft(client);
-    await payDraft(client, draftId);
     const before = await caseFiles();
     const none = await submit(client, draftId, { secret: 'Any-secret-2026' });
     expect({ status: none.status, code: none.code }, describeResponse(none)).toEqual({ status: 409, code: 'NO_SIGNING_SECRET' });
@@ -153,6 +153,7 @@ describe('the signature at the filing (audit G050)', () => {
     const missing = await submit(client, draftId, {});
     expect(missing.status, describeResponse(missing)).toBe(422);
     expect(await caseFiles()).toBe(before);
+    expect(await count(`SELECT count(*) FROM "FilingSignature" WHERE "draftId" = $1`, [draftId])).toBe(0);
     const refused = (await events('filing.refused')).filter((e) => e.details.draftId === draftId).map((e) => e.details.reason);
     expect(refused).toContain('NO_SIGNING_SECRET');
   });

@@ -11,6 +11,11 @@ export interface IdentityCheckRequest {
   readonly fullName: string;
   readonly email: string;
   readonly organizationName: string | null;
+  /**
+   * The national identity number of a litigant's account, checked with the name (review of decision 120,
+   * SEC-115-01): the one thing that binds him to the plaintiff he files as. Null for every other role.
+   */
+  readonly nationalIdNumber: string | null;
 }
 
 export interface IdentityCheckResult {

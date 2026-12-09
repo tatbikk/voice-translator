@@ -1,4 +1,5 @@
 import { formatMoroccoDate, lawArticles, orderableChannels, ORDERED_CHANNELS, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
+import { NotificationList } from '@/components/shell/NotificationList';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
 import { CaseNumber } from '@/components/ui/CaseNumber';
@@ -16,7 +17,6 @@ import { CaseActionButton, type ActButtonProps, type ActKind, type SummonsPartyC
 import { dictionary } from '@/i18n/dictionary';
 import { actionViews } from '@/server/cases/actions-view';
 import { executorKind } from '@/server/cases/executors';
-import { caseTypesOfCourt } from '@/server/offices/registry';
 import { changeOptions, proposalChoices } from '@/server/assignment/screen';
 import { caseResource } from '@/server/cases/resources';
 import { caseView, type CaseView } from '@/server/cases/view';
@@ -40,7 +40,6 @@ const APPROACHING_MS = 3 * 86_400_000;
 /** The acts executed from the action bar (Phase 2), by the fields their window asks for. */
 const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.registration.stamp': 'plain',
-  'case.registration.reclassify': 'reclassify',
   'case.registration.note-to-judge': 'note',
   'case.prosecution.conclusions': 'upload',
   'case.commissioner.opinion': 'upload',
@@ -105,7 +104,7 @@ function proposalView(t: Translator, p: HearingProposal) {
 }
 
 // «صفحة الملف» (interface book, «العناصر المشتركة»): the header, the eight
-// tabs, read-only in Phase 1, and beside them the actions the subject's role
+// tabs and «الإشعارات» of the conception (decision 119), read-only in Phase 1, and beside them the actions the subject's role
 // may take in the file's state, each with the three lines of its confirmation
 // window. Everything shown was filtered on the server for this subject.
 export default async function CasePage({ params }: { params: Promise<{ caseId: string }> }) {
@@ -123,10 +122,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'filing.court.caseTypeOption', 'registry.', 'case.act.', 'case.hearing.proposal.title']);
-  const caseTypes = actions.some((a) => ACT_KINDS[a.code] === 'reclassify')
-    ? (await caseTypesOfCourt(resource.snapshot.courtId, clock.now())).map((c) => ({ code: c.code, name: t(`case.type.${c.code}`) }))
-    : [];
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.hearing.proposal.title']);
   // The judges the acts of station 3 offer, read only when the subject holds one of them.
   const has = (code: string) => actions.some((a) => a.code === code);
   const choices =
@@ -211,6 +207,21 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     { id: 'deadlines', label: t('case.tabs.deadlines'), content: <Deadlines t={t} view={view} now={clock.now()} /> },
     { id: 'payments', label: t('case.tabs.payments'), content: <Payments t={t} view={view} /> },
     { id: 'decisions', label: t('case.tabs.decisions'), content: <Decisions t={t} view={view} /> },
+    {
+      id: 'notifications',
+      label: t('case.tabs.notifications'),
+      content: (
+        <>
+          <NotificationList t={t} items={view.notifications.rows} emptyKey="case.notifications.empty" />
+          {view.notifications.total > view.notifications.rows.length ? (
+            <p className="mt-4 text-sm">
+              {t('case.notifications.more', { shown: view.notifications.rows.length, total: view.notifications.total })}{' '}
+              <a href={`/notifications?file=${h.id}`}>{t('case.notifications.all')}</a>
+            </p>
+          ) : null}
+        </>
+      ),
+    },
   ];
   const tabs: TabItem[] = all.filter((tab) => view.tabs.includes(tab.id));
 
@@ -276,8 +287,6 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       kind={ACT_KINDS[a.code] ?? 'plain'}
                       label={a.label}
                       dict={actDict}
-                      caseTypes={caseTypes}
-                      currentCaseType={h.caseType}
                       {...judgeProps(a.code)}
                       {...(a.code === 'case.order.cure-defects' && cure
                         ? {

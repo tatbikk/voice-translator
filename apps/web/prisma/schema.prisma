@@ -140,6 +140,10 @@ model User {
   /// key, because sessions are cleaned up.
   createdInSessionId String?   @db.Uuid
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  /// Decision 120, lot 3: the national identity number of a litigant's account, captured by the
+  /// system administrator (fictitious in the demo); the server writes it into the plaintiff the
+  /// litigant files as. Personal data: never in an event or a log.
+  nationalIdNumber   String?   @unique
 
   roles              RoleAssignment[]
   sessions           Session[]
@@ -157,6 +161,7 @@ model User {
   drafts             FilingDraft[]
   caseOpenings       CaseOpening[]
   hearingListings    HearingListing[]        @relation("HearingListingBy")
+  draftSignatures    FilingSignature[]
 }
 
 model RoleAssignment {
@@ -359,6 +364,7 @@ model Notification {
   readAt      DateTime?        @db.Timestamptz(3)
 
   @@index([userId, createdAt])
+  @@index([userId, caseFileId, createdAt])
 }
 
 enum MessageChannel {
@@ -509,27 +515,28 @@ model CaseFile {
   classificationCorrectedAt DateTime?      @db.Timestamptz(3)
   referredToCommissionerAt  DateTime?      @db.Timestamptz(3)
 
-  parties        CaseParty[]
-  claims         Claim[]
-  documents      Document[]
-  timeLimits     TimeLimit[]
-  envelopes      Envelope[]
-  listings       HearingListing[]
-  decisions      Decision[]
-  investigations Investigation[]
-  fees           FeeAssessment[]
-  payments       Payment[]
-  treasury       TreasuryEntry[]
-  enforcement    EnforcementStep[]
-  appealsFrom    Appeal[]               @relation("AppealLower")
-  appealsTo      Appeal[]               @relation("AppealUpper")
-  filingDraft    FilingDraft?
-  referrals      CaseReferral[]
-  notes          CaseNote[]
-  assignments    RapporteurAssignment[]
-  openings       CaseOpening[]
-  rollsCaused    HearingRoll[]
-  channelOrders  ServiceChannelOrder[]
+  parties         CaseParty[]
+  claims          Claim[]
+  documents       Document[]
+  timeLimits      TimeLimit[]
+  envelopes       Envelope[]
+  listings        HearingListing[]
+  decisions       Decision[]
+  investigations  Investigation[]
+  fees            FeeAssessment[]
+  payments        Payment[]
+  treasury        TreasuryEntry[]
+  enforcement     EnforcementStep[]
+  appealsFrom     Appeal[]               @relation("AppealLower")
+  appealsTo       Appeal[]               @relation("AppealUpper")
+  filingDraft     FilingDraft?
+  referrals       CaseReferral[]
+  notes           CaseNote[]
+  assignments     RapporteurAssignment[]
+  openings        CaseOpening[]
+  rollsCaused     HearingRoll[]
+  channelOrders   ServiceChannelOrder[]
+  draftSignatures FilingSignature[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -1239,8 +1246,9 @@ model FilingDraft {
   caseFileId              String?          @unique @db.Uuid
   caseFile                CaseFile?        @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
 
-  documents FilingDocument[]
-  intents   PaymentIntent[]
+  documents  FilingDocument[]
+  intents    PaymentIntent[]
+  signatures FilingSignature[]
 
   @@index([ownerUserId, status])
 }
@@ -1272,6 +1280,47 @@ model FilingDocument {
   removedAt             DateTime?          @db.Timestamptz(3)
   /// the document of the file once filed (same stored object)
   documentId            String?            @unique @db.Uuid
+
+  signatures FilingSignature[]
+
+  @@index([draftId])
+}
+
+/// The lawyer's signature of an electronic draft, made before its fee is paid
+/// (decision 120). The provider signs the fixed copy's SHA-256 for the circle
+/// allocated here; the platform binds the signature to the digest of what the
+/// lawyer saw (core signatureBinding). A row is never deleted and changes only
+/// by its voiding or by its link to the file, each once (migration
+/// 20261208140000, trigger filing_signature_guard); at most one per draft is not
+/// voided (partial unique index). On registration the circle of the file's
+/// application is built from it, with its id, its signer and its time.
+model FilingSignature {
+  id                     String         @id @default(uuid()) @db.Uuid
+  draftId                String         @db.Uuid
+  draft                  FilingDraft    @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  filingDocumentId       String         @db.Uuid
+  filingDocument         FilingDocument @relation(fields: [filingDocumentId], references: [id], onDelete: Restrict)
+  documentSha256         String         @db.Char(64)
+  bindingDigest          String         @db.Char(64)
+  /// identifiers and digests only (memo row 25)
+  binding                Json
+  circleId               String         @unique @db.Uuid
+  signerUserId           String         @db.Uuid
+  signer                 User           @relation(fields: [signerUserId], references: [id], onDelete: Restrict)
+  signerRoleAssignmentId String         @db.Uuid
+  signerRole             String
+  provider               String
+  providerRef            String
+  /// platform time
+  signedAt               DateTime       @db.Timestamptz(3)
+  voidedAt               DateTime?      @db.Timestamptz(3)
+  /// DRAFT_CHANGED or SUPERSEDED
+  voidReason             String?
+  caseFileId             String?        @db.Uuid
+  caseFile               CaseFile?      @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  /// decision 120, lot 3: the litigant's declaration of art. 627 accepting electronic service, made
+  /// when he signs (a litigant's signature only: a check), carried to his party at registration
+  eServiceAcceptedAt     DateTime?      @db.Timestamptz(3)
 
   @@index([draftId])
 }

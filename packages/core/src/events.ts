@@ -220,6 +220,23 @@ export const EVENT_TYPES = {
     // intentId: the payment whose settlement was refused (independent review IR-30)
     details: detailsOf({ draftId: id.nullable(), documentId: id.exactOptional(), intentId: id.exactOptional(), reason: code }),
   },
+  /**
+   * The lawyer's signature of an electronic draft, before its fee (decision 120): the copy's hash the
+   * provider signed, the circle it was signed for, the digest of what it is bound to; no file yet.
+   */
+  'filing.signed': {
+    outcome: 'DONE',
+    details: detailsOf({ draftId: id, signatureId: id, circleId: id, documentSha256: hash, bindingDigest: hash, provider: z.enum(['SIMULATED', 'QUALIFIED']) }),
+  },
+  /**
+   * The litigant's declaration of art. 627 accepting electronic service, made with his signature
+   * (decision 120, lot 3): the event's own time is its date and time; identifiers only (memo row 41).
+   */
+  'filing.eservice.declared': { outcome: 'DONE', details: detailsOf({ draftId: id, signatureId: id }) },
+  /** a signature of a draft voided: what it is bound to changed, or the lawyer signed again */
+  'filing.signature.voided': { outcome: 'DONE', details: detailsOf({ draftId: id, signatureId: id, reason: z.enum(['DRAFT_CHANGED', 'SUPERSEDED']) }) },
+  /** a draft paid and signed that the platform's sweep could not register, recorded once for its signature (memo row 42) */
+  'filing.registration.failed': { outcome: 'FAILED', details: detailsOf({ draftId: id, signatureId: id, reason: code }) },
   'filing.submitted': { outcome: 'DONE', details: detailsOf({ draftId: id, caseFileId: id, channel }) },
   'filing.receipt.issued': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documentId: id }) },
   /** «شهادة توقيع» printed beside the signed application, linked to it (independent review IR-07, decision 72) */
@@ -231,7 +248,12 @@ export const EVENT_TYPES = {
   'payment.succeeded': { outcome: 'DONE', details: detailsOf({ intentId: id, paymentId: id, amountCents: count, operationRef: code }) },
   'payment.failed': { outcome: 'DONE', details: detailsOf({ intentId: id, paymentId: id }) },
   'payment.cancelled': { outcome: 'DONE', details: detailsOf({ intentId: id, paymentId: id }) },
-  'payment.expired': { outcome: 'DONE', details: detailsOf({ intentId: id }) },
+  /** reason: why a pending payment lapsed (review of the conformance, L2); absent on the events written before it */
+  'payment.expired': {
+    outcome: 'DONE',
+    // UNSIGNED: the electronic draft's signature does not stand, or does not verify (decision 120)
+    details: detailsOf({ intentId: id, reason: z.enum(['TIME_RUN_OUT', 'DRAFT_CHANGED', 'ALREADY_PAID', 'DRAFT_FILED', 'NO_DEPOSITOR', 'DRAFT_BLOCKED', 'REPLACED', 'UNSIGNED']).exactOptional() }),
+  },
   // documentId: the draft's document; caseDocumentId: the file's, when the draft was a file already (P2-A-11, IR-29).
   'payment.receipt.issued': { outcome: 'DONE', details: detailsOf({ draftId: id, paymentId: id, documentId: id, caseDocumentId: id.exactOptional() }) },
   'registers.commercial.looked-up': { outcome: 'DONE', details: detailsOf({ found: z.boolean() }) },
@@ -249,6 +271,12 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, ruleVersion: code, referrals: count, grounds: groundsList }),
   },
   'case.registration.stamped': { outcome: 'DONE', details: detailsOf({ caseFileId: id }) },
+  /**
+   * Historical: written by «تصحيح التصنيف» until decision 120 removed the act. No code writes it
+   * any more; it stays so that the files that carry it still verify and display (timeline label
+   * case.timeline.event.case.registration.reclassified), and so that a rollback still writes a
+   * known event.
+   */
   'case.registration.reclassified': { outcome: 'DONE', details: detailsOf({ caseFileId: id, fromCode: count, toCode: count }) },
   'case.note.added': {
     outcome: 'DONE',

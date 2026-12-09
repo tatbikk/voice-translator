@@ -5,11 +5,15 @@
 // «السند» for them. Written before the code:
 //   - the model case is filed through the API, step by step; each step's
 //     events carry the basis of the step's action (filing.new, filing.paper,
-//     filing.draft.edit, filing.draft.read, filing.draft.pay, payment.simulate,
-//     filing.draft.submit), the review of referrals keeping the articles its
-//     own rule set applies;
-//   - the registry corrects the classification, stamps and adds a note, the
-//     prosecution files its conclusions: each act's events carry its basis;
+//     filing.draft.edit, filing.draft.read, filing.draft.submit, filing.draft.pay,
+//     payment.simulate), the review of referrals keeping the articles its
+//     own rule set applies; since decision 120 the payment that succeeds
+//     registers the signed draft in its transaction, and the registration's
+//     events keep the basis of «التوقيع والإيداع» (decision 74);
+//   - the registry stamps and adds a note, the prosecution files its
+//     conclusions: each act's events carry its basis («تصحيح التصنيف», which
+//     the registry also did, was removed by decision 120; its old events keep
+//     the basis they were written with: reclassification-removed.test.ts);
 //   - the case timeline shows those articles under «السند».
 // The review of the fix added, before its code: what the worker prints for an
 // act (the fixed copy, the two receipts, the signature certificate) carries the
@@ -35,7 +39,7 @@ import {
   pasteApplication,
   runJobs,
   settle,
-  submit,
+  sign,
   updateDraft,
   upload,
 } from '../helpers/filings';
@@ -159,14 +163,24 @@ describe('the filing, the payment and the registration carry the basis of their 
     await step('filing.draft.read', () => lawyer.get(`/api/v1/filings/${draftId}/documents/${uploaded.data!.documentId}/file`));
     expect((await getDraft(lawyer, draftId)).draft.fixedCopyStatus).toBe('READY');
 
+    // «التوقيع والإيداع» before the fee (decision 120).
+    await step('filing.draft.submit', () => sign(lawyer, draftId, secret));
     const opened = await capturingEvents(() => openPayment(lawyer, draftId));
     steps.push({ code: 'filing.draft.pay', events: actEvents(opened.events) });
-    await step('payment.simulate', () => settle(lawyer, opened.result.intentId, 'SUCCEEDED'));
-    expect((await jobsOf('payment.simulate')).map((e) => e.action)).toContain('payment.receipt.issued');
-    const filed = await step('filing.draft.submit', () => submit(lawyer, draftId, { secret }));
-    caseFileId = filed.data!.caseFileId;
-    expect((await jobsOf('filing.draft.submit')).map((e) => e.action)).toEqual(
-      expect.arrayContaining(['document.stored', 'filing.receipt.issued', 'signature.certificate.issued']),
+    // The payment that succeeds registers the draft in its transaction: the payment's events carry the basis of
+    // «payment.simulate», the registration's that of «التوقيع والإيداع», whose act it completes (decision 74).
+    const settled = await capturingEvents(() => settle(lawyer, opened.result.intentId, 'SUCCEEDED'));
+    expect(settled.result.status, describeResponse(settled.result)).toBe(200);
+    const ofPayment = (e: EventRow) => e.action.startsWith('payment.') || (e.action === 'document.stored' && e.details.docType === 'PAYMENT_RECEIPT');
+    steps.push({ code: 'payment.simulate', events: actEvents(settled.events).filter(ofPayment) });
+    steps.push({ code: 'filing.draft.submit', events: actEvents(settled.events).filter((e) => !ofPayment(e)) });
+    caseFileId = settled.result.data!.registered!.caseFileId;
+    // What the worker prints after it: «وصل الأداء» with the payment's basis, «وصل الإيداع» and «شهادة توقيع» with the filing's.
+    const printed = await capturingEvents(runJobs);
+    steps.push({ code: 'payment.simulate', events: actEvents(printed.events).filter(ofPayment) });
+    steps.push({ code: 'filing.draft.submit', events: actEvents(printed.events).filter((e) => !ofPayment(e)) });
+    expect(actEvents(printed.events).map((e) => e.action)).toEqual(
+      expect.arrayContaining(['payment.receipt.issued', 'document.stored', 'filing.receipt.issued', 'signature.certificate.issued']),
     );
 
     for (const s of steps) expectBasisOfStep(s);
@@ -177,6 +191,7 @@ describe('the filing, the payment and the registration carry the basis of their 
       'filing.application.pasted',
       'filing.document.uploaded',
       'document.downloaded',
+      'filing.signed',
       'payment.intent.opened',
       'payment.succeeded',
       'document.stored',
@@ -217,6 +232,7 @@ describe('the filing, the payment and the registration carry the basis of their 
     expect((await updateDraft(lawyer, draftId, { card: MODEL_CASE })).status).toBe(200);
     await attestAll(lawyer, draftId);
     expect((await upload(lawyer, draftId, { kind: 'EXHIBIT', name: 'contrat.pdf', bytes: pdfBytes('contract'), nature: 'ORIGINAL' })).status).toBe(200);
+    expect((await sign(lawyer, draftId, secret)).status).toBe(200);
     const { intentId } = await openPayment(lawyer, draftId);
     const failed = await capturingEvents(() => settle(lawyer, intentId, 'FAILED'));
     expect(actEvents(failed.events).map((e) => e.action)).toEqual(['payment.failed']);
@@ -237,14 +253,13 @@ describe('the acts of the registry office and of the prosecution carry the basis
   const act = (client: Client, action: string, body: Record<string, unknown> = {}) =>
     step(action, () => client.post(`/api/v1/cases/${caseFileId}/actions/${action}`, body));
 
-  it('records the correction of the classification, the stamp and the note with their articles', async () => {
+  it('records the stamp and the note with their articles', async () => {
     steps.length = 0;
-    await act(registry, 'case.registration.reclassify', { caseType: '8203' });
     await act(registry, 'case.registration.stamp');
-    await act(registry, 'case.registration.note-to-judge', { reason: 'CLASSIFICATION', text: 'رمز نوع القضية صحح قبل التأشير.' });
+    await act(registry, 'case.registration.note-to-judge', { reason: 'CLASSIFICATION', text: 'note for the test' });
     for (const s of steps) expectBasisOfStep(s);
     const written = steps.flatMap((s) => s.events.map((e) => e.action));
-    for (const action of ['case.registration.reclassified', 'case.referrals.reviewed', 'case.registration.stamped', 'case.note.added']) {
+    for (const action of ['case.registration.stamped', 'case.note.added']) {
       expect(written, action).toContain(action);
     }
   });
@@ -255,7 +270,6 @@ describe('the acts of the registry office and of the prosecution carry the basis
     const view = await caseView(caseFileId, await subjectOf(registryUser), snapshot);
     const articlesOf = (action: string) => view?.timeline.find((e) => e.action === action)?.articles;
     expect(articlesOf('case.registration.stamped')).toEqual(articlesOfAction('case.registration.stamp'));
-    expect(articlesOf('case.registration.reclassified')).toEqual(articlesOfAction('case.registration.reclassify'));
     expect(articlesOf('case.note.added')).toEqual(articlesOfAction('case.registration.note-to-judge'));
     expect(articlesOf('case.registered')).toEqual(articlesOfAction('filing.draft.submit'));
     expect(articlesOf('filing.submitted')).toEqual(articlesOfAction('filing.draft.submit'));

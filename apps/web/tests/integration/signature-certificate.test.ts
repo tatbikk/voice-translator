@@ -20,7 +20,7 @@ import { login } from '../helpers/auth';
 import { capturingEvents, count, events, one, sql } from '../helpers/db';
 import { createUser, theCourt, type TestUser } from '../helpers/factories';
 import { MODEL_CASE } from '../acceptance/model-case-filing.fixture';
-import { createPaperDraft, fileCase, giveSigningSecret, openPayment, payDraft, prepareDraft, runJobs, settle, submit, updateDraft, upload, type FiledCase } from '../helpers/filings';
+import { createPaperDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, runJobs, settle, signAndPay, submit, updateDraft, upload, type FiledCase } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { containsRightToLeft, pdfPages, readsRightToLeft } from '../helpers/pdf-text';
 import { pdfBytes } from '../helpers/samples';
@@ -224,10 +224,9 @@ describe('«شهادة توقيع» of the electronic application (independent r
   it('follows the retry rules of the generated documents: a failed print is tried again, and only the last failure is recorded', async () => {
     // A filing whose jobs have not run yet: its certificate is still to print.
     const draftId = await prepareDraft(lawyerClient, { exhibits: 1 });
-    await payDraft(lawyerClient, draftId);
-    const res = await submit(lawyerClient, draftId, { secret });
+    const res = await signAndPay(lawyerClient, draftId, secret);
     expect(res.status, describeResponse(res)).toBe(200);
-    const caseFileId = res.data!.caseFileId;
+    const caseFileId = res.data!.registered!.caseFileId;
     const application = await applicationOf(caseFileId);
     const stopped = AbortSignal.abort();
 

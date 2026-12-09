@@ -52,6 +52,8 @@ export default async function NewAccountPage() {
             court: t('admin.form.court'),
             courtNone: t('admin.form.courtNone'),
             organization: t('admin.form.organization'),
+            nationalIdNumber: t('admin.form.nationalIdNumber'),
+            nationalIdNumberHint: t('admin.form.nationalIdNumberHint'),
             requestReference: t('admin.accounts.requestReference'),
             requestReferenceHint: t('admin.form.requestReferenceHint'),
             submit: t(rule.labelKey),

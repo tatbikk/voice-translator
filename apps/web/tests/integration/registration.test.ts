@@ -5,8 +5,9 @@
 //     identifier, its parties, claims, documents, fee, payment and signature;
 //   - the system records that it reviewed the referrals and found none, while
 //     a file against a public establishment is referred to the prosecution;
-//   - the registry office finds three buttons and no button to reject the
-//     application, and a direct request to reject is refused as unknown;
+//   - the registry office finds two buttons (decision 120 removed «تصحيح
+//     التصنيف») and no button to reject the application, and a direct request
+//     to reject or to reclassify is refused as unknown;
 //   - numbers are sequential under concurrency and cannot be changed;
 //   - the registry's note to the judge is never shown to a lawyer.
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -17,6 +18,7 @@ import { verifyEventChain } from '@/server/events/verify';
 import { casesOf } from '@/server/filings/lists';
 import { ruleSourceFiles } from '@/server/rules/store';
 import {
+  CARD_SECTIONS,
   COMMERCIAL_PAYMENT,
   MODEL_CASE,
   MODEL_CASE_FEE_CENTS,
@@ -31,11 +33,10 @@ import {
 import { login } from '../helpers/auth';
 import { capturingEvents, count, events, notificationsOf, one, runtime, sql, type EventRow } from '../helpers/db';
 import { createCourt, createUser, theCourt, type TestUser } from '../helpers/factories';
-import { attestAll, createDraft, fileCase, getDraft, giveSigningSecret, pasteApplication, payDraft, prepareDraft, runJobs, submit, updateDraft, upload, type FiledCase } from '../helpers/filings';
+import { createPaperDraft, fileCase, getDraft, giveSigningSecret, openPayment, payDraft, prepareDraft, settle, sign, updateDraft, upload, type FiledCase } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { docxBytes, pdfBytes } from '../helpers/samples';
-import { MODEL_CASE_APPLICATION_TEXT } from '../acceptance/model-case-filing.fixture';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 
 useFreshDatabase();
@@ -347,15 +348,26 @@ describe('the lawyer who files electronically is counsel of the plaintiffs (inde
     expect([...(view?.claims.find((c) => c.nature === interest!.nature)?.parties ?? [])].sort()).toEqual([first, SECOND_PLAINTIFF.name].sort());
   });
 
+  // Since decision 120 the electronic payment registers the file at once: a draft paid and still open is a
+  // paper draft, whose fee is paid at the counter before the clerk's authentication.
   it('lets the plaintiffs of a claim change after payment, since the fee does not depend on them, and keeps the claims themselves locked (IR-25, decision 57)', async () => {
-    const lawyer = await as('lawyer');
+    const clerk = await as('registry');
     const card = withParties(MODEL_CASE, [SECOND_PLAINTIFF]);
-    const draftId = await prepareDraft(lawyer, { card, exhibits: 1 });
-    await payDraft(lawyer, draftId);
+    const draftId = await createPaperDraft(clerk);
+    const saved = await updateDraft(clerk, draftId, {
+      caseType: COMMERCIAL_PAYMENT,
+      card,
+      paperDepositor: { name: 'السيد نون', idNumber: 'DEMO-CIN-0003', quality: 'ممثل الشركة المدعية' },
+      attest: [...CARD_SECTIONS],
+    });
+    expect(saved.status, describeResponse(saved)).toBe(200);
+    const scan = await upload(clerk, draftId, { kind: 'APPLICATION', name: 'scan.pdf', bytes: pdfBytes('scan-claimants'), pages: 2, location: 'خزانة التقييد، الرف 4' });
+    expect(scan.status, describeResponse(scan)).toBe(200);
+    await payDraft(clerk, draftId);
     const [debt, ...rest] = card.claims;
-    const named = await updateDraft(lawyer, draftId, { card: withClaims(card, [{ ...debt!, claimants: [SECOND_PLAINTIFF.key] }, ...rest]) });
+    const named = await updateDraft(clerk, draftId, { card: withClaims(card, [{ ...debt!, claimants: [SECOND_PLAINTIFF.key] }, ...rest]) });
     expect(named.status, describeResponse(named)).toBe(200);
-    const changed = await updateDraft(lawyer, draftId, { card: withClaims(card, [{ ...debt!, amountCents: (debt!.amountCents ?? 0) + 100 }, ...rest]) });
+    const changed = await updateDraft(clerk, draftId, { card: withClaims(card, [{ ...debt!, amountCents: (debt!.amountCents ?? 0) + 100 }, ...rest]) });
     expect({ status: changed.status, code: changed.code }).toEqual({ status: 409, code: 'CLAIMS_LOCKED' });
   });
 });
@@ -493,18 +505,14 @@ describe('automatic referrals (art. 18, 20 and 101)', () => {
 
 // ---------------------------------------------------------------------------
 
-describe('the registry office: three buttons, and none to reject the application', () => {
-  it('shows the registry clerk of the court exactly «تأشير» «تصحيح التصنيف» «ملاحظة إلى القاضي»', async () => {
-    expect(await availableCodes(await as('registry'), model.caseFileId)).toEqual([
-      'case.registration.note-to-judge',
-      'case.registration.reclassify',
-      'case.registration.stamp',
-    ]);
+describe('the registry office: two buttons, and none to reject the application nor to change its code (decision 120)', () => {
+  it('shows the registry clerk of the court exactly «تأشير» «ملاحظة إلى القاضي»', async () => {
+    expect(await availableCodes(await as('registry'), model.caseFileId)).toEqual(['case.registration.note-to-judge', 'case.registration.stamp']);
   });
 
-  it('refuses a direct request to reject the application as an action that does not exist', async () => {
+  it('refuses a direct request to reject the application, or to reclassify the file, as an action that does not exist', async () => {
     const registry = await as('registry');
-    for (const code of ['case.registration.reject', 'case.application.reject', 'case.reject']) {
+    for (const code of ['case.registration.reject', 'case.application.reject', 'case.reject', 'case.registration.reclassify']) {
       await expectDenied(() => act(registry, model.caseFileId, code), 404);
     }
     const file = await one<{ status: string }>('SELECT status::text FROM "CaseFile" WHERE id = $1', [model.caseFileId]);
@@ -517,106 +525,6 @@ describe('the registry office: three buttons, and none to reject the application
     await expectDenied(async () => act(await as('lawyer'), model.caseFileId, 'case.registration.stamp'), 403);
   });
 
-  it('corrects the classification with the case type, keeping the number and the national identifier', async () => {
-    const registry = await as('registry');
-    const other = await fileCase(await as('lawyer'), secret);
-    const before = await one<{ number: number; code: number; nationalRef: string }>('SELECT number, code, "nationalRef" FROM "CaseFile" WHERE id = $1', [other.caseFileId]);
-    // A code outside the table of case types is refused, and the refusal recorded.
-    await expectDenied(() => act(registry, other.caseFileId, 'case.registration.reclassify', { caseType: '9999' }), 422);
-    const res = await act(registry, other.caseFileId, 'case.registration.reclassify', { caseType: '8203' });
-    expect(res.status, describeResponse(res)).toBe(200);
-    const after = await one<{ number: number; code: number; nationalRef: string; caseType: string; classificationCorrectedAt: Date | null }>(
-      'SELECT number, code, "nationalRef", "caseType", "classificationCorrectedAt" FROM "CaseFile" WHERE id = $1',
-      [other.caseFileId],
-    );
-    expect(after.number).toBe(before.number);
-    expect(after.nationalRef).toBe(before.nationalRef);
-    expect(after.code).toBe(8203);
-    expect(after.caseType).toBe('8203');
-    expect(after.classificationCorrectedAt).not.toBeNull();
-    const event = (await events('case.registration.reclassified')).find((e) => e.details.caseFileId === other.caseFileId);
-    expect(event?.details).toMatchObject({ fromCode: before.code, toCode: 8203 });
-  });
-
-  it('recomputes the referrals when the classification changes, and refuses a case type of another specialty (review P2-S-05)', async () => {
-    // A court of general jurisdiction, its registry, its prosecution.
-    const general = await createCourt();
-    await sql(`UPDATE "Court" SET specialty = 'GENERAL' WHERE id = $1`, [general.id]);
-    const clerk = await login(await createUser({ roles: [{ role: 'CLERK_REGISTRATION', courtId: general.id }], label: 'general-registry' }));
-    const prosecutor = await createUser({ roles: [{ role: 'PUBLIC_PROSECUTOR', courtId: general.id }], label: 'general-prosecutor' });
-    const lawyer = await as('lawyer');
-    const draftId = await createDraft(lawyer);
-    expect((await updateDraft(lawyer, draftId, { caseType: '1201', courtId: general.id })).status).toBe(200);
-    expect((await pasteApplication(lawyer, draftId, MODEL_CASE_APPLICATION_TEXT)).status).toBe(200);
-    await runJobs();
-    expect((await updateDraft(lawyer, draftId, { card: MODEL_CASE })).status).toBe(200);
-    await attestAll(lawyer, draftId);
-    expect((await upload(lawyer, draftId, { kind: 'EXHIBIT', name: 'contrat.pdf', bytes: pdfBytes('contract'), nature: 'ORIGINAL' })).status).toBe(200);
-    await payDraft(lawyer, draftId);
-    const filed = await submit(lawyer, draftId, { secret });
-    expect(filed.status, describeResponse(filed)).toBe(200);
-    const caseFileId = filed.data!.caseFileId;
-    expect(await count(`SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1`, [caseFileId])).toBe(0);
-
-    // A commercial case type does not belong to a court of general jurisdiction.
-    await expectDenied(() => act(clerk, caseFileId, 'case.registration.reclassify', { caseType: '8201' }), 422);
-    // A family matter (art. 18, item 2): the prosecution becomes a principal party, and is told.
-    const res = await act(clerk, caseFileId, 'case.registration.reclassify', { caseType: '1601' });
-    expect(res.status, describeResponse(res)).toBe(200);
-    const referral = await one<{ target: string; ground: string; article: number; item: number | null }>(
-      'SELECT target::text, ground::text, article, item FROM "CaseReferral" WHERE "caseFileId" = $1',
-      [caseFileId],
-    );
-    expect(referral).toEqual({ target: 'PROSECUTION', ground: 'PRINCIPAL_PARTY', article: 18, item: 2 });
-    const file = await one<{ referredToProsecutionAt: Date | null }>('SELECT "referredToProsecutionAt" FROM "CaseFile" WHERE id = $1', [caseFileId]);
-    expect(file.referredToProsecutionAt).not.toBeNull();
-    expect(await count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "templateKey" = 'notifications.case.referred-reclassified'`, [prosecutor.id])).toBe(1);
-  });
-
-  it('communicates, when its classification is corrected, a file registered with a public-law party left without category (independent review IR-01)', async () => {
-    const filed = await fileCase(await as('lawyer'), secret, { exhibits: 1 });
-    expect(await count(`SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1`, [filed.caseFileId])).toBe(0);
-    // As a file was registered before the category became mandatory: a public-law defendant, its category empty.
-    await sql(`UPDATE "CaseParty" SET "personKind" = 'PUBLIC', "publicEntityKind" = NULL WHERE "caseFileId" = $1 AND side = 'DEFENDANT'`, [filed.caseFileId]);
-    const res = await act(await as('registry'), filed.caseFileId, 'case.registration.reclassify', { caseType: '8203' });
-    expect(res.status, describeResponse(res)).toBe(200);
-    const referral = await one<{ target: string; ground: string; article: number; item: number | null }>(
-      'SELECT target::text, ground::text, article, item FROM "CaseReferral" WHERE "caseFileId" = $1',
-      [filed.caseFileId],
-    );
-    expect(referral).toEqual({ target: 'PROSECUTION', ground: 'COMMUNICATION', article: 20, item: 1 });
-    const file = await one<{ referredToProsecutionAt: Date | null }>('SELECT "referredToProsecutionAt" FROM "CaseFile" WHERE id = $1', [filed.caseFileId]);
-    expect(file.referredToProsecutionAt).not.toBeNull();
-    expect(
-      await count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = 'notifications.case.referred-reclassified'`, [cast.prosecutor.id, filed.caseFileId]),
-    ).toBe(1);
-    expect(await availableCodes(await as('prosecutor'), filed.caseFileId)).toEqual(['case.prosecution.conclusions', 'case.prosecution.view']);
-  });
-
-  it('communicates, when its type is changed, a file registered whose only public-law party is a judicial agent; the same type is refused and recomputes nothing (review of IR-01)', async () => {
-    const filed = await fileCase(await as('lawyer'), secret, { exhibits: 1 });
-    // As a file was registered under the first referral table, which communicated four categories and not the agents.
-    await sql(`UPDATE "CaseParty" SET "personKind" = 'PUBLIC', "publicEntityKind" = 'STATE_JUDICIAL_AGENT' WHERE "caseFileId" = $1 AND side = 'DEFENDANT'`, [filed.caseFileId]);
-    expect(await count(`SELECT count(*) FROM "CaseParty" WHERE "caseFileId" = $1 AND "personKind" = 'PUBLIC'`, [filed.caseFileId])).toBeGreaterThan(0);
-    expect(await count(`SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1`, [filed.caseFileId])).toBe(0);
-    expect(await count(`SELECT count(*) FROM "CaseFile" WHERE id = $1 AND "caseType" = $2`, [filed.caseFileId, COMMERCIAL_PAYMENT])).toBe(1);
-    const registry = await as('registry');
-
-    // Reclassified with the type it has: refused, and the referrals stay as they are.
-    await expectDenied(() => act(registry, filed.caseFileId, 'case.registration.reclassify', { caseType: COMMERCIAL_PAYMENT }), 422);
-    expect(await count(`SELECT count(*) FROM "CaseReferral" WHERE "caseFileId" = $1`, [filed.caseFileId])).toBe(0);
-
-    // Another type: the referrals are recomputed with the table in force, and art. 20 (case 1) reaches the agent.
-    const res = await act(registry, filed.caseFileId, 'case.registration.reclassify', { caseType: '8203' });
-    expect(res.status, describeResponse(res)).toBe(200);
-    const referral = await one<{ target: string; ground: string; article: number; item: number | null }>(
-      'SELECT target::text, ground::text, article, item FROM "CaseReferral" WHERE "caseFileId" = $1',
-      [filed.caseFileId],
-    );
-    expect(referral).toEqual({ target: 'PROSECUTION', ground: 'COMMUNICATION', article: 20, item: 1 });
-    expect(await availableCodes(await as('prosecutor'), filed.caseFileId)).toEqual(['case.prosecution.conclusions', 'case.prosecution.view']);
-  });
-
   it('stamps once: two stamps at once leave one stamp, and the buttons that precede it disappear', async () => {
     const other = await fileCase(await as('lawyer'), secret);
     const registry = await as('registry');
@@ -626,7 +534,6 @@ describe('the registry office: three buttons, and none to reject the application
     expect(await count(`SELECT count(*) FROM "Event" WHERE action = 'case.registration.stamped' AND details->>'caseFileId' = $1`, [other.caseFileId])).toBe(1);
     expect(await availableCodes(registry, other.caseFileId)).toEqual(['case.registration.note-to-judge']);
     await expectDenied(() => act(registry, other.caseFileId, 'case.registration.stamp'), 403);
-    await expectDenied(() => act(registry, other.caseFileId, 'case.registration.reclassify', { caseType: '8203' }), 403);
   });
 
   it('addresses the note to the court president before a rapporteur is assigned, and never shows it to a lawyer', async () => {
@@ -658,18 +565,21 @@ describe('the registry office: three buttons, and none to reject the application
 
 describe('the number in the register (memo rows 7 and 8)', () => {
   // Memo row 7 says twenty filings at once (audit G057, G105).
+  // Since decision 120 each payment that succeeds registers its signed draft: twenty settlements at once.
   it('gives consecutive numbers without repetition, and distinct national identifiers, to twenty filings made at the same moment; the event log stays one chain', async () => {
     const lawyers = await Promise.all(Array.from({ length: 20 }, (_, i) => createUser({ roles: ['LAWYER'], label: `concurrent-${String(i)}` })));
-    const ready: { client: Client; draftId: string; secret: string }[] = [];
+    const ready: { client: Client; intentId: string }[] = [];
     for (const user of lawyers) {
       const own = await giveSigningSecret(user.id, `Concurrent-secret-${user.id.slice(0, 6)}`);
       const client = await login(user);
       const draftId = await prepareDraft(client, { exhibits: 1 });
-      await payDraft(client, draftId);
-      ready.push({ client, draftId, secret: own });
+      const signed = await sign(client, draftId, own);
+      expect(signed.status, describeResponse(signed)).toBe(200);
+      ready.push({ client, intentId: (await openPayment(client, draftId)).intentId });
     }
-    const results = await Promise.all(ready.map((r) => submit(r.client, r.draftId, { secret: r.secret })));
-    for (const res of results) expect(res.status, describeResponse(res)).toBe(200);
+    const settled = await Promise.all(ready.map((r) => settle(r.client, r.intentId, 'SUCCEEDED')));
+    for (const res of settled) expect(res.status, describeResponse(res)).toBe(200);
+    const results = settled.map((r) => ({ data: r.data!.registered }));
     const numbers = results.map((r) => r.data!.number).sort((a, b) => a - b);
     expect(numbers).toHaveLength(20);
     expect(new Set(numbers).size).toBe(numbers.length);

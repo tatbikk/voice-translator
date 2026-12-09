@@ -26,8 +26,8 @@ import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 
 // A procedural act executed from a button (decision 46): the server listed it
 // as available, the confirmation window shows its three lines, and the fields
-// the act needs sit above them — a case type to correct the classification, a
-// reason and a text for the note to the judge, a PDF for written conclusions,
+// the act needs sit above them — a reason and a text for the note to the judge,
+// a PDF for written conclusions,
 // and for the acts of station 3 the judge named, the reason of a departure or a
 // change, and the signing secret (decision 113); for «إنذار بتصحيح المسطرة» its grounds, each with its
 // article (decision 120), its ready text composed from them, editable or replaced, the days and the
@@ -41,7 +41,6 @@ import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 
 export type ActKind =
   | 'plain'
-  | 'reclassify'
   | 'note'
   | 'upload'
   | 'confirm-assignment'
@@ -114,9 +113,6 @@ export interface ActButtonProps {
   readonly label: string;
   readonly lines: Omit<ConfirmLines, 'confirm' | 'cancel' | 'title'>;
   readonly dict: Dict;
-  /** for «تصحيح التصنيف»: the case types of the table in force */
-  readonly caseTypes?: readonly { readonly code: string; readonly name: string }[];
-  readonly currentCaseType?: string | null;
   /** where to go once the act is done (the page shows the new state) */
   readonly after?: string;
   /** for «تعيين»: the judge the rule proposes, the only one it assigns, and his name shown in the window */
@@ -164,8 +160,6 @@ export function CaseActionButton({
   label,
   lines,
   dict,
-  caseTypes = [],
-  currentCaseType = null,
   after,
   proposedUserId,
   proposedName,
@@ -188,7 +182,6 @@ export function CaseActionButton({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [caseType, setCaseType] = useState('');
   const [reason, setReason] = useState<NoteReason>('OTHER');
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -237,7 +230,6 @@ export function CaseActionButton({
   const id = `${code}-${caseFileId}${fixedPartyIds ? `-${fixedPartyIds.join('-')}` : ''}`.replace(/[^a-z0-9-]/gi, '-');
 
   const bodyOf = (): Record<string, unknown> => {
-    if (kind === 'reclassify') return { caseType };
     if (kind === 'note') return { reason, text };
     if (kind === 'confirm-assignment') return { proposedUserId, secret };
     if (kind === 'named-judge') return { judgeUserId: judge, reason: text, secret };
@@ -369,23 +361,6 @@ export function CaseActionButton({
         onConfirm={() => void act()}
         lines={{ ...lines, title: label, confirm: t('common.confirm'), cancel: t('common.cancel') }}
       >
-        {kind === 'reclassify' ? (
-          <div>
-            <label htmlFor={`${id}-type`} className="mb-1.5 block font-medium">
-              {t('registry.reclassify.caseType')}
-            </label>
-            <select id={`${id}-type`} className={CONTROL} value={caseType} onChange={(e) => { setCaseType(e.target.value); }}>
-              <option value="">{t('filing.choose')}</option>
-              {caseTypes
-                .filter((c) => c.code !== currentCaseType)
-                .map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {t('filing.court.caseTypeOption', { code: c.code, name: c.name })}
-                  </option>
-                ))}
-            </select>
-          </div>
-        ) : null}
         {kind === 'note' ? (
           <div className="space-y-4">
             <div>

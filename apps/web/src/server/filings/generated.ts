@@ -9,6 +9,7 @@ import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { paidAmountUncertain, type PaidAmount, type StoredAssessment } from '../payments/uncertainty';
+import { voidSignatureIfChanged } from './signature-voiding';
 import { draftStorageKey, sha256 } from './drafts';
 
 // The documents the worker prints for the filing path (review P1-A-06): the
@@ -152,6 +153,8 @@ export async function prepareFixedCopy(draftId: string, textDigest: string, cont
     });
     await tx.filingDraft.update({ where: { id: draftId }, data: { fixedCopyStatus: 'READY', updatedAt: now } });
     await appendEvent(tx, { action: 'filing.fixed-copy.prepared', details: { draftId, documentId: id, sha256: digest, paragraphs: paragraphs.length }, legalBasis });
+    // A new copy is not the one the lawyer signed (decision 120).
+    await voidSignatureIfChanged(tx, draftId, null, legalBasis);
   });
 }
 

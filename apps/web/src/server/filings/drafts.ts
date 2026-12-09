@@ -2,17 +2,20 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   CARD_SECTIONS,
+  CardContactSchema,
   EMPTY_CARD,
   FilingCardSchema,
   SECURITY_POLICY,
   assessCourtFee,
   canonicalJson,
   feeAssessmentUncertain,
+  filesForHimself,
   feeClaims,
   moroccoDay,
   preSignatureChecks,
   principalValueCents,
   sectionContent,
+  signatureBindingDigest,
   suggestCourt,
   type CardSection,
   type CaseTypeRule,
@@ -21,10 +24,11 @@ import {
   type FilingCard,
   type FilingCheck,
   type Resource,
+  type SignatureBindingInput,
   type Specialty,
   type UserSubject,
 } from '@mahkama/core';
-import type { FilingDraft, FilingDocument, Prisma } from '@/generated/prisma/client';
+import type { FilingDraft, FilingDocument, FilingSignature, Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { asJson } from '../json';
@@ -128,6 +132,9 @@ export function paymentStatus(intents: readonly IntentLike[], covering: IntentLi
 export type DraftWithParts = FilingDraft & {
   documents: FilingDocument[];
   intents: { id: string; status: string; inputsDigest: string; breakdown: Prisma.JsonValue; expiresAt: Date; createdAt: Date; amountCents: bigint; payment: { operationRef: string; paidAt: Date; id: string } | null }[];
+  /** the draft's signature not voided, if any (at most one: a partial unique index) */
+  signatures: FilingSignature[];
+  _count: { signatures: number };
 };
 
 export async function loadDraft(draftId: string, db: Db = getDb()): Promise<DraftWithParts | null> {
@@ -139,8 +146,62 @@ export async function loadDraft(draftId: string, db: Db = getDb()): Promise<Draf
         orderBy: { createdAt: 'asc' },
         select: { id: true, status: true, inputsDigest: true, breakdown: true, expiresAt: true, createdAt: true, amountCents: true, payment: { select: { id: true, operationRef: true, paidAt: true } } },
       },
+      signatures: { where: { voidedAt: null }, take: 1 },
+      _count: { select: { signatures: true } },
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// The lawyer's signature of an electronic draft (decision 120)
+
+/** What the signature of a draft is bound to, as the core's one binding function reads it. */
+export function bindingInputOf(draft: Pick<FilingDraft, 'channel' | 'courtId' | 'caseType' | 'card' | 'designatedBailiffUserId'> & { documents: readonly FilingDocument[] }): SignatureBindingInput {
+  return {
+    channel: draft.channel,
+    courtId: draft.courtId,
+    caseType: draft.caseType,
+    card: parseCard(draft.card),
+    designatedBailiffUserId: draft.designatedBailiffUserId,
+    documents: draft.documents
+      .filter((d) => d.removedAt === null)
+      .map((d) => ({
+        id: d.id,
+        kind: d.kind,
+        sha256: d.sha256,
+        declaredNature: d.declaredNature,
+        pageCount: d.pageCount,
+        title: d.title,
+        paperOriginalLocation: d.paperOriginalLocation,
+      })),
+  };
+}
+
+export const draftBindingDigest = (draft: Parameters<typeof bindingInputOf>[0]) => signatureBindingDigest(bindingInputOf(draft));
+
+/**
+ * The signature that stands for the draft as it is now: not voided, not yet linked to a file, made on
+ * the copy the draft holds, and bound to the draft's present digest. The digest is read again on every
+ * read: a change made behind the platform's back voids it as surely as a voiding (memo row 31).
+ */
+export function standingSignature(draft: DraftWithParts): FilingSignature | null {
+  if (draft.channel !== 'ELECTRONIC' || draft.status !== 'DRAFT') return null;
+  const row = draft.signatures.find((s) => s.voidedAt === null && s.caseFileId === null) ?? null;
+  if (!row) return null;
+  const copy = draft.documents.find((d) => d.kind === 'APPLICATION_COPY');
+  if (!copy || copy.id !== row.filingDocumentId || copy.sha256 !== row.documentSha256) return null;
+  return row.bindingDigest === draftBindingDigest(draft) ? row : null;
+}
+
+/** The signature's state as the wizard shows it: none made, one standing, or none standing any more. */
+export function signatureStatus(draft: DraftWithParts): { status: 'NONE' | 'VALID' | 'VOID'; signedAt: string | null } {
+  if (draft.status === 'FILED') {
+    const linked = draft.signatures.find((s) => s.caseFileId !== null);
+    return linked ? { status: 'VALID', signedAt: linked.signedAt.toISOString() } : { status: 'NONE', signedAt: null };
+  }
+  const standing = standingSignature(draft);
+  if (standing) return { status: 'VALID', signedAt: standing.signedAt.toISOString() };
+  return { status: draft._count.signatures > 0 ? 'VOID' : 'NONE', signedAt: null };
 }
 
 /** The resource the core decides a draft's actions on. */
@@ -149,10 +210,12 @@ export function draftResourceOf(draft: DraftWithParts): Extract<Resource, { kind
   return {
     kind: 'filing-draft',
     ownerUserId: draft.ownerUserId,
+    ownerRoleAssignmentId: draft.ownerRoleAssignmentId,
     channel: draft.channel,
     courtId: draft.courtId,
     status: draft.status,
     paid: coveringIntent(draft, card, draft.intents) !== null,
+    signed: standingSignature(draft) !== null,
   };
 }
 
@@ -222,13 +285,72 @@ export async function lawyersRoster(db: Db = getDb()): Promise<{ userId: string;
 // ---------------------------------------------------------------------------
 // The check before signature
 
-async function filerOf(draft: FilingDraft): Promise<{ professionalNumber: string | null; professionalBody: string | null; email: string | null } | null> {
+/**
+ * Who files an electronic draft, read from the role assignment that opened it (null on paper): the
+ * lawyer with his statements of art. 77, or the litigant who files for himself (decision 120, lot 3)
+ * with the name, the national identity number, the e-mail address and the phone of his account. Personal data:
+ * never written to an event or a log.
+ */
+export type DraftFiler =
+  | { readonly kind: 'LAWYER'; readonly professionalNumber: string | null; readonly professionalBody: string | null; readonly email: string | null }
+  | {
+      readonly kind: 'LITIGANT';
+      readonly userId: string;
+      readonly fullName: string;
+      readonly identityNumber: string | null;
+      readonly email: string;
+      readonly phone: string;
+      readonly verified: boolean;
+    };
+
+export async function draftFiler(draft: Pick<FilingDraft, 'channel' | 'ownerRoleAssignmentId'>, db: Db = getDb()): Promise<DraftFiler | null> {
   if (draft.channel === 'PAPER') return null;
-  const assignment = await getDb().roleAssignment.findUnique({
+  const assignment = await db.roleAssignment.findUnique({
     where: { id: draft.ownerRoleAssignmentId },
-    select: { professionalNumber: true, professionalBody: true, user: { select: { email: true } } },
+    select: { role: true, professionalNumber: true, professionalBody: true, verificationStatus: true, user: { select: { id: true, email: true, phone: true, fullName: true, nationalIdNumber: true } } },
   });
-  return { professionalNumber: assignment?.professionalNumber ?? null, professionalBody: assignment?.professionalBody ?? null, email: assignment?.user.email ?? null };
+  if (assignment && filesForHimself(assignment.role)) {
+    return {
+      kind: 'LITIGANT',
+      userId: assignment.user.id,
+      fullName: assignment.user.fullName,
+      identityNumber: assignment.user.nationalIdNumber,
+      email: assignment.user.email,
+      phone: assignment.user.phone,
+      verified: assignment.verificationStatus !== 'UNVERIFIED',
+    };
+  }
+  return { kind: 'LAWYER', professionalNumber: assignment?.professionalNumber ?? null, professionalBody: assignment?.professionalBody ?? null, email: assignment?.user.email ?? null };
+}
+
+/** The filer as the check before signature reads him. */
+const checkFiler = (filer: DraftFiler | null) =>
+  filer === null ? null : filer.kind === 'LITIGANT' ? { kind: 'LITIGANT' as const, fullName: filer.fullName, identityNumber: filer.identityNumber } : filer;
+
+/**
+ * The card as a litigant files it (decision 120, lot 3; memo row 35): the plaintiff he ticks as himself
+ * carries the name and the national identity number of his account, never what the browser sent.
+ */
+export function withLitigantIdentity(card: FilingCard, filer: DraftFiler | null): FilingCard {
+  if (filer?.kind !== 'LITIGANT') return card;
+  // The e-mail and phone his declaration of art. 627 names, those of his account, the ones registration
+  // writes for him: the card he signs shows the same (review C115-03). A value the card's schema would
+  // not take is left out rather than spoiling the card.
+  const contact = (field: 'email' | 'phone', value: string) => (CardContactSchema.shape[field].safeParse(value).success ? { [field]: value } : {});
+  return {
+    ...card,
+    parties: card.parties.map((party) => {
+      if (party.side !== 'PLAINTIFF' || party.representedByFiler !== true) return party;
+      const { idNumber: _typed, email: _email, phone: _phone, ...rest } = party;
+      return {
+        ...rest,
+        name: filer.fullName,
+        ...(filer.identityNumber && party.personKind !== 'PUBLIC' ? { idNumber: filer.identityNumber } : {}),
+        ...contact('email', filer.email),
+        ...contact('phone', filer.phone),
+      };
+    }),
+  };
 }
 
 export async function checksOf(draft: DraftWithParts, at: Date): Promise<FilingCheck[]> {
@@ -237,8 +359,8 @@ export async function checksOf(draft: DraftWithParts, at: Date): Promise<FilingC
     caseTypeOf(draft.caseType, at),
     referralRules(at),
     jurisdictionRules(at),
-    draft.courtId ? getDb().court.findUnique({ where: { id: draft.courtId }, select: { specialty: true } }) : Promise.resolve(null),
-    filerOf(draft),
+    draft.courtId ? getDb().court.findUnique({ where: { id: draft.courtId }, select: { specialty: true, degree: true } }) : Promise.resolve(null),
+    draftFiler(draft),
   ]);
   const application = draft.documents.find((d) => d.kind === 'APPLICATION_COPY') ?? null;
   const present = draft.applicationMode === 'PASTE' ? (draft.applicationText ?? '') !== '' : draft.documents.some((d) => d.kind === 'APPLICATION_ORIGINAL' || d.kind === 'APPLICATION_COPY');
@@ -257,9 +379,11 @@ export async function checksOf(draft: DraftWithParts, at: Date): Promise<FilingC
         pageCount: d.pageCount,
         paperOriginalLocation: d.paperOriginalLocation,
       })),
-    filer,
+    filer: checkFiler(filer),
     caseType,
+    caseTypeCode: draft.caseType,
     courtSpecialty: court?.specialty ?? null,
+    courtDegree: court?.degree ?? null,
     referrals,
     jurisdiction,
     paperDepositor: typeof depositor?.name === 'string' ? { name: depositor.name } : null,
@@ -309,12 +433,34 @@ export interface DraftView {
     readonly amountCents: number | null;
     readonly paidAt: string | null;
   };
+  /** the lawyer's signature of the electronic draft, made before its fee (decision 120) */
+  readonly signature: { readonly status: 'NONE' | 'VALID' | 'VOID'; readonly signedAt: string | null };
   readonly claimsLocked: boolean;
   readonly checks: readonly FilingCheck[];
   readonly suggestion: (CourtSuggestion & { readonly courtName: string | null }) | null;
   readonly bailiffs: readonly { readonly userId: string; readonly name: string }[];
   readonly courts: readonly { readonly id: string; readonly name: string }[];
-  readonly caseTypes: readonly { readonly code: string; readonly specialty: Specialty }[];
+  /** each type with whether its procedure is oral (arts. 95 and 96), for the first screen of a litigant */
+  readonly caseTypes: readonly { readonly code: string; readonly specialty: Specialty; readonly oral: boolean }[];
+  /**
+   * Who files: a lawyer (or the registry clerk on paper), or the litigant who files for himself with
+   * what his account says of him, and the ceiling of art. 30 under which he files a general case alone
+   * (decision 120, lot 3).
+   */
+  readonly filer:
+    | { readonly kind: 'LAWYER' | 'CLERK' }
+    | {
+        readonly kind: 'LITIGANT';
+        readonly fullName: string;
+        readonly identityNumber: string | null;
+        /** the e-mail and phone of his account, which his declaration of art. 627 names (review C115-03) */
+        readonly email: string;
+        readonly phone: string;
+        readonly verified: boolean;
+        readonly lastInstanceCeilingCents: number | null;
+        /** the case types the ceiling of art. 30 applies to, before a general court (review C115-05) */
+        readonly lastInstanceCaseTypes: readonly string[];
+      };
   readonly localities: readonly string[];
   readonly lawyers: readonly { readonly userId: string; readonly name: string }[];
 }
@@ -322,7 +468,7 @@ export interface DraftView {
 export async function draftView(draft: DraftWithParts, subject: UserSubject): Promise<DraftView> {
   const now = clock.now();
   const card = parseCard(draft.card);
-  const [checks, suggestion, bailiffs, courts, caseTypes, districts, fee, lawyers] = await Promise.all([
+  const [checks, suggestion, bailiffs, courts, caseTypes, districts, fee, lawyers, filer, jurisdiction] = await Promise.all([
     checksOf(draft, now),
     suggestionFor(draft, card, now),
     bailiffsOf(draft.courtId),
@@ -333,6 +479,8 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
     districtRules(now),
     draftFee(card, draft.courtId, now).catch(() => null),
     draft.channel === 'PAPER' ? lawyersRoster() : Promise.resolve([]),
+    draftFiler(draft),
+    jurisdictionRules(now),
   ]);
   // At the counter the court is the clerk's own: only the types of its register (IR-24, decision 91).
   const counterSpecialty =
@@ -392,12 +540,26 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
       amountCents: shown ? Number(shown.amountCents) : null,
       paidAt: covering?.payment?.paidAt.toISOString() ?? null,
     },
+    signature: signatureStatus(draft),
     claimsLocked: claimsLocked(draft.intents),
     checks,
     suggestion: { ...suggestion, courtName: suggestedName },
     bailiffs,
     courts,
-    caseTypes: offeredTypes.map((t) => ({ code: t.code, specialty: t.specialty })),
+    caseTypes: offeredTypes.map((t) => ({ code: t.code, specialty: t.specialty, oral: t.procedure?.kind === 'ORAL' })),
+    filer:
+      filer?.kind === 'LITIGANT'
+        ? {
+            kind: 'LITIGANT',
+            fullName: filer.fullName,
+            identityNumber: filer.identityNumber,
+            email: filer.email,
+            phone: filer.phone,
+            verified: filer.verified,
+            lastInstanceCeilingCents: jurisdiction.lastInstance?.ceilingCents ?? null,
+            lastInstanceCaseTypes: jurisdiction.lastInstance?.caseTypes ?? [],
+          }
+        : { kind: draft.channel === 'PAPER' ? 'CLERK' : 'LAWYER' },
     localities: districts.localities,
     lawyers,
   };

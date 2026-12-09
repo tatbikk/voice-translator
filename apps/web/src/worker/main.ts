@@ -1,10 +1,12 @@
 // The worker: the same code base, started with another command (contract §11).
 // It runs the boot check, then the job queue, the periodic verification of the
-// event chain, the summaries of throttled refusals and the cleanup of expired
+// event chain, the summaries of throttled refusals, the sweep of the drafts paid
+// and signed that were not registered (decision 120) and the cleanup of expired
 // security records. Platform time drives the jobs; there is no host cron.
 import { clock } from '@/server/clock';
 import { closeDb } from '@/server/db';
 import { enforceBoot } from '@/server/boot/check';
+import { registerPaidSignedDrafts } from '@/server/filings/registration';
 import { verifyEventChain } from '@/server/events/verify';
 import { JOB_HANDLERS } from '@/server/jobs/handlers';
 import { reviveUnreadJobs, runDueJobs } from '@/server/jobs/queue';
@@ -34,6 +36,10 @@ async function main(): Promise<void> {
   // The old worker may run on after this one started (the platform drains it): what it declares
   // dead unread meanwhile is put back on the next tick, not at the next start.
   scheduler.every(THROTTLE_EVERY_MS, 'revive-unread-jobs', () => reviveUnreadJobs());
+  // A draft paid and signed is registered by its payment; one the previous web version paid during a
+  // deployment, or left so by any failure, is registered here (memo row 42). A task of the tick, not a
+  // job: the previous worker, still draining, would declare an unknown job dead (findings V-13).
+  scheduler.every(THROTTLE_EVERY_MS, 'register-paid-signed-drafts', (stopping) => registerPaidSignedDrafts(25, stopping));
   scheduler.every(MAINTENANCE_EVERY_MS, 'chain-verification', (stopping) => verifyEventChain({ stopping }));
   scheduler.every(MAINTENANCE_EVERY_MS, 'cleanup', () => cleanupExpired());
 

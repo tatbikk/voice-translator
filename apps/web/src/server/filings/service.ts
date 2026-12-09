@@ -7,8 +7,10 @@ import {
   CARD_SECTIONS,
   FilingCardSchema,
   SECURITY_POLICY,
+  authorize,
   canonicalJson,
   claimsWithoutClaimants,
+  filesForHimself,
   shownForKind,
   type CardAddress,
   type CardSection,
@@ -17,6 +19,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
+import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
@@ -34,14 +37,17 @@ import {
   bailiffsOf,
   claimsLocked,
   documentLimitReached,
+  draftFiler,
   draftStorageKey,
   lawyersRoster,
   newDraftData,
   parseCard,
   suggestionFor,
+  withLitigantIdentity,
   type DraftWithParts,
 } from './drafts';
 import { paragraphsDigest } from './generated';
+import { voidSignatureIfChanged } from './signature-voiding';
 
 // The operations on a draft. Each is authorized by the core before it runs
 // (filing.draft.edit on the draft's resource); here the content is checked: a
@@ -101,7 +107,17 @@ export async function createDraft(subject: UserSubject, channel: 'ELECTRONIC' | 
     const since = new Date(clock.now().getTime() - SECURITY_POLICY.filing.openDraftWindowMs);
     const open = await tx.filingDraft.count({ where: { ownerUserId: subject.userId, status: 'DRAFT', updatedAt: { gte: since } } });
     if (open >= SECURITY_POLICY.filing.maxOpenDrafts) return false;
-    await tx.filingDraft.create({ data: { id, ...newDraftData(subject, channel) } });
+    // A litigant files for himself (decision 120): fewer drafts under his litigant role, each opening
+    // with him as the plaintiff, from what his account says of him (memo row 35).
+    const data = { id, ...newDraftData(subject, channel) };
+    if (filesForHimself(subject.role)) {
+      const own = await tx.filingDraft.count({ where: { ownerRoleAssignmentId: subject.roleAssignmentId, status: 'DRAFT', updatedAt: { gte: since } } });
+      if (own >= SECURITY_POLICY.filing.maxOpenDraftsLitigant) return false;
+      const filer = await draftFiler({ channel, ownerRoleAssignmentId: subject.roleAssignmentId }, tx);
+      const self: FilingCard['parties'][number] = { key: 'self', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'x', representedByFiler: true };
+      data.card = asJson(withLitigantIdentity({ parties: [self], summary: '', claims: [] }, filer));
+    }
+    await tx.filingDraft.create({ data });
     await appendEvent(tx, { action: 'filing.draft.created', details: { draftId: id, channel }, actor, legalBasis: basisOf(channel === 'PAPER' ? 'filing.paper' : 'filing.new', clock.now()) });
     return true;
   });
@@ -186,13 +202,15 @@ const placeless = (address: CardAddress): CardAddress => {
  * it is, typed again or of another company (review of IR-08). Its place unknown,
  * so is whether it lies within the court's district (decision 69).
  */
-async function withRegisterSources(card: FilingCard): Promise<FilingCard> {
+async function withRegisterSources(card: FilingCard, mayReadRegister: boolean): Promise<FilingCard> {
   const parties = await Promise.all(
     card.parties.map(async (party) => {
       const claimed = ADDRESS_FIELDS.filter((field) => party[field]?.source === 'COMMERCIAL_REGISTER');
       if (claimed.length === 0) return party;
+      // The register is asked for whoever may look it up himself (memo row 40): a litigant's card never
+      // asks it, so that it cannot confirm guesses of a company's name and address (review SEC-115-02).
       const entry =
-        party.personKind === 'LEGAL' && party.idNumber ? await commercialRegister().lookup(party.idNumber).catch(() => null) : null;
+        mayReadRegister && party.personKind === 'LEGAL' && party.idNumber ? await commercialRegister().lookup(party.idNumber).catch(() => null) : null;
       const next = { ...party };
       const sameCompany = entry !== null && sameText(entry.name, party.name);
       for (const field of claimed) {
@@ -237,8 +255,11 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
     if (!parsed.success) return refused(draft.id, actor, 422, 'INVALID_INPUT', cardFieldErrors(parsed.error));
     const unknown = unknownLocalities(parsed.data, (await districtRules(now)).localities);
     if (Object.keys(unknown).length > 0) return refused(draft.id, actor, 422, 'INVALID_INPUT', unknown);
-    // What the card shows for each party's kind of person, and nothing hidden with it (review of IR-08).
-    card = await withRegisterSources({ ...parsed.data, parties: parsed.data.parties.map(shownForKind) });
+    // What the card shows for each party's kind of person, and nothing hidden with it (review of IR-08);
+    // a litigant's own plaintiff with the name and the identity number of his account (memo row 35).
+    const env = getEnv();
+    const mayReadRegister = authorize(subject, 'registers.commercial.lookup', undefined, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed;
+    card = withLitigantIdentity(await withRegisterSources({ ...parsed.data, parties: parsed.data.parties.map(shownForKind) }, mayReadRegister), await draftFiler(draft));
     // A section the server rewrote (a field the card does not show for the party, an address no
     // longer «from the register») is not attested in this request: the depositor attests what he
     // sees, and sees it again first.
@@ -336,9 +357,11 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
       const pending = await tx.paymentIntent.findMany({ where: { draftId: draft.id, status: 'PENDING' }, select: { id: true } });
       for (const intent of pending) {
         await tx.paymentIntent.update({ where: { id: intent.id }, data: { status: 'EXPIRED', completedAt: now } });
-        await appendEvent(tx, { action: 'payment.expired', details: { intentId: intent.id }, actor, legalBasis });
+        await appendEvent(tx, { action: 'payment.expired', details: { intentId: intent.id, reason: 'DRAFT_CHANGED' }, actor, legalBasis });
       }
     }
+    // The lawyer's signature no longer holds for a draft changed in what it is bound to (decision 120).
+    await voidSignatureIfChanged(tx, draft.id, actor, legalBasis);
     return true;
   });
   if (applied === 'LOCKED') return refused(draft.id, actor, 409, 'CLAIMS_LOCKED');
@@ -372,6 +395,7 @@ export async function pasteApplication(draft: DraftWithParts, text: string, acto
       actor,
       legalBasis: basisOf('filing.draft.edit', now),
     });
+    await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
   if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');
@@ -484,6 +508,7 @@ export async function uploadDocument(
       actor,
       legalBasis: basisOf('filing.draft.edit', now),
     });
+    await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
   if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');
@@ -529,6 +554,7 @@ export async function updateDocument(draft: DraftWithParts, documentId: string, 
       });
     }
     await appendEvent(tx, { action: 'filing.document.updated', details: { draftId: draft.id, documentId, removed: body.remove === true }, actor, legalBasis: basisOf('filing.draft.edit', now) });
+    await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
   if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');

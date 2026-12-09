@@ -17,6 +17,7 @@ import {
   emailIds,
   expectedLinkPrefix,
   reissueActivation,
+  type AccountDraft,
   type AdminSession,
 } from '../helpers/admin';
 import { login, reauthenticate, startLogin, visitor } from '../helpers/auth';
@@ -25,6 +26,9 @@ import { appUrl } from '../helpers/env';
 import { createUser, newPassword, theCourt, userIdByEmail, type TestUser } from '../helpers/factories';
 import { COOKIE, describeResponse, type ApiResponse } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
+import { trackSensitive } from '../helpers/sensitive';
+import { setIdentityProviderForTests } from '@/server/identity';
+import type { IdentityCheckRequest } from '@/server/identity/provider';
 
 let primary!: AdminSession;
 let secondAdmin!: TestUser;
@@ -183,6 +187,83 @@ describe('account administration (memo rows 10, 25, 26)', () => {
         [user.id],
       );
       expect(role).toEqual({ role: 'BAILIFF', verificationStatus: 'VERIFIED_SIMULATED' });
+    });
+
+    it('decision 120: a litigant’s account carries the national identity number the administrator records, required for the role and refused for another, never in an event', async () => {
+      const missing = await createAccount(primary.client, accountDraft({ role: 'LITIGANT' }));
+      expect(missing.status, describeResponse(missing)).toBe(422);
+      expect(missing.error?.fields?.nationalIdNumber).toBe('errors.field.required');
+      const lawyer = await createAccount(primary.client, accountDraft({ role: 'LAWYER', nationalIdNumber: 'ZZ-990001' }));
+      expect(lawyer.status, describeResponse(lawyer)).toBe(422);
+      const draft = accountDraft({ role: 'LITIGANT', nationalIdNumber: 'zz-990002' });
+      trackSensitive('name', 'ZZ-990002');
+      const { result, events } = await capturingEvents(() => createAccount(primary.client, draft));
+      expectCreated(result);
+      const user = await one<{ nationalIdNumber: string | null }>('SELECT "nationalIdNumber" FROM "User" WHERE lower(email) = lower($1)', [draft.email]);
+      expect(user.nationalIdNumber).toBe('ZZ-990002');
+      expect(JSON.stringify(events.map((e) => e.details))).not.toContain('990002');
+    });
+
+    it('SEC-115-01: one national identity number binds one account: a second account with the same number is refused, and nothing is created', async () => {
+      const first = accountDraft({ role: 'LITIGANT', nationalIdNumber: 'ZZ-990101' });
+      trackSensitive('name', 'ZZ-990101');
+      expectCreated(await createAccount(primary.client, first));
+      const usersBefore = await count('SELECT count(*) FROM "User"');
+      // Another account, another e-mail, the same number typed in either case: refused.
+      for (const typed of ['ZZ-990101', 'zz-990101']) {
+        const second = await createAccount(primary.client, accountDraft({ role: 'LITIGANT', nationalIdNumber: typed }));
+        expect(second.status, describeResponse(second)).toBe(422);
+        expect(second.error?.fields?.nationalIdNumber).toBe('errors.field.nationalIdTaken');
+      }
+      expect(await count('SELECT count(*) FROM "User"')).toBe(usersBefore);
+      // The database refuses it too, whatever writes it.
+      await expect(sql(`UPDATE "User" SET "nationalIdNumber" = 'ZZ-990101' WHERE lower(email) = lower($1)`, [secondAdmin.email])).rejects.toThrow();
+    });
+
+    it('NEW-2: an account refuses the phone and the e-mail a case card would refuse, so what a litigant signs and what is registered for him never differ', async () => {
+      const usersBefore = await userCount();
+      // A space after the plus sign; 21 characters without it; an e-mail the card's format refuses.
+      const refused: Partial<AccountDraft>[] = [
+        { phone: '+ 212 600 000 000' },
+        { phone: '0612 345 678 901 2345' },
+        { phone: '+212 6123 4567 8901 2345' },
+        { email: `new-2.${randomBytes(3).toString('hex')}@example.c` },
+      ];
+      let n = 0;
+      for (const override of refused) {
+        n += 1;
+        if (override.phone) trackSensitive('phone', override.phone);
+        const draft = accountDraft({ role: 'LITIGANT', nationalIdNumber: `ZZ-99020${String(n)}`, ...override });
+        const res = await createAccount(primary.client, draft);
+        expect({ status: res.status, code: res.code }, `${JSON.stringify(override)}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'INVALID_INPUT' });
+      }
+      expect(await userCount()).toBe(usersBefore);
+      // The same values the card takes are taken here.
+      trackSensitive('phone', '+212 600 000 009');
+      expectCreated(await createAccount(primary.client, accountDraft({ role: 'LITIGANT', nationalIdNumber: 'ZZ-990209', phone: '+212 600 000 009' })));
+    });
+
+    it('SEC-115-01: the identity provider is asked with the identity number it is to check, beside the name', async () => {
+      const asked: IdentityCheckRequest[] = [];
+      setIdentityProviderForTests({
+        component: { id: 'professional-identity', nameKey: 'components.identity.name', descriptionKey: 'components.identity.description', replacementKey: 'components.identity.replacement', implementation: 'test' },
+        verify: async (request) => {
+          await Promise.resolve();
+          asked.push(request);
+          return { status: 'VERIFIED_SIMULATED', source: 'test-register' };
+        },
+      });
+      try {
+        const draft = accountDraft({ role: 'LITIGANT', nationalIdNumber: 'ZZ-990102' });
+        trackSensitive('name', 'ZZ-990102');
+        expectCreated(await createAccount(primary.client, draft));
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toMatchObject({ role: 'LITIGANT', fullName: draft.fullName, nationalIdNumber: 'ZZ-990102' });
+        expectCreated(await createAccount(primary.client, accountDraft({ role: 'LAWYER' })));
+        expect(asked[1]?.nationalIdNumber).toBeNull();
+      } finally {
+        setIdentityProviderForTests(null);
+      }
     });
 
     it('the accounts list shows the accounts and never a password hash', async () => {
