@@ -336,6 +336,9 @@ const RUNS: Readonly<Record<string, ActRun>> = {
 async function paperFile(): Promise<string> {
   const caseFileId = await summonedFile('IN_NOTIFICATION');
   const partyId = partyOf.get(caseFileId) ?? '';
+  // Registered before the dispatch; a second defendant not yet served, so that the file stays in notification.
+  await sql(`UPDATE "CaseFile" SET "registeredAt" = now() - interval '10 days' WHERE id = $1`, [caseFileId]);
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES (gen_random_uuid(), $1, 'DEFENDANT', 'LEGAL', 'شركة ثانية للاختبار', 2)`, [caseFileId]);
   const doc = randomUUID();
   await sql(
     `INSERT INTO "Document" (id, "caseFileId", "docType", title, "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt")
