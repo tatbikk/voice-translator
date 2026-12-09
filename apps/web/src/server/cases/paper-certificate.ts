@@ -185,7 +185,7 @@ export type AssessOutcome =
   | Refused;
 
 /**
- * Draws the effect of a certificate filed, inside the act's transaction: once, at a date between the dispatch and now.
+ * Draws the effect of a certificate filed, inside the act's transaction: once, at a date between the dispatch (the bailiff's acceptance) and the filing.
  * What it opens is what the bailiff's or the paper certificate opened before (lot «سجل الأعطال والشهادة الورقية»).
  */
 export async function assessCertificate(
@@ -196,11 +196,15 @@ export async function assessCertificate(
   await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${value.envelopeId}::uuid FOR UPDATE`;
   const envelope = await tx.envelope.findFirst({
     where: { id: value.envelopeId, caseFileId },
-    select: { id: true, partyId: true, purpose: true, status: true, dispatchedAt: true, fixedDays: true, certificate: { select: { id: true, outcome: true } } },
+    select: { id: true, partyId: true, purpose: true, status: true, dispatchedAt: true, acceptedAt: true, fixedDays: true, certificate: { select: { id: true, outcome: true, recordedAt: true } } },
   });
   const notAwaiting = refused('NOT_FILED', 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
   if (!envelope || envelope.status !== 'CERTIFICATE_FILED' || !envelope.certificate || envelope.certificate.outcome !== null || !envelope.dispatchedAt) return notAwaiting;
-  if (value.occurredAt.getTime() > now.getTime() || value.occurredAt.getTime() < envelope.dispatchedAt.getTime()) return refused('OCCURRED_AT');
+  // What the certificate records happened after the dispatch (after the bailiff accepted the envelope) and before the
+  // certificate was filed (review of lot 6ب-2, 6B2-R-1).
+  const earliest = envelope.acceptedAt ?? envelope.dispatchedAt;
+  const latest = envelope.certificate.recordedAt ?? now;
+  if (value.occurredAt.getTime() > Math.min(latest.getTime(), now.getTime()) || value.occurredAt.getTime() < earliest.getTime()) return refused('OCCURRED_AT');
 
   const recorded = outcome === 'failed' ? (value.ground === 'MOVED' ? 'FAILED_MOVED' : 'FAILED_UNKNOWN') : ENVELOPE_STATUS[outcome];
   await tx.deliveryCertificate.update({ where: { id: envelope.certificate.id }, data: { outcome: recorded, occurredAt: value.occurredAt, assessedByUserId: input.userId, assessedAt: now } });

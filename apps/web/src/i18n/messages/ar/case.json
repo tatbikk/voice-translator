@@ -471,5 +471,6 @@
   "documents.deliveryCertificate.identityRefused": "رفض المعني التعريف بهويته أو بأي وثيقة تفيد ذلك",
   "documents.deliveryCertificate.visa": "التأشير (المادة 84)",
   "documents.deliveryCertificate.signerRole": "المفوض القضائي",
-  "documents.deliveryCertificate.closing": "حررت هذه الشهادة في المنصة ووقعها المفوض القضائي إلكترونيا، وتضم إلى الملف (المادة 85)."
+  "documents.deliveryCertificate.closing": "حررت هذه الشهادة في المنصة ووقعها المفوض القضائي إلكترونيا، وتضم إلى الملف (المادة 85).",
+  "case.services.status.CERTIFICATE_FILED": "أودعت شهادة التسليم، وتنتظر ترتيب أثرها"
 }
