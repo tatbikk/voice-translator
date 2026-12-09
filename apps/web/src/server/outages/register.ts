@@ -77,28 +77,37 @@ async function reextend(tx: Tx, row: LimitRow, outages: readonly Outage[], now: 
   const baseEndsAt = row.baseEndsAt ?? row.endsAt;
   if (baseEndsAt.getTime() !== startOfMoroccoDay(addDays(baseLastDay, 1)).getTime()) return false;
   const extension = extendForOutages(baseLastDay, outages);
-  const provisional = extension.provisional && row.extensionConfirmedAt === null;
+  // A day once shown is never taken back (review H-1; open question 95): an ongoing outage counted until the
+  // moment of its record, then ended earlier, leaves the limit on the later day. The days held beyond what the
+  // register now gives rely on no outage: they stay provisional until the judge confirms them.
+  const lastDay = extension.lastDay > row.lastDay ? extension.lastDay : row.lastDay;
+  const held = lastDay > extension.lastDay;
+  const outageIds = [...row.outageIds, ...extension.outageIds.filter((id) => !row.outageIds.includes(id))];
+  // A confirmation holds for the day the judge confirmed (review M-2): a new last day needs a new confirmation.
+  const confirmed = row.extensionConfirmedAt !== null && lastDay === row.lastDay;
+  const provisional = (extension.provisional || held) && !confirmed;
   const wasProvisional = row.outageIds.length > 0 && Array.isArray((row.computation as { uncertainties?: unknown } | null)?.uncertainties)
     && ((row.computation as { uncertainties: TimeLimitUncertainty[] }).uncertainties).some((u) => u.kind === 'OUTAGE');
-  const endsAt = extension.outageIds.length > 0 ? startOfMoroccoDay(addDays(extension.lastDay, 1)) : baseEndsAt;
-  const sameIds = extension.outageIds.length === row.outageIds.length && extension.outageIds.every((id, i) => row.outageIds[i] === id);
-  if (extension.lastDay === row.lastDay && sameIds && provisional === wasProvisional) return false;
+  const endsAt = outageIds.length > 0 ? startOfMoroccoDay(addDays(lastDay, 1)) : baseEndsAt;
+  const sameIds = outageIds.length === row.outageIds.length && outageIds.every((id, i) => row.outageIds[i] === id);
+  if (lastDay === row.lastDay && sameIds && provisional === wasProvisional) return false;
   await tx.timeLimit.update({
     where: { id: row.id },
     data: {
-      lastDay: extension.lastDay,
+      lastDay,
       endsAt,
       baseLastDay,
       baseEndsAt,
-      outageIds: [...extension.outageIds],
+      outageIds,
       // A limit that had elapsed on a day the outage met runs again until its new last day (art. 639).
       ...(row.status === 'ELAPSED' && endsAt.getTime() > now.getTime() ? { status: 'RUNNING' as const } : {}),
-      computation: withOutageUncertainty(row.computation, extension.outageIds, provisional),
+      ...(row.extensionConfirmedAt !== null && !confirmed ? { extensionConfirmedAt: null, extensionConfirmedByUserId: null } : {}),
+      computation: withOutageUncertainty(row.computation, outageIds, provisional),
     },
   });
   await appendEvent(tx, {
     action: 'case.time-limit.extended',
-    details: { caseFileId: row.caseFileId, timeLimitId: row.id, outageId, lastDay: extension.lastDay, provisional },
+    details: { caseFileId: row.caseFileId, timeLimitId: row.id, outageId, lastDay, provisional },
     caseFileId: row.caseFileId,
     actor,
   });
