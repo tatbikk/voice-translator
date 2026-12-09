@@ -7,8 +7,18 @@ import { NOTIFY_TARGETS, PROCEDURE_ACTIONS } from '@mahkama/core';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from '@/server/cases/notify-targets';
 
 describe('the recipients of an act', () => {
-  it('resolves today the rapporteur, the president before him, the lawyers of the parties, the registry office, the former rapporteur (lot 3c), the prosecution of the court (lot 4هـ) and the accounts of a deposit (lot 5د)', () => {
-    expect([...RESOLVED_NOTIFY_TARGETS].sort()).toEqual(['COUNSEL', 'FORMER_RAPPORTEUR', 'PROSECUTION_OF_COURT', 'RAPPORTEUR', 'RAPPORTEUR_OR_PRESIDENT', 'REGISTRY', 'SERVED_ACCOUNTS']);
+  it('resolves today the rapporteur, the president before him, the lawyers of the parties, the registry office, the former rapporteur (lot 3c), the prosecution of the court (lot 4هـ), the accounts of a deposit (lot 5د), and the bailiff and who designated him (lot 6أ)', () => {
+    expect([...RESOLVED_NOTIFY_TARGETS].sort()).toEqual([
+      'COUNSEL',
+      'DESIGNATED_BAILIFF',
+      'DESIGNATOR',
+      'FORMER_RAPPORTEUR',
+      'PROSECUTION_OF_COURT',
+      'RAPPORTEUR',
+      'RAPPORTEUR_OR_PRESIDENT',
+      'REGISTRY',
+      'SERVED_ACCOUNTS',
+    ]);
   });
 
   it('finds nothing unresolved in the acts executed since Phase 2, nor in the three acts of station 3', () => {
@@ -16,16 +26,16 @@ describe('the recipients of an act', () => {
     expect(unresolvedNotifyTargets(['case.rapporteur.confirm', 'case.rapporteur.assign-other', 'case.rapporteur.change'])).toEqual([]);
   });
 
-  it('names every target an act would inform and the server cannot resolve yet, and only those', () => {
-    // The bailiff designated is told of his designation; the registry office, resolved, is not named.
-    expect(unresolvedNotifyTargets(['case.bailiff.designate'])).toEqual([{ code: 'case.bailiff.designate', target: 'DESIGNATED_BAILIFF' }]);
+  it('names every target an act would inform and the server cannot resolve yet, and only those: none since lot 6أ', () => {
+    expect(unresolvedNotifyTargets(['case.bailiff.designate', 'envelope.accept', 'envelope.decline', 'case.envelopes.dispatch'])).toEqual([]);
+    expect(unresolvedNotifyTargets(PROCEDURE_ACTIONS.map((a) => a.code))).toEqual([]);
   });
 
   it('names too the targets of the automatic transitions that follow the acts: none for «تعيين الجلسة» once the prosecution of the court is resolved (lot 4هـ)', () => {
     // The prosecution of the court resolves to the prosecutors of the file's court, role standing and
-    // account active (tests/integration/hearing-set.test.ts); the bailiff designated is still unresolved.
+    // account active (tests/integration/hearing-set.test.ts); the bailiff designated is resolved since lot 6أ.
     expect(unresolvedNotifyTargets(['case.hearing.set'])).toEqual([]);
-    expect(unresolvedNotifyTargets(['case.hearing.set', 'case.bailiff.designate'])).toEqual([{ code: 'case.bailiff.designate', target: 'DESIGNATED_BAILIFF' }]);
+    expect(unresolvedNotifyTargets(['case.hearing.set', 'case.bailiff.designate'])).toEqual([]);
   });
 
   it('knows every target the table uses', () => {

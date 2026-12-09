@@ -156,28 +156,30 @@ model User {
   /// litigant files as. Personal data: never in an event or a log.
   nationalIdNumber   String?   @unique
 
-  roles               RoleAssignment[]
-  sessions            Session[]
-  challenges          SecondFactorChallenge[]
-  activationTokens    ActivationToken[]
-  knownDevices        KnownDevice[]
-  notifications       Notification[]
-  rapporteurOf        CaseFile[]              @relation("CaseRapporteur")
-  deputyOf            CourtDelegation[]       @relation("DelegationDeputy")
-  delegationsGranted  CourtDelegation[]       @relation("DelegationGrantorUser")
-  delegationsEnded    CourtDelegation[]       @relation("DelegationEnder")
-  assignedAs          RapporteurAssignment[]  @relation("AssignmentAssigned")
-  representations     Representation[]
-  signingCredential   SigningCredential?
-  drafts              FilingDraft[]
-  caseOpenings        CaseOpening[]
-  hearingListings     HearingListing[]        @relation("HearingListingBy")
-  draftSignatures     FilingSignature[]
-  outagesRecorded     PlatformOutage[]        @relation("PlatformOutageRecordedBy")
-  outagesEnded        PlatformOutage[]        @relation("PlatformOutageEndedBy")
-  outageBulletins     PlatformOutage[]        @relation("PlatformOutageBulletinBy")
-  extensionsConfirmed TimeLimit[]             @relation("TimeLimitExtensionConfirmedBy")
-  actRequests         ActRequest[]
+  roles                   RoleAssignment[]
+  sessions                Session[]
+  challenges              SecondFactorChallenge[]
+  activationTokens        ActivationToken[]
+  knownDevices            KnownDevice[]
+  notifications           Notification[]
+  rapporteurOf            CaseFile[]              @relation("CaseRapporteur")
+  deputyOf                CourtDelegation[]       @relation("DelegationDeputy")
+  delegationsGranted      CourtDelegation[]       @relation("DelegationGrantorUser")
+  delegationsEnded        CourtDelegation[]       @relation("DelegationEnder")
+  assignedAs              RapporteurAssignment[]  @relation("AssignmentAssigned")
+  representations         Representation[]
+  signingCredential       SigningCredential?
+  drafts                  FilingDraft[]
+  caseOpenings            CaseOpening[]
+  hearingListings         HearingListing[]        @relation("HearingListingBy")
+  draftSignatures         FilingSignature[]
+  outagesRecorded         PlatformOutage[]        @relation("PlatformOutageRecordedBy")
+  outagesEnded            PlatformOutage[]        @relation("PlatformOutageEndedBy")
+  outageBulletins         PlatformOutage[]        @relation("PlatformOutageBulletinBy")
+  extensionsConfirmed     TimeLimit[]             @relation("TimeLimitExtensionConfirmedBy")
+  actRequests             ActRequest[]
+  bailiffDesignations     BailiffDesignation[]    @relation("BailiffDesignationBailiff")
+  bailiffDesignationsMade BailiffDesignation[]    @relation("BailiffDesignationDesignatedBy")
 }
 
 model RoleAssignment {
@@ -536,29 +538,30 @@ model CaseFile {
   classificationCorrectedAt DateTime?      @db.Timestamptz(3)
   referredToCommissionerAt  DateTime?      @db.Timestamptz(3)
 
-  parties         CaseParty[]
-  claims          Claim[]
-  documents       Document[]
-  timeLimits      TimeLimit[]
-  envelopes       Envelope[]
-  actRequests     ActRequest[]
-  listings        HearingListing[]
-  decisions       Decision[]
-  investigations  Investigation[]
-  fees            FeeAssessment[]
-  payments        Payment[]
-  treasury        TreasuryEntry[]
-  enforcement     EnforcementStep[]
-  appealsFrom     Appeal[]               @relation("AppealLower")
-  appealsTo       Appeal[]               @relation("AppealUpper")
-  filingDraft     FilingDraft?
-  referrals       CaseReferral[]
-  notes           CaseNote[]
-  assignments     RapporteurAssignment[]
-  openings        CaseOpening[]
-  rollsCaused     HearingRoll[]
-  channelOrders   ServiceChannelOrder[]
-  draftSignatures FilingSignature[]
+  parties             CaseParty[]
+  claims              Claim[]
+  documents           Document[]
+  timeLimits          TimeLimit[]
+  envelopes           Envelope[]
+  actRequests         ActRequest[]
+  bailiffDesignations BailiffDesignation[]
+  listings            HearingListing[]
+  decisions           Decision[]
+  investigations      Investigation[]
+  fees                FeeAssessment[]
+  payments            Payment[]
+  treasury            TreasuryEntry[]
+  enforcement         EnforcementStep[]
+  appealsFrom         Appeal[]               @relation("AppealLower")
+  appealsTo           Appeal[]               @relation("AppealUpper")
+  filingDraft         FilingDraft?
+  referrals           CaseReferral[]
+  notes               CaseNote[]
+  assignments         RapporteurAssignment[]
+  openings            CaseOpening[]
+  rollsCaused         HearingRoll[]
+  channelOrders       ServiceChannelOrder[]
+  draftSignatures     FilingSignature[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -910,27 +913,33 @@ enum EnvelopeStatus {
 }
 
 model Envelope {
-  id              String          @id @default(uuid()) @db.Uuid
-  caseFileId      String          @db.Uuid
-  caseFile        CaseFile        @relation(fields: [caseFileId], references: [id])
-  partyId         String          @db.Uuid
-  party           CaseParty       @relation(fields: [partyId], references: [id])
+  id              String              @id @default(uuid()) @db.Uuid
+  caseFileId      String              @db.Uuid
+  caseFile        CaseFile            @relation(fields: [caseFileId], references: [id])
+  partyId         String              @db.Uuid
+  party           CaseParty           @relation(fields: [partyId], references: [id])
   purpose         String
   channel         EnvelopeChannel
-  agentUserId     String?         @db.Uuid
-  status          EnvelopeStatus  @default(READY)
-  dispatchedAt    DateTime?       @db.Timestamptz(3)
-  servedAt        DateTime?       @db.Timestamptz(3)
-  deemedServedAt  DateTime?       @db.Timestamptz(3)
-  documentId      String?         @db.Uuid
+  agentUserId     String?             @db.Uuid
+  status          EnvelopeStatus      @default(READY)
+  dispatchedAt    DateTime?           @db.Timestamptz(3)
+  servedAt        DateTime?           @db.Timestamptz(3)
+  deemedServedAt  DateTime?           @db.Timestamptz(3)
+  documentId      String?             @db.Uuid
   /// the days the judge fixed for a limit that the service of this envelope opens (art. 77: «داخل أجل يحدده»; lot 4d)
   fixedDays       Int?
   /// the hearing a summons calls the party to (art. 81; lot 4و)
-  hearingId       String?         @db.Uuid
-  hearing         Hearing?        @relation(fields: [hearingId], references: [id])
+  hearingId       String?             @db.Uuid
+  hearing         Hearing?            @relation(fields: [hearingId], references: [id])
   /// the keyed hash of the summons code printed in the summons, never the code itself (memo row 18; lot 4و); set once (trigger Envelope_summons_guard, which also keeps SUPERSEDED terminal)
-  summonsCodeHash String?         @unique @db.Char(64)
-  createdAt       DateTime        @db.Timestamptz(3)
+  summonsCodeHash String?             @unique @db.Char(64)
+  createdAt       DateTime            @db.Timestamptz(3)
+  /// the designation that gave the envelope its bailiff (art. 87; lot 6أ), set and released with him (trigger Envelope_agent_guard)
+  designationId   String?             @db.Uuid
+  designation     BailiffDesignation? @relation(fields: [designationId], references: [id])
+  /// the bailiff accepted it, once; then started it, once (conception, «صندوق الطيات المسندة»; lot 6أ)
+  acceptedAt      DateTime?           @db.Timestamptz(3)
+  startedAt       DateTime?           @db.Timestamptz(3)
 
   certificate DeliveryCertificate?
   receipt     ReceiptNotice?
@@ -938,6 +947,29 @@ model Envelope {
   @@index([caseFileId])
   @@index([agentUserId])
   @@index([hearingId])
+  @@index([designationId])
+}
+
+/// The bailiff designated in a file (art. 87; lot 6أ, decision 140): by the plaintiff's lawyer or the plaintiff (ACT),
+/// or at filing (FILING, recorded at the first «تنفيذ» that gives him an envelope). Never erased, its end written once
+/// (trigger BailiffDesignation_guard); one current designation per file (BailiffDesignation_current_key, in the migration).
+model BailiffDesignation {
+  id                 String     @id @db.Uuid
+  caseFileId         String     @db.Uuid
+  caseFile           CaseFile   @relation(fields: [caseFileId], references: [id])
+  bailiffUserId      String     @db.Uuid
+  bailiff            User       @relation("BailiffDesignationBailiff", fields: [bailiffUserId], references: [id])
+  designatedByUserId String?    @db.Uuid
+  designatedBy       User?      @relation("BailiffDesignationDesignatedBy", fields: [designatedByUserId], references: [id])
+  /// FILING or ACT
+  source             String
+  designatedAt       DateTime   @db.Timestamptz(3)
+  endedAt            DateTime?  @db.Timestamptz(3)
+  /// REPLACED (another designation) or DECLINED (its bailiff declined an envelope of the file)
+  endedReason        String?
+  envelopes          Envelope[]
+
+  @@index([caseFileId])
 }
 
 /// «الأمر بالتبليغ بطريقة أخرى» for one party (art. 83; decision 86; lot 4و): written once, the latest of a
@@ -1005,6 +1037,8 @@ model ActRequest {
   user       User     @relation(fields: [userId], references: [id])
   result     Json
   createdAt  DateTime @db.Timestamptz(3)
+  /// the sha256 of the request's body without its signing secret (F3-22): the same key with another body is refused
+  bodyHash   String?  @db.Char(64)
 
   @@index([caseFileId])
 }

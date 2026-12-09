@@ -7,6 +7,7 @@ import {
   addDays,
   computeTimeLimit,
   effectViolations,
+  envelopeEffectViolations,
   lawArticles,
   moroccoDay,
   startOfMoroccoDay,
@@ -17,6 +18,7 @@ import {
   type CaseStatus,
   type DeadlineCode,
   type EffectViolation,
+  type EnvelopeSnapshot,
   type LegalBasis,
   type ProcedureAction,
   type TimeLimitUncertainty,
@@ -30,6 +32,7 @@ import { asJson } from '../json';
 import { registeredOutages } from '../outages/register';
 import { holidayCalendar, NoRuleInForceError, ruleSetId, timeLimitRules } from '../rules/store';
 import { staleRolls } from './hearing-roll';
+import { envelopeSnapshot } from '../envelopes/snapshot';
 import { caseSnapshot, DERIVED_CASE_FACTS } from './snapshot';
 
 // The one place that applies what the core's declarative table
@@ -467,32 +470,104 @@ export function actExecutors(entries: Readonly<Record<string, ActExecutor<never>
     async execute(code, context) {
       const { executor, action } = entry(code);
       const result = await executor.run(context);
-      await applyDeclaredEffects(context.tx, {
-        caseFileId: context.caseFileId,
-        action,
-        before: context.snapshot,
-        actor: context.actor,
-        now: context.now,
-        ...(result.limits ? { limits: result.limits } : {}),
-        ...(result.legalBasis ? { legalBasis: result.legalBasis } : {}),
-        ...(result.party !== undefined ? { party: result.party } : {}),
-        ...(result.parties !== undefined ? { parties: result.parties } : {}),
-        ...(result.onService ? { onService: result.onService } : {}),
+      await applyActResult(context, action, result, automatic);
+      return result.data;
+    },
+  };
+}
+
+/** What the table declares for the act, after its executor; then the automatic transitions that follow it. */
+async function applyActResult(
+  context: ActContext<unknown>,
+  action: ProcedureAction,
+  result: ActResult,
+  automatic: Readonly<Record<string, TransitionExecutor>>,
+  afterEffects?: () => Promise<void>,
+): Promise<void> {
+  const code = action.code;
+  await applyDeclaredEffects(context.tx, {
+    caseFileId: context.caseFileId,
+    action,
+    before: context.snapshot,
+    actor: context.actor,
+    now: context.now,
+    ...(result.limits ? { limits: result.limits } : {}),
+    ...(result.legalBasis ? { legalBasis: result.legalBasis } : {}),
+    ...(result.party !== undefined ? { party: result.party } : {}),
+    ...(result.parties !== undefined ? { parties: result.parties } : {}),
+    ...(result.onService ? { onService: result.onService } : {}),
+  });
+  if (afterEffects) await afterEffects();
+  // The automatic transitions that follow the act on the file as it left it, each applied and
+  // verified as an act, with its own events and no actor (lot 4هـ).
+  const { tx, caseFileId, now } = context;
+  let left = await caseSnapshot(caseFileId, now, { db: tx });
+  if (!left) throw new DeclaredEffectError(code, 'NO_FILE');
+  for (const transition of automaticTransitionsAfter(code, left, now)) {
+    const legalBasis = lawArticles(...transition.articles);
+    await appendEvent(tx, { action: 'case.transition.automatic', details: { caseFileId, transition: transition.code, after: code }, caseFileId, actor: null, legalBasis });
+    const run = automatic[transition.code];
+    if (run) await run.run({ tx, caseFileId, snapshot: left, after: code, now, legalBasis });
+    await applyDeclaredEffects(tx, { caseFileId, action: transition, before: left, actor: null, now, legalBasis });
+    left = await caseSnapshot(caseFileId, now, { db: tx });
+    if (!left) throw new DeclaredEffectError(transition.code, 'NO_FILE');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The acts on an envelope, the bailiff's (Phase 3, lot 6أ; decision 140): authorized by the core on the envelope's
+// snapshot; what the table declares for the file is applied as for an act on the file, and what it declares for the
+// envelope (its next status, its facts, its bailiff released) is verified on the envelope rebuilt after it.
+
+export interface EnvelopeActContext<T> extends ActContext<T> {
+  readonly envelopeId: string;
+  /** the envelope's snapshot the act was authorized on, inside its transaction */
+  readonly envelope: EnvelopeSnapshot;
+}
+
+export interface EnvelopeActExecutor<T> {
+  readonly input: 'json';
+  /** validation outside the transaction (the bailiff's signing secret is checked here, lot 6ب) */
+  prepare(input: ExecutorInput, envelopeId: string, now: Date, subject: UserSubject): Promise<Prepared<T> | Invalid>;
+  run(context: EnvelopeActContext<T>): Promise<ActResult>;
+}
+
+export interface EnvelopeActRegistry {
+  codes(): readonly string[];
+  has(code: string): boolean;
+  prepare(code: string, input: ExecutorInput, envelopeId: string, now: Date, subject: UserSubject): Promise<Prepared<unknown> | Invalid>;
+  execute(code: string, context: EnvelopeActContext<unknown>): Promise<Record<string, unknown>>;
+}
+
+/** The only way to register the executors of the acts on an envelope: each an act of the core's table on an envelope. */
+export function envelopeActExecutors(
+  entries: Readonly<Record<string, EnvelopeActExecutor<never>>>,
+  automatic: Readonly<Record<string, TransitionExecutor>> = {},
+): EnvelopeActRegistry {
+  const table = new Map<string, { readonly executor: EnvelopeActExecutor<unknown>; readonly action: ProcedureAction }>();
+  for (const [code, executor] of Object.entries(entries)) {
+    const action = ACTIONS[code]?.procedure;
+    if (!action || action.resource !== 'envelope' || !action.changesState) throw new Error(`executor: ${code} is not a procedural act on an envelope`);
+    table.set(code, { executor, action });
+  }
+  const entry = (code: string) => {
+    const found = table.get(code);
+    if (!found) throw new Error(`executor: no executor for ${code}`);
+    return found;
+  };
+  return {
+    codes: () => [...table.keys()],
+    has: (code) => table.has(code),
+    prepare: (code, input, envelopeId, now, subject) => entry(code).executor.prepare(input, envelopeId, now, subject),
+    async execute(code, context) {
+      const { executor, action } = entry(code);
+      const result = await executor.run(context);
+      await applyActResult(context, action, result, automatic, async () => {
+        const after = await envelopeSnapshot(context.envelopeId, context.tx);
+        if (!after) throw new DeclaredEffectError(code, 'NO_ENVELOPE');
+        const violations = envelopeEffectViolations(action, context.envelope, after);
+        if (violations.length > 0) throw new DeclaredEffectError(code, `NOT_HELD:ENVELOPE ${JSON.stringify(violations)}`);
       });
-      // The automatic transitions that follow the act on the file as it left it, each applied and
-      // verified as an act, with its own events and no actor (lot 4هـ).
-      const { tx, caseFileId, now } = context;
-      let left = await caseSnapshot(caseFileId, now, { db: tx });
-      if (!left) throw new DeclaredEffectError(code, 'NO_FILE');
-      for (const transition of automaticTransitionsAfter(code, left, now)) {
-        const legalBasis = lawArticles(...transition.articles);
-        await appendEvent(tx, { action: 'case.transition.automatic', details: { caseFileId, transition: transition.code, after: code }, caseFileId, actor: null, legalBasis });
-        const run = automatic[transition.code];
-        if (run) await run.run({ tx, caseFileId, snapshot: left, after: code, now, legalBasis });
-        await applyDeclaredEffects(tx, { caseFileId, action: transition, before: left, actor: null, now, legalBasis });
-        left = await caseSnapshot(caseFileId, now, { db: tx });
-        if (!left) throw new DeclaredEffectError(transition.code, 'NO_FILE');
-      }
       return result.data;
     },
   };

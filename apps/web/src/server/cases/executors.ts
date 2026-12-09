@@ -4,7 +4,9 @@ import { z } from 'zod';
 import {
   ACTIONS,
   AUTOMATIC_TRANSITIONS,
+  BAILIFF_DECLINE_REASONS,
   authorize,
+  canonicalJson,
   formatMoroccoDate,
   formatMoroccoTime,
   moroccoDay,
@@ -32,7 +34,19 @@ import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '.
 import { confirmExtension } from '../outages/confirm';
 import { preparePaperCertificate, recordPaperCertificate, type PaperCertificateInput, type PaperOutcome } from './paper-certificate';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
-import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid, type TransitionExecutor } from './effects';
+import {
+  actExecutors,
+  DeclaredEffectError,
+  envelopeActExecutors,
+  type ActContext,
+  type ActExecutor,
+  type EnvelopeActExecutor,
+  type ExecutorInput,
+  type Invalid,
+  type TransitionExecutor,
+} from './effects';
+import { designateBailiff, releaseOnDecline } from '../envelopes/designation';
+import { envelopeSnapshot } from '../envelopes/snapshot';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
 import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
@@ -91,6 +105,8 @@ interface InformFacts {
   /** the snapshot after the act, when the act changed who is concerned (the rapporteur assigned) */
   readonly snapshot?: CaseSnapshot;
   readonly formerRapporteurUserId?: string | null;
+  /** who designated the envelope's bailiff (lot 6أ): the plaintiff's lawyer or the plaintiff, or who filed */
+  readonly designatorUserIds?: readonly string[];
 }
 
 // Every target is resolved by its own resolver; one without a resolver is refused, never sent to the
@@ -118,6 +134,15 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
   // The accounts an envelope was deposited in (art. 629; lot 5د): the deposit tells them itself, by a legal
   // notification (deposit.ts); nobody else is informed under this target.
   SERVED_ACCOUNTS: () => Promise.resolve([]),
+  // Who designated the envelope's bailiff (art. 87; lot 6أ), which the act states; while his account is enabled.
+  DESIGNATOR: async (tx, _snapshot, facts) => {
+    const ids = [...new Set(facts.designatorUserIds ?? [])];
+    if (ids.length === 0) return [];
+    return (await tx.user.findMany({ where: { id: { in: ids }, disabledAt: null }, select: { id: true } })).map((u) => u.id);
+  },
+  // The bailiff designated or given an envelope (lot 6أ): told by the designation and «تنفيذ» themselves, pointing at
+  // his box, never at the file he may not open (envelopes/designation.ts); nobody else is informed under this target.
+  DESIGNATED_BAILIFF: () => Promise.resolve([]),
   PROSECUTION_OF_COURT: async (tx, snapshot) => {
     const prosecutors = await tx.roleAssignment.findMany({
       where: { role: 'PUBLIC_PROSECUTOR', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
@@ -610,6 +635,85 @@ function paperCertificate(outcome: PaperOutcome): ActExecutor<PaperCertificateIn
   };
 }
 
+// «تعيين المفوض القضائي» (art. 87; lot 6أ, decisions 101 and 140): the plaintiff's lawyer or the plaintiff names a bailiff
+// standing in the district of the file's court; what it writes is envelopes/designation.ts's. No signature (the core's
+// table). The bailiff is told by the designation itself; the office is told here.
+
+const DesignateBody = z.strictObject({ bailiffUserId: z.uuid() });
+
+const bailiffDesignate: ActExecutor<{ bailiffUserId: string }> = {
+  input: 'json',
+  prepare(input) {
+    const parsed = DesignateBody.safeParse(input.body);
+    return Promise.resolve(parsed.success ? { ok: true, value: parsed.data } : invalid('BODY'));
+  },
+  async run(context) {
+    const { tx, caseFileId, subject, actor, now, value } = context;
+    const outcome = await designateBailiff(tx, { caseFileId, bailiffUserId: value.bailiffUserId, designatorUserId: subject.userId, actor, now, legalBasis: basisOfAct('case.bailiff.designate', context) });
+    if (!outcome.ok) {
+      if (outcome.refusal === 'BAILIFF_NOT_ELIGIBLE') throw new InputRefused(outcome.refusal, 422, 'BAILIFF_NOT_ELIGIBLE');
+      throw new InputRefused(outcome.refusal, 409, 'ACTION_NO_LONGER_AVAILABLE');
+    }
+    await inform(tx, context, 'case.bailiff.designate', 'notifications.bailiff.designated-office', { envelopes: outcome.envelopeIds.length });
+    return { data: { designationId: outcome.designationId, envelopeIds: outcome.envelopeIds } };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// The bailiff's acts on his envelope (conception, «صندوق الطيات المسندة»; lot 6أ, decision 140). Each runs under the
+// file's lock, the envelope's snapshot rebuilt and the core asked again; what the table declares for the envelope is
+// verified after it by the applier.
+
+const EmptyBody = z.strictObject({});
+const DeclineBody = z.strictObject({ reason: z.enum(BAILIFF_DECLINE_REASONS) });
+
+const envelopeAccept: EnvelopeActExecutor<null> = {
+  input: 'json',
+  prepare(input) {
+    return Promise.resolve(EmptyBody.safeParse(input.body ?? {}).success ? { ok: true, value: null } : invalid('BODY'));
+  },
+  async run(context) {
+    const { tx, caseFileId, envelopeId, actor, now } = context;
+    await tx.envelope.update({ where: { id: envelopeId }, data: { acceptedAt: now } });
+    await appendEvent(tx, { action: 'envelope.accepted', details: { caseFileId, envelopeId }, caseFileId, actor, legalBasis: basisOfAct('envelope.accept', context) });
+    const designator = await tx.envelope.findUniqueOrThrow({ where: { id: envelopeId }, select: { designation: { select: { designatedByUserId: true } } } });
+    const by = designator.designation?.designatedByUserId;
+    await inform(tx, context, 'envelope.accept', 'notifications.bailiff.accepted', {}, { designatorUserIds: by ? [by] : [] });
+    return { data: { envelopeId, acceptedAt: now.toISOString() } };
+  },
+};
+
+const envelopeDecline: EnvelopeActExecutor<{ reason: (typeof BAILIFF_DECLINE_REASONS)[number] }> = {
+  input: 'json',
+  prepare(input) {
+    const parsed = DeclineBody.safeParse(input.body);
+    return Promise.resolve(parsed.success ? { ok: true, value: parsed.data } : invalid('BODY'));
+  },
+  async run(context) {
+    const { tx, caseFileId, envelopeId, subject, actor, now, value } = context;
+    const legalBasis = basisOfAct('envelope.decline', context);
+    const released = await releaseOnDecline(tx, { caseFileId, envelopeId, bailiffUserId: subject.userId, actor, now, legalBasis });
+    await appendEvent(tx, { action: 'envelope.declined', details: { caseFileId, envelopeId, designationId: released.designationId, reason: value.reason }, caseFileId, actor, legalBasis });
+    await inform(tx, context, 'envelope.decline', 'notifications.bailiff.declined', { reasonKey: `bailiff.declineReason.${value.reason}` }, {
+      designatorUserIds: released.designatorUserId ? [released.designatorUserId] : [],
+    });
+    return { data: { envelopeId } };
+  },
+};
+
+const envelopeStart: EnvelopeActExecutor<null> = {
+  input: 'json',
+  prepare(input) {
+    return Promise.resolve(EmptyBody.safeParse(input.body ?? {}).success ? { ok: true, value: null } : invalid('BODY'));
+  },
+  async run(context) {
+    const { tx, caseFileId, envelopeId, actor, now } = context;
+    await tx.envelope.update({ where: { id: envelopeId }, data: { status: 'IN_PROGRESS', startedAt: now } });
+    await appendEvent(tx, { action: 'envelope.started', details: { caseFileId, envelopeId }, caseFileId, actor, legalBasis: basisOfAct('envelope.start', context) });
+    return { data: { envelopeId, startedAt: now.toISOString() } };
+  },
+};
+
 // auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
 // told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
 // «جدول الجلسة», not at a file it may not open.
@@ -655,12 +759,21 @@ const EXECUTORS = actExecutors({
   'case.certificate.record-paper.served': paperCertificate('served') as ActExecutor<never>,
   'case.certificate.record-paper.refused': paperCertificate('refused') as ActExecutor<never>,
   'case.certificate.record-paper.failed': paperCertificate('failed') as ActExecutor<never>,
+  'case.bailiff.designate': bailiffDesignate as ActExecutor<never>,
+}, {
+  'auto.hearing.roll': hearingRoll,
+});
+
+const ENVELOPE_EXECUTORS = envelopeActExecutors({
+  'envelope.accept': envelopeAccept as EnvelopeActExecutor<never>,
+  'envelope.decline': envelopeDecline as EnvelopeActExecutor<never>,
+  'envelope.start': envelopeStart as EnvelopeActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });
 
 // An executed act informing a target the server cannot resolve yet: refuse to load.
-for (const { code, target } of unresolvedNotifyTargets(EXECUTORS.codes())) {
+for (const { code, target } of unresolvedNotifyTargets([...EXECUTORS.codes(), ...ENVELOPE_EXECUTORS.codes()])) {
   throw new Error(`executors: ${code} informs ${target}, which the server does not resolve yet`);
 }
 
@@ -691,6 +804,64 @@ class InputRefused extends Error {
   }
 }
 
+/**
+ * The hash of a request's body kept with its key (F3-22): the same key with another body is another request. The
+ * signing secret is no part of it, so that a retry typed again is the same request and no hash of it is kept.
+ */
+export function requestBodyHash(body: unknown): string {
+  const value = typeof body === 'object' && body !== null && !Array.isArray(body) ? Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'secret')) : (body ?? null);
+  return sha256Hex(new TextEncoder().encode(canonicalJson(value)));
+}
+
+type Keyed = { reused: true } | { data: Record<string, unknown> } | null;
+
+/**
+ * The key of the request (L4D-C7), read under the file's lock, so that two requests with the same key, from two tabs or
+ * a retry, act once; the second is answered with the first result. A key used otherwise, or with another body (F3-22),
+ * is refused.
+ */
+async function earlierRequest(tx: Tx, key: string, caseFileId: string, code: string, userId: string, bodyHash: string, actor: EventActor): Promise<Keyed> {
+  const earlier = await tx.actRequest.findUnique({ where: { key }, select: { caseFileId: true, action: true, userId: true, result: true, bodyHash: true } });
+  if (!earlier) return null;
+  if (earlier.caseFileId !== caseFileId || earlier.action !== code || earlier.userId !== userId) return { reused: true };
+  if (earlier.bodyHash !== null && earlier.bodyHash !== bodyHash) return { reused: true };
+  await appendEvent(tx, { action: 'case.action.replayed', details: { caseFileId, action: code }, caseFileId, actor });
+  return { data: earlier.result as Record<string, unknown> };
+}
+
+type Outcome =
+  | { reused: true }
+  | { data: Record<string, unknown> }
+  | { refused: 'NOT_FOUND' | 'ACTION_NO_LONGER_AVAILABLE' }
+  | { invalid: string; status: number; code: ErrorCode }
+  | { declared: string };
+
+/** The transaction's failures, as the routes answer them; anything else is thrown. */
+async function caught(error: unknown, key: string | null, caseFileId: string, code: string, actor: EventActor): Promise<Outcome> {
+  // The same key used on another file at the same instant: its row was written first.
+  // Only the key's own row: any other unique violation is a fault, never a reused key (review of lot 5د, 5D-R-3).
+  if (key !== null && actRequestConflict(error)) return { reused: true };
+  // A refusal raised inside the transaction rolls back whatever the act had written.
+  if (error instanceof InputRefused) return { invalid: error.reason, status: error.status, code: error.code };
+  // A declared effect that cannot be carried out: nothing of the act stays, and the failure is
+  // recorded with its cause (V-09). A time-limit table not in force is a declared refusal.
+  if (error instanceof DeclaredEffectError) {
+    if (error.declaredRefusal) return { declared: error.cause };
+    await appendStandaloneEvent({ action: 'case.action.refused', details: { caseFileId, action: code, reason: error.cause }, caseFileId, actor });
+  }
+  throw error;
+}
+
+async function answer(outcome: Outcome, refuse: (reason: string, status: number, code: ErrorCode) => Promise<ExecutionResult>): Promise<ExecutionResult> {
+  if ('reused' in outcome) return refuse('IDEMPOTENCY_KEY_REUSED', 409, 'IDEMPOTENCY_KEY_REUSED');
+  if ('declared' in outcome) return refuse(outcome.declared, 409, 'NO_TIME_LIMIT_RULE_IN_FORCE');
+  if ('refused' in outcome) {
+    return outcome.refused === 'NOT_FOUND' ? { ok: false, status: 404, code: 'NOT_FOUND' } : refuse('STATE_CHANGED', 409, 'ACTION_NO_LONGER_AVAILABLE');
+  }
+  if ('invalid' in outcome) return refuse(outcome.invalid, outcome.status, outcome.code);
+  return { ok: true, data: outcome.data };
+}
+
 export async function executeCaseAction(
   code: string,
   caseFileId: string,
@@ -709,45 +880,73 @@ export async function executeCaseAction(
 
   const env = getEnv();
   const key = input.requestKey ?? null;
-  const outcome = await eventTransaction(async (tx) => {
+  const bodyHash = requestBodyHash(input.body);
+  const outcome: Outcome = await eventTransaction(async (tx): Promise<Outcome> => {
     await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
     const now = clock.now();
-    // The key of the request (L4D-C7): read under the file's lock, so that two requests with the same key, from two
-    // tabs or a retry, act once; the second is answered with the first result. A key used otherwise is refused.
     if (key !== null) {
-      const earlier = await tx.actRequest.findUnique({ where: { key }, select: { caseFileId: true, action: true, userId: true, result: true } });
-      if (earlier) {
-        if (earlier.caseFileId !== caseFileId || earlier.action !== code || earlier.userId !== subject.userId) return { reused: true as const };
-        await appendEvent(tx, { action: 'case.action.replayed', details: { caseFileId, action: code }, caseFileId, actor });
-        return { data: earlier.result as Record<string, unknown> };
-      }
+      const earlier = await earlierRequest(tx, key, caseFileId, code, subject.userId, bodyHash, actor);
+      if (earlier) return earlier;
     }
     const snapshot = await caseSnapshot(caseFileId, now, { db: tx });
-    if (!snapshot) return { refused: 'NOT_FOUND' as const };
+    if (!snapshot) return { refused: 'NOT_FOUND' };
     const decision = authorize(subject, code, { kind: 'case', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now });
-    if (!decision.allowed) return { refused: 'ACTION_NO_LONGER_AVAILABLE' as const };
+    if (!decision.allowed) return { refused: 'ACTION_NO_LONGER_AVAILABLE' };
     const data = await EXECUTORS.execute(code, { tx, caseFileId, snapshot, subject, actor, now, value: prepared.value });
-    if (key !== null) await tx.actRequest.create({ data: { key, caseFileId, action: code, userId: subject.userId, result: asJson(data), createdAt: now } });
+    if (key !== null) await tx.actRequest.create({ data: { key, caseFileId, action: code, userId: subject.userId, result: asJson(data), bodyHash, createdAt: now } });
     return { data };
-  }).catch(async (error: unknown) => {
-    // The same key used on another file at the same instant: its row was written first.
-    // Only the key's own row: any other unique violation is a fault, never a reused key (review of lot 5د, 5D-R-3).
-    if (key !== null && actRequestConflict(error)) return { reused: true as const };
-    // A refusal raised inside the transaction rolls back whatever the act had written.
-    if (error instanceof InputRefused) return { invalid: error.reason, status: error.status, code: error.code };
-    // A declared effect that cannot be carried out: nothing of the act stays, and the failure is
-    // recorded with its cause (V-09). A time-limit table not in force is a declared refusal.
-    if (error instanceof DeclaredEffectError) {
-      if (error.declaredRefusal) return { declared: error.cause };
-      await appendStandaloneEvent({ action: 'case.action.refused', details: { caseFileId, action: code, reason: error.cause }, caseFileId, actor });
+  }).catch((error: unknown) => caught(error, key, caseFileId, code, actor));
+  return answer(outcome, refuse);
+}
+
+/** The acts on an envelope that have an executor (lot 6أ). */
+export function envelopeExecutable(code: string): boolean {
+  return ENVELOPE_EXECUTORS.has(code);
+}
+
+/**
+ * An act of the bailiff on his envelope (lot 6أ, decision 140). The route authorized it on the envelope's snapshot read
+ * before the transaction; here the file is locked, then the envelope, both snapshots rebuilt and the core asked again,
+ * so that two requests racing on the same envelope cannot both act. An envelope that is not his does not exist for him.
+ */
+export async function executeEnvelopeAction(
+  code: string,
+  envelopeId: string,
+  subject: UserSubject,
+  actor: EventActor,
+  input: ExecutorInput,
+): Promise<ExecutionResult> {
+  if (!ENVELOPE_EXECUTORS.has(code)) return { ok: false, status: 409, code: 'ACTION_NOT_EXECUTABLE_HERE' };
+  const located = await getDb().envelope.findUnique({ where: { id: envelopeId }, select: { caseFileId: true } });
+  if (!located) return { ok: false, status: 404, code: 'NOT_FOUND' };
+  const caseFileId = located.caseFileId;
+  const refuse = async (reason: string, status: number, errorCode: ErrorCode): Promise<ExecutionResult> => {
+    await appendStandaloneEvent({ action: 'case.action.refused', details: { caseFileId, action: code, reason }, caseFileId, actor });
+    return { ok: false, status, code: errorCode };
+  };
+
+  const prepared = await ENVELOPE_EXECUTORS.prepare(code, input, envelopeId, clock.now(), subject);
+  if (!prepared.ok) return refuse(prepared.reason, prepared.status, prepared.code);
+
+  const env = getEnv();
+  const key = input.requestKey ?? null;
+  const bodyHash = requestBodyHash(input.body);
+  const outcome: Outcome = await eventTransaction(async (tx): Promise<Outcome> => {
+    await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${envelopeId}::uuid FOR UPDATE`;
+    const now = clock.now();
+    if (key !== null) {
+      const earlier = await earlierRequest(tx, key, caseFileId, code, subject.userId, bodyHash, actor);
+      if (earlier) return earlier;
     }
-    throw error;
-  });
-  if ('reused' in outcome) return refuse('IDEMPOTENCY_KEY_REUSED', 409, 'IDEMPOTENCY_KEY_REUSED');
-  if ('declared' in outcome) return refuse(outcome.declared, 409, 'NO_TIME_LIMIT_RULE_IN_FORCE');
-  if ('refused' in outcome) {
-    return outcome.refused === 'NOT_FOUND' ? { ok: false, status: 404, code: 'NOT_FOUND' } : refuse('STATE_CHANGED', 409, 'ACTION_NO_LONGER_AVAILABLE');
-  }
-  if ('invalid' in outcome) return refuse(outcome.invalid, outcome.status, outcome.code);
-  return { ok: true, data: outcome.data };
+    const envelope = await envelopeSnapshot(envelopeId, tx);
+    const snapshot = await caseSnapshot(caseFileId, now, { db: tx });
+    if (!envelope || !snapshot || envelope.caseFileId !== caseFileId) return { refused: 'NOT_FOUND' };
+    const decision = authorize(subject, code, { kind: 'envelope', snapshot: envelope }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now });
+    if (!decision.allowed) return decision.reason === 'NOT_FOUND' ? { refused: 'NOT_FOUND' } : { refused: 'ACTION_NO_LONGER_AVAILABLE' };
+    const data = await ENVELOPE_EXECUTORS.execute(code, { tx, caseFileId, snapshot, subject, actor, now, value: prepared.value, envelopeId, envelope });
+    if (key !== null) await tx.actRequest.create({ data: { key, caseFileId, action: code, userId: subject.userId, result: asJson(data), bodyHash, createdAt: now } });
+    return { data };
+  }).catch((error: unknown) => caught(error, key, caseFileId, code, actor));
+  return answer(outcome, refuse);
 }

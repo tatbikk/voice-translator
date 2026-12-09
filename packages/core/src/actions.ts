@@ -68,6 +68,9 @@ export const ACTION_CODES = [
   'admin.outages.end',
   'admin.outages.bulletin',
   'court.outage-files.list',
+  // Phase 3, lot 6أ: «صندوق الطيات المسندة» and one envelope of the bailiff (art. 634; decision 140).
+  'bailiff.envelopes.view',
+  'envelope.view',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -606,6 +609,26 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
     requires: [],
     resourceKind: null,
+  }),
+  // The bailiff's box: his own envelopes, never a file (conception, «صندوق الطيات المسندة»; lot 6أ).
+  'bailiff.envelopes.view': rule('bailiff.envelopes.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(87, 634),
+    confirm: false,
+    button: false,
+    holders: ['BAILIFF'],
+    requires: [],
+    resourceKind: null,
+  }),
+  // One envelope and the printed copy of its document, to its bailiff alone (conception: «فلا يطلع على باقي الملف»).
+  'envelope.view': rule('envelope.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(87, 634),
+    confirm: false,
+    button: false,
+    holders: ['BAILIFF'],
+    requires: [],
+    resourceKind: 'envelope',
   }),
   'court.service-office.view': rule('court.service-office.view', {
     level: 'SCRIPT',

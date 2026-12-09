@@ -151,7 +151,8 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
   if (resource?.kind === 'envelope') {
     const envelope = resource.snapshot;
     if (subject.role !== 'BAILIFF' || envelope.agentUserId !== subject.userId) return deny('NOT_FOUND');
-    if (!procedure) return deny('ROLE_NOT_PERMITTED');
+    // An access (envelope.view): the envelope's bailiff alone, in every status (lot 6أ).
+    if (!procedure) return { allowed: true, rule };
     if (!context.now) throw new Error('authorize: platform time is required for an envelope');
     const now = context.now;
     if (!procedure.envelopeWhen.every((c) => envelopeConditionHolds(c, envelope, now))) return deny('CONDITION_NOT_MET');

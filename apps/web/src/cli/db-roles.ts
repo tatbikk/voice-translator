@@ -128,6 +128,8 @@ async function main(): Promise<void> {
     // ReceiptNotice_guard); the key of a request is written once with the act's result (L4D-C7).
     await client.query(`REVOKE DELETE, TRUNCATE ON "ReceiptNotice" FROM ${ident}`);
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "ActRequest" FROM ${ident}`);
+    // A designation of the bailiff is never erased, its end written once (BailiffDesignation_guard; lot 6أ).
+    await client.query(`REVOKE DELETE, TRUNCATE ON "BailiffDesignation" FROM ${ident}`);
     await client.query(`REVOKE ALL ON "_prisma_migrations" FROM ${ident}`);
     // Read only: the boot check compares the applied migrations with the code.
     await client.query(`GRANT SELECT ON "_prisma_migrations" TO ${ident}`);

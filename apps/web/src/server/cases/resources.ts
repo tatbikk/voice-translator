@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Resource } from '@mahkama/core';
 import { getDb } from '../db';
+import { envelopeSnapshot } from '../envelopes/snapshot';
 import { caseSnapshot } from './snapshot';
 
 // Resource loaders of the case routes: what authorize() decides on. A file or a
@@ -19,4 +20,10 @@ export async function documentResource(caseFileId: string, documentId: string, n
   // The depositor with the visibility: the application as uploaded in Word is his and the court's (decision 71); and
   // the party a summons or a warning's copy is addressed to (lot 5د).
   return snapshot ? { kind: 'case-document', snapshot, visibility: doc.visibility, documentId, depositorUserId: doc.depositedByUserId, addresseePartyId: doc.addresseePartyId } : null;
+}
+
+/** An envelope, as the core reads it to decide the bailiff's access and acts (lot 6أ). */
+export async function envelopeResource(envelopeId: string): Promise<Resource | null> {
+  const snapshot = await envelopeSnapshot(envelopeId);
+  return snapshot ? { kind: 'envelope', snapshot } : null;
 }

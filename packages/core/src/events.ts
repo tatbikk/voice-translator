@@ -7,6 +7,7 @@ import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './p
 import { COURT_REFERRAL_GROUNDS } from './filing/referrals';
 import { NOTE_REASONS } from './procedure/notes';
 import { ORDERED_CHANNELS } from './procedure/summons';
+import { BAILIFF_DECLINE_REASONS } from './procedure/bailiff';
 import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
 
 export type EventOutcome = 'DONE' | 'DENIED' | 'FAILED';
@@ -493,6 +494,28 @@ export const EVENT_TYPES = {
       to: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']),
     }),
   },
+  // The bailiff designated in a file (art. 87; lot 6أ, decision 140): by the act, or at filing, recorded at «تنفيذ».
+  'case.bailiff.designated': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, designationId: id, bailiffUserId: id, source: z.enum(['FILING', 'ACT']), envelopes: count }),
+  },
+  // Its end: another designation, or its bailiff declined an envelope of the file.
+  'case.bailiff.designation-ended': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, designationId: id, reason: z.enum(['REPLACED', 'DECLINED']) }),
+  },
+  // An envelope given to the bailiff a designation names.
+  'case.envelope.assigned': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, designationId: id, bailiffUserId: id }),
+  },
+  // The bailiff's acts on his envelope (conception, «صندوق الطيات المسندة»): the reason of a decline is a code (س65).
+  'envelope.accepted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id }) },
+  'envelope.declined': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, designationId: id, reason: z.enum(BAILIFF_DECLINE_REASONS) }),
+  },
+  'envelope.started': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id }) },
   // A request whose key was already used (L4D-C7): answered with the first result, or refused.
   'case.action.replayed': {
     outcome: 'DONE',

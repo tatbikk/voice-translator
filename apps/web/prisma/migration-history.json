@@ -123,6 +123,10 @@
     {
       "name": "20261209200000_electronic_deposit",
       "sha256": "21ea2c674186fcffcf8144d921e271450ea8e3b8ccbbde6eba040b435e149e3c"
+    },
+    {
+      "name": "20261209220000_bailiff_designation",
+      "sha256": "9cf83fb0d16f7ef7fa3d1b25ad1e190a5c96c5302e41b49f95fa819725d50bba"
     }
   ]
 }

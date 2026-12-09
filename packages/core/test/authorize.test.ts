@@ -78,6 +78,11 @@ const rapporteurCase: Resource = {
 
 const passingResource: Partial<Record<string, Resource>> = {
   'notifications.mark-read-own': { kind: 'notification', ownerUserId: USER_ID },
+  // The envelope of the subject, a bailiff, whatever its status (lot 6أ).
+  'envelope.view': {
+    kind: 'envelope',
+    snapshot: { envelopeId: '33333333-3333-4333-8333-333333333333', caseFileId: '44444444-4444-4444-8444-444444444444', purpose: 'SERVICE', agentUserId: USER_ID, status: 'DONE', facts: [], deadlines: [] },
+  },
   'admin.accounts.create': { kind: 'account-draft', role: 'LAWYER' },
   'admin.accounts.reissue-activation': {
     kind: 'account',
@@ -217,6 +222,9 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'admin.outages.end': ['SYSTEM_ADMIN'],
   'admin.outages.bulletin': ['SYSTEM_ADMIN'],
   'court.outage-files.list': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
+  // Phase 3, lot 6أ: the bailiff's box, and his own envelope.
+  'bailiff.envelopes.view': ['BAILIFF'],
+  'envelope.view': ['BAILIFF'],
 };
 
 describe('authorization matrix: every role against every action', () => {

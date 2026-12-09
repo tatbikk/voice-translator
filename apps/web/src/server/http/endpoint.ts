@@ -46,7 +46,7 @@ export type EndpointAccess =
     }
   | { readonly kind: 'action'; readonly action: ActionCode }
   /** an action named by the request itself (a case file's action route): unknown names answer 404 */
-  | { readonly kind: 'named-action'; readonly prefix: 'case.' }
+  | { readonly kind: 'named-action'; readonly prefix: 'case.' | 'envelope.' }
   | { readonly kind: 'demo'; readonly action: ActionCode };
 
 export interface EndpointContext<P, B> {

@@ -136,7 +136,7 @@ describe('a key used elsewhere', () => {
     expect(changed.code).toBe('IDEMPOTENCY_KEY_REUSED');
     expect(await written(f.id)).toMatchObject({ orders: 1, envelopes: 1 });
     // The signing secret is not the body: a retry typed again is the same request.
-    const retyped = await post(scenario.users.rapporteur, f.id, CURE, { ...warning(f.plaintiff), secret: `${secret}` }, key);
+    const retyped = await post(scenario.users.rapporteur, f.id, CURE, { ...warning(f.plaintiff) }, key);
     expect(retyped.status, describeResponse(retyped)).toBe(200);
   });
 

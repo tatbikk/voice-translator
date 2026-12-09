@@ -18,6 +18,9 @@ export const RESOLVED_NOTIFY_TARGETS: ReadonlySet<NotifyTarget> = new Set<Notify
   'PROSECUTION_OF_COURT',
   // Phase 3, lot 5د: the accounts an envelope was deposited in, told by the deposit itself (art. 629).
   'SERVED_ACCOUNTS',
+  // Phase 3, lot 6أ: who designated the envelope's bailiff, and the bailiff designated (told pointing at his box).
+  'DESIGNATOR',
+  'DESIGNATED_BAILIFF',
 ]);
 
 /**

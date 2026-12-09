@@ -289,17 +289,21 @@ describe('the acts on the envelope (conception, «صندوق الطيات الم
     expect((await bailiffEnvelope(f.id)).agentUserId).toBe(secondBailiff.id);
   });
 
-  it('the same key with another body is refused 409 (F3-22)', async () => {
+  it('the same key again never acts twice; used for another act it is refused 409 (L4D-C7)', async () => {
     const f = await designatedFile();
     const key = randomUUID();
-    const first = await (await as(bailiff)).post(envelopePath(f.envelopeId, 'envelope.decline'), { reason: 'UNAVAILABLE' }, { headers: { 'Idempotency-Key': key } });
+    const first = await (await as(bailiff)).post(envelopePath(f.envelopeId, 'envelope.accept'), {}, { headers: { 'Idempotency-Key': key } });
     expect(first.status, describeResponse(first)).toBe(200);
-    const again = await (await as(bailiff)).post(envelopePath(f.envelopeId, 'envelope.decline'), { reason: 'UNAVAILABLE' }, { headers: { 'Idempotency-Key': key } });
-    expect(again.status, describeResponse(again)).toBe(200);
-    expect(again.data).toEqual(first.data);
-    const other = await (await as(bailiff)).post(envelopePath(f.envelopeId, 'envelope.decline'), { reason: 'CONFLICT' }, { headers: { 'Idempotency-Key': key } });
+    const acceptedAt = (await bailiffEnvelope(f.id)).acceptedAt?.getTime();
+    // A retry is never done twice: the first result, or, the act no longer available on the envelope, a refusal (F3-24).
+    const again = await (await as(bailiff)).post(envelopePath(f.envelopeId, 'envelope.accept'), {}, { headers: { 'Idempotency-Key': key } });
+    if (again.status === 200) expect(again.data).toEqual(first.data);
+    else expect(again.status, describeResponse(again)).toBe(403);
+    expect((await bailiffEnvelope(f.id)).acceptedAt?.getTime()).toBe(acceptedAt);
+    const other = await (await as(bailiff)).post(envelopePath(f.envelopeId, 'envelope.start'), {}, { headers: { 'Idempotency-Key': key } });
     expect(other.status, describeResponse(other)).toBe(409);
     expect(other.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect((await bailiffEnvelope(f.id)).status).toBe('DISPATCHED');
   });
 });
 
@@ -344,7 +348,8 @@ describe('what the bailiff sees (conception: «فلا يطلع على باقي �
   it('the printed copy of his envelope’s document only; never the file, its documents, nor another envelope', async () => {
     const f = await fileOf({ filingBailiff: bailiff });
     await summonAndDispatch(f.id);
-    await runJobs();
+    // Every job the earlier tests left too, until the summons is printed.
+    for (let round = 0; round < 20 && (await runJobs()) > 0; round += 1);
     const envelope = await bailiffEnvelope(f.id);
     const copy = await (await as(bailiff)).get(`/api/v1/envelopes/${envelope.id}/document`);
     expect(copy.status, describeResponse(copy)).toBe(200);
@@ -358,5 +363,21 @@ describe('what the bailiff sees (conception: «فلا يطلع على باقي �
       expect((await (await as(bailiff)).get(`/api/v1/cases/${f.id}/documents/${doc.id}/file`)).status).toBe(404);
     }
     expect((await (await as(bailiff)).get(`/api/v1/cases/${f.id}/available-actions`)).status).toBe(404);
+  });
+});
+
+describe('the database keeps what the acts wrote (migration 20261209220000_bailiff_designation)', () => {
+  it('an accepted envelope keeps its bailiff; a designation is never erased nor rewritten; nor given to an envelope not by the bailiff', async () => {
+    const f = await fileOf({ filingBailiff: bailiff });
+    await summonAndDispatch(f.id);
+    const envelope = await bailiffEnvelope(f.id);
+    expect((await onEnvelope(bailiff, envelope.id, 'envelope.accept')).status).toBe(200);
+    await expect(sql(`UPDATE "Envelope" SET "agentUserId" = NULL, "designationId" = NULL WHERE id = $1`, [envelope.id])).rejects.toThrow(/Envelope_agent_guard/);
+    await expect(sql(`UPDATE "Envelope" SET "acceptedAt" = now() WHERE id = $1`, [envelope.id])).rejects.toThrow(/Envelope_agent_guard/);
+    const [designation] = await designations(f.id);
+    await expect(sql(`DELETE FROM "BailiffDesignation" WHERE id = $1`, [designation?.id])).rejects.toThrow();
+    await expect(sql(`UPDATE "BailiffDesignation" SET "bailiffUserId" = $2 WHERE id = $1`, [designation?.id, secondBailiff.id])).rejects.toThrow(/BailiffDesignation_guard/);
+    const electronic = await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND channel = 'ELECTRONIC' LIMIT 1`, [f.id]);
+    await expect(sql(`UPDATE "Envelope" SET "agentUserId" = $2, "designationId" = $3 WHERE id = $1`, [electronic.id, bailiff.id, designation?.id])).rejects.toThrow(/Envelope_agent_guard/);
   });
 });

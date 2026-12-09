@@ -449,6 +449,12 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   // «تنفيذ» (شطر 5أ): the office's work; the parties read each envelope dispatched in «التبليغات», and learn of
   // their summons by its deposit or its delivery (شطر 5د, lot 6).
   'case.envelopes.dispatch',
+  // The bailiff's designation and his acts on his envelope (lot 6أ): the office's and the designator's to follow; the
+  // other party never reads who serves it, nor when.
+  'case.bailiff.designate',
+  'envelope.accept',
+  'envelope.decline',
+  'envelope.start',
 ]);
 /**
  * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
@@ -457,6 +463,12 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
  */
 const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.rapporteur.assigned',
+  'case.bailiff.designated',
+  'case.bailiff.designation-ended',
+  'case.envelope.assigned',
+  'envelope.accepted',
+  'envelope.declined',
+  'envelope.started',
   'case.envelope.prepared',
   'case.envelope.superseded',
   'case.summons.ordered',

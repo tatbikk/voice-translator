@@ -14,7 +14,7 @@ export interface EndpointMeta {
     | { readonly kind: 'public' | 'pre-gate' | 'gate' | 'session' }
     | { readonly kind: 'pending-session'; readonly states: readonly string[]; readonly action?: ActionCode }
     | { readonly kind: 'action' | 'demo'; readonly action: ActionCode }
-    | { readonly kind: 'named-action'; readonly prefix: 'case.' };
+    | { readonly kind: 'named-action'; readonly prefix: 'case.' | 'envelope.' };
   /** import path of the route module */
   readonly module: string;
   /** demo endpoints exist only in a demo build */
@@ -160,6 +160,20 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     path: '/api/v1/cases/:caseId/actions/:action',
     access: { kind: 'named-action', prefix: 'case.' },
     module: '@/app/api/v1/cases/[caseId]/actions/[action]/route',
+  },
+  {
+    id: 'envelopes.action',
+    method: 'POST',
+    path: '/api/v1/envelopes/:envelopeId/actions/:action',
+    access: { kind: 'named-action', prefix: 'envelope.' },
+    module: '@/app/api/v1/envelopes/[envelopeId]/actions/[action]/route',
+  },
+  {
+    id: 'envelopes.document',
+    method: 'GET',
+    path: '/api/v1/envelopes/:envelopeId/document',
+    access: { kind: 'action', action: 'envelope.view' },
+    module: '@/app/api/v1/envelopes/[envelopeId]/document/route',
   },
   {
     id: 'cases.document.file',

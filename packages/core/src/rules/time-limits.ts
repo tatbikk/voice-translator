@@ -373,3 +373,25 @@ export function appearanceCheck(input: {
   const uncertainties = lastWholeDay !== counted ? [...base, { kind: 'APPEARANCE_EXTENSION' as const }] : base;
   return { earliestHearingDay, respected: hearingDay >= earliestHearingDay, steps, uncertainties };
 }
+
+/** How far back the last day of service is looked for: no time to appear is longer (art. 89). */
+const LAST_SERVICE_SEARCH_DAYS = 400;
+
+/**
+ * The last day a summons may be served and still leave the whole time to appear before the hearing (arts. 88 and
+ * 89; conception, «تنبيه الأجل الفاصل عن الجلسة»; lot 6أ): the latest day of service the appearance check respects.
+ * A script; the place of the party, which gives the rule, stays the bailiff's and the court's to judge. Null when no
+ * day within the search does.
+ */
+export function lastServiceDay(input: {
+  readonly rule: TimeLimitRule;
+  readonly settings: TimeLimitRuleSet['settings'];
+  readonly hearingDay: string;
+  readonly calendar: HolidayCalendar;
+}): string | null {
+  for (let back = 1; back <= LAST_SERVICE_SEARCH_DAYS; back += 1) {
+    const servedDay = addDays(input.hearingDay, -back);
+    if (appearanceCheck({ rule: input.rule, settings: input.settings, servedDay, hearingDay: input.hearingDay, calendar: input.calendar }).respected) return servedDay;
+  }
+  return null;
+}

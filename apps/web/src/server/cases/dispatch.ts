@@ -15,6 +15,7 @@ import { enqueue } from '../jobs/queue';
 import { withServiceableAccounts } from '../accounts/usable';
 import { log } from '../log';
 import { signAloneInTransaction } from '../signature/service';
+import { assignAtDispatch } from '../envelopes/designation';
 import { depositElectronic } from './deposit';
 import type { LimitStatements } from './effects';
 import type { PrintContext } from './order-print';
@@ -37,8 +38,8 @@ import { SUMMONS_PURPOSE, summonsPrintInput, type SummonsRecord } from './summon
 // receipt notice issued (art. 629; شطر 5د, deposit.ts): what its order declares on service runs from it. A ready
 // warning to a party that no longer has an account to be served in is sent by the law's channel now, the bailiff
 // (art. 83; F3-04), recorded; a summons states its channel and is refused (the rapporteur summons again). Each
-// warning's addressee receives its service copy, printed by the worker (L4D-S2). The bailiff's envelopes wait for
-// the bailiff the plaintiff designates (lot 6).
+// warning's addressee receives its service copy, printed by the worker (L4D-S2). The bailiff's envelopes go to the
+// bailiff designated in the file while he stands, or wait for the one the plaintiff designates (art. 87; lot 6أ).
 
 type Tx = Prisma.TransactionClient;
 
@@ -172,6 +173,8 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
     if (envelope.purpose === CURE_PURPOSE) await enqueue(tx, 'case.cure-defects.copy', { envelopeId: envelope.id, legalBasis });
   }
   await appendEvent(tx, { action: 'case.envelopes.dispatched', details: { caseFileId, envelopes: items.length, summonses }, caseFileId, actor, legalBasis });
+  // Each envelope by the bailiff goes to the bailiff designated in the file, who is told (art. 87; lot 6أ).
+  await assignAtDispatch(tx, { caseFileId, actor, now, legalBasis });
   // The deposit in the electronic account and its receipt notice (art. 629).
   const deposit = await depositElectronic(tx, {
     caseFileId,

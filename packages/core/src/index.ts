@@ -23,6 +23,7 @@ export * from './procedure/effects';
 export * from './procedure/notes';
 export * from './procedure/cure-defects';
 export * from './procedure/summons';
+export * from './procedure/bailiff';
 export * from './procedure/hearing-proposal';
 export * from './rules/in-force';
 export * from './procedure/signature-circle';

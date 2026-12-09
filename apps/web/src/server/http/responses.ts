@@ -66,6 +66,8 @@ export type ErrorCode =
   | 'SUMMONS_UNSIGNABLE'
   | 'ENVELOPES_CHANGED'
   | 'ACCOUNT_UNAVAILABLE'
+  // Phase 3, lot 6أ: a bailiff who does not stand in the district of the file's court (art. 87).
+  | 'BAILIFF_NOT_ELIGIBLE'
   | 'NO_CHANGE'
   | 'LAST_ADMINISTRATOR'
   | 'NO_SERVICE_ACCOUNT'

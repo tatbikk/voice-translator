@@ -7,6 +7,7 @@ import {
   moroccoDay,
   type CaseFact,
   type CaseSnapshot,
+  SERVICE_ENVELOPE_PURPOSES,
   type DeadlineCode,
   type PartyFact,
   type UserSubject,
@@ -34,6 +35,8 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'REFERRED_TO_COMMISSIONER',
   'ELECTRONIC_DOCUMENT',
   'ENVELOPES_READY',
+  // an envelope of service dispatched by the bailiff that has no bailiff (art. 87; lot 6أ, decision 140)
+  'BAILIFF_TO_DESIGNATE',
   'OUTAGE_EXTENSION_PROVISIONAL',
   'PAPER_CERTIFICATE_PENDING',
   'DEPOSIT_MADE',
@@ -141,6 +144,13 @@ export async function caseSnapshot(
   // «شهادة ورقية منتظرة» (RV-01): an envelope dispatched by a paper channel whose certificate has not come back.
   const paperPending = await db.envelope.findFirst({ where: { caseFileId, status: 'DISPATCHED', channel: { in: ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] } }, select: { id: true } });
   if (paperPending) facts.add('PAPER_CERTIFICATE_PENDING');
+  // «ينتظر تعيين مفوض» (decision 140): an envelope of service dispatched by the bailiff that has none, never designated
+  // or released by his decline.
+  const bailiffWaited = await db.envelope.findFirst({
+    where: { caseFileId, status: 'DISPATCHED', channel: 'BAILIFF', agentUserId: null, purpose: { in: [...SERVICE_ENVELOPE_PURPOSES] } },
+    select: { id: true },
+  });
+  if (bailiffWaited) facts.add('BAILIFF_TO_DESIGNATE');
   // A limit an outage extended whose extension is still «قيمة مؤقتة غير مؤكدة» (decision 111): the register keeps
   // the mark in its computation until the judge confirms it or the bulletin is recorded.
   if (file.timeLimits.some((t) => t.outageIds.length > 0 && provisionalExtension(t.computation))) facts.add('OUTAGE_EXTENSION_PROVISIONAL');

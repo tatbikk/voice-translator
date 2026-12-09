@@ -256,13 +256,14 @@ at(4, 'case.address.lookup', {
   articles: [86, 610], awaited: true, setsParty: ['ADDRESS_LOOKED_UP'], notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
 });
 // The clerk signs the summons before they are distributed (art. 84, decision 86); the script distributes them.
-// The warning's envelopes are dispatched once ready, the file still «معين مقرره» (شطر 5أ, decision 127).
+// The warning's envelopes are dispatched once ready, the file still «معين مقرره» (شطر 5أ, decision 127). An envelope by
+// the bailiff goes to the bailiff designated in the file, who is told (art. 87; lot 6أ, decision 140).
 // An electronic envelope is deposited at once in the accounts of its party, which are told, and its receipt notice
 // issued (art. 629; lot 5د): a summons so served establishes its party served (the parties the executor names), and
 // each envelope opens what its order declares on service (opensOnService).
 at(4, 'case.envelopes.dispatch', {
   statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')], when: [{ fact: 'ENVELOPES_READY' }],
-  articles: [83, 84, 629], signature: true, awaited: true, setsParty: ['SERVED'], notifies: ['SERVED_ACCOUNTS'], level: 'HUMAN_DECISION',
+  articles: [83, 84, 629], signature: true, awaited: true, setsParty: ['SERVED'], notifies: ['SERVED_ACCOUNTS', 'DESIGNATED_BAILIFF'], level: 'HUMAN_DECISION',
 });
 // Art. 86: the minutes of the procedures done, signed by the clerk; then, service still impossible
 // «after the procedures above were exhausted», the minutes among them, the rapporteur establishes
@@ -289,6 +290,8 @@ at(4, 'case.time-limit.confirm-extension', {
 
 // The plaintiff, his agent or his lawyer designates the bailiff (art. 87), never the notification
 // office: an envelope that needs one waits for him (conception, «تعيين المفوض القضائي»; decision 101).
+// BAILIFF_TO_DESIGNATE is derived from the envelopes (decision 140): the designation clears it by giving
+// every envelope waiting its bailiff, the decline sets it by releasing one; the applier verifies both.
 at(4, 'case.bailiff.designate', {
   statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [counsel, litigant],
   when: [{ fact: 'BAILIFF_TO_DESIGNATE' }, { clientParty: { sides: ['PLAINTIFF'] } }], articles: [87],
