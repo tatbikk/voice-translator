@@ -279,8 +279,9 @@ describe('seed (memo row 21)', () => {
       );
       expect(envelopes.length, String(file.number)).toBeGreaterThanOrEqual(2);
       expect(envelopes.every((e) => e.purpose === 'SUMMONS' && e.status === 'READY' && e.docType === 'SUMMONS'), String(file.number)).toBe(true);
-      // One party by a bailiff, one by an electronic account: the board shows both channels.
-      expect(new Set(envelopes.map((e) => e.channel)), String(file.number)).toEqual(new Set(['ELECTRONIC', 'BAILIFF']));
+      // 1216: one party by a bailiff, one by an electronic account (the board shows both channels). 1218 (شطر 5د): both
+      // parties stand for counsel, so both envelopes are electronic and «تنفيذ» deposits them.
+      expect(new Set(envelopes.map((e) => e.channel)), String(file.number)).toEqual(new Set(file.number === 1218 ? ['ELECTRONIC'] : ['ELECTRONIC', 'BAILIFF']));
       expect((await events('case.summons.ordered')).filter((e) => e.caseFileId === file.id), String(file.number)).toHaveLength(1);
     }
     // Every summons envelope still ready has its summons: «تنفيذ» signs it (art. 84). The demo files of
