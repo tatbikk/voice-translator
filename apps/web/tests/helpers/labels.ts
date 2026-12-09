@@ -175,6 +175,19 @@ export const SERVICE_OFFICE = {
   tracking: 'لوحة التتبع',
   dispatch: 'تنفيذ', // study: «وينفذه بزر «تنفيذ»»
   dispatched: 'موزع على القناة', // case.services.status.DISPATCHED
+  served: 'تم التبليغ', // case.services.status.SERVED: an electronic envelope is served by its deposit (شطر 5د)
+} as const;
+
+/** The electronic deposit and its receipt notice in the browser (Phase 3, شطر 5د; art. 629): the glossary's and the messages' names. */
+export const DEPOSIT = {
+  legalNotification: 'تبليغ قانوني', // notifications.case.deposited.summons
+  summons: 'استدعاء', // documents.title.summons: the summons and its printed copy bear this title
+  receiptNotice: 'الإشعار بالتوصل', // case.services.proof.RECEIPT_NOTICE
+  appearanceLimit: 'أجل الحضور', // case.deadlines.rule.APPEARANCE_*
+  provisional: 'قيمة مؤقتة غير مؤكدة', // common.provisionalValue
+  documentsTab: 'الوثائق',
+  deadlinesTab: 'الآجال',
+  notificationsTab: 'الإشعارات',
 } as const;
 
 /** The account's lifecycle at the administrator's (Phase 3, شطر 5ب; decision 130). */
