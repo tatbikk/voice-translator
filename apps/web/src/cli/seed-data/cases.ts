@@ -276,7 +276,7 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
-  // Phase 3, شطر 6أ: like 1219, but the bailiff «السيد راء» was designated when the file was filed (art. 87): «تنفيذ» gives
+  // Phase 3, شطر 6أ: like 1219, but the bailiff «السيدة شين» was designated when the file was filed (art. 87): «تنفيذ» gives
   // him the envelope of its defendant, which is in his box (DEMO_BAILIFF_FILES).
   {
     number: 1220,
@@ -379,7 +379,7 @@ export const DEMO_BAILIFF_FILES = {
   /** the file whose bailiff nobody designated: its envelope waits */
   undesignated: 1219,
   /** the file whose bailiff was designated at filing, by the plaintiff's lawyer who filed it */
-  designatedAtFiling: { number: 1220, bailiff: 'bailiff.first', filedBy: 'lawyer.designating' },
+  designatedAtFiling: { number: 1220, bailiff: 'bailiff.second', filedBy: 'lawyer.designating' },
   reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
 } as const;
 

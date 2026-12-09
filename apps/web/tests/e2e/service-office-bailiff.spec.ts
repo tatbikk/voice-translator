@@ -69,7 +69,7 @@ test.describe('«صندوق الطيات المسندة» (Phase 3, شطر 6أ)'
         // A required choice among the bailiffs of the court's directory.
         await dialog.getByRole('button', { name: BAILIFF.confirm, exact: true }).click();
         await expect(dialog).toContainText(BAILIFF.designateMissing);
-        await dialog.getByLabel(BAILIFF.bailiffField).selectOption({ label: (DEMO_USERS.find((u) => u.key === 'bailiff.first')?.fullName ?? '') });
+        await dialog.getByLabel(BAILIFF.bailiffField).selectOption({ label: (DEMO_USERS.find((u) => u.key === 'bailiff.second')?.fullName ?? '') });
         await expectAccessible(page, 'the designation window');
         await dialog.getByRole('button', { name: BAILIFF.confirm, exact: true }).click();
         await expect(page.getByRole('alertdialog')).toHaveCount(0, { timeout: 20_000 });
@@ -82,7 +82,7 @@ test.describe('«صندوق الطيات المسندة» (Phase 3, شطر 6أ)'
       }
     }
 
-    const bailiff = await signedIn(browser, 'bailiff.first');
+    const bailiff = await signedIn(browser, 'bailiff.second');
     try {
       const { page, mon } = bailiff;
       const nav = page.getByRole('navigation', { name: ASSIGNMENT.mainNav }).getByRole('link', { name: BAILIFF.box, exact: true });

@@ -3,7 +3,7 @@
 // set to the proposed one and their parties summoned, then dispatched by the notification clerk. The plaintiff stands for
 // the lawyer «الأستاذ ثاء ميم», the defendant has no account, so its summons goes by a bailiff:
 //   - 1219: no bailiff designated, so its envelope waits and the lawyer finds «تعيين المفوض القضائي» in «ينتظر إجراء مني»;
-//   - 1220: the bailiff «السيد راء» was designated when the file was filed, so «تنفيذ» gives him the envelope.
+//   - 1220: the bailiff «السيدة شين» was designated when the file was filed, so «تنفيذ» gives her the envelope.
 // Idempotent: each step is taken only when the file has not reached it; a file dispatched is left as it is.
 import { DEMO_BAILIFF_FILES } from './seed-data/cases';
 import { demoEmail, type DemoCourtKey } from './seed-data/accounts';
