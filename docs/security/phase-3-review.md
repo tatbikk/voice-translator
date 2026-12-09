@@ -35,4 +35,4 @@
 | F3-R-03 | منخفضة | `apps/web/prisma/migrations/20261209140000_envelope_dispatch_guard/migration.sql` | يقبل القادح إبطال طي موزع وتغيير وثيقته بعد توزيعه | `tests/integration/dispatch.test.ts`، «the database keeps a dispatched envelope as it was dispatched» | أصلحت في الهجرة نفسها، لأنها لم تنشر بعد، وحينت بصمتها |
 | F3-R-04 | منخفضة | `packages/core/src/events.ts` | تعليق `case.envelope.superseded` صار فوق `case.envelope.dispatched` | لا اختبار (تعليق) | أصلحت |
 
-- **ما شغل بعد الإصلاح:** يملأ في آخر هذا القسم.
+- **ما شغل بعد الإصلاح:** `npm run check` (النواة 1651، الوحدة 2073، البنية 162)، واختبارات التكامل كاملة (85 ملفا، 2417 نجح)، واختبار المسار كاملا على الحاسوب والهاتف (95 نجح، 27 متروكة لمشروع واحد)، وفحص الترقية من `origin/main`.
