@@ -17,7 +17,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS } from '@/cli/seed-data/accounts';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { WEB_ROOT } from '../helpers/env';
-import { events, one, sql } from '../helpers/db';
+import { count, events, one, sql } from '../helpers/db';
 import { closeAppDb, resetDatabase, useFreshDatabase } from '../helpers/reset';
 import { findLeaks, trackSensitive } from '../helpers/sensitive';
 
@@ -139,4 +139,37 @@ describe('the demo parties seeded before their quality and their place (review V
     await seed();
     expect((await events('demo.parties.completed')).length).toBe(before + completed.length);
   }, 600_000);
+});
+
+// Review of شطر 5أ (F3-R-01), written before the fix: the published demo database holds the Phase 1 file 1188
+// with a summons envelope ready and no summons, and its hearing, seeded days ago, has passed. The release's seed
+// sets a new hearing through the rapporteur's act, then summons again, and never stops on it.
+describe('a demo summons envelope ready without its summons, its hearing past (review of شطر 5أ, F3-R-01)', () => {
+  const legacy = () => count(`SELECT count(*)::text AS n FROM "Envelope" WHERE status = 'READY' AND purpose = 'SUMMONS' AND "documentId" IS NULL`);
+
+  it('is summoned again at the next run, a new hearing set first, and a third run adds nothing', async () => {
+    const file = await one<{ id: string; hearing: string }>(`SELECT id, "nextHearingId" AS hearing FROM "CaseFile" WHERE "isDemo" AND number = 1188`);
+    const party = await one<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 AND side <> 'PLAINTIFF' ORDER BY position LIMIT 1`, [file.id]);
+    await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'READY', now() - interval '20 days')`, [
+      randomUUID(),
+      file.id,
+      party.id,
+    ]);
+    await sql(`UPDATE "Hearing" SET "startsAt" = now() - interval '3 days' WHERE id = $1`, [file.hearing]);
+    expect(await legacy()).toBe(1);
+
+    await seed();
+    expect(await legacy(), 'no summons envelope ready without its summons').toBe(0);
+    const after = await one<{ hearing: string; startsAt: Date }>(`SELECT f."nextHearingId" AS hearing, h."startsAt" FROM "CaseFile" f JOIN "Hearing" h ON h.id = f."nextHearingId" WHERE f.id = $1`, [file.id]);
+    expect(after.hearing).not.toBe(file.hearing);
+    expect(after.startsAt.getTime()).toBeGreaterThan(Date.now());
+    const counts = async () => ({
+      envelopes: await count(`SELECT count(*)::text AS n FROM "Envelope"`),
+      hearings: await count(`SELECT count(*)::text AS n FROM "Hearing"`),
+      events: await count(`SELECT count(*)::text AS n FROM "Event" WHERE "caseFileId" = $1`, [file.id]),
+    });
+    const before = await counts();
+    await seed();
+    expect(await counts()).toEqual(before);
+  }, 900_000);
 });

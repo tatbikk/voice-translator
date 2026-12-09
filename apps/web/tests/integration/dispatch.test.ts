@@ -23,7 +23,7 @@ import { documentStore } from '@/server/documents/store';
 import type { UserSubject } from '@mahkama/core';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
-import { capturingEvents, count, events, one, sql } from '../helpers/db';
+import { capturingEvents, count, events, one, runtime, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, type TestUser } from '../helpers/factories';
 import { giveSigningSecret, runJobs } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
@@ -145,6 +145,12 @@ const envelopesOf = (fileId: string) =>
     [fileId],
   );
 
+/** What the window of «تنفيذ» sends: the envelopes it listed, ready now, and the secret (review of شطر 5أ, F3-R-02). */
+async function body(fileId: string, secret = clerkSecret): Promise<{ envelopeIds: string[]; secret: string }> {
+  const ready = await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND status = 'READY' ORDER BY id`, [fileId]);
+  return { envelopeIds: ready.map((e) => e.id), secret };
+}
+
 /** Everything «تنفيذ» writes on a file, to check that a refusal wrote none of it. */
 async function trace(fileId: string): Promise<unknown> {
   return {
@@ -178,7 +184,7 @@ describe('who executes, and how (memo of شطر 5أ)', () => {
       ['SUMMONS', 'READY'],
     ]);
     const before = clock.now();
-    const { result: res, events: written } = await capturingEvents(async () => (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret }));
+    const { result: res, events: written } = await capturingEvents(async () => (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id)));
     expect(res.status, describeResponse(res)).toBe(200);
     const after = await envelopesOf(f.id);
     for (const e of after) {
@@ -220,7 +226,7 @@ describe('who executes, and how (memo of شطر 5أ)', () => {
 
   it('the worker prints each summons once, signed by the clerk, with its code, for the court alone', async () => {
     const f = await summoned();
-    expect((await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret })).status).toBe(200);
+    expect((await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id))).status).toBe(200);
     const summonses = (await envelopesOf(f.id)).map((e) => e.documentId);
     const jobs = await sql<{ payload: Record<string, unknown> }>(`SELECT payload FROM "Job" WHERE type = 'case.summons.print' AND payload->>'documentId' = ANY($1::text[])`, [summonses]);
     expect(jobs.map((j) => j.payload.documentId).sort()).toEqual([...summonses].sort());
@@ -259,7 +265,7 @@ describe('who executes, and how (memo of شطر 5أ)', () => {
     const f = await freshFile();
     const res = await (await as(scenario.users.rapporteur)).post(path(f.id, CURE), { grounds: ['STATEMENTS'], text: 'بيان الموطن الكامل', days: 10, partyIds: [f.plaintiff], secret: rapporteurSecret });
     expect(res.status, describeResponse(res)).toBe(200);
-    expect((await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret })).status).toBe(200);
+    expect((await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id))).status).toBe(200);
     expect((await envelopesOf(f.id)).map((e) => e.status)).toEqual(['DISPATCHED']);
     expect((await one<{ status: string }>(`SELECT status::text AS status FROM "CaseFile" WHERE id = $1`, [f.id])).status).toBe('RAPPORTEUR_ASSIGNED');
     // No limit opens at «تنفيذ»: the warning's opens on its service (شطر 5د).
@@ -270,7 +276,7 @@ describe('who executes, and how (memo of شطر 5أ)', () => {
     const f = await summoned();
     const reissue = await (await as(scenario.users.rapporteur)).post(path(f.id, 'case.summons.reissue'), { partyIds: [f.defendant], secret: rapporteurSecret });
     expect(reissue.status, describeResponse(reissue)).toBe(200);
-    expect((await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret })).status).toBe(200);
+    expect((await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id))).status).toBe(200);
     expect((await envelopesOf(f.id)).map((e) => e.status).sort()).toEqual(['DISPATCHED', 'DISPATCHED', 'SUPERSEDED']);
   });
 });
@@ -279,10 +285,10 @@ describe('refusals, each writing nothing (memo of شطر 5أ)', () => {
   it('without the secret, or with a wrong one', async () => {
     const f = await summoned();
     const before = await trace(f.id);
-    const missing = await (await as(clerk)).post(path(f.id, DISPATCH), {});
+    const missing = await (await as(clerk)).post(path(f.id, DISPATCH), { envelopeIds: (await body(f.id)).envelopeIds });
     expect(missing.status).toBe(422);
     expect(missing.code).toBe('SIGNING_SECRET_INVALID');
-    const wrong = await (await as(clerk)).post(path(f.id, DISPATCH), { secret: 'Wrong-secret-2026' });
+    const wrong = await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id, 'Wrong-secret-2026'));
     expect(wrong.status).toBe(422);
     expect(await trace(f.id)).toEqual(before);
   });
@@ -290,20 +296,20 @@ describe('refusals, each writing nothing (memo of شطر 5أ)', () => {
   it('by a clerk of another court or a lawyer of no party: the file does not exist for them; by the rapporteur or another clerk of the court: refused', async () => {
     const f = await summoned();
     const before = await trace(f.id);
-    const other = await (await as(otherClerk)).post(path(f.id, DISPATCH), { secret: 'Other-clerk-secret-2026' });
+    const other = await (await as(otherClerk)).post(path(f.id, DISPATCH), await body(f.id, 'Other-clerk-secret-2026'));
     expect(other.status).toBe(404);
     for (const user of [scenario.users.rapporteur, scenario.users.registrationClerk, scenario.users.hearingClerk]) {
-      const res = await (await as(user)).post(path(f.id, DISPATCH), { secret: rapporteurSecret });
+      const res = await (await as(user)).post(path(f.id, DISPATCH), await body(f.id, rapporteurSecret));
       expect(res.status, user.email).toBe(403);
     }
     // A lawyer who represents nobody in the file does not know it.
-    expect((await (await as(scenario.users.plaintiffLawyer)).post(path(f.id, DISPATCH), { secret: rapporteurSecret })).status).toBe(404);
+    expect((await (await as(scenario.users.plaintiffLawyer)).post(path(f.id, DISPATCH), await body(f.id, rapporteurSecret))).status).toBe(404);
     expect(await trace(f.id)).toEqual(before);
   });
 
   it('on a file with no envelope ready: refused', async () => {
     const f = await freshFile();
-    const res = await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret });
+    const res = await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id));
     expect(res.status).toBe(403);
   });
 
@@ -313,14 +319,14 @@ describe('refusals, each writing nothing (memo of شطر 5أ)', () => {
     const later = await hearing(40);
     await sql(`UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $1`, [f.id, later]);
     const before = await trace(f.id);
-    const changed = await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret });
+    const changed = await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id));
     expect(changed.status, describeResponse(changed)).toBe(409);
     expect(changed.code).toBe('SUMMONS_STALE');
     expect(await trace(f.id)).toEqual(before);
 
     const g = await summoned();
     await sql(`UPDATE "Hearing" SET "startsAt" = now() - interval '1 day' WHERE id = (SELECT "nextHearingId" FROM "CaseFile" WHERE id = $1)`, [g.id]);
-    const passed = await (await as(clerk)).post(path(g.id, DISPATCH), { secret: clerkSecret });
+    const passed = await (await as(clerk)).post(path(g.id, DISPATCH), await body(g.id));
     await sql(`UPDATE "Hearing" SET "startsAt" = now() + interval '30 days' WHERE id = (SELECT "nextHearingId" FROM "CaseFile" WHERE id = $1)`, [g.id]);
     expect(passed.status, describeResponse(passed)).toBe(409);
     expect(passed.code).toBe('SUMMONS_STALE');
@@ -334,7 +340,7 @@ describe('refusals, each writing nothing (memo of شطر 5أ)', () => {
     await sql(`UPDATE "CaseFile" SET status = 'IN_NOTIFICATION' WHERE id = $1`, [f.id]);
     await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'READY', now())`, [randomUUID(), f.id, f.defendant]);
     const before = await trace(f.id);
-    const res = await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret });
+    const res = await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id));
     expect(res.status, describeResponse(res)).toBe(409);
     expect(res.code).toBe('SUMMONS_UNSIGNABLE');
     expect(await trace(f.id)).toEqual(before);
@@ -343,7 +349,7 @@ describe('refusals, each writing nothing (memo of شطر 5أ)', () => {
   it('two executions at once: one succeeds, the other is refused; each summons signed once', async () => {
     const f = await summoned();
     const client = await as(clerk);
-    const [a, b] = await Promise.all([client.post(path(f.id, DISPATCH), { secret: clerkSecret }), client.post(path(f.id, DISPATCH), { secret: clerkSecret })]);
+    const [a, b] = await Promise.all([client.post(path(f.id, DISPATCH), await body(f.id)), client.post(path(f.id, DISPATCH), await body(f.id))]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect(await count(`SELECT count(*) FROM "SignatureCircle" c JOIN "Document" d ON d.id = c."documentId" WHERE d."caseFileId" = $1 AND c.purpose = 'CLERK_SUMMONS'`, [f.id])).toBe(2);
     expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.envelopes.dispatched'`, [f.id])).toBe(1);
@@ -356,7 +362,7 @@ describe('the database keeps a dispatched envelope dispatched (memo of شطر 5�
     const f = await summoned();
     const [ready] = await envelopesOf(f.id);
     await expect(sql(`UPDATE "Envelope" SET status = 'DISPATCHED' WHERE id = $1`, [ready?.id])).rejects.toThrow(/Envelope_dispatch_guard/);
-    expect((await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret })).status).toBe(200);
+    expect((await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id))).status).toBe(200);
     const [envelope] = await envelopesOf(f.id);
     await expect(sql(`UPDATE "Envelope" SET status = 'READY' WHERE id = $1`, [envelope?.id])).rejects.toThrow(/Envelope_dispatch_guard/);
     await expect(sql(`UPDATE "Envelope" SET "dispatchedAt" = now() + interval '1 day' WHERE id = $1`, [envelope?.id])).rejects.toThrow(/Envelope_dispatch_guard/);
@@ -371,7 +377,7 @@ describe('who sees what (memo row 40)', () => {
       [randomUUID(), f.plaintiff, scenario.users.plaintiffLawyer.id],
     );
     expect((await viewFor(scenario.users.plaintiffLawyer, f.id)).services).toEqual([]);
-    expect((await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret })).status).toBe(200);
+    expect((await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id))).status).toBe(200);
     await runJobs();
     const view = await viewFor(scenario.users.plaintiffLawyer, f.id);
     expect(view.services.map((s) => s.status)).toEqual(['DISPATCHED', 'DISPATCHED']);
@@ -408,7 +414,7 @@ describe('«مكتب التبليغ»: «طيات جاهزة» and «لوحة ا
     expect(row?.envelopes.map((e) => e.party)).toEqual(['شركة سين للتوزيع', 'السيد عين المفترض']);
     expect(ready?.some((r) => r.caseFileId === otherCourtFile)).toBe(false);
 
-    expect((await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret })).status).toBe(200);
+    expect((await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id))).status).toBe(200);
     const after = rendered(await renderPage(OFFICE_PAGE, await as(clerk), '/service-office', {}));
     const [readyAfter] = propsNamed(after, 'readyFiles') as ReadyFileView[][];
     expect(readyAfter?.some((r) => r.caseFileId === f.id)).toBe(false);
@@ -428,5 +434,46 @@ describe('«مكتب التبليغ»: «طيات جاهزة» and «لوحة ا
       expect(result.kind, user.email).toBe('not-found');
       expect(written.some((e) => e.action === 'access.denied' && e.details.target === 'service-office'), user.email).toBe(true);
     }
+  });
+});
+
+// Review of شطر 5أ, written before the fixes.
+describe('what the clerk signs is what he was shown (review of شطر 5أ, F3-R-02)', () => {
+  it('refuses 409, writing nothing, when the envelopes ready are no longer those the window listed', async () => {
+    const f = await summoned();
+    const listed = await body(f.id);
+    // The rapporteur summons a party again after the clerk opened the list.
+    const reissue = await (await as(scenario.users.rapporteur)).post(path(f.id, 'case.summons.reissue'), { partyIds: [f.defendant], secret: rapporteurSecret });
+    expect(reissue.status, describeResponse(reissue)).toBe(200);
+    const before = await trace(f.id);
+    const res = await (await as(clerk)).post(path(f.id, DISPATCH), listed);
+    expect(res.status, describeResponse(res)).toBe(409);
+    expect(res.code).toBe('ENVELOPES_CHANGED');
+    expect(await trace(f.id)).toEqual(before);
+    expect((await events('case.action.refused')).some((e) => e.caseFileId === f.id && e.details.reason === 'ENVELOPES_CHANGED')).toBe(true);
+  });
+
+  it('refuses a request that names no envelope, or the same one twice', async () => {
+    const f = await summoned();
+    const listed = await body(f.id);
+    const before = await trace(f.id);
+    for (const envelopeIds of [[], [listed.envelopeIds[0], listed.envelopeIds[0]]]) {
+      const res = await (await as(clerk)).post(path(f.id, DISPATCH), { envelopeIds, secret: clerkSecret });
+      expect(res.status).toBe(422);
+    }
+    expect((await (await as(clerk)).post(path(f.id, DISPATCH), { secret: clerkSecret })).status).toBe(422);
+    expect(await trace(f.id)).toEqual(before);
+  });
+});
+
+describe('the database keeps a dispatched envelope as it was dispatched (review of شطر 5أ, F3-R-03)', () => {
+  it('refuses, for the running role, to supersede a dispatched envelope or to change its document', async () => {
+    const f = await summoned();
+    expect((await (await as(clerk)).post(path(f.id, DISPATCH), await body(f.id))).status).toBe(200);
+    const [envelope] = await envelopesOf(f.id);
+    const other = (await one<{ id: string }>(`SELECT id FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'ORDER' LIMIT 1`, [f.id])).id;
+    await expect(runtime().query(`UPDATE "Envelope" SET status = 'SUPERSEDED' WHERE id = $1`, [envelope?.id])).rejects.toThrow(/Envelope_dispatch_guard/);
+    await expect(runtime().query(`UPDATE "Envelope" SET "documentId" = $2 WHERE id = $1`, [envelope?.id, other])).rejects.toThrow(/Envelope_dispatch_guard/);
+    expect((await envelopesOf(f.id)).map((e) => e.status)).toEqual(['DISPATCHED', 'DISPATCHED']);
   });
 });

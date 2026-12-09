@@ -274,7 +274,11 @@ const RUNS: Readonly<Record<string, ActRun>> = {
       return caseFileId;
     },
     as: async () => login(await notificationClerk()),
-    run: async (client, caseFileId) => json('case.envelopes.dispatch', { secret: await giveSigningSecret((await notificationClerk()).id, 'Dispatch-secret-2026') })(client, caseFileId),
+    run: async (client, caseFileId) =>
+      json('case.envelopes.dispatch', {
+        envelopeIds: (await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND status = 'READY'`, [caseFileId])).map((e) => e.id),
+        secret: await giveSigningSecret((await notificationClerk()).id, 'Dispatch-secret-2026'),
+      })(client, caseFileId),
   },
 };
 
