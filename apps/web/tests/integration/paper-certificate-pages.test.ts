@@ -1,7 +1,7 @@
 // Phase 3, lot «سجل الأعطال والشهادة الورقية», step 2: «مكتب التبليغ» renders «شهادات ورقية منتظرة» and «طيات
 // مرجوعة بتعذر» for the notification clerk of the court, as the server renders them for one browser
 // (tests/helpers/page-request.ts). The clerk sees the envelope awaiting its certificate with «تسجيل شهادة تسليم
-// ورقية» (its form needs the act's three windows); once a certificate of failure is recorded the envelope moves to
+// ورقية» (its form needs the single act's window); once a certificate of failure is recorded the envelope moves to
 // the failed list with its day of attempt; a clerk of another court sees none of these rows, and the other roles
 // are told the page does not exist.
 import { randomUUID } from 'node:crypto';
@@ -106,16 +106,17 @@ beforeAll(async () => {
 }, 120_000);
 
 describe('«مكتب التبليغ»: the paper certificates', () => {
-  it('shows the clerk of the court the envelope awaiting its certificate, with the form of its three outcomes, and the failed return after it', async () => {
+  it('shows the clerk of the court the envelope awaiting its certificate, with the form of its single act, and the failed return after it', async () => {
     const tree = rendered(await renderPage(PAGE, await as(clerk), '/service-office', {}));
     expect(rowIds(tree).sort()).toEqual([awaitingId, failedId].sort());
     // The page hands the form the window of each act; which row offers it is the row's `recordable`.
     const all = (propsNamed(tree, 'rows') as { id: string; status: string; recordable: boolean; occurredAt: Date | null }[][]).flat();
     expect(all.find((r) => r.id === awaitingId)?.recordable).toBe(true);
     expect(all.find((r) => r.id === failedId)?.recordable).toBe(false);
-    const paper = propsNamed(tree, 'paper')[0] as { lines: Record<string, { title: string; effect: string }> };
-    expect(Object.keys(paper.lines).sort()).toEqual(['failed', 'refused', 'served']);
-    for (const outcome of Object.values(paper.lines)) expect(outcome.effect).not.toBe('');
+    // One act, one window (decision 142): its title and its effect, not three outcomes'.
+    const paper = propsNamed(tree, 'paper')[0] as { lines: { title: string; effect: string } };
+    expect(paper.lines.title).not.toBe('');
+    expect(paper.lines.effect).not.toBe('');
     const failed = all.find((r) => r.id === failedId);
     expect(failed?.status).toBe('FAILED_MOVED');
     expect(failed?.occurredAt).toBeInstanceOf(Date);

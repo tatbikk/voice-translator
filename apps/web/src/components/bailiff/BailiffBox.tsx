@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ACTIONS, resolveLegalBasis, BAILIFF_DECLINE_REASONS } from '@mahkama/core';
+import { ACTIONS, resolveLegalBasis, BAILIFF_DECLINE_REASONS, SECURITY_POLICY } from '@mahkama/core';
 import type { Translator } from '@/i18n/translate';
 import type { Dict } from '@/components/client/messages';
 import { dateTime, longDay } from '@/components/case/format';
@@ -15,8 +15,8 @@ import { EnvelopeAct } from './EnvelopeAct';
 // the bailiff, the nearest last day of service first. Phone first: one column, the acts as large buttons. Everything
 // shown was read for him alone; the acts are those the core grants on the envelope.
 
-/** The three acts of the certificate of delivery (lot 6ب): one button, one form, whatever the outcome. */
-const CERTIFICATE_ACTS = ['envelope.certificate.served', 'envelope.certificate.refused', 'envelope.certificate.failed'] as const;
+/** The act of the certificate of delivery (lot 6ب-2, decision 142): one button, one form, its scan filed. */
+const CERTIFICATE_ACT = 'envelope.certificate.file';
 
 /** The last day of service is flagged when it is three days away or less, or has passed. */
 const ALERT_DAYS = 3;
@@ -136,17 +136,18 @@ export function BailiffBox({ envelopes, now, t, dict }: { envelopes: readonly Bo
                   <p className="text-sm text-text-muted">{t('bailiff.noActions')}</p>
                 ) : (
                   <div className="flex flex-wrap gap-3">
-                    {CERTIFICATE_ACTS.every((code) => e.actions.includes(code)) ? (
+                    {e.actions.includes(CERTIFICATE_ACT) ? (
                       <BailiffCertificate
                         envelopeId={e.id}
                         localAuthority={e.localAuthority}
                         now={now}
-                        lines={{ served: actLines(t, CERTIFICATE_ACTS[0]), refused: actLines(t, CERTIFICATE_ACTS[1]), failed: actLines(t, CERTIFICATE_ACTS[2]) }}
+                        maxMb={SECURITY_POLICY.uploads.conclusionsMaxBytes / (1024 * 1024)}
+                        lines={actLines(t, CERTIFICATE_ACT)}
                         dict={dict}
                       />
                     ) : null}
                     {e.actions
-                      .filter((code) => !(CERTIFICATE_ACTS as readonly string[]).includes(code))
+                      .filter((code) => code !== CERTIFICATE_ACT)
                       .map((code) => {
                       const lines = actLines(t, code);
                       return (

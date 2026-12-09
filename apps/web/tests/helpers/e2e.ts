@@ -225,7 +225,7 @@ export const CASE_PAGE_ACCOUNTS: readonly string[] = ['clerk.notification', 'ban
  * Accounts the acceptance paths of Phase 3 log in with or change besides the per-role ones (شطر 5أ: the phone's clerk
  * of the office; شطر 5ب: the lawyers whose standing and account the administrators change, and the phone's administrator).
  */
-export const PATH_ACCOUNTS: readonly string[] = ['clerk.notification.second', 'lawyer.lifecycle', 'lawyer.lifecycle.second', 'system-admin.second', 'lawyer.designating', 'bailiff.second'].map((key) => `${key}@demo.mahkama.example`);
+export const PATH_ACCOUNTS: readonly string[] = ['clerk.notification.second', 'lawyer.lifecycle', 'lawyer.lifecycle.second', 'system-admin.second', 'lawyer.designating', 'bailiff.second', 'judge.rapporteur'].map((key) => `${key}@demo.mahkama.example`);
 
 export function untouchedAccount(accounts: readonly DemoAccount[], roles: readonly string[]): DemoAccount | undefined {
   const used = new Set([...roles.map((role) => roleLoopAccount(accounts, role)?.email), ...CASE_PAGE_ACCOUNTS, ...PATH_ACCOUNTS]);

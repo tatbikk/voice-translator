@@ -14,18 +14,14 @@ import { screenMetadata } from '@/server/page-metadata';
 import { requirePage } from '@/server/permissions/guard';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 
-const PAPER_CODES = {
-  served: 'case.certificate.record-paper.served',
-  refused: 'case.certificate.record-paper.refused',
-  failed: 'case.certificate.record-paper.failed',
-} as const;
+const PAPER_CODE = 'case.certificate.record-paper';
 
-/** The confirmation window of each outcome of «تسجيل شهادة تسليم ورقية»: its effect, who is told, its article. */
+/** The confirmation window of «إيداع شهادة تسليم ورقية»: its effect, who is told, its article. */
 function paperProps(t: Translator, dict: Record<string, string>): PaperCertificateProps {
-  const lineOf = (outcome: keyof typeof PAPER_CODES) => {
-    const rule = ACTIONS[PAPER_CODES[outcome]];
-    if (!rule) throw new Error(`no rule for ${PAPER_CODES[outcome]}`);
-    return {
+  const rule = ACTIONS[PAPER_CODE];
+  if (!rule) throw new Error(`no rule for ${PAPER_CODE}`);
+  return {
+    lines: {
       title: t(rule.labelKey),
       effectLabel: t('actions.confirm.effect'),
       effect: t(rule.effectKey),
@@ -35,54 +31,20 @@ function paperProps(t: Translator, dict: Record<string, string>): PaperCertifica
       basis: legalBasisText(t, resolveLegalBasis(rule)),
       confirm: t('common.confirm'),
       cancel: t('common.cancel'),
-    };
-  };
-  const pick = (prefix: string, keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, t(`${prefix}.${k}`)]));
-  return {
-    lines: { served: lineOf('served'), refused: lineOf('refused'), failed: lineOf('failed') },
+    },
     messages: dict,
     labels: {
       record: t('serviceOffice.paper.record'),
       close: t('serviceOffice.paper.close'),
       title: t('serviceOffice.paper.title'),
-      outcome: t('serviceOffice.paper.outcome'),
-      outcomes: { served: t('serviceOffice.paper.outcomes.served'), refused: t('serviceOffice.paper.outcomes.refused'), failed: t('serviceOffice.paper.outcomes.failed') },
-      occurredAt: t('serviceOffice.paper.occurredAt'),
-      occurredAtHint: t('serviceOffice.paper.occurredAtHint'),
-      agentSigned: t('serviceOffice.paper.agentSigned'),
-      recipientName: t('serviceOffice.paper.recipientName'),
-      recipientNameRefused: t('serviceOffice.paper.recipientNameRefused'),
-      recipientIdNumber: t('serviceOffice.paper.recipientIdNumber'),
-      recipientIdNumberRefused: t('serviceOffice.paper.recipientIdNumberRefused'),
-      recipientIdNumberOptional: t('serviceOffice.paper.recipientIdNumberOptional'),
-      identityRefused: t('serviceOffice.paper.identityRefused'),
-      identityRefusedHint: t('serviceOffice.paper.identityRefusedHint'),
-      capacity: t('serviceOffice.paper.capacity'),
-      capacityHint: t('serviceOffice.paper.capacityHint'),
-      capacities: pick('serviceOffice.paper.capacities', ['SELF', 'COHABITANT', 'LEGAL_REPRESENTATIVE', 'SUBSTITUTE', 'REGISTRY_OFFICE']),
-      signature: t('serviceOffice.paper.signature'),
-      signatureHint: t('serviceOffice.paper.signatureHint'),
-      signatures: pick('serviceOffice.paper.signatures', ['SIGNED', 'UNABLE', 'REFUSED']),
-      ground: t('serviceOffice.paper.ground'),
-      groundHint: t('serviceOffice.paper.groundHint'),
-      grounds: pick('serviceOffice.paper.grounds', ['UNKNOWN_AT_ADDRESS', 'MOVED']),
+      intro: t('serviceOffice.paper.intro'),
       file: t('serviceOffice.paper.file'),
       fileHint: t('serviceOffice.paper.fileHint', { size: SECURITY_POLICY.uploads.conclusionsMaxBytes / (1024 * 1024) }),
-      choose: t('serviceOffice.paper.choose'),
       secret: t('serviceOffice.paper.secret'),
       secretHint: t('serviceOffice.paper.secretHint'),
-      visa: t('serviceOffice.paper.visa'),
-      visaHint: t('serviceOffice.paper.visaHint'),
-      visas: pick('certificate.visa', ['COUNCIL_PRESIDENT', 'DIRECTOR_GENERAL', 'SERVICES_DIRECTOR', 'REGISTRY_OFFICE']),
       missing: {
-        occurredAt: t('serviceOffice.paper.missing.occurredAt'),
-        agentSigned: t('serviceOffice.paper.missing.agentSigned'),
-        recipient: t('serviceOffice.paper.missing.recipient'),
-        refusal: t('serviceOffice.paper.missing.refusal'),
-        ground: t('serviceOffice.paper.missing.ground'),
         file: t('serviceOffice.paper.missing.file'),
         secret: t('serviceOffice.paper.missing.secret'),
-        visa: t('serviceOffice.paper.missing.visa'),
       },
     },
   };

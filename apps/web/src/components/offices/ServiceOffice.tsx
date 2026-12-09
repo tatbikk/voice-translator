@@ -10,7 +10,7 @@ import { TABLE } from '@/components/ui/table-style';
 import { TableFrame } from '@/components/ui/TableFrame';
 import type { ConfirmLines } from '@/components/ui/ConfirmDialog';
 import type { ReadyFile, ReturnRow, TrackedEnvelope } from '@/server/offices/service';
-import { PaperCertificateAct, type PaperCertificateLabels, type PaperOutcome } from './PaperCertificateAct';
+import { PaperCertificateAct, type PaperCertificateLabels } from './PaperCertificateAct';
 
 // «مكتب التبليغ» (study, «واجهة كتابة الضبط»; Phase 3, شطر 5أ): «طيات جاهزة», a card per file with its ready
 // envelopes and «تنفيذ», then «لوحة التتبع», a table of the envelopes on their way. Everything shown was read
@@ -124,9 +124,9 @@ export function TrackingBoard({ trackedEnvelopes, cut, t }: { trackedEnvelopes: 
   );
 }
 
-/** What the paper certificate form needs from the server: each outcome's confirmation window, the labels and the error messages. */
+/** What the paper certificate form needs from the server: the act's confirmation window, the labels and the error messages. */
 export interface PaperCertificateProps {
-  readonly lines: Readonly<Record<PaperOutcome, ConfirmLines>>;
+  readonly lines: ConfirmLines;
   readonly labels: PaperCertificateLabels;
   readonly messages: Dict;
 }
@@ -154,7 +154,7 @@ export function AwaitingCertificates({ rows, cut, t, paper }: { rows: readonly R
             <p className="mt-1 text-sm text-text-muted">{t('serviceOffice.awaitingSince', { at: dateTime(t, e.dispatchedAt), days: e.days })}</p>
             {e.recordable ? (
               <div className="mt-4">
-                <PaperCertificateAct caseFileId={e.caseFileId} envelopeId={e.id} localAuthority={e.localAuthority} lines={paper.lines} labels={paper.labels} messages={paper.messages} />
+                <PaperCertificateAct caseFileId={e.caseFileId} envelopeId={e.id} lines={paper.lines} labels={paper.labels} messages={paper.messages} />
               </div>
             ) : null}
           </li>

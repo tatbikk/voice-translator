@@ -18,7 +18,7 @@ export default async function BailiffPage() {
   const t = translator(context.locale);
   const now = clock.now();
   const envelopes = await bailiffBox(context.subject, now);
-  const dict = dictionary(context.locale, ['errors.', 'bailiff.', 'serviceOffice.paper.', 'certificate.visa.', 'case.certificate.outcome.', 'case.act.secret']);
+  const dict = dictionary(context.locale, ['errors.', 'bailiff.', 'case.act.secret']);
   return (
     <Frame context={context}>
       <PageHeader title={t('screens.bailiff')}>

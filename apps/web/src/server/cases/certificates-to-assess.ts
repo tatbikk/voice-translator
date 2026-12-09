@@ -1,0 +1,73 @@
+import 'server-only';
+import { authorize, type CaseSnapshot, type UserSubject } from '@mahkama/core';
+import { getEnv } from '../config/env';
+import { getDb } from '../db';
+
+// «شهادات تنتظر ترتيب أثرها» (Phase 3, lot 6ب-2; decision 142): the certificates filed on the file whose effect nobody has
+// drawn yet, for the one who draws it. A read: the effect itself goes through the act's route (case.certificate.assess.*).
+// The core decides first, on the act itself: whoever may not draw an effect reads nothing here. What is returned is what
+// the rapporteur reads beside the scan: the party, the kind of the envelope, who filed the scan and when, and, from the
+// bailiff, the date of his act and the note he wrote (the note is never in the event log).
+
+export const ASSESS_ACTS = ['case.certificate.assess.served', 'case.certificate.assess.refused', 'case.certificate.assess.failed'] as const;
+
+export interface CertificateToAssess {
+  readonly envelopeId: string;
+  readonly party: string;
+  readonly purpose: string;
+  readonly source: 'BAILIFF' | 'PAPER';
+  /** the bailiff who filed it; null on paper */
+  readonly bailiffName: string | null;
+  readonly filedAt: Date | null;
+  /** the date and hour of the bailiff's act; null on paper */
+  readonly actAt: Date | null;
+  /** the bailiff's note, as he wrote it; null on paper */
+  readonly note: string | null;
+  readonly dispatchedAt: Date | null;
+  /** the scan, a document of the file */
+  readonly documentId: string | null;
+}
+
+export async function certificatesToAssess(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<CertificateToAssess[]> {
+  const env = getEnv();
+  const context = { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now };
+  if (!ASSESS_ACTS.some((code) => authorize(subject, code, { kind: 'case', snapshot }, context).allowed)) return [];
+  const db = getDb();
+  const rows = await db.envelope.findMany({
+    where: { caseFileId, status: 'CERTIFICATE_FILED', certificate: { isNot: null } },
+    orderBy: { dispatchedAt: 'asc' },
+    select: {
+      id: true,
+      partyId: true,
+      purpose: true,
+      dispatchedAt: true,
+      certificate: { select: { source: true, recordedByUserId: true, recordedAt: true, actAt: true, note: true, documentId: true } },
+    },
+  });
+  if (rows.length === 0) return [];
+  const [parties, users] = await Promise.all([
+    db.caseParty.findMany({ where: { caseFileId, id: { in: rows.map((r) => r.partyId) } }, select: { id: true, displayName: true } }),
+    db.user.findMany({ where: { id: { in: rows.flatMap((r) => (r.certificate?.source === 'BAILIFF' ? [r.certificate.recordedByUserId] : [])) } }, select: { id: true, fullName: true } }),
+  ]);
+  const partyName = new Map(parties.map((p) => [p.id, p.displayName]));
+  const userName = new Map(users.map((u) => [u.id, u.fullName]));
+  return rows.flatMap((r) => {
+    const c = r.certificate;
+    if (!c) return [];
+    const bailiff = c.source === 'BAILIFF';
+    return [
+      {
+        envelopeId: r.id,
+        party: partyName.get(r.partyId) ?? '',
+        purpose: r.purpose,
+        source: bailiff ? ('BAILIFF' as const) : ('PAPER' as const),
+        bailiffName: bailiff ? (userName.get(c.recordedByUserId) ?? null) : null,
+        filedAt: c.recordedAt,
+        actAt: bailiff ? c.actAt : null,
+        note: bailiff ? c.note : null,
+        dispatchedAt: r.dispatchedAt,
+        documentId: c.documentId,
+      },
+    ];
+  });
+}

@@ -205,21 +205,23 @@ export const BAILIFF = {
 
 /** The bailiff's certificate of delivery in the browser (Phase 3, شطر 6ب; arts. 84 to 86): the messages' names (bailiff.certificate.*, serviceOffice.paper.*). */
 export const CERTIFICATE = {
-  open: 'تحرير شهادة التسليم',
-  served: 'سلم', // case.certificate.outcome.served
-  recipientName: 'اسم المتسلم',
-  capacity: 'صفة المتسلم',
-  capacityChosen: 'ممثله القانوني', // serviceOffice.paper.capacities.LEGAL_REPRESENTATIVE
-  signature: 'توقيع المتسلم',
-  signatureChosen: 'وقع الشهادة', // serviceOffice.paper.signatures.SIGNED
-  visa: 'التأشير على التسليم (المادة 84)',
-  visaChosen: 'رئيس المجلس المعني', // certificate.visa.COUNCIL_PRESIDENT
-  visaMissing: 'اختاروا الجهة التي أشرت على التسليم للجماعة الترابية (المادة 84).',
+  open: 'إيداع شهادة التسليم', // bailiff.certificate.open
+  file: 'صورة الشهادة', // bailiff.certificate.file
+  occurredAt: 'تاريخ الإجراء وساعته', // bailiff.certificate.occurredAt
+  note: 'الملاحظة المدونة في الشهادة', // bailiff.certificate.note
+  noteMissing: 'أدخلوا الملاحظة المدونة في الشهادة، في حدود 1000 حرف.', // bailiff.certificate.missing.note
+  fileMissing: 'ضموا صورة الشهادة.', // bailiff.certificate.missing.file
   secret: 'الرمز السري للتوقيع', // case.act.secret
-  sign: 'توقيع الشهادة',
-  warning: 'تنبيه المادة 84: الطرف جماعة ترابية',
-  effect: 'تحرر شهادة التسليم بتسليم الطي', // actions.envelope.certificate.served.effect
-  notification: 'شهادة التسليم', // notifications.bailiff.certificate
+  sign: 'إيداع الشهادة', // bailiff.certificate.sign
+  warning: 'تنبيه المادة 84: الطرف جماعة ترابية', // bailiff.localAuthority.title
+  effect: 'تودع صورة شهادة التسليم', // actions.envelope.certificate.file.effect
+  notification: 'صورة شهادة التسليم', // notifications.bailiff.certificate
+  // The rapporteur's section (case.certificates.*) and its acts (actions.case.certificate.assess.*)
+  assessTitle: 'شهادات تنتظر ترتيب أثرها',
+  assessOccurredAt: 'التاريخ الذي تقرؤونه في الشهادة وساعته',
+  assessOpen: 'فتح صورة الشهادة',
+  assessServed: 'ثبوت التسليم',
+  assessEffect: 'يثبت تبليغ الطرف',
 } as const;
 
 /** The electronic deposit and its receipt notice in the browser (Phase 3, شطر 5د; art. 629): the glossary's and the messages' names. */

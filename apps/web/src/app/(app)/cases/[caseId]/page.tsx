@@ -23,6 +23,8 @@ import { caseView, type CaseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
 import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { PreliminaryReview } from '@/components/case/PreliminaryReview';
+import { CertificatesToAssess } from '@/components/case/CertificatesToAssess';
+import { certificatesToAssess } from '@/server/cases/certificates-to-assess';
 import { reviewOf } from '@/server/cases/review';
 import { cureDraftOf } from '@/server/cases/cure-defects';
 import { hearingChoicesOf } from '@/server/cases/hearing';
@@ -128,7 +130,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.hearing.proposal.title']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.hearing.proposal.title']);
   // The judges the acts of station 3 offer, read only when the subject holds one of them.
   const has = (code: string) => actions.some((a) => a.code === code);
   const choices =
@@ -176,6 +178,27 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     : [];
   // The directory of the bailiffs of the file's court, read only when the subject may designate one (شطر 6أ).
   const bailiffs = has('case.bailiff.designate') ? await bailiffsOf(resource.snapshot.courtId) : [];
+  // «شهادات تنتظر ترتيب أثرها»: the certificates filed whose effect the rapporteur draws (شطر 6ب-2, decision 142).
+  const certificates = await certificatesToAssess(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
+  const assessLines = (outcome: 'served' | 'refused' | 'failed') => {
+    const a = actions.find((x) => x.code === `case.certificate.assess.${outcome}`);
+    return a
+      ? {
+          title: a.label,
+          effectLabel: t('actions.confirm.effect'),
+          effect: a.effect,
+          notifiedLabel: t('actions.confirm.notified'),
+          notified: a.notified,
+          basisLabel: t('actions.confirm.legalBasis'),
+          basis: a.legalBasis,
+          confirm: t('common.confirm'),
+          cancel: t('common.cancel'),
+        }
+      : null;
+  };
+  // The three acts of the effect are taken in that section, not in the bar.
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.'));
+  const assessAll = { served: assessLines('served'), refused: assessLines('refused'), failed: assessLines('failed') };
   const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
     effectLabel: t('actions.confirm.effect'),
     effect: a.effect,
@@ -282,6 +305,9 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
           </ul>
         </section>
       ) : null}
+      {assessAll.served && assessAll.refused && assessAll.failed ? (
+        <CertificatesToAssess rows={certificates} caseFileId={resource.snapshot.caseFileId} lines={{ served: assessAll.served, refused: assessAll.refused, failed: assessAll.failed }} t={t} dict={actDict} />
+      ) : null}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
           <Tabs items={tabs} label={t('case.tabs.label')} />
@@ -289,11 +315,11 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
         <aside aria-labelledby="actions-title" className="card h-fit px-5 py-5">
           <h2 id="actions-title" className="text-xl">{t('case.actions.title')}</h2>
           <p className="mt-2 text-sm text-text-muted">{t('case.actions.intro')}</p>
-          {actions.length === 0 ? (
+          {barActions.length === 0 ? (
             <p className="mt-4">{t('case.actions.empty')}</p>
           ) : (
             <ul className="mt-4 space-y-4">
-              {actions.map((a) => (
+              {barActions.map((a) => (
                 <li key={a.code} className="border-t border-line pt-3">
                   {ACT_KINDS[a.code] && executorKind(a.code) && (a.code !== 'case.rapporteur.confirm' || choices.proposedUserId) ? (
                     <CaseActionButton
