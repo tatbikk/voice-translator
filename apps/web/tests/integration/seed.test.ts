@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, ROLE_CODES, type CaseFact } from '@mahkama/core';
 import { DEMO_ACCOUNTS, DEMO_COURTS, DEMO_PANELS, demoEmail } from '@/cli/seed-data/accounts';
-import { DEMO_NEW_FILES, DEMO_SUMMONED_FILES } from '@/cli/seed-data/cases';
+import { DEMO_CLERK_SERVED_FILES, DEMO_NEW_FILES, DEMO_SUMMONED_FILES } from '@/cli/seed-data/cases';
 import { judicialMapInForce } from '@/server/courts/judicial-map';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 import { runBundled, type ProcessResult } from '../helpers/cli';
@@ -214,8 +214,8 @@ describe('seed (memo row 21)', () => {
               to_char(h."startsAt" AT TIME ZONE 'Africa/Casablanca', 'YYYY-MM-DD') AS day,
               extract(isodow FROM h."startsAt" AT TIME ZONE 'Africa/Casablanca')::int AS dow
          FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id AND NOT f.number = ANY($1::int[]))`,
-      // The file summoned by the seed (شطر 5أ) takes a hearing of the schedule, the proposed one.
-      [[...DEMO_SUMMONED_FILES.numbers]],
+      // The files summoned by the seed (شطر 5أ, and the clerk-served file) take a hearing of the schedule, the proposed one.
+      [[...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers]],
     );
     const now = Date.now();
     for (const panel of panels) {
@@ -288,6 +288,32 @@ describe('seed (memo row 21)', () => {
     expect(await count(`SELECT count(*)::text AS n FROM "Envelope" WHERE status = 'READY' AND purpose = 'SUMMONS' AND "documentId" IS NULL`)).toBe(0);
     // The notification clerk signs with the demo password, as the other signers of the demo.
     expect(await count(`SELECT count(*)::text AS n FROM "SigningCredential" c JOIN "User" u ON u.id = c."userId" WHERE u.email = $1`, [demoEmail('clerk.notification')])).toBe(1);
+  });
+
+  it('lot «سجل الأعطال والشهادة الورقية»: a file whose defendant is served by the clerk, dispatched by the notification clerk, awaits its paper certificate', async () => {
+    const files = await sql<{ id: string; number: number; status: string }>(
+      `SELECT id, number, status::text AS status FROM "CaseFile" WHERE "isDemo" AND number = ANY($1::int[]) ORDER BY number`,
+      [[...DEMO_CLERK_SERVED_FILES.numbers]],
+    );
+    expect(files.map((f) => f.number)).toEqual([...DEMO_CLERK_SERVED_FILES.numbers]);
+    for (const file of files) {
+      expect(file.status, String(file.number)).toBe('IN_NOTIFICATION');
+      // The rapporteur's order for the defendant, then the clerk's «تنفيذ»: the acts themselves.
+      expect(await count(`SELECT count(*)::text AS n FROM "ServiceChannelOrder" WHERE "caseFileId" = $1 AND channel::text = 'CLERK'`, [file.id]), String(file.number)).toBe(1);
+      expect((await events('case.summons.ordered')).filter((e) => e.caseFileId === file.id), String(file.number)).toHaveLength(1);
+      expect((await events('case.envelopes.dispatched')).filter((e) => e.caseFileId === file.id), String(file.number)).toHaveLength(1);
+      // The defendant's envelope is dispatched on the clerk's channel: a paper certificate is awaited (derived fact).
+      const clerkEnvelopes = await sql<{ status: string; channel: string }>(
+        `SELECT e.status::text AS status, e.channel::text AS channel FROM "Envelope" e JOIN "CaseParty" p ON p.id = e."partyId" WHERE e."caseFileId" = $1 AND p.side = 'DEFENDANT'`,
+        [file.id],
+      );
+      expect(clerkEnvelopes, String(file.number)).toEqual([{ status: 'DISPATCHED', channel: 'CLERK' }]);
+      // The rule of PAPER_CERTIFICATE_PENDING (snapshot.ts): a dispatched envelope on a paper channel of the file.
+      expect(
+        await count(`SELECT count(*)::text AS n FROM "Envelope" WHERE "caseFileId" = $1 AND status::text = 'DISPATCHED' AND channel::text IN ('CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL')`, [file.id]),
+        String(file.number),
+      ).toBeGreaterThan(0);
+    }
   });
 
   it('row 21: running the seed again changes nothing', async () => {

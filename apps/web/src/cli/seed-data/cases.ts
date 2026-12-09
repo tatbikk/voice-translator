@@ -221,6 +221,24 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
+  // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the file whose defendant the rapporteur orders served by the clerk
+  // (art. 83), the summons dispatched by the notification clerk, its paper certificate awaited (DEMO_CLERK_SERVED_FILES).
+  {
+    number: 1217,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن آلات تغليف',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة صاد قاف للتغليف', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 52', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد هاء ياء', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 9', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 42_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
   {
     number: 312,
     kind: 'APPEAL',
@@ -278,6 +296,20 @@ export const DEMO_SUMMONED_FILES = {
   numbers: [1216],
   judge: 'judge.rapporteur',
   reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
+} as const;
+
+/**
+ * The file whose defendant the demo rapporteur orders served by the clerk («الأمر بالتبليغ بطريقة أخرى», art. 83),
+ * summoned like the others and then executed by the demo notification clerk, so that «شهادات ورقية منتظرة» holds
+ * a file awaiting its paper certificate (seed-lot5.ts). The reason is the rapporteur's, in the signed order;
+ * presumed, as every demo datum.
+ */
+export const DEMO_CLERK_SERVED_FILES = {
+  numbers: [1217],
+  judge: 'judge.rapporteur',
+  clerk: 'clerk.notification',
+  reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
+  channelReason: 'تعذر تبليغ المدعى عليه بالوسيلة العادية، فيبلغ بواسطة كتابة الضبط (تعليل مفترض لبيئة العرض)',
 } as const;
 
 /**

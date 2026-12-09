@@ -19,7 +19,7 @@ import { caseSnapshot } from '@/server/cases/snapshot';
 import { clock } from '@/server/clock';
 import { getDb } from '@/server/db';
 import type { EventActor } from '@/server/events/append';
-import { DEMO_SUMMONED_FILES } from './seed-data/cases';
+import { DEMO_CLERK_SERVED_FILES, DEMO_SUMMONED_FILES } from './seed-data/cases';
 import { demoEmail, type DemoCourtKey, type DemoPanelKey } from './seed-data/accounts';
 import { demoHearingFrom } from './seed-lot4';
 
@@ -58,6 +58,15 @@ async function act(code: string, caseFileId: string, who: Acting, body: Record<s
   if (!outcome.ok) throw new Error(`seed-lot5: ${code} refused (${outcome.code})`);
 }
 
+/** Stamps (when not yet), then assigns to the demo rapporteur, the file the registry holds, by the acts themselves. */
+async function assignToDemoRapporteur(caseFileId: string, stamped: boolean, judgeUserId: string, reason: string, signingSecret: string): Promise<void> {
+  if (!stamped) await act('case.registration.stamp', caseFileId, await actingAs('clerk.registration', 'CLERK_REGISTRATION'), {});
+  const president = await actingAs('president.first-instance', 'COURT_PRESIDENT');
+  const proposal = await proposalFor(caseFileId, clock.now());
+  if (proposal?.proposal.userId === judgeUserId) await act('case.rapporteur.confirm', caseFileId, president, { proposedUserId: judgeUserId, secret: signingSecret });
+  else await act('case.rapporteur.assign-other', caseFileId, president, { judgeUserId, reason, secret: signingSecret });
+}
+
 /** Brings each file of DEMO_SUMMONED_FILES to its summons, step by step; returns how many it summoned. */
 export async function seedSummonedFiles(courtIds: Record<DemoCourtKey, string>, signingSecret: string): Promise<number> {
   const db = getDb();
@@ -73,11 +82,7 @@ export async function seedSummonedFiles(courtIds: Record<DemoCourtKey, string>, 
     // Not seeded or not filled yet, or summoned already: nothing to do.
     if (!file || file._count.parties === 0 || file._count.envelopes > 0) continue;
     if (file.status === 'REGISTERED') {
-      if (!file.registrationStampedAt) await act('case.registration.stamp', file.id, await actingAs('clerk.registration', 'CLERK_REGISTRATION'), {});
-      const president = await actingAs('president.first-instance', 'COURT_PRESIDENT');
-      const proposal = await proposalFor(file.id, clock.now());
-      if (proposal?.proposal.userId === judge.id) await act('case.rapporteur.confirm', file.id, president, { proposedUserId: judge.id, secret: signingSecret });
-      else await act('case.rapporteur.assign-other', file.id, president, { judgeUserId: judge.id, reason: DEMO_SUMMONED_FILES.reason, secret: signingSecret });
+      await assignToDemoRapporteur(file.id, !!file.registrationStampedAt, judge.id, DEMO_SUMMONED_FILES.reason, signingSecret);
       file = await find();
     }
     if (file?.status !== 'RAPPORTEUR_ASSIGNED') continue;
@@ -150,4 +155,55 @@ export async function resummonLegacyEnvelopes(signingSecret: string, panelIds: R
     files += 1;
   }
   return files;
+}
+
+/**
+ * Brings each file of DEMO_CLERK_SERVED_FILES to its dispatch: assigned, the defendant's service ordered by the
+ * clerk (art. 83), the hearing set, the parties summoned, and the envelopes executed by the notification clerk
+ * with his secret, so that the file awaits its paper certificate. Each step is taken only when the file has not
+ * reached it, and the dispatch only for a file whose envelopes are all still ready; returns how many files it dispatched.
+ */
+export async function seedClerkServedFiles(courtIds: Record<DemoCourtKey, string>, signingSecret: string): Promise<number> {
+  const db = getDb();
+  const judge = await db.user.findUniqueOrThrow({ where: { email: demoEmail(DEMO_CLERK_SERVED_FILES.judge) }, select: { id: true } });
+  let dispatched = 0;
+  for (const number of DEMO_CLERK_SERVED_FILES.numbers) {
+    const find = () =>
+      db.caseFile.findFirst({
+        where: { courtId: courtIds.firstInstance, number, isDemo: true },
+        select: { id: true, status: true, registrationStampedAt: true, nextHearingId: true, _count: { select: { parties: true, envelopes: true } } },
+      });
+    let file = await find();
+    if (!file || file._count.parties === 0) continue;
+    if (file._count.envelopes === 0) {
+      if (file.status === 'REGISTERED') {
+        await assignToDemoRapporteur(file.id, !!file.registrationStampedAt, judge.id, DEMO_CLERK_SERVED_FILES.reason, signingSecret);
+        file = await find();
+      }
+      if (file?.status !== 'RAPPORTEUR_ASSIGNED') continue;
+      const rapporteur = await actingAs(DEMO_CLERK_SERVED_FILES.judge, 'JUDGE_RAPPORTEUR');
+      if (!file.nextHearingId) {
+        const snapshot = await caseSnapshot(file.id, clock.now());
+        const choices = snapshot ? await hearingChoicesOf(file.id, rapporteur.subject, snapshot, clock.now()) : null;
+        const hearingId = choices?.proposal?.hearingId ?? null;
+        if (!hearingId) throw new Error('seed-lot5: no hearing to propose for the clerk-served file');
+        await act('case.hearing.set', file.id, rapporteur, { hearingId });
+      }
+      // The order of the channel needs the hearing set (HEARING_SET, art. 83), and precedes the summons that reads it.
+      if ((await db.serviceChannelOrder.count({ where: { caseFileId: file.id } })) === 0) {
+        const defendants = await db.caseParty.findMany({ where: { caseFileId: file.id, side: 'DEFENDANT' }, select: { id: true } });
+        await act('case.service.order-channel', file.id, rapporteur, { partyIds: defendants.map((d) => d.id), channel: 'CLERK', reason: DEMO_CLERK_SERVED_FILES.channelReason, secret: signingSecret });
+      }
+      await act('case.summons.order', file.id, rapporteur, { secret: signingSecret });
+    }
+    // «تنفيذ»: only a file none of whose envelopes has left «جاهز» (a file the office executed is left as it is).
+    const current = await find();
+    if (!current) continue;
+    const envelopes = await db.envelope.findMany({ where: { caseFileId: current.id }, select: { id: true, status: true } });
+    if (envelopes.length === 0 || envelopes.some((e) => e.status !== 'READY')) continue;
+    const clerk = await actingAs(DEMO_CLERK_SERVED_FILES.clerk, 'CLERK_NOTIFICATION');
+    await act('case.envelopes.dispatch', current.id, clerk, { envelopeIds: envelopes.map((e) => e.id), secret: signingSecret });
+    dispatched += 1;
+  }
+  return dispatched;
 }

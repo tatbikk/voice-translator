@@ -177,4 +177,7 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // Phase 3, شطر 5أ: a file registered, then stamped, assigned, its hearing set and its parties summoned by the acts
   // themselves (seed-lot5.ts, DEMO_SUMMONED_FILES), so that «طيات جاهزة» of the notification office is not empty.
   { court: 'firstInstance', number: 1216, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 3, lot «سجل الأعطال والشهادة الورقية»: a file whose defendant is served by the clerk, dispatched by the
+  // notification clerk, so that «شهادات ورقية منتظرة» is not empty (seed-lot5.ts, DEMO_CLERK_SERVED_FILES).
+  { court: 'firstInstance', number: 1217, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
 ];
