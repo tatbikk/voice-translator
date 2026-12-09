@@ -48,6 +48,17 @@ test.describe('public pages', () => {
     for (const label of Object.values(STATUS_LABELS)) await expect(page.locator('main').getByText(label, { exact: true })).toHaveCount(0);
   });
 
+  // Decision 134, review of the court list (F3-R-13), written before the fix: with 143 courts, the first of the
+  // select is a court without hearings; the page opens on no court, asks for one, and spends no lookup.
+  test('«جدول الجلسات»: opens with no court chosen and asks for one', async ({ page, context }) => {
+    await useOwnAddress(context);
+    await passGateUi(page, '/hearings');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.hearings);
+    await expect(page.getByLabel(FORMS.hearings.court)).toHaveValue('');
+    await expect(page.getByText(FORMS.hearings.chooseCourt)).toBeVisible();
+    await expect(page.locator('main table')).toHaveCount(0);
+  });
+
   test('«جدول الجلسات»: the hearings of a day list the numbers of their cases', async ({ page, context }) => {
     expect(scheduled, 'a seeded case with a next hearing').toBeDefined();
     if (!scheduled || scheduled.hearingInDays === null) return;

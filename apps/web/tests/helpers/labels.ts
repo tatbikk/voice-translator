@@ -283,6 +283,7 @@ export const FORMS = {
     court: /المحكمة/,
     date: /التاريخ|اليوم/, // proposed
     submit: /عرض|بحث/, // proposed
+    chooseCourt: /يرجى اختيار المحكمة/, // hearings.chooseCourt: the page opens with no court chosen (decision 134, review F3-R-13)
   },
   account: {
     fullName: /الاسم الكامل|الاسم/, // contract §6 body «fullName»
