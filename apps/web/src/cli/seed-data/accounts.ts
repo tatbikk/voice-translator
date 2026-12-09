@@ -180,4 +180,7 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: a file whose defendant is served by the clerk, dispatched by the
   // notification clerk, so that «شهادات ورقية منتظرة» is not empty (seed-lot5.ts, DEMO_CLERK_SERVED_FILES).
   { court: 'firstInstance', number: 1217, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 3, شطر 5د: like 1216 but its defendant is represented by counsel, so that its electronic deposit at «تنفيذ»
+  // reaches a lawyer's account (seed-lot5.ts, DEMO_SUMMONED_FILES).
+  { court: 'firstInstance', number: 1218, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
 ];

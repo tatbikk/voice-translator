@@ -239,6 +239,24 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
+  // Phase 3, شطر 5د: summoned like 1216, but its defendant has counsel: «تنفيذ» deposits its summons in the lawyer's
+  // electronic account (art. 629) and opens the time to appear from the receipt notice (DEMO_SUMMONED_FILES).
+  {
+    number: 1218,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن مولدات كهربائية',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ظاء غين للطاقة', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة المثال، رقم 26', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة ثاء ذال للصناعة', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 73', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.defendants' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 61_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
   {
     number: 312,
     kind: 'APPEAL',
@@ -293,7 +311,7 @@ export const DEMO_NEW_FILES = {
  * ready (seed-lot5.ts). The reason is the president's when the rule proposes another judge (decision 113).
  */
 export const DEMO_SUMMONED_FILES = {
-  numbers: [1216],
+  numbers: [1216, 1218],
   judge: 'judge.rapporteur',
   reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
 } as const;
