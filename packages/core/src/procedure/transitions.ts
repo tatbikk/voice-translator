@@ -27,6 +27,7 @@ export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contac
  * - FORMER_RAPPORTEUR: the rapporteur a change replaced (conception, line 213);
  * - DESIGNATOR: whoever designated the envelope's bailiff, the plaintiff, his agent or his lawyer (art. 87, decision 101);
  * - DESIGNATED_BAILIFF: the bailiff the act designates (decision 101);
+ * - NOTIFICATION_OFFICE: the notification office of the file's court, which follows the envelopes (lot 6أ; 6A-R-3);
  * - SERVED_ACCOUNTS: the accounts an envelope was deposited in (art. 629; lot 5د), told by a legal notification.
  * The server resolves a target to users only once it is built; an act informing another is refused when the server loads.
  */
@@ -39,6 +40,7 @@ export const NOTIFY_TARGETS = [
   'FORMER_RAPPORTEUR',
   'DESIGNATOR',
   'DESIGNATED_BAILIFF',
+  'NOTIFICATION_OFFICE',
   'SERVED_ACCOUNTS',
 ] as const;
 export type NotifyTarget = (typeof NOTIFY_TARGETS)[number];
@@ -295,7 +297,7 @@ at(4, 'case.time-limit.confirm-extension', {
 at(4, 'case.bailiff.designate', {
   statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [counsel, litigant],
   when: [{ fact: 'BAILIFF_TO_DESIGNATE' }, { clientParty: { sides: ['PLAINTIFF'] } }], articles: [87],
-  level: 'HUMAN_DECISION', awaited: true, clears: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATED_BAILIFF', 'REGISTRY'],
+  level: 'HUMAN_DECISION', awaited: true, clears: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATED_BAILIFF', 'NOTIFICATION_OFFICE'],
 });
 
 // The bailiff's envelope (station 4: service; station 11: enforcement). He accepts it, then starts
@@ -306,12 +308,12 @@ at(4, 'case.bailiff.designate', {
 at(4, 'envelope.accept', {
   resource: 'envelope', statuses: [], holders: [bailiff],
   envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }], articles: [87, 634],
-  level: 'HUMAN_DECISION', awaited: true, setsEnvelope: ['ACCEPTED'], notifies: ['DESIGNATOR', 'REGISTRY'],
+  level: 'HUMAN_DECISION', awaited: true, setsEnvelope: ['ACCEPTED'], notifies: ['DESIGNATOR', 'NOTIFICATION_OFFICE'],
 });
 at(4, 'envelope.decline', {
   resource: 'envelope', statuses: [], holders: [bailiff],
   envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'DISPATCHED' }, { notEnvelopeFact: 'ACCEPTED' }], articles: [87, 634],
-  level: 'HUMAN_DECISION', awaited: true, releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR'],
+  level: 'HUMAN_DECISION', awaited: true, releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'], notifies: ['DESIGNATOR', 'NOTIFICATION_OFFICE', 'RAPPORTEUR'],
 });
 at(4, 'envelope.start', {
   resource: 'envelope', statuses: [], holders: [bailiff], envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { envelopeFact: 'ACCEPTED' }],

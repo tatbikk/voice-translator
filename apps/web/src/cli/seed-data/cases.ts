@@ -17,7 +17,7 @@ export interface DemoParty {
   /** the locality code of the address in the districts table (rules/districts.json) */
   readonly locality: string;
   readonly addressSource: 'DECLARED' | 'COMMERCIAL_REGISTER';
-  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants';
+  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating';
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
 }
@@ -268,7 +268,7 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     rapporteur: 'judge.rapporteur',
     panel: 'fiFirst',
     parties: [
-      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة عين فاء للمعدات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 41', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة عين فاء للمعدات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 41', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.designating' },
       { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد سين لام', quality: 'مدعى عليه', address: 'الدار البيضاء، حي النموذج، رقم 12', locality: 'casablanca', addressSource: 'DECLARED' },
     ],
     claims: [
@@ -286,7 +286,7 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     rapporteur: 'judge.rapporteur',
     panel: 'fiFirst',
     parties: [
-      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة قاف راء للإنشاءات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 58', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة قاف راء للإنشاءات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 58', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.designating' },
       { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيدة ثاء كاف', quality: 'مدعى عليها', address: 'الدار البيضاء، حي المثال، رقم 36', locality: 'casablanca', addressSource: 'DECLARED' },
     ],
     claims: [
@@ -379,7 +379,7 @@ export const DEMO_BAILIFF_FILES = {
   /** the file whose bailiff nobody designated: its envelope waits */
   undesignated: 1219,
   /** the file whose bailiff was designated at filing, by the plaintiff's lawyer who filed it */
-  designatedAtFiling: { number: 1220, bailiff: 'bailiff.first', filedBy: 'lawyer.plaintiff' },
+  designatedAtFiling: { number: 1220, bailiff: 'bailiff.first', filedBy: 'lawyer.designating' },
   reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
 } as const;
 

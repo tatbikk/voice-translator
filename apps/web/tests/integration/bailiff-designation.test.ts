@@ -447,7 +447,6 @@ describe('review of lot 6أ: who is told, and the key per envelope', () => {
     const f = await fileOf();
     await summonAndDispatch(f.id);
     const envelopeId = (await bailiffEnvelope(f.id)).id;
-    await sql(`UPDATE "Envelope" SET "agentUserId" = $2, "designationId" = (SELECT id FROM "BailiffDesignation" LIMIT 0) WHERE id = $1`, [envelopeId, bailiff.id]).catch(() => undefined);
     await sql(`ALTER TABLE "Envelope" DISABLE TRIGGER "Envelope_agent_guard"`);
     await sql(`UPDATE "Envelope" SET "agentUserId" = $2, "designationId" = NULL WHERE id = $1`, [envelopeId, bailiff.id]);
     await sql(`ALTER TABLE "Envelope" ENABLE TRIGGER "Envelope_agent_guard"`);

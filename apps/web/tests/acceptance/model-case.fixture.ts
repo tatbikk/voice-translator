@@ -512,6 +512,7 @@ const ENVELOPE = uuid(401);
 const envelope = (status: EnvelopeSnapshot['status'], purpose: EnvelopeSnapshot['purpose'], facts: EnvelopeSnapshot['facts'] = [], deadlines: EnvelopeSnapshot['deadlines'] = []): EnvelopeSnapshot => ({
   envelopeId: ENVELOPE,
   caseFileId: purpose === 'ENFORCEMENT' ? ENFORCEMENT_FILE : FIRST_FILE,
+  courtId: COURT,
   purpose,
   agentUserId: id('المفوض القضائي'),
   status,

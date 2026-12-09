@@ -81,7 +81,7 @@ const passingResource: Partial<Record<string, Resource>> = {
   // The envelope of the subject, a bailiff, whatever its status (lot 6أ).
   'envelope.view': {
     kind: 'envelope',
-    snapshot: { envelopeId: '33333333-3333-4333-8333-333333333333', caseFileId: '44444444-4444-4444-8444-444444444444', purpose: 'SERVICE', agentUserId: USER_ID, status: 'DONE', facts: [], deadlines: [] },
+    snapshot: { envelopeId: '33333333-3333-4333-8333-333333333333', caseFileId: '44444444-4444-4444-8444-444444444444', courtId: COURT_ID, purpose: 'SERVICE', agentUserId: USER_ID, status: 'DONE', facts: [], deadlines: [] },
   },
   'admin.accounts.create': { kind: 'account-draft', role: 'LAWYER' },
   'admin.accounts.reissue-activation': {
@@ -122,7 +122,7 @@ const passingResource: Partial<Record<string, Resource>> = {
 /** The subject of the matrix: of the court the court's actions name, of none otherwise. */
 const matrixSubject = (action: string, role: RoleCode): Subject =>
   // A court's own actions, and the opening of a file by its rapporteur, are held in the subject's court.
-  action.startsWith('court.') || action === 'case.file.open' ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID } : userSubject(role, 2);
+  action.startsWith('court.') || action === 'case.file.open' || action === 'envelope.view' ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID } : userSubject(role, 2);
 
 // Independent statement of who may do what in Phase 0 (contract §4.2). It is
 // written out here on purpose, not derived from ACTIONS.

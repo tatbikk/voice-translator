@@ -150,7 +150,8 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
 
   if (resource?.kind === 'envelope') {
     const envelope = resource.snapshot;
-    if (subject.role !== 'BAILIFF' || envelope.agentUserId !== subject.userId) return deny('NOT_FOUND');
+    // His envelope, under his role of the file's court: a role of another court does not reach it (art. 87; 6A-R-1).
+    if (subject.role !== 'BAILIFF' || envelope.agentUserId !== subject.userId || subject.courtId !== envelope.courtId) return deny('NOT_FOUND');
     // An access (envelope.view): the envelope's bailiff alone, in every status (lot 6أ).
     if (!procedure) return { allowed: true, rule };
     if (!context.now) throw new Error('authorize: platform time is required for an envelope');

@@ -21,6 +21,8 @@ export const RESOLVED_NOTIFY_TARGETS: ReadonlySet<NotifyTarget> = new Set<Notify
   // Phase 3, lot 6أ: who designated the envelope's bailiff, and the bailiff designated (told pointing at his box).
   'DESIGNATOR',
   'DESIGNATED_BAILIFF',
+  // The notification office of the file's court (review of lot 6أ, 6A-R-3).
+  'NOTIFICATION_OFFICE',
 ]);
 
 /**

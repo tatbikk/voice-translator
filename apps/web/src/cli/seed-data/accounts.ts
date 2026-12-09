@@ -60,6 +60,9 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'lawyer.plaintiff', fullName: 'الأستاذة دال', roles: [{ role: 'LAWYER', organization: 'lawFirm' }] },
   { key: 'lawyer.defendants', fullName: 'الأستاذ هاء', roles: [{ role: 'LAWYER' }] },
   { key: 'lawyer.assistant', fullName: 'السيدة واو', roles: [{ role: 'LAWYER_ASSISTANT', organization: 'lawFirm' }] },
+  // Phase 3, شطر 6أ: the plaintiff's lawyer of the bailiff files 1219 and 1220, who designates the bailiff; an account of
+  // its own, so that the five codes per quarter hour of «الأستاذة دال» stay for the other end-to-end specs.
+  { key: 'lawyer.designating', fullName: 'الأستاذ ثاء ميم', roles: [{ role: 'LAWYER' }] },
   { key: 'clerk.registration', fullName: 'السيد زاي', roles: [{ role: 'CLERK_REGISTRATION', court: 'firstInstance' }] },
   { key: 'clerk.cashier', fullName: 'السيدة حاء', roles: [{ role: 'CLERK_CASHIER', court: 'firstInstance' }] },
   { key: 'clerk.notification', fullName: 'السيد طاء', roles: [{ role: 'CLERK_NOTIFICATION', court: 'firstInstance' }] },

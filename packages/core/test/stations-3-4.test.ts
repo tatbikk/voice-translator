@@ -260,7 +260,7 @@ const BAILIFF = '66666666-6666-4666-8666-666666666666';
 const staffOf = (userId: string, role: UserSubject['role']): UserSubject => ({ ...judge(userId), role, roleAssignmentId: `ra-${role}` });
 const rapporteurJudge = staffOf(RAPPORTEUR, 'JUDGE_RAPPORTEUR');
 const notificationClerk = staffOf(CLERK, 'CLERK_NOTIFICATION');
-const bailiffSubject: UserSubject = { ...judge(BAILIFF), role: 'BAILIFF', roleAssignmentId: 'ra-bailiff', courtId: null };
+const bailiffSubject: UserSubject = { ...judge(BAILIFF), role: 'BAILIFF', roleAssignmentId: 'ra-bailiff', courtId: COURT };
 const onCase = (snapshot: CaseSnapshot) => ({ kind: 'case' as const, snapshot });
 
 /** The snapshot after an act, built from its declaration alone: its next status, the facts it sets and ends, and the party facts it sets for one party. */
@@ -341,6 +341,7 @@ describe('the bailiff accepts or declines an envelope with a declared effect (re
   const envelope = (overrides: Partial<EnvelopeSnapshot> = {}): EnvelopeSnapshot => ({
     envelopeId: '88888888-8888-4888-8888-888888888888',
     caseFileId: '77777777-7777-4777-8777-777777777777',
+    courtId: COURT,
     purpose: 'SERVICE',
     agentUserId: BAILIFF,
     status: 'DISPATCHED',
@@ -406,11 +407,11 @@ describe('the bailiff accepts or declines an envelope with a declared effect (re
 
 describe('who each act of station 4 informs, as its confirmation window says (review R4)', () => {
   it('declares the recipients of every act whose window names some', () => {
-    expect(action('envelope.accept').notifies).toEqual(['DESIGNATOR', 'REGISTRY']);
-    expect(action('envelope.decline').notifies).toEqual(['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR']);
+    expect(action('envelope.accept').notifies).toEqual(['DESIGNATOR', 'NOTIFICATION_OFFICE']);
+    expect(action('envelope.decline').notifies).toEqual(['DESIGNATOR', 'NOTIFICATION_OFFICE', 'RAPPORTEUR']);
     expect(action('envelope.start').notifies).toEqual([]);
     for (const outcome of ['served', 'refused', 'failed']) expect(action(`envelope.certificate.${outcome}`).notifies, outcome).toEqual(['REGISTRY', 'RAPPORTEUR']);
-    expect(action('case.bailiff.designate').notifies).toEqual(['DESIGNATED_BAILIFF', 'REGISTRY']);
+    expect(action('case.bailiff.designate').notifies).toEqual(['DESIGNATED_BAILIFF', 'NOTIFICATION_OFFICE']);
     expect(action('case.address.lookup').notifies).toEqual(['REGISTRY']);
     expect(action('case.service.failure-minutes').notifies).toEqual(['RAPPORTEUR']);
     expect(action('case.service.exhausted').notifies).toEqual(['REGISTRY', 'COUNSEL']);

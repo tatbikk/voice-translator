@@ -144,10 +144,10 @@ export async function assignAtDispatch(
 export async function releaseOnDecline(
   tx: Tx,
   input: { readonly caseFileId: string; readonly envelopeId: string; readonly bailiffUserId: string; readonly actor: EventActor; readonly now: Date; readonly legalBasis: LegalBasis },
-): Promise<{ designationId: string; designatorUserId: string | null }> {
+): Promise<{ designationId: string | null; designatorUserId: string | null }> {
   const { caseFileId, envelopeId, bailiffUserId, actor, now, legalBasis } = input;
   const envelope = await tx.envelope.findUniqueOrThrow({ where: { id: envelopeId }, select: { designationId: true, designation: { select: { designatedByUserId: true } } } });
-  if (!envelope.designationId) throw new Error('releaseOnDecline: an envelope given without its designation');
+  // An envelope given before this lot names no designation (the seeded ones): released all the same (6A-R-6).
   await tx.envelope.update({ where: { id: envelopeId }, data: { agentUserId: null, designationId: null } });
   await endCurrent(tx, caseFileId, 'DECLINED', now, actor, legalBasis, bailiffUserId);
   return { designationId: envelope.designationId, designatorUserId: envelope.designation?.designatedByUserId ?? null };

@@ -13,6 +13,7 @@ describe('the recipients of an act', () => {
       'DESIGNATED_BAILIFF',
       'DESIGNATOR',
       'FORMER_RAPPORTEUR',
+      'NOTIFICATION_OFFICE',
       'PROSECUTION_OF_COURT',
       'RAPPORTEUR',
       'RAPPORTEUR_OR_PRESIDENT',

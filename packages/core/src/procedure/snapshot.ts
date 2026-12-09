@@ -207,6 +207,8 @@ export type EnvelopeFact = (typeof ENVELOPE_FACTS)[number];
 export interface EnvelopeSnapshot {
   readonly envelopeId: string;
   readonly caseFileId: string;
+  /** the court of the file: the bailiff holds the envelope under his role of that court alone (art. 87; 6A-R-1) */
+  readonly courtId: string;
   readonly purpose: 'SERVICE' | 'ENFORCEMENT';
   readonly agentUserId: string | null;
   readonly status: 'READY' | 'DISPATCHED' | 'IN_PROGRESS' | 'DONE';

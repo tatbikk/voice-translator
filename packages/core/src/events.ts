@@ -513,7 +513,7 @@ export const EVENT_TYPES = {
   'envelope.accepted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id }) },
   'envelope.declined': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, envelopeId: id, designationId: id, reason: z.enum(BAILIFF_DECLINE_REASONS) }),
+    details: detailsOf({ caseFileId: id, envelopeId: id, designationId: id.nullable(), reason: z.enum(BAILIFF_DECLINE_REASONS) }),
   },
   'envelope.started': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id }) },
   // A request whose key was already used (L4D-C7): answered with the first result, or refused.

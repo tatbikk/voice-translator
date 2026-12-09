@@ -1,7 +1,7 @@
 // The demo data of the bailiff's box (Phase 3, شطر 6أ; art. 87), written as the platform writes them, each through the act
 // itself, like seed-lot5.ts: DEMO_BAILIFF_FILES are registered, stamped, assigned to the demo rapporteur, their hearing
 // set to the proposed one and their parties summoned, then dispatched by the notification clerk. The plaintiff stands for
-// the lawyer «الأستاذة دال», the defendant has no account, so its summons goes by a bailiff:
+// the lawyer «الأستاذ ثاء ميم», the defendant has no account, so its summons goes by a bailiff:
 //   - 1219: no bailiff designated, so its envelope waits and the lawyer finds «تعيين المفوض القضائي» in «ينتظر إجراء مني»;
 //   - 1220: the bailiff «السيد راء» was designated when the file was filed, so «تنفيذ» gives him the envelope.
 // Idempotent: each step is taken only when the file has not reached it; a file dispatched is left as it is.

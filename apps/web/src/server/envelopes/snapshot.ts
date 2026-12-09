@@ -17,7 +17,7 @@ function coreStatus(status: string): EnvelopeSnapshot['status'] {
 export async function envelopeSnapshot(envelopeId: string, db: Db = getDb()): Promise<EnvelopeSnapshot | null> {
   const row = await db.envelope.findUnique({
     where: { id: envelopeId },
-    select: { id: true, caseFileId: true, purpose: true, agentUserId: true, status: true, acceptedAt: true },
+    select: { id: true, caseFileId: true, purpose: true, agentUserId: true, status: true, acceptedAt: true, caseFile: { select: { courtId: true } } },
   });
   if (!row) return null;
   const facts: EnvelopeFact[] = [];
@@ -25,6 +25,7 @@ export async function envelopeSnapshot(envelopeId: string, db: Db = getDb()): Pr
   return {
     envelopeId: row.id,
     caseFileId: row.caseFileId,
+    courtId: row.caseFile.courtId,
     purpose: (SERVICE_ENVELOPE_PURPOSES as readonly string[]).includes(row.purpose) ? 'SERVICE' : 'ENFORCEMENT',
     agentUserId: row.agentUserId,
     status: coreStatus(row.status),

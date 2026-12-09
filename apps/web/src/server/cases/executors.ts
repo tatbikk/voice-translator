@@ -134,15 +134,27 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
   // The accounts an envelope was deposited in (art. 629; lot 5د): the deposit tells them itself, by a legal
   // notification (deposit.ts); nobody else is informed under this target.
   SERVED_ACCOUNTS: () => Promise.resolve([]),
-  // Who designated the envelope's bailiff (art. 87; lot 6أ), which the act states; while his account is enabled.
-  DESIGNATOR: async (tx, _snapshot, facts) => {
-    const ids = [...new Set(facts.designatorUserIds ?? [])];
+  // Who designated the envelope's bailiff (art. 87; lot 6أ), which the act states; while his account is enabled and he
+  // still is the plaintiff's lawyer or the plaintiff (review of lot 6أ, 6A-R-4). Otherwise the plaintiff's lawyers now.
+  DESIGNATOR: async (tx, snapshot, facts) => {
+    const plaintiffs = snapshot.parties.filter((p) => p.side === 'PLAINTIFF');
+    const plaintiffSide = new Set(plaintiffs.flatMap((p) => [...p.counselUserIds, ...(p.litigantUserId ? [p.litigantUserId] : [])]));
+    const named = (facts.designatorUserIds ?? []).filter((id) => plaintiffSide.has(id));
+    const ids = [...new Set(named.length > 0 ? named : (facts.designatorUserIds ?? []).length > 0 ? plaintiffs.flatMap((p) => p.counselUserIds) : [])];
     if (ids.length === 0) return [];
     return (await tx.user.findMany({ where: { id: { in: ids }, disabledAt: null }, select: { id: true } })).map((u) => u.id);
   },
   // The bailiff designated or given an envelope (lot 6أ): told by the designation and «تنفيذ» themselves, pointing at
   // his box, never at the file he may not open (envelopes/designation.ts); nobody else is informed under this target.
   DESIGNATED_BAILIFF: () => Promise.resolve([]),
+  // The notification office of the file's court: its clerks whose role stands and whose account is active (6A-R-3).
+  NOTIFICATION_OFFICE: async (tx, snapshot) => {
+    const clerks = await tx.roleAssignment.findMany({
+      where: { role: 'CLERK_NOTIFICATION', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
+      select: { userId: true },
+    });
+    return [...new Set(clerks.map((c) => c.userId))];
+  },
   PROSECUTION_OF_COURT: async (tx, snapshot) => {
     const prosecutors = await tx.roleAssignment.findMany({
       where: { role: 'PUBLIC_PROSECUTOR', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
@@ -693,7 +705,13 @@ const envelopeDecline: EnvelopeActExecutor<{ reason: (typeof BAILIFF_DECLINE_REA
     const { tx, caseFileId, envelopeId, subject, actor, now, value } = context;
     const legalBasis = basisOfAct('envelope.decline', context);
     const released = await releaseOnDecline(tx, { caseFileId, envelopeId, bailiffUserId: subject.userId, actor, now, legalBasis });
-    await appendEvent(tx, { action: 'envelope.declined', details: { caseFileId, envelopeId, designationId: released.designationId, reason: value.reason }, caseFileId, actor, legalBasis });
+    await appendEvent(tx, {
+      action: 'envelope.declined',
+      details: { caseFileId, envelopeId, designationId: released.designationId, reason: value.reason },
+      caseFileId,
+      actor,
+      legalBasis,
+    });
     await inform(tx, context, 'envelope.decline', 'notifications.bailiff.declined', { reasonKey: `bailiff.declineReason.${value.reason}` }, {
       designatorUserIds: released.designatorUserId ? [released.designatorUserId] : [],
     });
@@ -930,7 +948,8 @@ export async function executeEnvelopeAction(
 
   const env = getEnv();
   const key = input.requestKey ?? null;
-  const bodyHash = requestBodyHash(input.body);
+  // The envelope is part of the request: the same key on another envelope of the file is another request (6A-R-5).
+  const bodyHash = requestBodyHash({ envelopeId, body: input.body ?? null });
   const outcome: Outcome = await eventTransaction(async (tx): Promise<Outcome> => {
     await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${envelopeId}::uuid FOR UPDATE`;

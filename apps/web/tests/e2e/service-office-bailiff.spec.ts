@@ -53,7 +53,7 @@ test.describe('«صندوق الطيات المسندة» (Phase 3, شطر 6أ)'
     const filing = DEMO_BAILIFF_FILES.designatedAtFiling.number;
 
     if (desktop) {
-      const lawyer = await signedIn(browser, 'lawyer.plaintiff');
+      const lawyer = await signedIn(browser, 'lawyer.designating');
       try {
         const { page, mon } = lawyer;
         // «ينتظر إجراء مني»: the file whose envelope waits for a bailiff, with the act that clears it.
