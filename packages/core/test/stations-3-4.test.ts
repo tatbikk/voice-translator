@@ -415,7 +415,7 @@ describe('who each act of station 4 informs, as its confirmation window says (re
     expect(action('envelope.accept').notifies).toEqual(['DESIGNATOR', 'NOTIFICATION_OFFICE']);
     expect(action('envelope.decline').notifies).toEqual(['DESIGNATOR', 'NOTIFICATION_OFFICE', 'RAPPORTEUR']);
     expect(action('envelope.start').notifies).toEqual([]);
-    for (const outcome of ['served', 'refused', 'failed']) expect(action(`envelope.certificate.${outcome}`).notifies, outcome).toEqual(['REGISTRY', 'RAPPORTEUR']);
+    for (const outcome of ['served', 'refused', 'failed']) expect(action(`envelope.certificate.${outcome}`).notifies, outcome).toEqual(['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR']);
     expect(action('case.bailiff.designate').notifies).toEqual(['DESIGNATED_BAILIFF', 'NOTIFICATION_OFFICE']);
     expect(action('case.address.lookup').notifies).toEqual(['REGISTRY']);
     expect(action('case.service.failure-minutes').notifies).toEqual(['RAPPORTEUR']);

@@ -130,6 +130,10 @@ async function inProgress(options: FileOptions & { start?: boolean } = {}): Prom
   expect(envelope.agentUserId).toBe(who.id);
   expect((await onEnvelope(who, envelope.id, 'envelope.accept')).status).toBe(200);
   if (options.start ?? true) expect((await onEnvelope(who, envelope.id, 'envelope.start')).status).toBe(200);
+  // Accepted (and started) yesterday, as the field work the certificate records happens after it.
+  await sql(`ALTER TABLE "Envelope" DISABLE TRIGGER "Envelope_agent_guard"`);
+  await sql(`UPDATE "Envelope" SET "acceptedAt" = "acceptedAt" - interval '1 day', "startedAt" = "startedAt" - interval '1 day' WHERE id = $1`, [envelope.id]);
+  await sql(`ALTER TABLE "Envelope" ENABLE TRIGGER "Envelope_agent_guard"`);
   return { ...f, envelopeId: envelope.id };
 }
 
@@ -164,7 +168,7 @@ const noticesOf = (userId: string) =>
   sql<{ templateKey: string; targetPath: string | null }>(`SELECT "templateKey", "targetPath" FROM "Notification" WHERE "userId" = $1 AND "templateKey" LIKE 'notifications.bailiff.%'`, [userId]);
 
 /** The bailiff's subject under his role of the scenario's court. */
-async function bailiffSubject(user: TestUser): Promise<UserSubject> {
+function bailiffSubject(user: TestUser): UserSubject {
   return {
     kind: 'user',
     userId: user.id,
@@ -361,7 +365,7 @@ describe('a territorial collectivity (art. 84, third paragraph)', () => {
   it('the box warns the bailiff of art. 84 for its envelope, and of no other', async () => {
     const f = await inProgress({ localAuthority: true, start: false });
     const g = await inProgress({ start: false });
-    const box = await bailiffBox(await bailiffSubject(bailiff), clock.now());
+    const box = await bailiffBox(bailiffSubject(bailiff), clock.now());
     expect(box.find((e) => e.id === f.envelopeId)?.localAuthority).toBe(true);
     expect(box.find((e) => e.id === g.envelopeId)?.localAuthority).toBe(false);
   });
@@ -369,7 +373,7 @@ describe('a territorial collectivity (art. 84, third paragraph)', () => {
 
 describe('the bailiff disabled or withdrawn (F3-25; open question 98)', () => {
   it('disabled: his envelope not accepted is released and the file waits for a bailiff; the plaintiff designates another', async () => {
-    const gone = await createUser({ roles: [{ role: 'BAILIFF', courtId: scenario.courtId }], label: 'certificate-gone' });
+    const gone = await createUser({ roles: [{ role: 'BAILIFF', courtId: scenario.courtId }], label: 'certificate-gone', isDemo: false });
     const f = await fileOf({ filingBailiff: gone });
     await summonAndDispatch(f.id);
     expect((await bailiffEnvelopeOf(f.id)).agentUserId).toBe(gone.id);
@@ -385,7 +389,7 @@ describe('the bailiff disabled or withdrawn (F3-25; open question 98)', () => {
   });
 
   it('withdrawn: the same; an envelope he accepted stays his, and the rapporteur is told', async () => {
-    const gone = await createUser({ roles: [{ role: 'BAILIFF', courtId: scenario.courtId }], label: 'certificate-withdrawn' });
+    const gone = await createUser({ roles: [{ role: 'BAILIFF', courtId: scenario.courtId }], label: 'certificate-withdrawn', isDemo: false });
     const kept = await inProgress({ filingBailiff: gone, start: false });
     const released = await fileOf({ filingBailiff: gone });
     await summonAndDispatch(released.id);

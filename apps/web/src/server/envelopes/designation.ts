@@ -1,6 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { SERVICE_ENVELOPE_PURPOSES, type LegalBasis } from '@mahkama/core';
+import { lawArticles, SERVICE_ENVELOPE_PURPOSES, type LegalBasis } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { USABLE_ROLE } from '../accounts/usable';
 import { appendEvent, type EventActor } from '../events/append';
@@ -58,7 +58,7 @@ export async function informBailiff(tx: Tx, bailiffUserId: string, caseFileId: s
 }
 
 /** Ends the file's current designation, if any, for the reason given. */
-async function endCurrent(tx: Tx, caseFileId: string, reason: 'REPLACED' | 'DECLINED', now: Date, actor: EventActor | null, legalBasis: LegalBasis, onlyBailiff?: string): Promise<void> {
+async function endCurrent(tx: Tx, caseFileId: string, reason: 'REPLACED' | 'DECLINED' | 'UNAVAILABLE', now: Date, actor: EventActor | null, legalBasis: LegalBasis, onlyBailiff?: string): Promise<void> {
   const current = await tx.bailiffDesignation.findFirst({ where: { caseFileId, endedAt: null }, select: { id: true, bailiffUserId: true } });
   if (!current || (onlyBailiff !== undefined && current.bailiffUserId !== onlyBailiff)) return;
   await tx.bailiffDesignation.update({ where: { id: current.id }, data: { endedAt: now, endedReason: reason } });
@@ -151,4 +151,60 @@ export async function releaseOnDecline(
   await tx.envelope.update({ where: { id: envelopeId }, data: { agentUserId: null, designationId: null } });
   await endCurrent(tx, caseFileId, 'DECLINED', now, actor, legalBasis, bailiffUserId);
   return { designationId: envelope.designationId, designatorUserId: envelope.designation?.designatedByUserId ?? null };
+}
+
+/**
+ * The bailiff whose account is disabled or whose capacity is withdrawn (F3-25; lot 6ب), inside the administrator's act:
+ * in the files of the court given (every court when null) where he no longer stands, each envelope given to him and not
+ * accepted is released, and his current designation ended, so that the file waits for a bailiff and the plaintiff
+ * designates another; whoever designated him is told. An envelope he accepted stays his (Envelope_agent_guard; open
+ * question 98): the rapporteur and whoever designated him are told, and the rapporteur may order another channel.
+ */
+export async function releaseUnavailableBailiff(
+  tx: Tx,
+  input: { readonly userId: string; readonly courtId: string | null; readonly reason: 'ACCOUNT_DISABLED' | 'ROLE_REVOKED'; readonly actor: EventActor; readonly now: Date },
+): Promise<void> {
+  const { userId, reason, actor, now } = input;
+  const legalBasis = lawArticles(87);
+  const envelopes = await tx.envelope.findMany({
+    where: { agentUserId: userId, status: { in: ['DISPATCHED', 'IN_PROGRESS'] }, ...(input.courtId ? { caseFile: { courtId: input.courtId } } : {}) },
+    select: { id: true, caseFileId: true, acceptedAt: true, designationId: true, caseFile: { select: { courtId: true, rapporteurUserId: true } }, designation: { select: { designatedByUserId: true } } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 1000,
+  });
+  const stands = new Map<string, boolean>();
+  const told = new Set<string>();
+  for (const envelope of envelopes) {
+    const court = envelope.caseFile.courtId;
+    if (!stands.has(court)) stands.set(court, await standingBailiff(tx, court, userId));
+    if (stands.get(court)) continue;
+    const designator = envelope.designation?.designatedByUserId ?? null;
+    if (envelope.acceptedAt === null) {
+      await tx.envelope.update({ where: { id: envelope.id }, data: { agentUserId: null, designationId: null } });
+      await appendEvent(tx, { action: 'envelope.released', details: { caseFileId: envelope.caseFileId, envelopeId: envelope.id, designationId: envelope.designationId, reason }, caseFileId: envelope.caseFileId, actor, legalBasis });
+      await endCurrent(tx, envelope.caseFileId, 'UNAVAILABLE', now, actor, legalBasis, userId);
+      if (designator) await tellOnce(tx, told, designator, envelope.caseFileId, 'notifications.bailiff.released');
+    } else {
+      for (const who of [envelope.caseFile.rapporteurUserId, designator]) {
+        if (who) await tellOnce(tx, told, who, envelope.caseFileId, 'notifications.bailiff.unavailable');
+      }
+    }
+  }
+}
+
+/** One notice per person, file and kind, to an enabled account, pointing at the file. */
+async function tellOnce(tx: Tx, told: Set<string>, userId: string, caseFileId: string, templateKey: string): Promise<void> {
+  const key = `${userId}:${caseFileId}:${templateKey}`;
+  if (told.has(key)) return;
+  told.add(key);
+  const enabled = await tx.user.findFirst({ where: { id: userId, disabledAt: null }, select: { id: true } });
+  if (!enabled) return;
+  await createNotification(tx, {
+    userId,
+    kind: 'INFORMATION',
+    templateKey,
+    params: { number: await fileNumber(tx, caseFileId) },
+    targetPath: `/cases/${caseFileId}`,
+    caseFileId,
+  });
 }

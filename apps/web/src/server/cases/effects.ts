@@ -530,6 +530,8 @@ export interface EnvelopeActExecutor<T> {
   /** validation outside the transaction (the bailiff's signing secret is checked here, lot 6ب) */
   prepare(input: ExecutorInput, envelopeId: string, now: Date, subject: UserSubject): Promise<Prepared<T> | Invalid>;
   run(context: EnvelopeActContext<T>): Promise<ActResult>;
+  /** what the answer adds once the table's effects are applied (the tenth day a refusal opened: lot 6ب) */
+  complete?(context: EnvelopeActContext<T>): Promise<Record<string, unknown>>;
 }
 
 export interface EnvelopeActRegistry {
@@ -568,7 +570,7 @@ export function envelopeActExecutors(
         const violations = envelopeEffectViolations(action, context.envelope, after);
         if (violations.length > 0) throw new DeclaredEffectError(code, `NOT_HELD:ENVELOPE ${JSON.stringify(violations)}`);
       });
-      return result.data;
+      return executor.complete ? { ...result.data, ...(await executor.complete(context)) } : result.data;
     },
   };
 }

@@ -456,5 +456,20 @@
   "documents.receiptNotice.account.COUNSEL_ACCOUNT": "الحساب الإلكتروني المهني للمحامي",
   "documents.receiptNotice.account.LITIGANT_ACCOUNT": "حساب المتقاضي الذي قبل التبليغ الإلكتروني",
   "documents.receiptNotice.account.INSTITUTION_ACCOUNT": "الحساب المؤسسي للإدارة",
-  "documents.receiptNotice.closing": "ويسري الأجل من تاريخ هذا الإشعار وساعته."
+  "documents.receiptNotice.closing": "ويسري الأجل من تاريخ هذا الإشعار وساعته.",
+  "documents.title.delivery-certificate": "شهادة التسليم",
+  "documents.deliveryCertificate.intro": "يشهد المفوض القضائي الموقع أسفله بما أنجزه في تبليغ الطي المبين أدناه، طبقا للمادتين 84 و85 من القانون رقم 58.25.",
+  "documents.deliveryCertificate.party": "المطلوب تبليغه",
+  "documents.deliveryCertificate.kind": "الوثيقة المبلغة",
+  "documents.deliveryCertificate.outcome": "نتيجة التبليغ",
+  "documents.deliveryCertificate.servedAt": "تاريخ التسليم وساعته",
+  "documents.deliveryCertificate.refusedAt": "تاريخ الرفض وساعته",
+  "documents.deliveryCertificate.attemptedAt": "تاريخ المحاولة وساعتها",
+  "documents.deliveryCertificate.recipient": "الاسم الشخصي والعائلي",
+  "documents.deliveryCertificate.idNumber": "رقم البطاقة الوطنية للتعريف الإلكترونية أو ما يقوم مقامها",
+  "documents.deliveryCertificate.identity": "هوية المعني",
+  "documents.deliveryCertificate.identityRefused": "رفض المعني التعريف بهويته أو بأي وثيقة تفيد ذلك",
+  "documents.deliveryCertificate.visa": "التأشير (المادة 84)",
+  "documents.deliveryCertificate.signerRole": "المفوض القضائي",
+  "documents.deliveryCertificate.closing": "حررت هذه الشهادة في المنصة ووقعها المفوض القضائي إلكترونيا، وتضم إلى الملف (المادة 85)."
 }

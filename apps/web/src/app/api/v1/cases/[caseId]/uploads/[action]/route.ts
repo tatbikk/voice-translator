@@ -12,7 +12,20 @@ import { fail, ok } from '@/server/http/responses';
  * M-3). They come in one header, base64url-encoded JSON of strings, read and validated by the act's executor.
  */
 const CERTIFICATE_HEADER = 'x-certificate';
-const CERTIFICATE_FIELDS = ['envelopeId', 'occurredAt', 'agentSigned', 'recipientName', 'recipientIdNumber', 'identityRefused', 'recipientCapacity', 'recipientSignature', 'ground'] as const;
+// With the visa of a territorial collectivity (art. 84) and the clerk's signing secret (F3-20), both of lot 6ب.
+const CERTIFICATE_FIELDS = [
+  'envelopeId',
+  'occurredAt',
+  'agentSigned',
+  'recipientName',
+  'recipientIdNumber',
+  'identityRefused',
+  'recipientCapacity',
+  'recipientSignature',
+  'ground',
+  'localAuthorityVisa',
+  'secret',
+] as const;
 const CertificateHeader = z.partialRecord(z.enum(CERTIFICATE_FIELDS), z.string().max(200));
 
 function certificateFields(req: Request): Record<string, string> | null {

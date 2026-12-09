@@ -468,6 +468,11 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, receiptNoticeId: id, provisional: z.boolean(), accounts: count }),
   },
+  // The bailiff's certificate printed by the worker and joined to the file (art. 85; lot 6ب).
+  'case.certificate.printed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, certificateId: id, documentId: id }),
+  },
   // The notice printed by the worker and joined to the file (art. 629).
   'case.receipt-notice.printed': {
     outcome: 'DONE',
@@ -502,7 +507,7 @@ export const EVENT_TYPES = {
   // Its end: another designation, or its bailiff declined an envelope of the file.
   'case.bailiff.designation-ended': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, designationId: id, reason: z.enum(['REPLACED', 'DECLINED']) }),
+    details: detailsOf({ caseFileId: id, designationId: id, reason: z.enum(['REPLACED', 'DECLINED', 'UNAVAILABLE']) }),
   },
   // An envelope given to the bailiff a designation names.
   'case.envelope.assigned': {
@@ -516,6 +521,25 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, envelopeId: id, designationId: id.nullable(), reason: z.enum(BAILIFF_DECLINE_REASONS) }),
   },
   'envelope.started': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id }) },
+  // The certificate the bailiff wrote and signed (art. 85; lot 6ب): its envelope and outcome, never a name or an
+  // identity number; the visa of a territorial collectivity is a code (art. 84).
+  'envelope.certificate.recorded': {
+    outcome: 'DONE',
+    details: detailsOf({
+      caseFileId: id,
+      envelopeId: id,
+      partyId: id,
+      purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']),
+      outcome: z.enum(['SERVED', 'REFUSED', 'FAILED_UNKNOWN', 'FAILED_MOVED']),
+      localAuthorityVisa: z.enum(['COUNCIL_PRESIDENT', 'DIRECTOR_GENERAL', 'SERVICES_DIRECTOR', 'REGISTRY_OFFICE']).nullable(),
+    }),
+  },
+  // An envelope released from a bailiff whose account was disabled or whose capacity was withdrawn before he accepted
+  // it (F3-25; lot 6ب); one he accepted is kept, and told (open question 98).
+  'envelope.released': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, designationId: id.nullable(), reason: z.enum(['ACCOUNT_DISABLED', 'ROLE_REVOKED']) }),
+  },
   // A request whose key was already used (L4D-C7): answered with the first result, or refused.
   'case.action.replayed': {
     outcome: 'DONE',

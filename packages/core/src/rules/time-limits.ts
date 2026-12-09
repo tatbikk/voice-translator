@@ -389,9 +389,23 @@ export function lastServiceDay(input: {
   readonly hearingDay: string;
   readonly calendar: HolidayCalendar;
 }): string | null {
+  return lastServiceDayCheck(input).day;
+}
+
+/**
+ * The last day of service and what it relies on that is not settled: the uncertainties of the appearance check of that
+ * day (a rule, a weekend, an estimated holiday, a day beyond the calendar, an extension: F3-27, lot 6ب). None without a day.
+ */
+export function lastServiceDayCheck(input: {
+  readonly rule: TimeLimitRule;
+  readonly settings: TimeLimitRuleSet['settings'];
+  readonly hearingDay: string;
+  readonly calendar: HolidayCalendar;
+}): { readonly day: string | null; readonly uncertainties: readonly TimeLimitUncertainty[] } {
   for (let back = 1; back <= LAST_SERVICE_SEARCH_DAYS; back += 1) {
     const servedDay = addDays(input.hearingDay, -back);
-    if (appearanceCheck({ rule: input.rule, settings: input.settings, servedDay, hearingDay: input.hearingDay, calendar: input.calendar }).respected) return servedDay;
+    const check = appearanceCheck({ rule: input.rule, settings: input.settings, servedDay, hearingDay: input.hearingDay, calendar: input.calendar });
+    if (check.respected) return { day: servedDay, uncertainties: check.uncertainties };
   }
-  return null;
+  return { day: null, uncertainties: [] };
 }

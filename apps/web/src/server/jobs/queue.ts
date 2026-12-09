@@ -54,6 +54,9 @@ export const JOB_TYPES = {
   'case.receipt-notice.print': z.strictObject({ receiptNoticeId: z.uuid(), legalBasis: actBasis }),
   /** the service copy of a warning for the addressee of one of its envelopes */
   'case.cure-defects.copy': z.strictObject({ envelopeId: z.uuid(), legalBasis: actBasis }),
+  // Phase 3, lot 6ب (art. 85).
+  /** the bailiff's certificate printed and joined to the file */
+  'case.certificate.print': z.strictObject({ certificateId: z.uuid(), legalBasis: actBasis }),
 } as const;
 
 /** Technical values of the queue (real time), not legal rules. */
@@ -81,6 +84,7 @@ export const JOB_POLICY = {
     'case.deposit.sms': 60_000,
     'case.receipt-notice.print': 90_000,
     'case.cure-defects.copy': 90_000,
+    'case.certificate.print': 90_000,
   },
 } as const;
 

@@ -1011,6 +1011,8 @@ model DeliveryCertificate {
   recordedAt        DateTime? @db.Timestamptz(3)
   /// the person refused to state his identity (art. 85, fourth paragraph)
   identityRefused   Boolean   @default(false)
+  /// the visa of a territorial collectivity served (art. 84, third paragraph; lot 6ب)
+  localAuthorityVisa String?
 }
 
 /// «الإشعار بالتوصل» (art. 629; lot 5د): issued once per envelope deposited in an electronic account, written once

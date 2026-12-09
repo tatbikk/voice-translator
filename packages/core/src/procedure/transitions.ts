@@ -333,7 +333,8 @@ for (const outcome of ['served', 'refused', 'failed'] as const) {
     resource: 'envelope', statuses: [], holders: [bailiff],
     envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'IN_PROGRESS' }], articles: [...articles],
     level: 'HUMAN_DECISION', awaited: true, signature: true, files: 'DELIVERY_CERTIFICATE', envelopeNext: 'DONE',
-    notifies: ['REGISTRY', 'RAPPORTEUR'], ...effects,
+    // A copy to whoever designated the bailiff (conception, «تلقي شواهد التسليم»; decision 101; lot 6ب).
+    notifies: ['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR'], ...effects,
   });
 }
 
@@ -347,7 +348,8 @@ for (const outcome of ['served', 'refused', 'failed'] as const) {
   at(4, `case.certificate.record-paper.${outcome}`, {
     statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')],
     when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], articles: [...articles], awaited: true, files: 'DELIVERY_CERTIFICATE',
-    level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'], ...effects,
+    // Signed with the clerk's secret: it establishes service and opens limits (F3-20; lot 6ب).
+    signature: true, level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'], ...effects,
   });
 }
 

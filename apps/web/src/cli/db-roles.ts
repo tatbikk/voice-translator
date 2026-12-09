@@ -124,6 +124,8 @@ async function main(): Promise<void> {
     await client.query(`REVOKE DELETE, TRUNCATE ON "PlatformOutage" FROM ${ident}`);
     // A delivery certificate is written once (art. 85; trigger DeliveryCertificate_guard).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "DeliveryCertificate" FROM ${ident}`);
+    // Lot 6ب: the bailiff's certificate receives its printed document once, its other columns never (the same trigger).
+    await client.query(`GRANT UPDATE ("documentId") ON "DeliveryCertificate" TO ${ident}`);
     // Phase 3, lot 5د: a receipt notice is never erased, and changes only by its printed notice, once (trigger
     // ReceiptNotice_guard); the key of a request is written once with the act's result (L4D-C7).
     await client.query(`REVOKE DELETE, TRUNCATE ON "ReceiptNotice" FROM ${ident}`);

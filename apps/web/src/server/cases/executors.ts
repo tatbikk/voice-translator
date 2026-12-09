@@ -32,7 +32,16 @@ import { asJson } from '../json';
 import { checkSigningSecret } from '../signature/service';
 import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '../assignment/assign';
 import { confirmExtension } from '../outages/confirm';
-import { preparePaperCertificate, recordPaperCertificate, type PaperCertificateInput, type PaperOutcome } from './paper-certificate';
+import {
+  BailiffCertificateBody,
+  prepareBailiffCertificate,
+  preparePaperCertificate,
+  recordBailiffCertificate,
+  recordPaperCertificate,
+  type CertificateFields,
+  type PaperCertificateInput,
+  type PaperOutcome,
+} from './paper-certificate';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import {
   actExecutors,
@@ -628,7 +637,10 @@ function paperCertificate(outcome: PaperOutcome): ActExecutor<PaperCertificateIn
   const code = `case.certificate.record-paper.${outcome}`;
   return {
     input: 'upload',
-    async prepare(input, caseFileId) {
+    async prepare(input, caseFileId, _now, subject) {
+      // Signed with the clerk's secret, checked before the scan is stored (F3-20; lot 6ب).
+      const refusedSigning = await signingRefusal(subject.userId, input.query.secret);
+      if (refusedSigning) return refusedSigning;
       const prepared = await preparePaperCertificate(outcome, input.query, input.bytes, caseFileId);
       return prepared.ok ? prepared : invalid(prepared.reason, prepared.status, prepared.code);
     },
@@ -732,6 +744,51 @@ const envelopeStart: EnvelopeActExecutor<null> = {
   },
 };
 
+// «تحرير شهادة التسليم» (art. 85; conception, «شهادة التسليم»; lot 6ب): the bailiff's certificate, one executor per outcome,
+// signed with his secret, checked here before the transaction; what it writes is paper-certificate.ts's, its print the
+// worker's. Whoever designated him (a copy: decision 101), the registry and the rapporteur are told. After a refusal the
+// answer gives the tenth day the summons is deemed delivered on (art. 85), which the bailiff is shown.
+
+function bailiffCertificate(outcome: PaperOutcome): EnvelopeActExecutor<CertificateFields> {
+  const code = `envelope.certificate.${outcome}`;
+  return {
+    input: 'json',
+    async prepare(input, envelopeId, _now, subject) {
+      const parsed = BailiffCertificateBody.safeParse(input.body ?? {});
+      if (!parsed.success) return invalid('BODY');
+      const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+      if (refusedSigning) return refusedSigning;
+      const prepared = prepareBailiffCertificate(outcome, envelopeId, parsed.data);
+      return prepared.ok ? prepared : invalid(prepared.reason, prepared.status, prepared.code);
+    },
+    async run(context) {
+      const { tx, caseFileId, envelopeId, subject, actor, now, value } = context;
+      const designator = await tx.envelope.findUniqueOrThrow({ where: { id: envelopeId }, select: { designation: { select: { designatedByUserId: true } } } });
+      const outcomeOf = await recordBailiffCertificate(tx, { caseFileId, outcome, value, userId: subject.userId, actor, now, legalBasis: basisOfAct(code, context) });
+      if (!outcomeOf.ok) throw new InputRefused(outcomeOf.reason, outcomeOf.status, outcomeOf.code);
+      const by = designator.designation?.designatedByUserId;
+      await inform(tx, context, code, 'notifications.bailiff.certificate', { outcomeKey: `case.certificate.outcome.${outcome}` }, { designatorUserIds: by ? [by] : [] });
+      return {
+        data: { envelopeId, certificateId: outcomeOf.certificateId, outcome },
+        party: outcomeOf.factsParty,
+        ...(Object.keys(outcomeOf.limits).length > 0 ? { limits: outcomeOf.limits } : {}),
+        ...(outcomeOf.onService.length > 0 ? { onService: outcomeOf.onService } : {}),
+      };
+    },
+    // The tenth day after a refusal, as the applier opened it (art. 85; conception: «ويعرض هذا التاريخ على المفوض»).
+    async complete(context) {
+      if (outcome !== 'refused') return {};
+      const envelope = await context.tx.envelope.findUniqueOrThrow({ where: { id: context.envelopeId }, select: { partyId: true } });
+      const limit = await context.tx.timeLimit.findFirst({
+        where: { caseFileId: context.caseFileId, partyId: envelope.partyId, ruleCode: 'DEEMED_SERVICE_AFTER_REFUSAL' },
+        orderBy: { startsAt: 'desc' },
+        select: { lastDay: true },
+      });
+      return limit ? { tenthDay: limit.lastDay } : {};
+    },
+  };
+}
+
 // auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
 // told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
 // «جدول الجلسة», not at a file it may not open.
@@ -786,6 +843,9 @@ const ENVELOPE_EXECUTORS = envelopeActExecutors({
   'envelope.accept': envelopeAccept as EnvelopeActExecutor<never>,
   'envelope.decline': envelopeDecline as EnvelopeActExecutor<never>,
   'envelope.start': envelopeStart as EnvelopeActExecutor<never>,
+  'envelope.certificate.served': bailiffCertificate('served') as EnvelopeActExecutor<never>,
+  'envelope.certificate.refused': bailiffCertificate('refused') as EnvelopeActExecutor<never>,
+  'envelope.certificate.failed': bailiffCertificate('failed') as EnvelopeActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });

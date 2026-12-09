@@ -15,6 +15,7 @@ import { sha256Hex } from '../auth/tokens';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
+import { releaseUnavailableBailiff } from '../envelopes/designation';
 import { createNotification } from '../notifications/service';
 import { roleInUse, USABLE_ROLE, withServiceableAccounts } from './usable';
 
@@ -193,6 +194,8 @@ export async function disableAccount(userId: string, input: LifecycleInput<'disa
     });
     await tellPresidents(tx, userId);
     await tellRapporteurs(tx, userId);
+    // A bailiff loses the envelopes he has not accepted (F3-25; lot 6ب).
+    await releaseUnavailableBailiff(tx, { userId, courtId: null, reason: 'ACCOUNT_DISABLED', actor: admin.actor, now });
     return { ok: true, sessionsEnded };
   }));
 }
@@ -215,7 +218,7 @@ export async function enableAccount(userId: string, input: LifecycleInput<'enabl
 /** «سحب الصفة». */
 export async function revokeRole(roleAssignmentId: string, input: LifecycleInput<'revoke'>, admin: Administrator): Promise<LifecycleOutcome> {
   return act(() => eventTransaction(async (tx) => {
-    const row = await tx.roleAssignment.findUniqueOrThrow({ where: { id: roleAssignmentId }, select: { userId: true, role: true } });
+    const row = await tx.roleAssignment.findUniqueOrThrow({ where: { id: roleAssignmentId }, select: { userId: true, role: true, courtId: true } });
     const changed = await tx.roleAssignment.updateMany({ where: { id: roleAssignmentId, revokedAt: null }, data: { revokedAt: clock.now(), revokedReason: input.reason } });
     if (changed.count !== 1) return NO_CHANGE;
     await keepAnAdministrator(tx);
@@ -228,6 +231,8 @@ export async function revokeRole(roleAssignmentId: string, input: LifecycleInput
     });
     await tellPresidents(tx, row.userId);
     await tellRapporteurs(tx, row.userId);
+    // A bailiff withdrawn from a court loses there the envelopes he has not accepted (F3-25; lot 6ب).
+    if (row.role === 'BAILIFF' && row.courtId) await releaseUnavailableBailiff(tx, { userId: row.userId, courtId: row.courtId, reason: 'ROLE_REVOKED', actor: admin.actor, now: clock.now() });
     return { ok: true, sessionsEnded };
   }));
 }

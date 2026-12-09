@@ -1,5 +1,5 @@
 import 'server-only';
-import { authorize, lastServiceDay, moroccoDay, PROCEDURE_ACTIONS, type EnvelopeSnapshot, type UserSubject } from '@mahkama/core';
+import { authorize, lastServiceDayCheck, moroccoDay, PROCEDURE_ACTIONS, type EnvelopeSnapshot, type UserSubject } from '@mahkama/core';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import type { StoredDocument } from '../documents/service';
@@ -28,8 +28,13 @@ export interface BoxEnvelope {
   readonly hearingStartsAt: Date | null;
   /** the last day to serve a summons and respect the time to appear; null for a warning or without a rule in force */
   readonly lastServiceDay: string | null;
-  /** the party's place is unknown, taken as the longest (open question 88) */
+  /**
+   * «قيمة مؤقتة غير مؤكدة»: the party's place is unknown, taken as the longest (open question 88), or the day relies on
+   * what is not settled (a day beyond the calendar, an estimated holiday, an extension: F3-27, lot 6ب)
+   */
   readonly lastServiceDayUncertain: boolean;
+  /** the party is a territorial collectivity: served at its seat in working hours, valid only with its visa (art. 84) */
+  readonly localAuthority: boolean;
   /** whole days from today to the last day of service, negative once passed */
   readonly daysLeft: number | null;
   readonly dispatchedAt: Date | null;
@@ -73,7 +78,8 @@ async function lastDayFor(partyId: string, hearingStartsAt: Date, now: Date): Pr
     const rule = rules.rules.find((r) => r.code === appearance.code);
     if (!rule) return { day: null, uncertain: false };
     const calendar = await holidayCalendar(now);
-    return { day: lastServiceDay({ rule, settings: rules.settings, hearingDay: moroccoDay(hearingStartsAt), calendar }), uncertain: appearance.uncertainties.length > 0 };
+    const check = lastServiceDayCheck({ rule, settings: rules.settings, hearingDay: moroccoDay(hearingStartsAt), calendar });
+    return { day: check.day, uncertain: check.day !== null && (appearance.uncertainties.length > 0 || check.uncertainties.length > 0) };
   } catch (error) {
     if (error instanceof NoRuleInForceError) return { day: null, uncertain: false };
     throw error;
@@ -117,6 +123,7 @@ async function boxEnvelope(subject: UserSubject, row: Awaited<ReturnType<typeof 
     hearingStartsAt: row.hearing?.startsAt ?? null,
     lastServiceDay: last.day,
     lastServiceDayUncertain: last.uncertain,
+    localAuthority: row.party.publicEntityKind === 'LOCAL_AUTHORITY',
     daysLeft: last.day ? dayDiff(moroccoDay(now), last.day) : null,
     dispatchedAt: row.dispatchedAt,
     copyAvailable: (await envelopeCopy(row.id)) !== null,

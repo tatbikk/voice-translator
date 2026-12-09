@@ -1,5 +1,6 @@
 import 'server-only';
 import { printSummons } from '../cases/dispatch';
+import { printBailiffCertificate } from '../cases/certificate-print';
 import { printReceiptNotice, sendDepositMessage } from '../cases/deposit';
 import { printCureDefectsCopy, printOrderCopy } from '../cases/order-print';
 import { verifyEventChain } from '../events/verify';
@@ -28,4 +29,6 @@ export const JOB_HANDLERS: JobHandlers = {
   'case.deposit.sms': (payload) => sendDepositMessage(payload.userId, payload.caseFileId),
   'case.receipt-notice.print': (payload, context) => printReceiptNotice(payload.receiptNoticeId, context, payload.legalBasis ?? null),
   'case.cure-defects.copy': (payload, context) => printCureDefectsCopy(payload.envelopeId, context, payload.legalBasis ?? null),
+  // Phase 3, lot 6ب (art. 85).
+  'case.certificate.print': (payload, context) => printBailiffCertificate(payload.certificateId, context, payload.legalBasis ?? null),
 };
