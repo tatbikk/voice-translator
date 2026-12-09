@@ -6,11 +6,13 @@ import {
   CURE_GROUNDS,
   CURE_PRIOR_PROCEDURES,
   NOTE_REASONS,
+  ORDERED_CHANNELS,
   SECURITY_POLICY,
   type CureActionCondition,
   type CureGround,
   type CurePriorProcedure,
   type NoteReason,
+  type OrderedChannel,
 } from '@mahkama/core';
 import { useState } from 'react';
 import { composeCureText, type CureTextParts } from '@/components/case/cure-text';
@@ -29,9 +31,33 @@ import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 // article (decision 120), its ready text composed from them, editable or replaced, the days and the
 // addressees (lot 4d); for «تعيين الجلسة» one of «جدول جلسات
 // الهيئة», the proposed one marked with its reason, and a warning when an earlier one is chosen (lot 4هـ,
-// decision 55). The server checks everything again under the file's lock.
+// decision 55); for «استدعاء الأطراف وتبليغ المقال الافتتاحي» the parties and the channel of each, for
+// «إعادة الاستدعاء» the parties summoned again, and for «الأمر بالتبليغ بطريقة أخرى» the parties, the channel
+// and the reason, each signed (lot 4و); the last two also beside each party, for that party alone. The
+// server checks everything again under the file's lock.
 
-export type ActKind = 'plain' | 'reclassify' | 'note' | 'upload' | 'confirm-assignment' | 'named-judge' | 'cure-defects' | 'hearing-set';
+export type ActKind =
+  | 'plain'
+  | 'reclassify'
+  | 'note'
+  | 'upload'
+  | 'confirm-assignment'
+  | 'named-judge'
+  | 'cure-defects'
+  | 'hearing-set'
+  | 'summons'
+  | 'summons-reissue'
+  | 'order-channel';
+
+/** A party a summons calls, with the channel of its next summons as shown (lot 4و). */
+export interface SummonsPartyChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly channel: string;
+  readonly channelLabel: string;
+  /** whether the law gives it an account: the electronic account may be ordered for it alone (plan decision 5) */
+  readonly account: boolean;
+}
 
 /** A hearing of the panel the judge may choose: its day (Morocco), its date and time as shown, its room. */
 export interface HearingChoice {
@@ -96,11 +122,19 @@ export interface ActButtonProps {
   /** for «تعيين الجلسة»: the panel's scheduled hearings and the proposal */
   readonly hearings?: readonly HearingChoice[];
   readonly proposal?: HearingProposalView;
+  /** for the summons and the two acts of each party: the parties summoned and their channels (lot 4و) */
+  readonly summonsParties?: readonly SummonsPartyChoice[];
+  /** the parties a button beside a party acts for: that party alone, no choice */
+  readonly fixedPartyIds?: readonly string[];
+  /** for «الأمر بالتبليغ بطريقة أخرى»: the channels offered */
+  readonly channels?: readonly OrderedChannel[];
 }
 
 /** The text of a warning the server accepts (server/cases/cure-defects.ts, CURE_TEXT_MAX, CURE_OTHER_MAX). */
 const CURE_TEXT_MAX = 6000;
 const CURE_OTHER_MAX = 1000;
+/** The reason of an order of another channel the server accepts (server/cases/summons.ts, CHANNEL_REASON_MAX). */
+const CHANNEL_REASON_MAX = 2000;
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 
@@ -125,6 +159,9 @@ export function CaseActionButton({
   priorArticles,
   hearings = [],
   proposal,
+  summonsParties = [],
+  fixedPartyIds,
+  channels = ORDERED_CHANNELS,
 }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
@@ -158,7 +195,12 @@ export function CaseActionButton({
   const picked = hearings.find((h) => h.id === hearingId);
   // Earlier than the first day the time to appear allows: a warning, never a refusal (decision 55).
   const earlier = picked !== undefined && proposal !== undefined && picked.day < proposal.earliestDay;
-  const id = `${code}-${caseFileId}`.replace(/[^a-z0-9-]/gi, '-');
+  const [pickedParties, setPickedParties] = useState<readonly string[]>([]);
+  const [channel, setChannel] = useState<OrderedChannel | ''>('');
+  const partyIds = fixedPartyIds ?? pickedParties;
+  const fixedNames = (fixedPartyIds ?? []).map((p) => summonsParties.find((s) => s.id === p)?.name ?? '').filter((n) => n !== '');
+  // One window per button: a button beside a party has its own ids.
+  const id = `${code}-${caseFileId}${fixedPartyIds ? `-${fixedPartyIds.join('-')}` : ''}`.replace(/[^a-z0-9-]/gi, '-');
 
   const bodyOf = (): Record<string, unknown> => {
     if (kind === 'reclassify') return { caseType };
@@ -178,9 +220,12 @@ export function CaseActionButton({
       };
     }
     if (kind === 'hearing-set') return { hearingId };
+    if (kind === 'summons') return { secret };
+    if (kind === 'summons-reissue') return { partyIds, secret };
+    if (kind === 'order-channel') return { partyIds, channel, reason: text, secret };
     return {};
   };
-  const signed = kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects';
+  const signed = kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects' || kind === 'summons' || kind === 'summons-reissue' || kind === 'order-channel';
 
   const act = async () => {
     // An empty choice of grounds or addressees is said in the dialog, before any request (review of lot 4d, M-6; decision 120).
@@ -205,6 +250,15 @@ export function CaseActionButton({
     if (kind === 'hearing-set' && hearingId === '') {
       setError(t('case.act.noHearing'));
       return;
+    }
+    // An empty choice is said in the dialog, before any request (lot 4و).
+    if (kind === 'summons-reissue' || kind === 'order-channel') {
+      const missing =
+        partyIds.length === 0 ? 'case.act.noParty' : kind === 'order-channel' && channel === '' ? 'case.act.noChannel' : kind === 'order-channel' && text.trim() === '' ? 'case.act.noReason' : null;
+      if (missing) {
+        setError(t(missing));
+        return;
+      }
     }
     setBusy(true);
     setError(null);
@@ -239,6 +293,9 @@ export function CaseActionButton({
           setSecret('');
           setEditedText(null);
           setHearingId(proposal?.hearingId ?? '');
+          setPickedParties([]);
+          setChannel('');
+          if (kind === 'order-channel') setText('');
           setOpen(true);
         }}
       >
@@ -531,6 +588,74 @@ export function CaseActionButton({
             <p role="status" aria-live="polite" className="text-sm text-approaching">
               {earlier ? proposal.earlierWarning : ''}
             </p>
+          </div>
+        ) : null}
+        {kind === 'summons' ? (
+          <div id={`${id}-parties`}>
+            <p className="mb-1.5 font-medium">{t('case.act.summonsParties')}</p>
+            <p className="mb-2 text-sm text-text-muted">{t(summonsParties.length === 0 ? 'case.act.summonsNone' : 'case.act.summonsPartiesHint')}</p>
+            <ul className="list-disc space-y-1 ps-5">
+              {summonsParties.map((p) => (
+                <li key={p.id}>{t('case.act.summonsParty', { name: p.name, channel: p.channelLabel })}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {(kind === 'summons-reissue' || kind === 'order-channel') && fixedPartyIds ? (
+          <p className="font-medium">{t('case.act.forParty', { name: fixedNames.join(t('case.act.cureArticleSeparator')) })}</p>
+        ) : null}
+        {(kind === 'summons-reissue' || kind === 'order-channel') && !fixedPartyIds ? (
+          <fieldset aria-describedby={`${id}-parties-hint`}>
+            <legend className="mb-1.5 block font-medium">{t(kind === 'summons-reissue' ? 'case.act.reissueParties' : 'case.act.summonsParties')}</legend>
+            <p id={`${id}-parties-hint`} className="mb-2 text-sm text-text-muted">
+              {t(summonsParties.length === 0 ? 'case.act.summonsNone' : kind === 'summons-reissue' ? 'case.act.reissueHint' : 'case.act.summonsPartiesHint')}
+            </p>
+            <ul className="space-y-2">
+              {summonsParties.map((p) => (
+                <li key={p.id} className="flex min-h-11 items-center gap-2">
+                  <input
+                    id={`${id}-party-${p.id}`}
+                    type="checkbox"
+                    className="h-5 w-5"
+                    checked={pickedParties.includes(p.id)}
+                    onChange={(e) => { setPickedParties(toggle(pickedParties, p.id, e.target.checked)); }}
+                  />
+                  <label htmlFor={`${id}-party-${p.id}`}>{t('case.act.summonsParty', { name: p.name, channel: p.channelLabel })}</label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        ) : null}
+        {kind === 'order-channel' ? (
+          <div className="mt-4 space-y-4">
+            <fieldset aria-describedby={`${id}-channel-hint`}>
+              <legend className="mb-1.5 block font-medium">{t('case.act.channel')}</legend>
+              <p id={`${id}-channel-hint`} className="mb-2 text-sm text-text-muted">{t('case.act.channelHint')}</p>
+              <ul className="space-y-2">
+                {channels.map((c) => (
+                  <li key={c} className="flex min-h-11 items-center gap-2">
+                    <input id={`${id}-channel-${c}`} type="radio" name={`${id}-channel`} className="h-5 w-5" checked={channel === c} onChange={() => { setChannel(c); }} />
+                    <label htmlFor={`${id}-channel-${c}`}>{t(`case.act.channelOption.${c}`)}</label>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+            <div>
+              <label htmlFor={`${id}-reason`} className="mb-1.5 block font-medium">
+                {t('case.act.channelReason')}
+              </label>
+              <p id={`${id}-reason-hint`} className="mb-2 text-sm text-text-muted">{t('case.act.channelReasonHint')}</p>
+              <textarea
+                id={`${id}-reason`}
+                rows={4}
+                maxLength={CHANNEL_REASON_MAX}
+                required
+                aria-describedby={`${id}-reason-hint`}
+                className={CONTROL}
+                value={text}
+                onChange={(e) => { setText(e.target.value); }}
+              />
+            </div>
           </div>
         ) : null}
         {signed ? (

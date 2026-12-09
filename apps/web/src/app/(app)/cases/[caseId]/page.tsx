@@ -1,4 +1,4 @@
-import { formatMoroccoDate, lawArticles, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
+import { formatMoroccoDate, lawArticles, ORDERED_CHANNELS, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
 import { CaseNumber } from '@/components/ui/CaseNumber';
@@ -12,7 +12,7 @@ import { Tabs, type TabItem } from '@/components/ui/Tabs';
 import { Frame } from '@/components/shell/Frames';
 import { VerifySignatures } from '@/components/case/VerifySignatures';
 import { dateTime, dirhams, longDay } from '@/components/case/format';
-import { CaseActionButton, type ActKind } from '@/components/case/CaseActionButton';
+import { CaseActionButton, type ActButtonProps, type ActKind, type SummonsPartyChoice } from '@/components/case/CaseActionButton';
 import { dictionary } from '@/i18n/dictionary';
 import { actionViews } from '@/server/cases/actions-view';
 import { executorKind } from '@/server/cases/executors';
@@ -26,6 +26,7 @@ import { PreliminaryReview } from '@/components/case/PreliminaryReview';
 import { reviewOf } from '@/server/cases/review';
 import { cureDraftOf } from '@/server/cases/cure-defects';
 import { hearingChoicesOf } from '@/server/cases/hearing';
+import { summonsPartiesOf } from '@/server/cases/summons';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
@@ -50,7 +51,18 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.order.cure-defects': 'cure-defects',
   // Station 4 (lot 4هـ): «تعيين الجلسة», one of «جدول جلسات الهيئة», the proposed one marked.
   'case.hearing.set': 'hearing-set',
+  // Station 4 (lot 4و): the summons, its reissue and another channel, each signed.
+  'case.summons.order': 'summons',
+  'case.summons.reissue': 'summons-reissue',
+  'case.service.order-channel': 'order-channel',
 };
+
+/** The acts of lot 4و offered beside each party too, for that party alone (plan decision 7). */
+const PARTY_ACTS = ['case.summons.reissue', 'case.service.order-channel'] as const;
+
+/** The channels «الأمر بالتبليغ بطريقة أخرى» offers for the parties named: the account only if each has one (plan decision 5). */
+const channelsFor = (parties: readonly SummonsPartyChoice[]) =>
+  ORDERED_CHANNELS.filter((c) => c !== 'ELECTRONIC' || (parties.length > 0 && parties.every((p) => p.account)));
 
 /**
  * The warning of a hearing earlier than the proposal (decision 55), by the rule that governs: art. 88
@@ -127,6 +139,44 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
         ...(hearingChoices.proposal ? { proposal: proposalView(t, hearingChoices.proposal) } : {}),
       }
     : {};
+  // The parties a summons calls and their channels, to the court's side alone (lot 4و; conception row ت-186).
+  const summonsParties: SummonsPartyChoice[] | null = (await summonsPartiesOf(resource.snapshot.caseFileId, context.subject, resource.snapshot))?.map((p) => ({
+    id: p.id,
+    name: p.name,
+    channel: p.channel,
+    channelLabel: t(`case.services.channel.${p.channel}`),
+    account: p.account,
+  })) ?? null;
+  const summonsProps = (code: string) =>
+    summonsParties && (code === 'case.summons.order' || code === 'case.summons.reissue' || code === 'case.service.order-channel')
+      ? { summonsParties, ...(code === 'case.service.order-channel' ? { channels: [...ORDERED_CHANNELS] } : {}) }
+      : {};
+  const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
+    effectLabel: t('actions.confirm.effect'),
+    effect: a.effect,
+    notifiedLabel: t('actions.confirm.notified'),
+    notified: a.notified,
+    basisLabel: t('actions.confirm.legalBasis'),
+    basis: a.legalBasis,
+  });
+  // The two acts of each party, for whoever holds them (the core listed them) and the parties a summons calls.
+  const partyButtons = (partyId: string): ActButtonProps[] => {
+    const party = summonsParties?.find((p) => p.id === partyId);
+    if (!party || !summonsParties) return [];
+    return actions
+      .filter((a) => (PARTY_ACTS as readonly string[]).includes(a.code) && executorKind(a.code))
+      .map((a) => ({
+        caseFileId: resource.snapshot.caseFileId,
+        code: a.code,
+        kind: ACT_KINDS[a.code] ?? 'plain',
+        label: a.label,
+        dict: actDict,
+        lines: linesOf(a),
+        summonsParties,
+        fixedPartyIds: [partyId],
+        ...(a.code === 'case.service.order-channel' ? { channels: channelsFor([party]) } : {}),
+      }));
+  };
   const judgeProps = (code: string) =>
     code === 'case.rapporteur.confirm' && choices.proposedUserId
       ? { proposedUserId: choices.proposedUserId, ...(choices.proposedName ? { proposedName: choices.proposedName } : {}) }
@@ -140,7 +190,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const all: (TabItem & { id: CaseTab })[] = [
     { id: 'timeline', label: t('case.tabs.timeline'), content: <Timeline t={t} view={view} courtDegree={h.courtDegree} /> },
     { id: 'documents', label: t('case.tabs.documents'), content: <Documents t={t} view={view} /> },
-    { id: 'parties', label: t('case.tabs.parties'), content: <Parties t={t} view={view} /> },
+    // Called, not mounted: the buttons beside each party are part of the page's tree (lot 4و).
+    { id: 'parties', label: t('case.tabs.parties'), content: Parties({ t, view, summonsParties, partyButtons }) },
     { id: 'claims', label: t('case.tabs.claims'), content: <Claims t={t} view={view} /> },
     { id: 'services', label: t('case.tabs.services'), content: <Services t={t} view={view} /> },
     { id: 'deadlines', label: t('case.tabs.deadlines'), content: <Deadlines t={t} view={view} now={clock.now()} /> },
@@ -225,14 +276,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                           }
                         : {})}
                       {...(a.code === 'case.hearing.set' ? hearingProps : {})}
-                      lines={{
-                        effectLabel: t('actions.confirm.effect'),
-                        effect: a.effect,
-                        notifiedLabel: t('actions.confirm.notified'),
-                        notified: a.notified,
-                        basisLabel: t('actions.confirm.legalBasis'),
-                        basis: a.legalBasis,
-                      }}
+                      {...summonsProps(a.code)}
+                      lines={linesOf(a)}
                     />
                   ) : (
                   <details>
@@ -398,15 +443,37 @@ function Documents({ t, view }: { t: Translator; view: CaseView }) {
   );
 }
 
-function Parties({ t, view }: { t: Translator; view: CaseView }) {
+/**
+ * «الأطراف»: each party, and to the court's side the channel of its next summons, a party served electronically
+ * marked by colour and words (conception row ت-186); beside it, for the rapporteur, «إعادة الاستدعاء» and
+ * «الأمر بالتبليغ بطريقة أخرى» for that party alone (plan decision 7).
+ */
+function Parties({
+  t,
+  view,
+  summonsParties,
+  partyButtons,
+}: {
+  t: Translator;
+  view: CaseView;
+  summonsParties: readonly SummonsPartyChoice[] | null;
+  partyButtons: (partyId: string) => ActButtonProps[];
+}) {
   if (view.parties.length === 0) return <Empty text={t('case.parties.empty')} />;
   return (
     <ul className="space-y-4">
-      {view.parties.map((p) => (
+      {view.parties.map((p) => {
+        const summoned = summonsParties?.find((s) => s.id === p.id);
+        const buttons = partyButtons(p.id);
+        return (
         <li key={p.id} className="card px-5 py-4">
-          <h3 className="text-lg">
+          <h3 id={`party-${p.id}`} className="text-lg">
             {p.displayName} <span className="text-base font-normal text-text-muted">— {t(`case.parties.side.${p.side}`)}</span>
+            {summoned?.channel === 'ELECTRONIC' ? (
+              <span className="ms-2 inline-block rounded border-2 border-success px-2 align-middle text-sm font-semibold text-success">{t('case.parties.electronic')}</span>
+            ) : null}
           </h3>
+          {summoned ? <p className="mt-1 text-sm text-text-muted">{t('case.parties.channel', { channel: summoned.channelLabel })}</p> : null}
           <dl className="mt-2 grid gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2">
             {p.quality ? <Fact label={t('case.parties.quality')}>{p.quality}</Fact> : null}
             <Fact label={t('case.parties.kind.' + p.personKind)}>{p.legalForm ?? '—'}</Fact>
@@ -425,8 +492,18 @@ function Parties({ t, view }: { t: Translator; view: CaseView }) {
           <p className="mt-2 text-sm">
             {p.eServiceAcceptedAt ? t('case.parties.eService.accepted', { date: formatMoroccoDate(p.eServiceAcceptedAt) }) : t('case.parties.eService.not')}
           </p>
+          {buttons.length > 0 ? (
+            <div role="group" aria-label={`${t('case.parties.actions')}: ${p.displayName}`} className="mt-3 flex flex-wrap gap-3 border-t border-line pt-3">
+              {buttons.map((b) => (
+                <div key={b.code}>
+                  <CaseActionButton {...b} />
+                </div>
+              ))}
+            </div>
+          ) : null}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

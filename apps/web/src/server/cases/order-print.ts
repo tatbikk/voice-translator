@@ -11,7 +11,8 @@ import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/
 import { log } from '../log';
 
 // The printed copy of a signed order of the file (decision 113, item 4; Phase 3, lot 4d): the order
-// of the assignment of station 3 and the orders of the rapporteur (today «إنذار بتصحيح المسطرة»).
+// of the assignment of station 3 and the orders of the rapporteur («إنذار بتصحيح المسطرة», lot 4d; the
+// summons, its reissue and another channel, lot 4و).
 // The order itself is the fixed record its signer signed in the act's transaction (its bytes and
 // their hash never change); printing it means generating, in the worker, a PDF of the order from
 // that record, from a template whose every value is escaped, with the signature, the stamp, the
@@ -28,7 +29,9 @@ export interface PrintContext {
 }
 
 const ASSIGNMENT_ACTS = ['CONFIRM', 'OTHER', 'CHANGE'] as const;
-type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | 'CURE_DEFECTS';
+/** The orders of the rapporteur (lots 4d and 4و). */
+const RAPPORTEUR_ACTS = ['CURE_DEFECTS', 'SUMMONS', 'SUMMONS_REISSUE', 'SERVICE_CHANNEL'] as const;
+type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | (typeof RAPPORTEUR_ACTS)[number];
 
 interface OrderRecord {
   readonly act: OrderAct;
@@ -40,7 +43,7 @@ function parseRecord(bytes: Uint8Array): OrderRecord | null {
     const value = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
     if (typeof value !== 'object' || value === null) return null;
     const act = (value as { act?: unknown }).act;
-    return act === 'CURE_DEFECTS' || (ASSIGNMENT_ACTS as readonly unknown[]).includes(act) ? (value as OrderRecord) : null;
+    return (RAPPORTEUR_ACTS as readonly unknown[]).includes(act) || (ASSIGNMENT_ACTS as readonly unknown[]).includes(act) ? (value as OrderRecord) : null;
   } catch {
     return null;
   }
@@ -75,7 +78,44 @@ interface Body {
   readonly closing: string;
 }
 
+/** The orders of lot 4و: the summons and its reissue (arts. 81 and 101), another channel (art. 83). */
+function summonsBody(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Body {
+  const names = texts(record.partyNames);
+  const channels = texts(record.channels);
+  if (record.act === 'SERVICE_CHANNEL') {
+    const channel = text(record.channel);
+    return {
+      title: t('documents.title.order-copy.SERVICE_CHANNEL'),
+      intro: t('documents.orderCopy.channel.intro', {
+        judge: signer,
+        role: signerRole,
+        basis: basisText(basis, [83]),
+        parties: names.join(t('documents.orderCopy.separator')),
+        channel: t(`documents.orderCopy.channel.by.${channel}`),
+      }),
+      paragraphs: [t('documents.orderCopy.channel.reason', { reason: text(record.reason) })],
+      closing: t('documents.orderCopy.channel.closing'),
+    };
+  }
+  const startsAt = new Date(text(record.hearingStartsAt));
+  const valid = !Number.isNaN(startsAt.getTime());
+  return {
+    title: t(`documents.title.order-copy.${record.act}`),
+    intro: t(record.act === 'SUMMONS' ? 'documents.orderCopy.summons.intro' : 'documents.orderCopy.summons.reissueIntro', {
+      judge: signer,
+      role: signerRole,
+      basis: basisText(basis, record.act === 'SUMMONS' ? [81, 101] : [81, 88]),
+      date: valid ? formatMoroccoDate(startsAt) : '',
+      time: valid ? formatMoroccoTime(startsAt) : '',
+      room: text(record.room),
+    }),
+    paragraphs: names.map((name, i) => t('documents.orderCopy.summons.party', { party: name, channel: t(`case.services.channel.${channels[i] ?? 'BAILIFF'}`) })),
+    closing: t('documents.orderCopy.summons.closing'),
+  };
+}
+
 async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Promise<Body> {
+  if (record.act === 'SUMMONS' || record.act === 'SUMMONS_REISSUE' || record.act === 'SERVICE_CHANNEL') return summonsBody(record, signer, signerRole, basis);
   if (record.act === 'CURE_DEFECTS') {
     const days = typeof record.days === 'number' ? record.days : 0;
     const names = texts(record.partyNames);

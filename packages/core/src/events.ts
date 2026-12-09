@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './procedure/cure-defects';
 import { NOTE_REASONS } from './procedure/notes';
+import { ORDERED_CHANNELS } from './procedure/summons';
 
 export type EventOutcome = 'DONE' | 'DENIED' | 'FAILED';
 
@@ -327,6 +328,33 @@ export const EVENT_TYPES = {
   'case.envelope.prepared': {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: code, channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']) }),
+  },
+  /**
+   * «استدعاء الأطراف وتبليغ المقال الافتتاحي» (arts. 81, 101 and 629; lot 4و): its order, the hearing, and how
+   * many envelopes it left ready. The summons code is in each summons alone, kept as its keyed hash on
+   * its envelope (memo row 18); the names and addresses are in the summons alone.
+   */
+  'case.summons.ordered': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, hearingId: id, envelopes: count }),
+  },
+  /** «إعادة الاستدعاء» (lot 4و): as the summons, and how many earlier envelopes still ready it superseded */
+  'case.summons.reissued': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, hearingId: id, envelopes: count, superseded: count }),
+  },
+  /** an envelope still ready, superseded by a new summons of its party (lot 4و): never dispatched */
+  'case.envelope.superseded': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id }),
+  },
+  /**
+   * «الأمر بالتبليغ بطريقة أخرى» (art. 83; decision 86; lot 4و): for one party, the channel ordered and its
+   * order. The reason is in the order alone.
+   */
+  'case.service.channel-ordered': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, orderId: id, partyId: id, channel: z.enum(ORDERED_CHANNELS) }),
   },
   /** the printed copy of a signed order of the file, attesting it (decision 113, item 4; lot 4d) */
   'case.order.printed': {

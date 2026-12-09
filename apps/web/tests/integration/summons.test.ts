@@ -581,7 +581,7 @@ describe('«الأمر بالتبليغ بطريقة أخرى» (art. 83; decisi
       `SELECT id, "partyId", channel::text AS channel, "documentId", "orderedByUserId" FROM "ServiceChannelOrder" WHERE "caseFileId" = $1`,
       [scenario.caseFileId],
     );
-    expect(orders).toEqual([{ id: expect.any(String), partyId: unrepresented, channel: 'CLERK', documentId, orderedByUserId: scenario.users.rapporteur.id }]);
+    expect(orders.map(({ id: _id, ...rest }) => rest)).toEqual([{ partyId: unrepresented, channel: 'CLERK', documentId, orderedByUserId: scenario.users.rapporteur.id }]);
     const ordered = (await events('case.service.channel-ordered')).filter((e) => e.caseFileId === scenario.caseFileId);
     expect(ordered.map((e) => e.details)).toEqual([{ caseFileId: scenario.caseFileId, documentId, orderId: orders[0]?.id, partyId: unrepresented, channel: 'CLERK' }]);
     expect(ordered.map((e) => e.legalBasis)).toEqual([{ kind: 'LAW', law: '58.25', articles: [83] }]);

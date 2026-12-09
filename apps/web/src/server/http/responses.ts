@@ -58,7 +58,9 @@ export type ErrorCode =
   | 'NOT_THE_PROPOSAL'
   | 'JUDGE_NOT_ELIGIBLE'
   | 'HEARING_NOT_AVAILABLE'
-  | 'SAME_HEARING';
+  | 'SAME_HEARING'
+  | 'HEARING_PASSED'
+  | 'NO_SERVICE_ACCOUNT';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

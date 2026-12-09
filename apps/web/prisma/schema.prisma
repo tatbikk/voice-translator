@@ -529,6 +529,7 @@ model CaseFile {
   assignments    RapporteurAssignment[]
   openings       CaseOpening[]
   rollsCaused    HearingRoll[]
+  channelOrders  ServiceChannelOrder[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -553,6 +554,7 @@ model Hearing {
   listings  HearingListing[]
   movedIn   HearingListing[] @relation("HearingListingMovedTo")
   rolls     HearingRoll[]
+  envelopes Envelope[]
 
   @@index([courtId, startsAt])
 }
@@ -626,6 +628,7 @@ model CaseParty {
   claimsMade      ClaimParty[]
   envelopes       Envelope[]
   timeLimits      TimeLimit[]
+  channelOrders   ServiceChannelOrder[]
 
   @@index([caseFileId])
   @@index([litigantUserId])
@@ -783,6 +786,7 @@ model Document {
   paragraphs       DocumentParagraph[]
   attestations     Document[]             @relation("DocumentAttestation")
   assignmentOrders RapporteurAssignment[]
+  channelOrders    ServiceChannelOrder[]
 
   @@index([caseFileId])
   @@index([attestsDocumentId])
@@ -831,31 +835,57 @@ enum EnvelopeStatus {
   REFUSED
   FAILED_UNKNOWN
   FAILED_MOVED
+  /// a summons still ready, superseded by «إعادة الاستدعاء» of its party (lot 4و): never dispatched
+  SUPERSEDED
 }
 
 model Envelope {
-  id             String          @id @default(uuid()) @db.Uuid
-  caseFileId     String          @db.Uuid
-  caseFile       CaseFile        @relation(fields: [caseFileId], references: [id])
-  partyId        String          @db.Uuid
-  party          CaseParty       @relation(fields: [partyId], references: [id])
-  purpose        String
-  channel        EnvelopeChannel
-  agentUserId    String?         @db.Uuid
-  status         EnvelopeStatus  @default(READY)
-  dispatchedAt   DateTime?       @db.Timestamptz(3)
-  servedAt       DateTime?       @db.Timestamptz(3)
-  deemedServedAt DateTime?       @db.Timestamptz(3)
-  documentId     String?         @db.Uuid
+  id              String          @id @default(uuid()) @db.Uuid
+  caseFileId      String          @db.Uuid
+  caseFile        CaseFile        @relation(fields: [caseFileId], references: [id])
+  partyId         String          @db.Uuid
+  party           CaseParty       @relation(fields: [partyId], references: [id])
+  purpose         String
+  channel         EnvelopeChannel
+  agentUserId     String?         @db.Uuid
+  status          EnvelopeStatus  @default(READY)
+  dispatchedAt    DateTime?       @db.Timestamptz(3)
+  servedAt        DateTime?       @db.Timestamptz(3)
+  deemedServedAt  DateTime?       @db.Timestamptz(3)
+  documentId      String?         @db.Uuid
   /// the days the judge fixed for a limit that the service of this envelope opens (art. 77: «داخل أجل يحدده»; lot 4d)
-  fixedDays      Int?
-  createdAt      DateTime        @db.Timestamptz(3)
+  fixedDays       Int?
+  /// the hearing a summons calls the party to (art. 81; lot 4و)
+  hearingId       String?         @db.Uuid
+  hearing         Hearing?        @relation(fields: [hearingId], references: [id])
+  /// the keyed hash of the summons code printed in the summons, never the code itself (memo row 18; lot 4و)
+  summonsCodeHash String?         @unique @db.Char(64)
+  createdAt       DateTime        @db.Timestamptz(3)
 
   certificate DeliveryCertificate?
   receipt     ReceiptNotice?
 
   @@index([caseFileId])
   @@index([agentUserId])
+  @@index([hearingId])
+}
+
+/// «الأمر بالتبليغ بطريقة أخرى» for one party (art. 83; decision 86; lot 4و): written once, the latest of a
+/// party governing its next summons. The reason is in the signed order (documentId) alone.
+model ServiceChannelOrder {
+  id              String          @id @default(uuid()) @db.Uuid
+  caseFileId      String          @db.Uuid
+  caseFile        CaseFile        @relation(fields: [caseFileId], references: [id])
+  partyId         String          @db.Uuid
+  party           CaseParty       @relation(fields: [partyId], references: [id])
+  channel         EnvelopeChannel
+  documentId      String          @db.Uuid
+  document        Document        @relation(fields: [documentId], references: [id])
+  orderedByUserId String          @db.Uuid
+  orderedAt       DateTime        @db.Timestamptz(3)
+
+  @@index([caseFileId])
+  @@index([partyId, orderedAt])
 }
 
 model DeliveryCertificate {

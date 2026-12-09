@@ -44,6 +44,17 @@ import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
 import { CureBody, orderCureDefects, type CureInput, type CureRefusal } from './cure-defects';
+import {
+  ChannelBody,
+  issueSummons,
+  orderServiceChannel,
+  ReissueBody,
+  SummonsBody,
+  type ChannelInput,
+  type ChannelRefusal,
+  type ReissueInput,
+  type SummonsRefusal,
+} from './summons';
 
 /** A stored code, when the core knows it. */
 const oneOf = <T extends string>(value: string | null, allowed: readonly T[]): T | undefined =>
@@ -512,6 +523,74 @@ const hearingSet: ActExecutor<HearingInput> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Station 4 (lot 4و): «استدعاء الأطراف وتبليغ المقال الافتتاحي», «إعادة الاستدعاء» and «الأمر بالتبليغ بطريقة
+// أخرى». Each signed with the rapporteur's secret, checked here before the transaction; what they write
+// is summons.ts's. They leave envelopes ready and dispatch nothing (plan decision 1).
+
+const SUMMONS_REFUSALS: Readonly<Record<SummonsRefusal | ChannelRefusal, { status: number; code: ErrorCode }>> = {
+  NOT_A_PARTY: { status: 422, code: 'INVALID_INPUT' },
+  NO_PARTY: { status: 422, code: 'INVALID_INPUT' },
+  // A hearing held or past (memo row 20): a new hearing first.
+  HEARING_PASSED: { status: 409, code: 'HEARING_PASSED' },
+  // The electronic account of a party who has none (plan decision 5).
+  NO_ACCOUNT: { status: 422, code: 'NO_SERVICE_ACCOUNT' },
+};
+const summonsRefused = (refusal: SummonsRefusal | ChannelRefusal): never => {
+  const answer = SUMMONS_REFUSALS[refusal];
+  throw new InputRefused(refusal, answer.status, answer.code);
+};
+
+const summonsOrder: ActExecutor<null> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = SummonsBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    return (await signingRefusal(subject.userId, parsed.data.secret)) ?? { ok: true, value: null };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now } = context;
+    const outcome = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis: basisOfAct('case.summons.order', context), partyIds: null });
+    if (!outcome.ok) return summonsRefused(outcome.refusal);
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds } };
+  },
+};
+
+const summonsReissue: ActExecutor<ReissueInput> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ReissueBody.safeParse(input.body);
+    if (!parsed.success) return invalid('BODY');
+    const refused = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refused) return refused;
+    return { ok: true, value: { partyIds: parsed.data.partyIds } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis: basisOfAct('case.summons.reissue', context), partyIds: value.partyIds });
+    if (!outcome.ok) return summonsRefused(outcome.refusal);
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds } };
+  },
+};
+
+const serviceChannel: ActExecutor<ChannelInput> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ChannelBody.safeParse(input.body);
+    if (!parsed.success) return invalid('BODY');
+    const refused = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refused) return refused;
+    const { secret: _secret, ...value } = parsed.data;
+    return { ok: true, value };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await orderServiceChannel(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.service.order-channel', context) });
+    if (!outcome.ok) return summonsRefused(outcome.refusal);
+    return { data: { documentId: outcome.documentId, orderIds: outcome.orderIds } };
+  },
+};
+
 // auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
 // told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
 // «جدول الجلسة», not at a file it may not open.
@@ -549,6 +628,9 @@ const EXECUTORS = actExecutors({
   'case.rapporteur.change': assignment('CHANGE') as ActExecutor<never>,
   'case.order.cure-defects': cureDefects as ActExecutor<never>,
   'case.hearing.set': hearingSet as ActExecutor<never>,
+  'case.summons.order': summonsOrder as ActExecutor<never>,
+  'case.summons.reissue': summonsReissue as ActExecutor<never>,
+  'case.service.order-channel': serviceChannel as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });

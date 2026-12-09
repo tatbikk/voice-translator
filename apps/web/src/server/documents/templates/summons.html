@@ -1,0 +1,18 @@
+<p>{{intro}}</p>
+<p><strong>{{addresseeLabel}}</strong> {{addressee}}</p>
+<table>
+<tr><th>{{plaintiffsLabel}}</th><td>{{#plaintiffs}}<p>{{name}}</p>{{#addresses}}<p class="pre">{{text}}</p>{{/addresses}}{{/plaintiffs}}</td></tr>
+<tr><th>{{defendantsLabel}}</th><td>{{#defendants}}<p>{{name}}</p>{{#addresses}}<p class="pre">{{text}}</p>{{/addresses}}{{/defendants}}</td></tr>
+<tr><th>{{caseLabel}}</th><td><bdi>{{caseNumber}}</bdi></td></tr>
+<tr><th>{{subjectLabel}}</th><td>{{subject}}</td></tr>
+<tr><th>{{courtLabel}}</th><td>{{court}}</td></tr>
+<tr><th>{{seatLabel}}</th><td>{{seat}}</td></tr>
+<tr><th>{{hearingLabel}}</th><td>{{hearing}}</td></tr>
+<tr><th>{{channelLabel}}</th><td>{{channel}}</td></tr>
+<tr><th>{{codeLabel}}</th><td><bdi class="hash">{{code}}</bdi></td></tr>
+</table>
+<p>{{electDomicile}}</p>
+{{#answering}}<p>{{copy}}</p>
+<p>{{briefs}}</p>
+<table><tr><th>{{hashLabel}}</th><td><bdi class="hash">{{hash}}</bdi></td></tr></table>{{/answering}}
+<p>{{codeHint}}</p>

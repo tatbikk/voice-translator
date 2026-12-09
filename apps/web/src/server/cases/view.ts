@@ -142,7 +142,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       },
       claims: { orderBy: { filedAt: 'asc' }, include: { claimants: { select: { partyId: true } } } },
       documents: { orderBy: { depositedAt: 'asc' }, include: { circles: { include: { signatures: { select: { provider: true } } } } } },
-      envelopes: { where: seesReady ? {} : { status: { not: 'READY' } }, orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true } } } },
+      envelopes: { where: seesReady ? {} : { status: { notIn: ['READY', 'SUPERSEDED'] } }, orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true } } } },
       timeLimits: { orderBy: { endsAt: 'asc' } },
       fees: { orderBy: { assessedAt: 'asc' } },
       payments: { orderBy: { paidAt: 'asc' }, include: { intent: { select: { breakdown: true } } } },
@@ -407,7 +407,14 @@ const ASSIGNMENT_ACTS: ReadonlySet<string> = new Set(['case.rapporteur.confirm',
  * «إنذار بتصحيح المسطرة» and the envelopes it leaves ready are the court's until «تنفيذ» (memo row 40,
  * lot 4d): its addressee learns of it by its service (lots 5 and 6), never from the timeline before.
  */
-const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([...ASSIGNMENT_ACTS, 'case.order.cure-defects']);
+const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
+  ...ASSIGNMENT_ACTS,
+  'case.order.cure-defects',
+  // The summons, its reissue and another channel (lot 4و): the party learns of them by its summons, at «تنفيذ».
+  'case.summons.order',
+  'case.summons.reissue',
+  'case.service.order-channel',
+]);
 /**
  * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
  * (lot 4و); whether the hearing is earlier than the proposal, and the roll told to the prosecution, are
@@ -416,6 +423,10 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([...ASSIGNMENT_ACTS, 'case.
 const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.rapporteur.assigned',
   'case.envelope.prepared',
+  'case.envelope.superseded',
+  'case.summons.ordered',
+  'case.summons.reissued',
+  'case.service.channel-ordered',
   'case.hearing.set',
   'case.transition.automatic',
   'case.hearing.roll.recorded',

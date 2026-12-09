@@ -57,13 +57,17 @@ export function onCourtSide(subject: UserSubject, snapshot: CaseSnapshot): boole
   return COURT_SIDE_HOLDERS.some((h) => holds(subject, snapshot, h)) || holds(subject, snapshot, PRESIDENT_DEPUTY_HOLDER);
 }
 
+/** The statuses of an envelope that never left the court: ready, or superseded while ready (lot 4و). */
+export const COURT_ONLY_ENVELOPE_STATUSES: readonly string[] = ['READY', 'SUPERSEDED'];
+
 /**
  * Whether the subject sees an envelope of the file in its services (memo row 40): one still «جاهز»
- * is the court's alone until «تنفيذ» dispatches it (lot 5); once dispatched, whoever sees the
- * services of the file reads it. The bailiff reads only his own envelopes, never the file.
+ * is the court's alone until «تنفيذ» dispatches it (lot 5), and so is one superseded by
+ * «إعادة الاستدعاء» while ready, which never left the court (lot 4و); once dispatched, whoever sees
+ * the services of the file reads it. The bailiff reads only his own envelopes, never the file.
  */
 export function envelopeVisible(subject: UserSubject, snapshot: CaseSnapshot, status: string): boolean {
-  return status === 'READY' ? onCourtSide(subject, snapshot) : true;
+  return COURT_ONLY_ENVELOPE_STATUSES.includes(status) ? onCourtSide(subject, snapshot) : true;
 }
 
 /**
