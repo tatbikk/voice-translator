@@ -411,6 +411,7 @@
   "bailiff.court": "المحكمة",
   "bailiff.party": "المطلوب تبليغه",
   "bailiff.capacity": "صفته في الملف",
+  "bailiff.capacityOf": "{side}، {kind}",
   "bailiff.addresses": "العناوين المحفوظة",
   "bailiff.noAddress": "لا عنوان محفوظ لهذا الطرف.",
   "bailiff.hearing": "تاريخ الجلسة",

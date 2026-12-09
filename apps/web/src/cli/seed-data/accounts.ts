@@ -183,4 +183,8 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // Phase 3, شطر 5د: like 1216 but its defendant is represented by counsel, so that its electronic deposit at «تنفيذ»
   // reaches a lawyer's account (seed-lot5.ts, DEMO_SUMMONED_FILES).
   { court: 'firstInstance', number: 1218, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 3, شطر 6أ: two files summoned and dispatched by «تنفيذ», the defendant of each served by a bailiff: the envelope
+  // of 1219 waits for a bailiff, that of 1220 is in the box of the bailiff designated at filing (seed-lot6.ts, DEMO_BAILIFF_FILES).
+  { court: 'firstInstance', number: 1219, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1220, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
 ];

@@ -49,6 +49,8 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'hearing-roll', path: '/court/hearing-roll', guard: 'page', action: 'court.hearing-roll.view', file: '(app)/court/hearing-roll/page.tsx' },
   // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع», for the notification office of its court.
   { id: 'service-office', path: '/service-office', guard: 'page', action: 'court.service-office.view', file: '(app)/service-office/page.tsx' },
+  // Phase 3, شطر 6أ: «صندوق الطيات المسندة», for the bailiff (his own envelopes, never a file).
+  { id: 'bailiff', path: '/bailiff', guard: 'page', action: 'bailiff.envelopes.view', file: '(app)/bailiff/page.tsx' },
   { id: 'admin.accounts', path: '/admin/accounts', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/page.tsx' },
   {
     id: 'admin.accounts.new',

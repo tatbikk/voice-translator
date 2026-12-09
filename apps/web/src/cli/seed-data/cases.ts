@@ -257,6 +257,43 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
+  // Phase 3, شطر 6أ: summoned like 1216 and dispatched by the notification clerk; its defendant, without a lawyer,
+  // is served by a bailiff and no bailiff is designated: the envelope waits for the plaintiff's lawyer to designate one
+  // (DEMO_BAILIFF_FILES).
+  {
+    number: 1219,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن معدات ورشة',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة عين فاء للمعدات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 41', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد سين لام', quality: 'مدعى عليه', address: 'الدار البيضاء، حي النموذج، رقم 12', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 27_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  // Phase 3, شطر 6أ: like 1219, but the bailiff «السيد راء» was designated when the file was filed (art. 87): «تنفيذ» gives
+  // him the envelope of its defendant, which is in his box (DEMO_BAILIFF_FILES).
+  {
+    number: 1220,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن مواد بناء',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة قاف راء للإنشاءات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 58', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيدة ثاء كاف', quality: 'مدعى عليها', address: 'الدار البيضاء، حي المثال، رقم 36', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 33_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
   {
     number: 312,
     kind: 'APPEAL',
@@ -328,6 +365,22 @@ export const DEMO_CLERK_SERVED_FILES = {
   clerk: 'clerk.notification',
   reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
   channelReason: 'تعذر تبليغ المدعى عليه بالوسيلة العادية، فيبلغ بواسطة كتابة الضبط (تعليل مفترض لبيئة العرض)',
+} as const;
+
+/**
+ * The files of شطر 6أ the demo rapporteur summons and the notification clerk dispatches, the defendant of each served
+ * by a bailiff (seed-lot6.ts): the envelope of the first waits for the plaintiff's lawyer to designate a bailiff
+ * (art. 87), the second goes at «تنفيذ» to the bailiff designated when it was filed, as the filing of an application
+ * records it. The reason is the president's when the rule proposes another judge (decision 113); presumed, as every demo datum.
+ */
+export const DEMO_BAILIFF_FILES = {
+  judge: 'judge.rapporteur',
+  clerk: 'clerk.notification',
+  /** the file whose bailiff nobody designated: its envelope waits */
+  undesignated: 1219,
+  /** the file whose bailiff was designated at filing, by the plaintiff's lawyer who filed it */
+  designatedAtFiling: { number: 1220, bailiff: 'bailiff.first', filedBy: 'lawyer.plaintiff' },
+  reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
 } as const;
 
 /**

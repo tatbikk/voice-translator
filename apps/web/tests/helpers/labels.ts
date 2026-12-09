@@ -48,6 +48,8 @@ export const PAGE_TITLES = {
   hearingRoll: 'جدول الجلسة',
   // Phase 3, شطر 5أ: study, «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي بتبليغه»
   serviceOffice: 'مكتب التبليغ',
+  // Phase 3, شطر 6أ: conception, «واجهة المفوض القضائي»: «صندوق الطيات المسندة»
+  bailiffBox: 'صندوق الطيات المسندة',
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: conception, line 291 («ليتحقق منها القاضي وفق المادة 639»)
   adminOutages: 'سجل الأعطال',
   outageFiles: 'ملفات صادف يومها الأخير عطبا',
@@ -176,6 +178,29 @@ export const SERVICE_OFFICE = {
   dispatch: 'تنفيذ', // study: «وينفذه بزر «تنفيذ»»
   dispatched: 'موزع على القناة', // case.services.status.DISPATCHED
   served: 'تم التبليغ', // case.services.status.SERVED: an electronic envelope is served by its deposit (شطر 5د)
+} as const;
+
+/** The bailiff's designation and his box (Phase 3, شطر 6أ; art. 87): the conception's names, «واجهة المفوض القضائي». */
+export const BAILIFF = {
+  box: 'صندوق الطيات المسندة', // conception, «واجهة المفوض القضائي»
+  designate: 'تعيين المفوض القضائي', // conception, line 185; glossary
+  accept: 'قبول الطي', // conception, line 297
+  decline: 'الاعتذار عن الطي', // conception, line 297
+  start: 'بدء الإنجاز', // conception, line 297
+  lastDay: 'آخر يوم للتبليغ', // conception, «تنبيه الأجل الفاصل عن الجلسة»
+  copy: 'النسخة المطبوعة للطي',
+  summons: 'استدعاء', // conception: «نوع كل طي (استدعاء، إنذار، تنفيذ)»
+  waitingAccept: 'موزع، في انتظار قبولكم',
+  accepted: 'مقبول، في انتظار بدء الإنجاز',
+  inProgress: 'قيد الإنجاز',
+  reasonTitle: 'سبب الاعتذار',
+  reasonChosen: 'عذر', // bailiff.declineReason.UNAVAILABLE
+  reasonMissing: 'اختاروا سبب الاعتذار قبل التأكيد.',
+  empty: 'لا طي مسند إليكم الآن.',
+  awaiting: 'ينتظر إجراء مني', // dashboard box
+  bailiffField: 'المفوض القضائي',
+  designateMissing: 'اختاروا مفوضا قضائيا من الدليل.',
+  confirm: 'تأكيد',
 } as const;
 
 /** The electronic deposit and its receipt notice in the browser (Phase 3, شطر 5د; art. 629): the glossary's and the messages' names. */

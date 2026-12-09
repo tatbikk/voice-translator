@@ -29,6 +29,7 @@ import { hearingChoicesOf } from '@/server/cases/hearing';
 import { summonsPartiesOf } from '@/server/cases/summons';
 import { referralChoicesOf } from '@/server/cases/referral';
 import { readyEnvelopesOf } from '@/server/cases/dispatch';
+import { bailiffsOf } from '@/server/filings/drafts';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
@@ -60,6 +61,8 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.prosecution.refer': 'prosecution-refer',
   // Station 4 at the notification office (شطر 5أ): «تنفيذ», the ready envelopes it dispatches listed, signed.
   'case.envelopes.dispatch': 'dispatch',
+  // Station 4 (شطر 6أ): «تعيين المفوض القضائي», one bailiff of the directory of the file's court (art. 87).
+  'case.bailiff.designate': 'bailiff-designate',
 };
 
 /** The acts of lot 4و offered beside each party too, for that party alone (plan decision 7). */
@@ -171,6 +174,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
         label: t('serviceOffice.envelopeLabel', { party: e.party, purpose: t(`case.services.purpose.${e.purpose}`), channel: t(`case.services.channel.${e.channel}`) }),
       }))
     : [];
+  // The directory of the bailiffs of the file's court, read only when the subject may designate one (شطر 6أ).
+  const bailiffs = has('case.bailiff.designate') ? await bailiffsOf(resource.snapshot.courtId) : [];
   const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
     effectLabel: t('actions.confirm.effect'),
     effect: a.effect,
@@ -313,6 +318,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       {...summonsProps(a.code)}
                       {...(a.code === 'case.prosecution.refer' ? { referralGrounds } : {})}
                       {...(a.code === 'case.envelopes.dispatch' ? { dispatchEnvelopes } : {})}
+                      {...(a.code === 'case.bailiff.designate' ? { bailiffs } : {})}
                       lines={linesOf(a)}
                     />
                   ) : (

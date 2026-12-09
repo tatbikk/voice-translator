@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, ROLE_CODES, type CaseFact } from '@mahkama/core';
 import { DEMO_ACCOUNTS, DEMO_COURTS, DEMO_PANELS, demoEmail } from '@/cli/seed-data/accounts';
-import { DEMO_CLERK_SERVED_FILES, DEMO_NEW_FILES, DEMO_SUMMONED_FILES } from '@/cli/seed-data/cases';
+import { DEMO_BAILIFF_FILES, DEMO_CLERK_SERVED_FILES, DEMO_NEW_FILES, DEMO_SUMMONED_FILES } from '@/cli/seed-data/cases';
 import { judicialMapInForce } from '@/server/courts/judicial-map';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 import { runBundled, type ProcessResult } from '../helpers/cli';
@@ -215,7 +215,7 @@ describe('seed (memo row 21)', () => {
               extract(isodow FROM h."startsAt" AT TIME ZONE 'Africa/Casablanca')::int AS dow
          FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id AND NOT f.number = ANY($1::int[]))`,
       // The files summoned by the seed (شطر 5أ, and the clerk-served file) take a hearing of the schedule, the proposed one.
-      [[...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers]],
+      [[...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers, DEMO_BAILIFF_FILES.undesignated, DEMO_BAILIFF_FILES.designatedAtFiling.number]],
     );
     const now = Date.now();
     for (const panel of panels) {
@@ -314,6 +314,39 @@ describe('seed (memo row 21)', () => {
         await count(`SELECT count(*)::text AS n FROM "Envelope" WHERE "caseFileId" = $1 AND status::text = 'DISPATCHED' AND channel::text IN ('CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL')`, [file.id]),
         String(file.number),
       ).toBeGreaterThan(0);
+    }
+  });
+
+  it('شطر 6أ: two files dispatched whose defendant a bailiff serves, the envelope of one waiting for a bailiff, the other given to the bailiff designated at filing', async () => {
+    const config = DEMO_BAILIFF_FILES;
+    const files = await sql<{ id: string; number: number; status: string; designated: string | null }>(
+      `SELECT f.id, f.number, f.status::text AS status, u.email AS designated FROM "CaseFile" f LEFT JOIN "User" u ON u.id = f."designatedBailiffUserId"
+        WHERE f."isDemo" AND f.number = ANY($1::int[]) ORDER BY f.number`,
+      [[config.undesignated, config.designatedAtFiling.number]],
+    );
+    expect(files.map((f) => f.number)).toEqual([config.undesignated, config.designatedAtFiling.number]);
+    for (const file of files) {
+      expect(file.status, String(file.number)).toBe('IN_NOTIFICATION');
+      expect((await events('case.envelopes.dispatched')).filter((e) => e.caseFileId === file.id), String(file.number)).toHaveLength(1);
+      const defendant = await sql<{ status: string; channel: string; agent: string | null; documentType: string | null }>(
+        `SELECT e.status::text AS status, e.channel::text AS channel, a.email AS agent, d."docType" AS "documentType"
+           FROM "Envelope" e JOIN "CaseParty" p ON p.id = e."partyId" LEFT JOIN "User" a ON a.id = e."agentUserId" LEFT JOIN "Document" d ON d.id = e."documentId"
+          WHERE e."caseFileId" = $1 AND p.side = 'DEFENDANT'`,
+        [file.id],
+      );
+      expect(defendant, String(file.number)).toHaveLength(1);
+      expect(defendant[0], String(file.number)).toMatchObject({ status: 'DISPATCHED', channel: 'BAILIFF', documentType: 'SUMMONS' });
+      if (file.number === config.undesignated) {
+        // Nobody designated: the envelope waits, and the file has no designation.
+        expect(defendant[0]?.agent, 'waits for a bailiff').toBeNull();
+        expect(file.designated).toBeNull();
+        expect(await count(`SELECT count(*)::text AS n FROM "BailiffDesignation" WHERE "caseFileId" = $1`, [file.id])).toBe(0);
+      } else {
+        // Designated at filing, recorded with who filed when «تنفيذ» gave him the envelope.
+        expect(defendant[0]?.agent).toBe(demoEmail(config.designatedAtFiling.bailiff));
+        expect(file.designated).toBe(demoEmail(config.designatedAtFiling.bailiff));
+        expect(await count(`SELECT count(*)::text AS n FROM "BailiffDesignation" WHERE "caseFileId" = $1 AND source = 'FILING' AND "endedAt" IS NULL`, [file.id])).toBe(1);
+      }
     }
   });
 

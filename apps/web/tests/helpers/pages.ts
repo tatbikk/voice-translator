@@ -56,6 +56,8 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/court/hearing-roll', guards: ['page'], actions: ['court.hearing-roll.view'], title: PAGE_TITLES.hearingRoll, session: 'active' },
   // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع», for the notification office of the court.
   { path: '/service-office', guards: ['page'], actions: ['court.service-office.view'], title: PAGE_TITLES.serviceOffice, session: 'active' },
+  // Phase 3, شطر 6أ: «صندوق الطيات المسندة», for the bailiff (conception, «واجهة المفوض القضائي»).
+  { path: '/bailiff', guards: ['page'], actions: ['bailiff.envelopes.view'], title: PAGE_TITLES.bailiffBox, session: 'active' },
   { path: '/reauth', guards: ['page'], actions: ['account.view-own'], title: PAGE_TITLES.reauth, session: 'active' },
   {
     path: '/admin/accounts',

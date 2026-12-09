@@ -23,10 +23,10 @@ import { DEMO_CLERK_SERVED_FILES, DEMO_SUMMONED_FILES } from './seed-data/cases'
 import { demoEmail, type DemoCourtKey, type DemoPanelKey } from './seed-data/accounts';
 import { demoHearingFrom } from './seed-lot4';
 
-type Acting = { subject: UserSubject; actor: EventActor };
+export type Acting = { subject: UserSubject; actor: EventActor };
 
 /** The demo user `key` acting in `role`, as a session of that role would be. */
-async function actingAs(key: string, role: UserSubject['role']): Promise<Acting> {
+export async function actingAs(key: string, role: UserSubject['role']): Promise<Acting> {
   const db = getDb();
   const user = await db.user.findUniqueOrThrow({ where: { email: demoEmail(key) }, select: { id: true, isDemo: true } });
   return actingAsUser(user.id, user.isDemo, role);
@@ -53,13 +53,13 @@ async function actingAsUser(userId: string, isDemo: boolean, role: UserSubject['
   };
 }
 
-async function act(code: string, caseFileId: string, who: Acting, body: Record<string, unknown>): Promise<void> {
+export async function act(code: string, caseFileId: string, who: Acting, body: Record<string, unknown>): Promise<void> {
   const outcome = await executeCaseAction(code, caseFileId, who.subject, who.actor, { body, bytes: null, query: {} });
   if (!outcome.ok) throw new Error(`seed-lot5: ${code} refused (${outcome.code})`);
 }
 
 /** Stamps (when not yet), then assigns to the demo rapporteur, the file the registry holds, by the acts themselves. */
-async function assignToDemoRapporteur(caseFileId: string, stamped: boolean, judgeUserId: string, reason: string, signingSecret: string): Promise<void> {
+export async function assignToDemoRapporteur(caseFileId: string, stamped: boolean, judgeUserId: string, reason: string, signingSecret: string): Promise<void> {
   if (!stamped) await act('case.registration.stamp', caseFileId, await actingAs('clerk.registration', 'CLERK_REGISTRATION'), {});
   const president = await actingAs('president.first-instance', 'COURT_PRESIDENT');
   const proposal = await proposalFor(caseFileId, clock.now());

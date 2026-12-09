@@ -26,6 +26,7 @@ import { seedCaseContent } from './seed-cases';
 import { seedReferredFiling } from './seed-filings';
 import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './seed-lot4';
 import { resummonLegacyEnvelopes, seedClerkServedFiles, seedSummonedFiles } from './seed-lot5';
+import { seedBailiffFiles } from './seed-lot6';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
 import {
@@ -341,11 +342,14 @@ async function main(): Promise<void> {
   // Lot «سجل الأعطال والشهادة الورقية»: a file whose defendant is served by the clerk, dispatched by the notification
   // clerk, so that «شهادات ورقية منتظرة» is not empty (seed-lot5.ts).
   const clerkServed = await seedClerkServedFiles(courtIds, env.SEED_DEMO_PASSWORD);
+  // Phase 3, شطر 6أ: two files dispatched whose defendant a bailiff serves: one waits for its bailiff, the other is in the
+  // box of the bailiff designated at filing (seed-lot6.ts).
+  const bailiffFiles = await seedBailiffFiles(courtIds, env.SEED_DEMO_PASSWORD);
 
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles }));
   await closeDb();
 }
 

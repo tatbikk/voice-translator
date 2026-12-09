@@ -53,7 +53,8 @@ export type ActKind =
   | 'summons-reissue'
   | 'order-channel'
   | 'prosecution-refer'
-  | 'dispatch';
+  | 'dispatch'
+  | 'bailiff-designate';
 
 /** A party a summons calls, with the channel of its next summons as shown (lot 4و). */
 export interface SummonsPartyChoice {
@@ -108,6 +109,12 @@ export interface DispatchEnvelopeChoice {
   readonly label: string;
 }
 
+/** A bailiff of the court's directory, as «تعيين المفوض القضائي» offers him (lot 6أ). */
+export interface BailiffChoice {
+  readonly userId: string;
+  readonly name: string;
+}
+
 /** A judge an act of station 3 may name, with his load as the distribution rule counted it. */
 export interface JudgeChoice {
   readonly id: string;
@@ -152,6 +159,8 @@ export interface ActButtonProps {
   readonly referralGrounds?: readonly ReferralGroundChoice[];
   /** for «تنفيذ»: the ready envelopes of the file it dispatches (شطر 5أ) */
   readonly dispatchEnvelopes?: readonly DispatchEnvelopeChoice[];
+  /** for «تعيين المفوض القضائي»: the bailiffs of the directory of the file's court (art. 87; lot 6أ) */
+  readonly bailiffs?: readonly BailiffChoice[];
 }
 
 /** The text of a warning the server accepts (server/cases/cure-defects.ts, CURE_TEXT_MAX, CURE_OTHER_MAX). */
@@ -189,6 +198,7 @@ export function CaseActionButton({
   channels = ORDERED_CHANNELS,
   referralGrounds = [],
   dispatchEnvelopes = [],
+  bailiffs = [],
 }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
@@ -198,6 +208,7 @@ export function CaseActionButton({
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [judge, setJudge] = useState('');
+  const [bailiffUserId, setBailiffUserId] = useState('');
   const [secret, setSecret] = useState('');
   const [grounds, setGrounds] = useState<readonly CureGround[]>(defaultGrounds);
   const [conditions, setConditions] = useState<readonly CureActionCondition[]>([]);
@@ -267,6 +278,7 @@ export function CaseActionButton({
     if (kind === 'prosecution-refer') return { ground: referralChoice?.ground, item: referralChoice?.item, reason: text, secret };
     // The envelopes the window lists: the server refuses if those ready differ (review of شطر 5أ, F3-R-02).
     if (kind === 'dispatch') return { envelopeIds: dispatchEnvelopes.map((e) => e.id), secret };
+    if (kind === 'bailiff-designate') return { bailiffUserId };
     return {};
   };
   const signed =
@@ -293,6 +305,10 @@ export function CaseActionButton({
         setError(t(missing));
         return;
       }
+    }
+    if (kind === 'bailiff-designate' && bailiffUserId === '') {
+      setError(t('case.act.noBailiff'));
+      return;
     }
     if (kind === 'hearing-set' && hearingId === '') {
       setError(t('case.act.noHearing'));
@@ -351,6 +367,7 @@ export function CaseActionButton({
           setSecret('');
           setEditedText(null);
           setHearingId(proposal?.hearingId ?? '');
+          setBailiffUserId('');
           setPickedParties([]);
           setChannel('');
           if (kind === 'order-channel' || kind === 'prosecution-refer') setText('');
@@ -676,6 +693,31 @@ export function CaseActionButton({
                 <li key={p.id}>{t('case.act.summonsParty', { name: p.name, channel: p.channelLabel })}</li>
               ))}
             </ul>
+          </div>
+        ) : null}
+        {kind === 'bailiff-designate' ? (
+          <div>
+            <label htmlFor={`${id}-bailiff`} className="mb-1.5 block font-medium">
+              {t('case.act.bailiff')}
+            </label>
+            <p id={`${id}-bailiff-hint`} className="mb-2 text-sm text-text-muted">
+              {t(bailiffs.length === 0 ? 'case.act.bailiffNone' : 'case.act.bailiffHint')}
+            </p>
+            <select
+              id={`${id}-bailiff`}
+              required
+              aria-describedby={`${id}-bailiff-hint`}
+              className={CONTROL}
+              value={bailiffUserId}
+              onChange={(e) => { setBailiffUserId(e.target.value); }}
+            >
+              <option value="">{t('case.act.bailiffPlaceholder')}</option>
+              {bailiffs.map((b) => (
+                <option key={b.userId} value={b.userId}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
           </div>
         ) : null}
         {kind === 'dispatch' ? (
