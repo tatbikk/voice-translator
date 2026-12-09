@@ -168,6 +168,11 @@ describe('station 4: hearing, summons and service', () => {
     expect(action('envelope.certificate.served').setsParty).toEqual(['SERVED']);
     expect(action('envelope.certificate.refused').opens).toEqual(['DEEMED_SERVICE_AFTER_REFUSAL']);
     expect(action('envelope.certificate.failed')).toMatchObject({ setsParty: ['SERVICE_FAILED'], articles: [85, 86] });
+    // Lot 6ب: the paper certificate is signed with the clerk's secret (F3-20); the bailiff's tells whoever designated him (decision 101).
+    for (const outcome of ['served', 'refused', 'failed'] as const) {
+      expect(action(`case.certificate.record-paper.${outcome}`).signature, outcome).toBe(true);
+      expect(action(`envelope.certificate.${outcome}`).notifies, outcome).toEqual(expect.arrayContaining(['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR']));
+    }
   });
 
   it('lets the plaintiff or his lawyer designate the bailiff, never the notification office (art. 87, decision 101)', () => {

@@ -5,7 +5,7 @@
 //   - where the rule cites art. 602 a last whole day that is a holiday extends, so the last day of service moves back;
 //   - a hearing too near for any service leaves no day (null), never a day after the hearing.
 import { describe, expect, it } from 'vitest';
-import { addDays, appearanceCheck, lastServiceDay, ruleInForce, type HolidayCalendar, type TimeLimitRuleSet } from '../../src/index';
+import { addDays, appearanceCheck, lastServiceDay, lastServiceDayCheck, ruleInForce, type HolidayCalendar, type TimeLimitRuleSet } from '../../src/index';
 import { readRules } from './md-tables';
 
 const sets = readRules<TimeLimitRuleSet[]>('time-limits.json');
@@ -54,5 +54,29 @@ describe('the last day of service before a hearing (arts. 88 and 89)', () => {
     const { set, rule } = found('APPEARANCE_IN_DISTRICT', '2027-03-01');
     const day = lastServiceDay({ rule, settings: set.settings, hearingDay: '2027-03-10', calendar });
     expect(day === null || day < '2027-03-10').toBe(true);
+  });
+});
+
+// Lot 6ب, F3-27 (review of lot 6أ, 6A-R-7): the last day is «قيمة مؤقتة غير مؤكدة» whenever its appearance check is
+// uncertain, not only for an unknown place: a hearing beyond what the calendar covers, among others.
+describe('what the last day of service relies on that is not settled (F3-27)', () => {
+  it('a hearing beyond the calendar: the day comes with the uncertainty of the calendar', () => {
+    const { set, rule } = found('APPEARANCE_IN_DISTRICT', '2027-03-01');
+    const check = lastServiceDayCheck({ rule, settings: set.settings, hearingDay: '2028-03-15', calendar });
+    expect(check.day).toBe(lastServiceDay({ rule, settings: set.settings, hearingDay: '2028-03-15', calendar }));
+    expect(check.uncertainties.some((u) => u.kind === 'BEYOND_CALENDAR')).toBe(true);
+  });
+
+  it('a hearing the calendar covers: no uncertainty of the calendar', () => {
+    const { set, rule } = found('APPEARANCE_IN_DISTRICT', '2027-03-01');
+    const check = lastServiceDayCheck({ rule, settings: set.settings, hearingDay: '2027-04-30', calendar });
+    expect(check.day).not.toBeNull();
+    expect(check.uncertainties.some((u) => u.kind === 'BEYOND_CALENDAR')).toBe(false);
+  });
+
+  it('no day: no uncertainty either', () => {
+    const { set, rule } = found('APPEARANCE_IN_DISTRICT', '2027-03-01');
+    const check = lastServiceDayCheck({ rule, settings: set.settings, hearingDay: '2027-03-02', calendar: { ...calendar, coversUntil: '2026-01-01' } });
+    if (check.day === null) expect(check.uncertainties).toEqual([]);
   });
 });

@@ -24,6 +24,7 @@ import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createCourt, createUser, type TestUser } from '../helpers/factories';
+import { giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables } from '../helpers/rules';
@@ -35,6 +36,7 @@ useFreshDatabase();
 let scenario!: CaseScenario;
 let clerk!: TestUser;
 let otherCourtClerk!: TestUser;
+let clerkSecret!: string;
 
 const PAPER = 'case.certificate.record-paper';
 type Outcome = 'served' | 'refused' | 'failed';
@@ -102,7 +104,7 @@ function fields(outcome: Outcome, envelopeId: string, overrides: Record<string, 
       : outcome === 'refused'
         ? { recipientName: RECIPIENT, recipientIdNumber: ID_NUMBER }
         : { ground: 'MOVED' };
-  const all: Record<string, string | undefined> = { name: 'certificate.pdf', envelopeId, occurredAt: yesterdayAt(10).toISOString(), agentSigned: 'true', ...base, ...overrides };
+  const all: Record<string, string | undefined> = { name: 'certificate.pdf', envelopeId, occurredAt: yesterdayAt(10).toISOString(), agentSigned: 'true', ...base, secret: clerkSecret, ...overrides };
   return Object.fromEntries(Object.entries(all).filter((e): e is [string, string] => e[1] !== undefined));
 }
 
@@ -151,6 +153,7 @@ beforeAll(async () => {
   trackSensitive('reference', ID_NUMBER);
   scenario = await caseScenario({ status: 'IN_NOTIFICATION' });
   clerk = await createUser({ roles: ['CLERK_NOTIFICATION'], label: 'paper-clerk' });
+  clerkSecret = await giveSigningSecret(clerk.id, 'Clerk-secret-2026');
   const other = await createCourt();
   otherCourtClerk = await createUser({ roles: [{ role: 'CLERK_NOTIFICATION', courtId: other.id }], label: 'paper-other-clerk' });
 }, 120_000);
@@ -350,5 +353,33 @@ describe('«شهادات ورقية منتظرة» at the notification office', 
     const page = await awaitingCertificates(await subjectOf(clerk), court, context);
     expect(page.rows.some((r) => r.id === e)).toBe(true);
     expect((await awaitingCertificates(await subjectOf(otherCourtClerk), court, context)).rows).toEqual([]);
+  });
+});
+
+describe('lot 6ب: the clerk signs the paper certificate (F3-20), and the visa of a territorial collectivity (art. 84)', () => {
+  it('without the clerk’s secret, or with a wrong one, nothing is written', async () => {
+    const f = await freshFile();
+    const e = await envelope(f.id, f.defendant);
+    const before = await trace(f.id, e);
+    const client = await as(clerk);
+    for (const secret of [undefined, 'Wrong-secret-2026']) {
+      expectStatusCode(await record(client, f.id, 'served', fields('served', e, { secret })), 422, 'SIGNING_SECRET_INVALID');
+    }
+    expect(await trace(f.id, e)).toEqual(before);
+  });
+
+  it('«سلم» to a territorial collectivity needs the visa; a visa for another party is refused', async () => {
+    const f = await freshFile();
+    await sql(`UPDATE "CaseParty" SET "personKind" = 'PUBLIC', "publicEntityKind" = 'LOCAL_AUTHORITY' WHERE id = $1`, [f.defendant]);
+    const e = await envelope(f.id, f.defendant);
+    const other = await envelope(f.id, f.plaintiff);
+    const before = await trace(f.id, e);
+    const client = await as(clerk);
+    expectStatusCode(await record(client, f.id, 'served', fields('served', e, { recipientCapacity: 'LEGAL_REPRESENTATIVE' })), 422, 'INVALID_INPUT');
+    expect(await trace(f.id, e)).toEqual(before);
+    expectStatusCode(await record(client, f.id, 'served', fields('served', other, { localAuthorityVisa: 'COUNCIL_PRESIDENT' })), 422, 'INVALID_INPUT');
+    const res = await record(client, f.id, 'served', fields('served', e, { recipientCapacity: 'LEGAL_REPRESENTATIVE', localAuthorityVisa: 'DIRECTOR_GENERAL' }));
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect((await one<{ localAuthorityVisa: string }>(`SELECT "localAuthorityVisa" FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [e])).localAuthorityVisa).toBe('DIRECTOR_GENERAL');
   });
 });
