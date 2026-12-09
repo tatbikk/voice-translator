@@ -83,6 +83,10 @@
     {
       "name": "20261209100000_summons",
       "sha256": "435f505af921fe944d938662b9a4863f745111612de7a0ae87792a453c4e77ab"
+    },
+    {
+      "name": "20261209120000_summons_guard",
+      "sha256": "6450dc213fb7f5b1acddde9e10f86a382f6666a527b9baad194e3387e5c7bc19"
     }
   ]
 }

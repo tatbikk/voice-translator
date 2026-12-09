@@ -224,14 +224,15 @@ at(4, 'case.summons.order', {
   kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [81, 101, 629], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION', sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
 });
-// New summons to the hearing set, for the parties the rapporteur chooses (IR-46).
+// New summons to the hearing set, for the parties the rapporteur chooses (IR-46); in first instance, as
+// the summons itself: the appeal's summons has its own articles and labels (review of lot 4و, finding 1).
 at(4, 'case.summons.reissue', {
-  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
+  kinds: ['FIRST_INSTANCE'], statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
 });
 // The bailiff is the rule (art. 83); the rapporteur alone orders another channel, signed and reasoned (decision 86).
 at(4, 'case.service.order-channel', {
-  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
+  kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [83], signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
 });
 // A party the bailiff could not serve, unknown at the address or moved from it (art. 86): the ground

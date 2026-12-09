@@ -3,6 +3,7 @@
 <table>
 <tr><th>{{plaintiffsLabel}}</th><td>{{#plaintiffs}}<p>{{name}}</p>{{#addresses}}<p class="pre">{{text}}</p>{{/addresses}}{{/plaintiffs}}</td></tr>
 <tr><th>{{defendantsLabel}}</th><td>{{#defendants}}<p>{{name}}</p>{{#addresses}}<p class="pre">{{text}}</p>{{/addresses}}{{/defendants}}</td></tr>
+{{#guarantorGroup}}<tr><th>{{label}}</th><td>{{#guarantors}}<p>{{name}}</p>{{#addresses}}<p class="pre">{{text}}</p>{{/addresses}}{{/guarantors}}</td></tr>{{/guarantorGroup}}
 <tr><th>{{caseLabel}}</th><td><bdi>{{caseNumber}}</bdi></td></tr>
 <tr><th>{{subjectLabel}}</th><td>{{subject}}</td></tr>
 <tr><th>{{courtLabel}}</th><td>{{court}}</td></tr>

@@ -7,6 +7,7 @@ import {
   CURE_PRIOR_PROCEDURES,
   cureWarningPenalty,
   NOTE_REASONS,
+  orderableChannels,
   ORDERED_CHANNELS,
   SECURITY_POLICY,
   type CureActionCondition,
@@ -207,6 +208,11 @@ export function CaseActionButton({
   const [pickedParties, setPickedParties] = useState<readonly string[]>([]);
   const [channel, setChannel] = useState<OrderedChannel | ''>('');
   const partyIds = fixedPartyIds ?? pickedParties;
+  // The channels offered for the parties ticked: the electronic account only when each has one (plan decision 5;
+  // review of lot 4و, finding 3). A button beside a party was given its own already.
+  const orderable = orderableChannels(partyIds.map((p) => summonsParties.find((s) => s.id === p)?.account ?? false));
+  const offered = fixedPartyIds ? channels : channels.filter((c) => orderable.includes(c));
+  const accountWithheld = !fixedPartyIds && partyIds.length > 0 && channels.includes('ELECTRONIC') && !offered.includes('ELECTRONIC');
   const fixedNames = (fixedPartyIds ?? []).map((p) => summonsParties.find((s) => s.id === p)?.name ?? '').filter((n) => n !== '');
   // One window per button: a button beside a party has its own ids.
   const id = `${code}-${caseFileId}${fixedPartyIds ? `-${fixedPartyIds.join('-')}` : ''}`.replace(/[^a-z0-9-]/gi, '-');
@@ -664,7 +670,12 @@ export function CaseActionButton({
                     type="checkbox"
                     className="h-5 w-5"
                     checked={pickedParties.includes(p.id)}
-                    onChange={(e) => { setPickedParties(toggle(pickedParties, p.id, e.target.checked)); }}
+                    onChange={(e) => {
+                      const next = toggle(pickedParties, p.id, e.target.checked);
+                      setPickedParties(next);
+                      // A channel no longer offered for the parties now ticked is unchosen.
+                      if (channel === 'ELECTRONIC' && !orderableChannels(next.map((n) => summonsParties.find((s) => s.id === n)?.account ?? false)).includes('ELECTRONIC')) setChannel('');
+                    }}
                   />
                   <label htmlFor={`${id}-party-${p.id}`}>{t('case.act.summonsParty', { name: p.name, channel: p.channelLabel })}</label>
                 </li>
@@ -676,9 +687,12 @@ export function CaseActionButton({
           <div className="mt-4 space-y-4">
             <fieldset aria-describedby={`${id}-channel-hint`}>
               <legend className="mb-1.5 block font-medium">{t('case.act.channel')}</legend>
-              <p id={`${id}-channel-hint`} className="mb-2 text-sm text-text-muted">{t('case.act.channelHint')}</p>
+              <p id={`${id}-channel-hint`} className="mb-2 text-sm text-text-muted">
+                {t('case.act.channelHint')}
+                {accountWithheld ? ` ${t('case.act.channelNoAccount')}` : ''}
+              </p>
               <ul className="space-y-2">
-                {channels.map((c) => (
+                {offered.map((c) => (
                   <li key={c} className="flex min-h-11 items-center gap-2">
                     <input id={`${id}-channel-${c}`} type="radio" name={`${id}-channel`} className="h-5 w-5" checked={channel === c} onChange={() => { setChannel(c); }} />
                     <label htmlFor={`${id}-channel-${c}`}>{t(`case.act.channelOption.${c}`)}</label>

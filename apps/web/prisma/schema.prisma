@@ -630,6 +630,7 @@ model CaseParty {
   timeLimits      TimeLimit[]
   channelOrders   ServiceChannelOrder[]
 
+  @@unique([id, caseFileId])
   @@index([caseFileId])
   @@index([litigantUserId])
   @@index([organizationId])
@@ -858,7 +859,7 @@ model Envelope {
   /// the hearing a summons calls the party to (art. 81; lot 4و)
   hearingId       String?         @db.Uuid
   hearing         Hearing?        @relation(fields: [hearingId], references: [id])
-  /// the keyed hash of the summons code printed in the summons, never the code itself (memo row 18; lot 4و)
+  /// the keyed hash of the summons code printed in the summons, never the code itself (memo row 18; lot 4و); set once (trigger Envelope_summons_guard, which also keeps SUPERSEDED terminal)
   summonsCodeHash String?         @unique @db.Char(64)
   createdAt       DateTime        @db.Timestamptz(3)
 
@@ -877,6 +878,8 @@ model ServiceChannelOrder {
   caseFileId      String          @db.Uuid
   caseFile        CaseFile        @relation(fields: [caseFileId], references: [id])
   partyId         String          @db.Uuid
+  // Also tied to its own file by the key (partyId, caseFileId) -> CaseParty (id, caseFileId), in migration
+  // 20261209120000_summons_guard (review of lot 4و).
   party           CaseParty       @relation(fields: [partyId], references: [id])
   channel         EnvelopeChannel
   documentId      String          @db.Uuid

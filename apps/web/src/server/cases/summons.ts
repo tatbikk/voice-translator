@@ -15,6 +15,7 @@ import {
   stripInvisible,
   summonedSide,
   summonsChannel,
+  summonsGroup,
   SUMMONS_CODE_BYTES,
   type CaseSnapshot,
   type EnvelopeChannel,
@@ -22,6 +23,7 @@ import {
   type OrderedChannel,
   type PartySide,
   type ServiceChannelParty,
+  type SummonsGroup,
   type UserSubject,
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
@@ -193,6 +195,8 @@ export interface SummonsRecord {
   /** 1. the names of the plaintiff and the defendant and their domicile or residence */
   readonly plaintiffs: readonly SummonsPerson[];
   readonly defendants: readonly SummonsPerson[];
+  /** the guarantors sued with the debtor, under a heading of their own; absent from a summons filed before (review of lot 4و) */
+  readonly guarantors?: readonly SummonsPerson[];
   /** «الطرف الآخر» of art. 101: the copy of the application and the notice to file its briefs */
   readonly answering: boolean;
   readonly application: { readonly documentId: string; readonly sha256: string } | null;
@@ -238,6 +242,9 @@ interface Order {
 async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS', content: Readonly<Record<string, unknown>>): Promise<string> {
   const { tx, caseFileId, subject, actor, now, legalBasis } = order;
   const bytes = orderBytes(content);
+  // A summons holds its code: deposited by nobody, it is the court's side's alone, never a rapporteur's
+  // once replaced (review of lot 4و, finding 4). The order, which holds no code, is its signer's.
+  const depositedByUserId = docType === 'SUMMONS' ? null : subject.userId;
   const storageKey = `cases/${caseFileId}/${id}`;
   const sha256 = sha256Hex(bytes);
   // The bytes first: a row never points at a missing object (documents/service.ts).
@@ -255,7 +262,7 @@ async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS'
       title: null,
       declaredNature: null,
       channel: 'ELECTRONIC',
-      depositedByUserId: subject.userId,
+      depositedByUserId,
       depositedByPartyId: null,
       depositedAt: now,
       generated: true,
@@ -337,6 +344,7 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
   });
 
   const person = (r: PartyRow): SummonsPerson => ({ name: r.displayName, addresses: r.addresses.map((a) => ({ kind: a.kind, value: a.value })) });
+  const inGroup = (group: SummonsGroup) => summoned.filter((r) => summonsGroup(r.side) === group).map(person);
   for (const item of items) {
     const answering = answeringSide(item.row.side);
     const code = formatSummonsCode(randomBytes(SUMMONS_CODE_BYTES));
@@ -353,8 +361,9 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
       seat: file.court.name,
       hearing: { id: hearing.id, startsAt: hearing.startsAt.toISOString(), room: hearing.room },
       addressee: { partyId: item.row.id, name: item.row.displayName, side: item.row.side },
-      plaintiffs: summoned.filter((r) => !answeringSide(r.side)).map(person),
-      defendants: summoned.filter((r) => answeringSide(r.side)).map(person),
+      plaintiffs: inGroup('CLAIMANTS'),
+      defendants: inGroup('DEFENDANTS'),
+      guarantors: inGroup('GUARANTORS'),
       answering,
       application: answering && application ? { documentId: application.id, sha256: application.sha256 } : null,
       channel: item.channel,
@@ -469,6 +478,14 @@ export async function orderServiceChannel(tx: Tx, input: ChannelOrderInput): Pro
 const people = (list: readonly SummonsPerson[]) =>
   list.map((p) => ({ name: p.name, addresses: p.addresses.map((a) => ({ text: t('documents.summons.address', { kind: t(`case.parties.address.${a.kind}`), value: a.value }) })) }));
 
+/** The heading of each group of a summons, by the number of its parties: one, two, more (review of lot 4و, finding 2). */
+const GROUP_LABELS: Readonly<Record<SummonsGroup, readonly [string, string, string]>> = {
+  CLAIMANTS: ['documents.summons.claimants.one', 'documents.summons.claimants.two', 'documents.summons.claimants.many'],
+  DEFENDANTS: ['documents.summons.defendants.one', 'documents.summons.defendants.two', 'documents.summons.defendants.many'],
+  GUARANTORS: ['documents.summons.guarantors.one', 'documents.summons.guarantors.two', 'documents.summons.guarantors.many'],
+};
+const groupLabel = ([one, two, many]: readonly [string, string, string], n: number) => t(n <= 1 ? one : n === 2 ? two : many);
+
 /** What the worker prints a summons from: the template `summons` and the record's values. */
 export function summonsPrintInput(record: SummonsRecord): GenerateInput {
   const startsAt = new Date(record.hearing.startsAt);
@@ -489,10 +506,11 @@ export function summonsPrintInput(record: SummonsRecord): GenerateInput {
       intro: t('documents.summons.intro'),
       addresseeLabel: t('documents.summons.addressee'),
       addressee: record.addressee.name,
-      plaintiffsLabel: t('documents.summons.plaintiffs'),
+      plaintiffsLabel: groupLabel(GROUP_LABELS.CLAIMANTS, record.plaintiffs.length),
       plaintiffs: people(record.plaintiffs),
-      defendantsLabel: t('documents.summons.defendants'),
+      defendantsLabel: groupLabel(GROUP_LABELS.DEFENDANTS, record.defendants.length),
       defendants: people(record.defendants),
+      guarantorGroup: (record.guarantors ?? []).length > 0 ? [{ label: groupLabel(GROUP_LABELS.GUARANTORS, (record.guarantors ?? []).length), guarantors: people(record.guarantors ?? []) }] : [],
       caseLabel: t('documents.summons.case'),
       caseNumber: record.caseNumber,
       subjectLabel: t('documents.summons.subject'),

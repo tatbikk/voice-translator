@@ -1,4 +1,4 @@
-import { formatMoroccoDate, lawArticles, ORDERED_CHANNELS, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
+import { formatMoroccoDate, lawArticles, orderableChannels, ORDERED_CHANNELS, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
 import { CaseNumber } from '@/components/ui/CaseNumber';
@@ -60,9 +60,11 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
 /** The acts of lot 4و offered beside each party too, for that party alone (plan decision 7). */
 const PARTY_ACTS = ['case.summons.reissue', 'case.service.order-channel'] as const;
 
-/** The channels «الأمر بالتبليغ بطريقة أخرى» offers for the parties named: the account only if each has one (plan decision 5). */
-const channelsFor = (parties: readonly SummonsPartyChoice[]) =>
-  ORDERED_CHANNELS.filter((c) => c !== 'ELECTRONIC' || (parties.length > 0 && parties.every((p) => p.account)));
+/**
+ * The channels «الأمر بالتبليغ بطريقة أخرى» offers for the parties named: the account only if each has one
+ * (plan decision 5). On the action bar, the window offers them by the parties ticked (review of lot 4و, finding 3).
+ */
+const channelsFor = (parties: readonly SummonsPartyChoice[]) => orderableChannels(parties.map((p) => p.account));
 
 /**
  * The warning of a hearing earlier than the proposal (decision 55), by the rule that governs: art. 88

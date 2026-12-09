@@ -27,6 +27,18 @@ export function answeringSide(side: PartySide): boolean {
   return side === 'DEFENDANT' || side === 'GUARANTOR' || side === 'RESPONDENT';
 }
 
+/** The heading a party is listed under in a summons (art. 81): the claimants, the defendants, the guarantors. */
+export type SummonsGroup = 'CLAIMANTS' | 'DEFENDANTS' | 'GUARANTORS';
+
+/**
+ * The heading of a party in a summons: the guarantor sued with the debtor under a heading of his own,
+ * never among the defendants (review of lot 4و, finding 2).
+ */
+export function summonsGroup(side: PartySide): SummonsGroup {
+  if (side === 'GUARANTOR') return 'GUARANTORS';
+  return answeringSide(side) ? 'DEFENDANTS' : 'CLAIMANTS';
+}
+
 /** The channels of an envelope (the database's EnvelopeChannel). */
 export type EnvelopeChannel = 'ELECTRONIC' | 'BAILIFF' | 'CLERK' | 'ADMINISTRATIVE' | 'REGISTERED_MAIL';
 
@@ -46,6 +58,16 @@ export function hasServiceAccount(party: ServiceChannelParty): boolean {
 /** Whether the rapporteur may order this channel for this party: the account only to whom has one (plan decision 5). */
 export function channelOrderAllowed(channel: OrderedChannel, party: ServiceChannelParty): boolean {
   return channel !== 'ELECTRONIC' || hasServiceAccount(party);
+}
+
+/**
+ * The channels the rapporteur may order for the parties ticked, given whether each has an account: the
+ * electronic account only when every one has one, and to nobody while none is ticked (plan decision 5;
+ * review of lot 4و, finding 3).
+ */
+export function orderableChannels(accounts: readonly boolean[]): OrderedChannel[] {
+  const account = accounts.length > 0 && accounts.every((a) => a);
+  return ORDERED_CHANNELS.filter((c) => c !== 'ELECTRONIC' || account);
 }
 
 /**
