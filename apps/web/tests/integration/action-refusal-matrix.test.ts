@@ -70,8 +70,9 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
   RAPPORTEUR_ASSIGNED: {
     plaintiffLawyer: ['case.address.change-notice'],
     defenseLawyer: ['case.address.change-notice'],
-    // Station 4: the rapporteur sets the hearing, or orders defects cured (art. 77, 628).
-    rapporteur: ['case.hearing.set', 'case.order.cure-defects'],
+    // Station 4: the rapporteur sets the hearing, orders defects cured (art. 77, 628), or refers the file
+    // to the prosecution (art. 19, IR-13; lot 4ز).
+    rapporteur: ['case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
     registrationClerk: ['case.registration.note-to-judge'],
     // «تغيير القاضي المقرر» (art. 628, para. 4).
     courtPresident: ['case.rapporteur.change'],
@@ -82,8 +83,8 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     plaintiffLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     // A new hearing may be set once in notification (IR-46); the seeded file has none yet, so neither
-    // new summons nor another channel (both ask a hearing set).
-    rapporteur: ['case.hearing.set', 'case.order.cure-defects'],
+    // new summons nor another channel (both ask a hearing set). The referral to the prosecution stays his (lot 4ز).
+    rapporteur: ['case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
     registrationClerk: ['case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],
     litigant: ['case.litigant.documents'],
@@ -100,6 +101,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
       'case.order.produce-document',
       'case.order.produce-original',
       'case.order.reply-deadline',
+      'case.prosecution.refer',
     ],
     registrationClerk: ['case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],

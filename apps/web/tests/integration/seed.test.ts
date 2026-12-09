@@ -6,7 +6,8 @@
 // are those of the fixture apps/web/src/cli/seed-data/accounts.ts.
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, ROLE_CODES, type CaseFact } from '@mahkama/core';
-import { DEMO_ACCOUNTS } from '@/cli/seed-data/accounts';
+import { DEMO_ACCOUNTS, DEMO_PANELS, demoEmail } from '@/cli/seed-data/accounts';
+import { DEMO_NEW_FILES } from '@/cli/seed-data/cases';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { count, events, one, sql } from '../helpers/db';
@@ -30,6 +31,19 @@ async function seed(args: readonly string[] = [], overrides: Record<string, stri
 }
 
 const users = () => count('SELECT count(*)::text AS n FROM "User"');
+/** What the demo data of lot 4ز write: a second run adds none of it (row 21). */
+const lot4Counts = async () => ({
+  hearings: await count('SELECT count(*)::text AS n FROM "Hearing"'),
+  listings: await count('SELECT count(*)::text AS n FROM "HearingListing"'),
+  rolls: await count('SELECT count(*)::text AS n FROM "HearingRoll"'),
+  assignments: await count('SELECT count(*)::text AS n FROM "RapporteurAssignment"'),
+  openings: await count('SELECT count(*)::text AS n FROM "CaseOpening"'),
+  documents: await count('SELECT count(*)::text AS n FROM "Document"'),
+  envelopes: await count('SELECT count(*)::text AS n FROM "Envelope"'),
+  scheduledEvents: (await events('demo.hearing.scheduled')).length,
+  assignedEvents: (await events('case.rapporteur.assigned')).length,
+  restoredEvents: (await events('case.hearing.listing.restored')).length,
+});
 const stamp = async () => (await one<{ databaseMode: string | null }>('SELECT "databaseMode" FROM "SystemState" WHERE id = 1')).databaseMode;
 
 describe('seed (memo row 21)', () => {
@@ -182,6 +196,63 @@ describe('seed (memo row 21)', () => {
     expect(delegations.map((d) => d.email)).toEqual(['panel.president@demo.mahkama.example']);
   });
 
+  // Lot 4ز: the demo data of station 4 (plan of lot 4; decisions 119 and 121).
+  it('lot 4ز: schedules the hearings of each demo panel several weeks ahead, each on a working day with its room and time, one event each', async () => {
+    const panels = await sql<{ id: string; name: string }>(`SELECT id, name FROM "Panel" ORDER BY name`);
+    expect(panels.length).toBe(Object.keys(DEMO_PANELS).length);
+    const scheduled = await sql<{ id: string; panelId: string; room: string; startsAt: Date; day: string; dow: number }>(
+      `SELECT h.id, h."panelId", h.room, h."startsAt",
+              to_char(h."startsAt" AT TIME ZONE 'Africa/Casablanca', 'YYYY-MM-DD') AS day,
+              extract(isodow FROM h."startsAt" AT TIME ZONE 'Africa/Casablanca')::int AS dow
+         FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id)`,
+    );
+    const now = Date.now();
+    for (const panel of panels) {
+      const own = scheduled.filter((h) => h.panelId === panel.id && h.startsAt.getTime() > now);
+      expect(own.length, `${panel.name}: several hearings ahead`).toBeGreaterThanOrEqual(4);
+      const last = Math.max(...own.map((h) => h.startsAt.getTime()));
+      expect(last - now, `${panel.name}: several weeks ahead`).toBeGreaterThan(21 * 86_400_000);
+      expect(new Set(own.map((h) => h.day)).size, `${panel.name}: one hearing a day at most`).toBe(own.length);
+    }
+    expect(scheduled.filter((h) => h.room.trim() === ''), 'a room for every hearing').toEqual([]);
+    expect(scheduled.filter((h) => h.dow > 5).map((h) => h.day), 'no hearing on a Saturday or a Sunday').toEqual([]);
+    const written = await events('demo.hearing.scheduled');
+    expect(written.map((e) => e.details.hearingId).sort(), 'one event for each hearing scheduled').toEqual(scheduled.map((h) => h.id).sort());
+  });
+
+  it('lot 4ز: two files assigned to the demo rapporteur by an act of station 3 and not opened, so that «ملفات جديدة» is not empty', async () => {
+    const files = await sql<{ id: string; number: number; status: string; rapporteur: string | null; panel: string | null }>(
+      `SELECT f.id, f.number, f.status::text AS status, u.email AS rapporteur, p.name AS panel
+         FROM "CaseFile" f LEFT JOIN "User" u ON u.id = f."rapporteurUserId" LEFT JOIN "Panel" p ON p.id = f."panelId"
+        WHERE f."isDemo" AND f.number = ANY($1::int[]) ORDER BY f.number`,
+      [[...DEMO_NEW_FILES.numbers]],
+    );
+    expect(files.map((f) => f.number)).toEqual([...DEMO_NEW_FILES.numbers]);
+    for (const file of files) {
+      expect(file, String(file.number)).toMatchObject({ status: 'RAPPORTEUR_ASSIGNED', rapporteur: demoEmail(DEMO_NEW_FILES.judge) });
+      // The act of station 3 itself: its assignment, its signed order, its event; and no opening since.
+      expect(await count(`SELECT count(*)::text AS n FROM "RapporteurAssignment" WHERE "caseFileId" = $1`, [file.id]), String(file.number)).toBe(1);
+      expect((await events('case.rapporteur.assigned')).filter((e) => e.caseFileId === file.id), String(file.number)).toHaveLength(1);
+      expect(await count(`SELECT count(*)::text AS n FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'ORDER'`, [file.id]), String(file.number)).toBe(1);
+      expect(await count(`SELECT count(*)::text AS n FROM "CaseOpening" WHERE "caseFileId" = $1`, [file.id]), String(file.number)).toBe(0);
+      // The rapporteur's panel has hearings ahead to choose from.
+      expect(
+        await count(`SELECT count(*)::text AS n FROM "Hearing" h JOIN "CaseFile" f ON f."panelId" = h."panelId" WHERE f.id = $1 AND h."startsAt" > now() + interval '21 days'`, [file.id]),
+        String(file.number),
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('lot 4ز: every seeded file named in a hearing keeps its open listing (the restore of lot 4هـ)', async () => {
+    const unlisted = await sql<{ number: number }>(
+      `SELECT f.number FROM "CaseFile" f
+        WHERE f."nextHearingId" IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM "HearingListing" l WHERE l."caseFileId" = f.id AND l."hearingId" = f."nextHearingId" AND l.outcome IS NULL)`,
+    );
+    expect(unlisted).toEqual([]);
+    expect(await count(`SELECT count(*)::text AS n FROM "CaseFile" WHERE "nextHearingId" IS NOT NULL`)).toBeGreaterThan(0);
+  });
+
   it('row 21: running the seed again changes nothing', async () => {
     const before = {
       users: await users(),
@@ -189,6 +260,7 @@ describe('seed (memo row 21)', () => {
       cases: await count('SELECT count(*)::text AS n FROM "CaseFile"'),
       notifications: await count('SELECT count(*)::text AS n FROM "Notification"'),
       delegations: await count('SELECT count(*)::text AS n FROM "CourtDelegation"'),
+      ...(await lot4Counts()),
     };
     const result = await seed();
     expect(result.status, result.output.slice(-2000)).toBe(0);
@@ -198,6 +270,7 @@ describe('seed (memo row 21)', () => {
       cases: await count('SELECT count(*)::text AS n FROM "CaseFile"'),
       notifications: await count('SELECT count(*)::text AS n FROM "Notification"'),
       delegations: await count('SELECT count(*)::text AS n FROM "CourtDelegation"'),
+      ...(await lot4Counts()),
     }).toEqual(before);
   }, 300_000);
 

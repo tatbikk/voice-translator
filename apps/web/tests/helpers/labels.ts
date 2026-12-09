@@ -141,6 +141,29 @@ export const ASSIGNMENT = {
   menu: 'القائمة', // the button that opens them on a phone
 } as const;
 
+/** Station 4 at the rapporteur's, in the browser (Phase 3, lot 4ز): the conception's and the study's names. */
+export const RAPPORTEUR_PATH = {
+  newFiles: 'ملفات جديدة', // the conception, line 345
+  notOpened: 'لم يفتح بعد', // the conception, line 345
+  open: 'فتح الملف', // lot 4b
+  review: 'الفحص الأولي', // the conception, «الفحص الأولي»
+  cure: 'إنذار بتصحيح المسطرة', // the owner's decision of 8 December 2026 (decision 120; arts. 11 and 77)
+  conditionsGround: 'إثبات توفر شروط الدعوى', // decision 120, the ground of art. 11
+  capacity: 'الصفة', // art. 11
+  days: 'الأجل بالأيام',
+  hearingSet: 'تعيين الجلسة', // study
+  proposed: 'مقترحة', // lot 4هـ
+  summons: 'استدعاء الأطراف وتبليغ المقال الافتتاحي', // study
+  referral: 'إحالة على النيابة العامة', // study, art. 19 (IR-13)
+  referralReason: 'تعليل الإحالة', // lot 4ز (the act is reasoned)
+  hearingRoll: 'جدول الجلسة', // the plan, «جدول الجلسة» (art. 90)
+  servicesTab: 'التبليغات', // study, the case page's tabs
+  ready: 'جاهز للتوزيع', // case.services.status.READY
+  noEnvelope: 'لم يوجه في هذا الملف طي بعد.', // case.services.empty
+  secret: 'الرمز السري للتوقيع',
+  ok: 'تأكيد',
+} as const;
+
 export const CASE_PAGE = {
   tabs: ['الخط الزمني', 'الوثائق', 'الأطراف', 'الطلبات', 'التبليغات', 'الآجال', 'الأداءات', 'المقررات'] as const, // study, the eight tabs
   actionsTitle: 'شريط الإجراءات', // study «شريط للإجراءات», glossary case.actionBar
