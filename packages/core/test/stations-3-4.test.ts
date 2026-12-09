@@ -137,6 +137,9 @@ describe('station 4: hearing, summons and service', () => {
 
   it('distributes no summons the clerk has not signed, and lets the rapporteur alone order another channel, signed and reasoned (decision 86, IR-50)', () => {
     expect(action('case.envelopes.dispatch')).toMatchObject({ signature: true, level: 'HUMAN_DECISION' });
+    // The warning's envelopes are dispatched once ready, the file still «معين مقرره» (شطر 5أ, decision 127).
+    expect(action('case.envelopes.dispatch').statuses[0]).toBe('RAPPORTEUR_ASSIGNED');
+    expect(action('case.envelopes.dispatch').statuses).toEqual(expect.arrayContaining(['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION']));
     expect(action('case.service.order-channel')).toMatchObject({ signature: true, reasonRequired: true, articles: [83] });
     expect(action('case.service.order-channel').holders.flatMap((h) => h.relations)).toEqual(['RAPPORTEUR']);
   });

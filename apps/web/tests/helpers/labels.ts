@@ -45,6 +45,8 @@ export const PAGE_TITLES = {
   courtFiles: 'الملفات الرائجة بالمحكمة', // the conception, president's interface: «الولوج إلى جميع الملفات الرائجة بالمحكمة»
   // Phase 3, lot 4هـ: study, «جدول الجلسة. يولد النظام جدول كل جلسة من الملفات المدرجة فيها، ويبلغه إلى النيابة العامة»
   hearingRoll: 'جدول الجلسة',
+  // Phase 3, شطر 5أ: study, «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي بتبليغه»
+  serviceOffice: 'مكتب التبليغ',
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */
@@ -157,6 +159,15 @@ export const ASSIGNMENT = {
   delegations: 'تفويض النيابة في التعيين',
   mainNav: 'القائمة الرئيسية', // the top bar's entries (shell.nav.main)
   menu: 'القائمة', // the button that opens them on a phone
+} as const;
+
+/** «مكتب التبليغ» in the browser (Phase 3, شطر 5أ): the study's names (study, «واجهة كتابة الضبط»). */
+export const SERVICE_OFFICE = {
+  office: 'مكتب التبليغ',
+  ready: 'طيات جاهزة',
+  tracking: 'لوحة التتبع',
+  dispatch: 'تنفيذ', // study: «وينفذه بزر «تنفيذ»»
+  dispatched: 'موزع على القناة', // case.services.status.DISPATCHED
 } as const;
 
 /** Station 4 at the rapporteur's, in the browser (Phase 3, lot 4ز): the conception's and the study's names. */

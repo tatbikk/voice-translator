@@ -54,6 +54,8 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/court/files', guards: ['page'], actions: ['court.files.list'], title: PAGE_TITLES.courtFiles, session: 'active' },
   // Phase 3, lot 4هـ: the roll of each hearing of the court, for its court side and its prosecution (art. 90).
   { path: '/court/hearing-roll', guards: ['page'], actions: ['court.hearing-roll.view'], title: PAGE_TITLES.hearingRoll, session: 'active' },
+  // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع», for the notification office of the court.
+  { path: '/service-office', guards: ['page'], actions: ['court.service-office.view'], title: PAGE_TITLES.serviceOffice, session: 'active' },
   { path: '/reauth', guards: ['page'], actions: ['account.view-own'], title: PAGE_TITLES.reauth, session: 'active' },
   {
     path: '/admin/accounts',

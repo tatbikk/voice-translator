@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, ROLE_CODES, type CaseFact } from '@mahkama/core';
 import { DEMO_ACCOUNTS, DEMO_PANELS, demoEmail } from '@/cli/seed-data/accounts';
-import { DEMO_NEW_FILES } from '@/cli/seed-data/cases';
+import { DEMO_NEW_FILES, DEMO_SUMMONED_FILES } from '@/cli/seed-data/cases';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { count, events, one, sql } from '../helpers/db';
@@ -43,6 +43,9 @@ const lot4Counts = async () => ({
   scheduledEvents: (await events('demo.hearing.scheduled')).length,
   assignedEvents: (await events('case.rapporteur.assigned')).length,
   restoredEvents: (await events('case.hearing.listing.restored')).length,
+  summonsEvents: (await events('case.summons.ordered')).length,
+  reissueEvents: (await events('case.summons.reissued')).length,
+  circles: await count('SELECT count(*)::text AS n FROM "SignatureCircle"'),
 });
 const stamp = async () => (await one<{ databaseMode: string | null }>('SELECT "databaseMode" FROM "SystemState" WHERE id = 1')).databaseMode;
 
@@ -251,6 +254,32 @@ describe('seed (memo row 21)', () => {
     );
     expect(unlisted).toEqual([]);
     expect(await count(`SELECT count(*)::text AS n FROM "CaseFile" WHERE "nextHearingId" IS NOT NULL`)).toBeGreaterThan(0);
+  });
+
+  it('شطر 5أ: a file summoned by its rapporteur through the acts themselves, its envelopes ready at the notification office', async () => {
+    const files = await sql<{ id: string; number: number; status: string; hearing: string | null }>(
+      `SELECT id, number, status::text AS status, "nextHearingId" AS hearing FROM "CaseFile" WHERE "isDemo" AND number = ANY($1::int[]) ORDER BY number`,
+      [[...DEMO_SUMMONED_FILES.numbers]],
+    );
+    expect(files.map((f) => f.number)).toEqual([...DEMO_SUMMONED_FILES.numbers]);
+    for (const file of files) {
+      expect(file.status, String(file.number)).toBe('IN_NOTIFICATION');
+      expect(file.hearing, String(file.number)).not.toBeNull();
+      const envelopes = await sql<{ purpose: string; status: string; channel: string; docType: string | null }>(
+        `SELECT e.purpose, e.status::text AS status, e.channel::text AS channel, d."docType" FROM "Envelope" e LEFT JOIN "Document" d ON d.id = e."documentId" WHERE e."caseFileId" = $1`,
+        [file.id],
+      );
+      expect(envelopes.length, String(file.number)).toBeGreaterThanOrEqual(2);
+      expect(envelopes.every((e) => e.purpose === 'SUMMONS' && e.status === 'READY' && e.docType === 'SUMMONS'), String(file.number)).toBe(true);
+      // One party by a bailiff, one by an electronic account: the board shows both channels.
+      expect(new Set(envelopes.map((e) => e.channel)), String(file.number)).toEqual(new Set(['ELECTRONIC', 'BAILIFF']));
+      expect((await events('case.summons.ordered')).filter((e) => e.caseFileId === file.id), String(file.number)).toHaveLength(1);
+    }
+    // Every summons envelope still ready has its summons: «تنفيذ» signs it (art. 84). The demo files of
+    // Phase 1 got theirs from «إعادة الاستدعاء», the act itself.
+    expect(await count(`SELECT count(*)::text AS n FROM "Envelope" WHERE status = 'READY' AND purpose = 'SUMMONS' AND "documentId" IS NULL`)).toBe(0);
+    // The notification clerk signs with the demo password, as the other signers of the demo.
+    expect(await count(`SELECT count(*)::text AS n FROM "SigningCredential" c JOIN "User" u ON u.id = c."userId" WHERE u.email = $1`, [demoEmail('clerk.notification')])).toBe(1);
   });
 
   it('row 21: running the seed again changes nothing', async () => {

@@ -105,6 +105,7 @@ const passingResource: Partial<Record<string, Resource>> = {
   'court.distribution.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.files.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.hearing-roll.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [] },
+  'court.service-office.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [] },
   'case.file.open': rapporteurCase,
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
 };
@@ -198,6 +199,9 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
     'CHIEF_CLERK',
     'PUBLIC_PROSECUTOR',
   ],
+  // «مكتب التبليغ» (study, «واجهة كتابة الضبط»; شطر 5أ): «طيات جاهزة» and «لوحة التتبع», the notification
+  // office's alone, in its own court.
+  'court.service-office.view': ['CLERK_NOTIFICATION'],
 };
 
 describe('authorization matrix: every role against every action', () => {
@@ -236,6 +240,15 @@ describe('the president\'s delegation (decision 87)', () => {
     expect(authorize(president, 'court.files.list', court(COURT_ID), demo).allowed).toBe(true);
     expect(authorize(president, 'court.files.list', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
     expect(authorize(judge, 'court.files.list', court(COURT_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
+  });
+  it('opens «مكتب التبليغ» to the notification clerk of the court alone (شطر 5أ)', () => {
+    const clerk = { ...president, role: 'CLERK_NOTIFICATION' as const };
+    expect(authorize(clerk, 'court.service-office.view', court(COURT_ID), demo).allowed).toBe(true);
+    expect(authorize(clerk, 'court.service-office.view', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize({ ...clerk, courtId: null }, 'court.service-office.view', court(COURT_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    for (const role of ['CLERK_REGISTRATION', 'CLERK_HEARING', 'CHIEF_CLERK', 'JUDGE_RAPPORTEUR', 'COURT_PRESIDENT', 'LAWYER', 'BAILIFF', 'SYSTEM_ADMIN'] as const) {
+      expect(authorize({ ...clerk, role }, 'court.service-office.view', court(COURT_ID), demo).allowed, role).toBe(false);
+    }
   });
   it('opens «جدول الجلسة» to the court\'s side and its prosecution, in their own court only (memo row 43)', () => {
     const prosecutor = { ...president, role: 'PUBLIC_PROSECUTOR' as const };
