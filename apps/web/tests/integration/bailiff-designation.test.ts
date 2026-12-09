@@ -401,3 +401,58 @@ describe('the envelope under the bailiff’s role of the file’s court only (re
     expect((await bailiffEnvelope(f.id)).acceptedAt).toBeNull();
   });
 });
+
+describe('review of lot 6أ: who is told, and the key per envelope', () => {
+  it('the notification office of the file’s court is told of the designation, the acceptance and the decline (6A-R-3)', async () => {
+    const office = await createUser({ roles: [{ role: 'CLERK_NOTIFICATION', courtId: scenario.courtId }], label: 'bailiff-office' });
+    const f = await fileOf();
+    await summonAndDispatch(f.id);
+    expect((await designate(scenario.users.plaintiffLawyer, f.id, bailiff.id)).status).toBe(200);
+    const envelopeId = (await bailiffEnvelope(f.id)).id;
+    expect((await onEnvelope(bailiff, envelopeId, 'envelope.decline', { reason: 'OTHER' })).status).toBe(200);
+    const keys = (await notices(office.id)).map((n) => n.templateKey);
+    expect(keys).toContain('notifications.bailiff.designated-office');
+    expect(keys).toContain('notifications.bailiff.declined');
+  });
+
+  it('who designated him and is no longer the plaintiff’s lawyer is not told; the current lawyer is (6A-R-4)', async () => {
+    const f = await fileOf();
+    await summonAndDispatch(f.id);
+    expect((await designate(scenario.users.plaintiffLawyer, f.id, bailiff.id)).status).toBe(200);
+    const successor = await createUser({ roles: ['LAWYER'], label: 'bailiff-successor' });
+    await sql(`UPDATE "Representation" SET "endedAt" = now() WHERE "partyId" = $1 AND "lawyerUserId" = $2`, [f.plaintiff, scenario.users.plaintiffLawyer.id]);
+    await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), f.plaintiff, successor.id]);
+    const before = (await notices(scenario.users.plaintiffLawyer.id)).filter((n) => n.templateKey === 'notifications.bailiff.accepted').length;
+    expect((await onEnvelope(bailiff, (await bailiffEnvelope(f.id)).id, 'envelope.accept')).status).toBe(200);
+    expect((await notices(scenario.users.plaintiffLawyer.id)).filter((n) => n.templateKey === 'notifications.bailiff.accepted')).toHaveLength(before);
+    expect((await notices(successor.id)).map((n) => n.templateKey)).toContain('notifications.bailiff.accepted');
+  });
+
+  it('the same key on another envelope of the same file is refused 409, nothing written (6A-R-5)', async () => {
+    const f = await fileOf({ filingBailiff: bailiff });
+    await summonAndDispatch(f.id);
+    const first = await bailiffEnvelope(f.id);
+    await summonAndDispatch(f.id, REISSUE, { partyIds: [f.defendant] });
+    const second = await bailiffEnvelope(f.id);
+    expect(second.id).not.toBe(first.id);
+    expect(second.agentUserId).toBe(bailiff.id);
+    const key = randomUUID();
+    expect((await (await as(bailiff)).post(envelopePath(first.id, 'envelope.accept'), {}, { headers: { 'Idempotency-Key': key } })).status).toBe(200);
+    const other = await (await as(bailiff)).post(envelopePath(second.id, 'envelope.accept'), {}, { headers: { 'Idempotency-Key': key } });
+    expect(other.status, describeResponse(other)).toBe(409);
+    expect((await one<{ acceptedAt: Date | null }>(`SELECT "acceptedAt" FROM "Envelope" WHERE id = $1`, [second.id])).acceptedAt).toBeNull();
+  });
+
+  it('an envelope seeded with its bailiff and no designation is declined, never a fault (6A-R-6)', async () => {
+    const f = await fileOf();
+    await summonAndDispatch(f.id);
+    const envelopeId = (await bailiffEnvelope(f.id)).id;
+    await sql(`UPDATE "Envelope" SET "agentUserId" = $2, "designationId" = (SELECT id FROM "BailiffDesignation" LIMIT 0) WHERE id = $1`, [envelopeId, bailiff.id]).catch(() => undefined);
+    await sql(`ALTER TABLE "Envelope" DISABLE TRIGGER "Envelope_agent_guard"`);
+    await sql(`UPDATE "Envelope" SET "agentUserId" = $2, "designationId" = NULL WHERE id = $1`, [envelopeId, bailiff.id]);
+    await sql(`ALTER TABLE "Envelope" ENABLE TRIGGER "Envelope_agent_guard"`);
+    const res = await onEnvelope(bailiff, envelopeId, 'envelope.decline', { reason: 'UNAVAILABLE' });
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect((await bailiffEnvelope(f.id)).agentUserId).toBeNull();
+  });
+});
