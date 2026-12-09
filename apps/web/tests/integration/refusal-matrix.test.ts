@@ -183,6 +183,10 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /api/v1/public/hearings': gateLevel,
   'GET /api/v1/cases/:caseId/available-actions': caseRead,
   'POST /api/v1/cases/:caseId/actions/:action': caseStamp,
+  // Phase 3, lot 6أ: an envelope exists only for its bailiff; for every other subject, the bailiff of the matrix
+  // included, it is unknown.
+  'POST /api/v1/envelopes/:envelopeId/actions/:action': caseOpen,
+  'GET /api/v1/envelopes/:envelopeId/document': caseOpen,
   'GET /api/v1/cases/:caseId/documents/:documentId/file': caseRead,
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
@@ -259,6 +263,8 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/public/hearings': { kinds: ['gate'] },
   'GET /api/v1/cases/:caseId/available-actions': { kinds: ['action'], action: 'case.actions.list' },
   'POST /api/v1/cases/:caseId/actions/:action': { kinds: ['named-action'] },
+  'POST /api/v1/envelopes/:envelopeId/actions/:action': { kinds: ['named-action'] },
+  'GET /api/v1/envelopes/:envelopeId/document': { kinds: ['action'], action: 'envelope.view' },
   'GET /api/v1/cases/:caseId/documents/:documentId/file': { kinds: ['action'], action: 'case.document.read' },
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
   'POST /api/v1/cases/:caseId/uploads/:action': { kinds: ['named-action'] },
@@ -314,6 +320,8 @@ interface Fixtures {
   /** Phase 3, شطر 5ب: a lawyer whose account, capacity and standing the administrator may change, and a disabled account */
   readonly lifecycleLawyer: TestUser;
   readonly disabledAccount: TestUser;
+  /** Phase 3, lot 6أ: an envelope of the file given to a bailiff who is none of the matrix's subjects */
+  readonly envelopeId: string;
 }
 
 let fixtures!: Fixtures;
@@ -379,6 +387,8 @@ const PROBES: Readonly<Record<string, Probe>> = {
     client.get('/api/v1/public/hearings', { query: { courtId: fixtures.caseFile.courtId, date: fixtures.hearingDate } }),
   'GET /api/v1/cases/:caseId/available-actions': ({ client }) => client.get(`/api/v1/cases/${fixtures.caseFile.id}/available-actions`),
   'POST /api/v1/cases/:caseId/actions/:action': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/actions/case.registration.stamp`, {}),
+  'POST /api/v1/envelopes/:envelopeId/actions/:action': ({ client }) => client.post(`/api/v1/envelopes/${fixtures.envelopeId}/actions/envelope.accept`, {}),
+  'GET /api/v1/envelopes/:envelopeId/document': ({ client }) => client.get(`/api/v1/envelopes/${fixtures.envelopeId}/document`),
   'GET /api/v1/cases/:caseId/documents/:documentId/file': ({ client }) =>
     client.get(`/api/v1/cases/${fixtures.caseFile.id}/documents/${fixtures.documentId}/file`),
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': ({ client }) =>
@@ -543,7 +553,16 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
        VALUES ($1, $2, $3, $4, $5, now() - interval '1 hour', now() + interval '30 days', now() - interval '1 hour')`,
       [delegationId, elsewhere.id, otherPresident.id, otherPresident.roleAssignmentId, otherJudge.id],
     );
+    const envelopeParty = randomUUID();
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'LEGAL', 'شركة للمصفوفة', 9)`, [envelopeParty, caseFile.id]);
+    const envelopeBailiff = await createUser({ roles: ['BAILIFF'], label: 'envelope-bailiff' });
+    const envelopeId = randomUUID();
+    await sql(
+      `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', $4, 'DISPATCHED', now(), now())`,
+      [envelopeId, caseFile.id, envelopeParty, envelopeBailiff.id],
+    );
     fixtures = {
+      envelopeId,
       delegationId,
       documentId: document.id,
       draftId,
@@ -597,7 +616,7 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const action = endpoint.access.action ?? '';
         if (action.startsWith('case.')) expect(reads, endpoint.id).toContain(action);
       }
-      expect(ENDPOINTS.filter((e) => e.access.kind === 'named-action').map((e) => e.id).sort()).toEqual(['cases.action', 'cases.upload']);
+      expect(ENDPOINTS.filter((e) => e.access.kind === 'named-action').map((e) => e.id).sort()).toEqual(['cases.action', 'cases.upload', 'envelopes.action']);
     });
 
     it('declares the demo endpoints as demo-only, behind a demo action', () => {
@@ -905,6 +924,18 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const registry = await login(await createUser({ roles: ['CLERK_REGISTRATION'] }));
         await registry.csrf();
         return { run: () => registry.post(`/api/v1/cases/${filed.caseFileId}/actions/case.registration.stamp`, {}), actions: ['case.registration.stamped'] };
+      },
+      'POST /api/v1/envelopes/:envelopeId/actions/:action': async () => {
+        const bailiff = await createUser({ roles: ['BAILIFF'] });
+        const envelopeId = randomUUID();
+        const partyId = (await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 LIMIT 1`, [fixtures.caseFile.id]))[0]?.id;
+        await sql(
+          `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', $4, 'DISPATCHED', now(), now())`,
+          [envelopeId, fixtures.caseFile.id, partyId, bailiff.id],
+        );
+        const client = await login(bailiff);
+        await client.csrf();
+        return { run: () => client.post(`/api/v1/envelopes/${envelopeId}/actions/envelope.accept`, {}), actions: ['envelope.accepted'] };
       },
       'POST /api/v1/cases/:caseId/uploads/:action': async () => {
         const lawyer = await createUser({ roles: ['LAWYER'] });

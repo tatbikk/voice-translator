@@ -280,6 +280,24 @@ const RUNS: Readonly<Record<string, ActRun>> = {
         secret: await giveSigningSecret((await notificationClerk()).id, 'Dispatch-secret-2026'),
       })(client, caseFileId),
   },
+  // «تعيين المفوض القضائي» (lot 6أ, decision 140): the plaintiff's lawyer names a bailiff of the court for the envelope
+  // dispatched by the bailiff that waits for one.
+  'case.bailiff.designate': {
+    file: async () => {
+      const caseFileId = await summonedFile('IN_NOTIFICATION');
+      const lawyer = await designatingLawyer();
+      const plaintiff = randomUUID();
+      await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'PLAINTIFF', 'LEGAL', 'شركة مدعية للاختبار', 0)`, [plaintiff, caseFileId]);
+      await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES (gen_random_uuid(), $1, $2, now())`, [plaintiff, lawyer.id]);
+      await sql(
+        `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "dispatchedAt", "createdAt") VALUES (gen_random_uuid(), $1, $2, 'SUMMONS', 'BAILIFF', 'DISPATCHED', now(), now())`,
+        [caseFileId, partyOf.get(caseFileId)],
+      );
+      return caseFileId;
+    },
+    as: async () => login(await designatingLawyer()),
+    run: async (client, caseFileId) => json('case.bailiff.designate', { bailiffUserId: (await designatedBailiff()).id })(client, caseFileId),
+  },
   // «تأكيد التمديد» (lot «سجل الأعطال والشهادة الورقية»; decision 111): a limit of the rapporteur's file extended
   // provisionally by a recorded outage, confirmed signed.
   'case.time-limit.confirm-extension': {
@@ -362,6 +380,11 @@ async function paperFile(): Promise<string> {
 let clerkOfNotification: Promise<TestUser> | undefined;
 /** The notification clerk of the court (شطر 5أ). */
 const notificationClerk = () => (clerkOfNotification ??= (async () => createUser({ roles: [{ role: 'CLERK_NOTIFICATION', courtId: (await theCourt()).id }], label: 'dispatch-clerk' }))());
+let designating: Promise<TestUser> | undefined;
+/** The plaintiff's lawyer who designates the bailiff, and the bailiff of the court (lot 6أ). */
+const designatingLawyer = () => (designating ??= createUser({ roles: ['LAWYER'], label: 'designating-lawyer' }));
+let bailiffOfCourt: Promise<TestUser> | undefined;
+const designatedBailiff = () => (bailiffOfCourt ??= (async () => createUser({ roles: [{ role: 'BAILIFF', courtId: (await theCourt()).id }], label: 'designated-bailiff' }))());
 let referring: Promise<TestUser> | undefined;
 /** The rapporteur of the referral's file (lot 4ز). */
 const referringJudge = () => (referring ??= (async () => createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'referring-judge' }))());

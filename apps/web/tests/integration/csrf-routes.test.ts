@@ -243,6 +243,20 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const c = await login(world.registry);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/cases/${filed.caseFileId}/actions/case.registration.stamp`, {}, o) };
   },
+  // Phase 3, lot 6أ: the bailiff's act on his envelope.
+  'envelopes.action': async () => {
+    const bailiff = await createUser({ roles: ['BAILIFF'], label: 'csrf-bailiff' });
+    const lawyer = await filingLawyer();
+    const filed = await fileCase(lawyer.client, lawyer.secret, { exhibits: 1 });
+    const party = (await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 LIMIT 1`, [filed.caseFileId]))[0]?.id;
+    await sql(
+      `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "createdAt") VALUES (gen_random_uuid(), $1, $2, 'SUMMONS', 'BAILIFF', $3, 'DISPATCHED', now(), now())`,
+      [filed.caseFileId, party, bailiff.id],
+    );
+    const created = (await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND "agentUserId" = $2`, [filed.caseFileId, bailiff.id]))[0]?.id;
+    const c = await login(bailiff);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/envelopes/${String(created)}/actions/envelope.accept`, {}, o) };
+  },
   'cases.upload': async () => {
     const lawyer = await filingLawyer();
     const filed = await fileCase(lawyer.client, lawyer.secret, { exhibits: 1, card: withParties(PUBLIC_DEFENDANT_CASE, [PUBLIC_ESTABLISHMENT]) });
