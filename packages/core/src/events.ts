@@ -534,6 +534,16 @@ export const EVENT_TYPES = {
       localAuthorityVisa: z.enum(['COUNCIL_PRESIDENT', 'DIRECTOR_GENERAL', 'SERVICES_DIRECTOR', 'REGISTRY_OFFICE']).nullable(),
     }),
   },
+  // A certificate of delivery filed, the bailiff's or on paper (art. 85; decision 142): its scan; never the note.
+  'case.certificate.filed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']), source: z.enum(['BAILIFF', 'PAPER']), documentId: id }),
+  },
+  // Its effect drawn by the rapporteur (decision 142).
+  'case.certificate.assessed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, outcome: z.enum(['SERVED', 'REFUSED', 'FAILED_UNKNOWN', 'FAILED_MOVED']) }),
+  },
   // An envelope released from a bailiff whose account was disabled or whose capacity was withdrawn before he accepted
   // it (F3-25; lot 6ب); one he accepted is kept, and told (open question 98).
   'envelope.released': {

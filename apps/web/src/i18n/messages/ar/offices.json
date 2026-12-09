@@ -437,7 +437,7 @@
   "case.act.bailiffPlaceholder": "اختاروا مفوضا",
   "case.act.bailiffNone": "لا مفوض قضائي قائم بدائرة محكمة الملف في الدليل.",
   "case.act.noBailiff": "اختاروا مفوضا قضائيا من الدليل.",
-  "notifications.bailiff.certificate": "رجعت شهادة التسليم التي حررها المفوض القضائي في الملف رقم {number} بنتيجة: {outcome}. وتضم الشهادة إلى وثائق الملف.",
+  "notifications.bailiff.certificate": "أودع المفوض القضائي صورة شهادة التسليم في الملف رقم {number}، وتضم إلى وثائقه. ويرتب القاضي المقرر أثرها.",
   "notifications.bailiff.released": "لم يعد المفوض القضائي المعين في الملف رقم {number} قائما بمهامه في المنصة، ففك عنه الطي الذي لم يقبله، وهو ينتظر تعيين مفوض غيره.",
   "notifications.bailiff.unavailable": "لم يعد المفوض القضائي الذي قبل طيا في الملف رقم {number} قائما بمهامه في المنصة، وبقي الطي له دون شهادة. وللقاضي المقرر أن يأمر بقناة أخرى.",
   "certificate.visa.COUNCIL_PRESIDENT": "رئيس المجلس المعني",
@@ -473,5 +473,6 @@
   "serviceOffice.paper.visaHint": "المطلوب تبليغه جماعة ترابية: لا يصح التسليم إلا بتأشير رئيس المجلس المعني، أو المدير العام للمصالح، أو مدير المصالح، أو مكتب الاستقبال لديها.",
   "serviceOffice.paper.missing.secret": "أدخل الرمز السري للتوقيع.",
   "serviceOffice.paper.missing.visa": "اختر الجهة التي أشرت على التسليم للجماعة الترابية (المادة 84).",
-  "bailiff.certificate.identityRefusedHint": "أشروا إن رفض المتسلم أيضا التعريف بهويته، فلا يطلب منكم حينئذ رقم بطاقته (المادة 85)."
+  "bailiff.certificate.identityRefusedHint": "أشروا إن رفض المتسلم أيضا التعريف بهويته، فلا يطلب منكم حينئذ رقم بطاقته (المادة 85).",
+  "notifications.case.certificate-filed": "أودعت في الملف رقم {number} صورة شهادة تسليم ورقية راجعة، وهي تنتظر ترتيب أثرها."
 }

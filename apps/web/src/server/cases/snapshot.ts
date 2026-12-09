@@ -39,6 +39,7 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'BAILIFF_TO_DESIGNATE',
   'OUTAGE_EXTENSION_PROVISIONAL',
   'PAPER_CERTIFICATE_PENDING',
+  'CERTIFICATE_TO_ASSESS',
   'DEPOSIT_MADE',
   'MISSION_ACCEPTED',
   'MISSION_DECLINED',
@@ -144,6 +145,9 @@ export async function caseSnapshot(
   // «شهادة ورقية منتظرة» (RV-01): an envelope dispatched by a paper channel whose certificate has not come back.
   const paperPending = await db.envelope.findFirst({ where: { caseFileId, status: 'DISPATCHED', channel: { in: ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] } }, select: { id: true } });
   if (paperPending) facts.add('PAPER_CERTIFICATE_PENDING');
+  // «شهادة تنتظر ترتيب أثرها» (decision 142): a certificate filed, its effect not drawn by the rapporteur yet.
+  const toAssess = await db.envelope.findFirst({ where: { caseFileId, status: 'CERTIFICATE_FILED' }, select: { id: true } });
+  if (toAssess) facts.add('CERTIFICATE_TO_ASSESS');
   // «ينتظر تعيين مفوض» (decision 140): an envelope of service dispatched by the bailiff that has none, never designated
   // or released by his decline.
   const bailiffWaited = await db.envelope.findFirst({

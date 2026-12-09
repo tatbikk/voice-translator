@@ -98,6 +98,11 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     const where: Where = { envelopes: { some: { status: 'DISPATCHED', channel: { in: ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] } } } };
     return { holds: where, not: { NOT: where } };
   },
+  // «شهادة تنتظر ترتيب أثرها» (decision 142).
+  CERTIFICATE_TO_ASSESS: () => {
+    const where: Where = { envelopes: { some: { status: 'CERTIFICATE_FILED' } } };
+    return { holds: where, not: { NOT: where } };
+  },
   // «ينتظر تعيين مفوض» (decision 140): an envelope of service dispatched by the bailiff that has none.
   BAILIFF_TO_DESIGNATE: () => {
     const where: Where = { envelopes: { some: { status: 'DISPATCHED', channel: 'BAILIFF', agentUserId: null, purpose: { in: [...SERVICE_ENVELOPE_PURPOSES] } } } };

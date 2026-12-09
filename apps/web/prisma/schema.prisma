@@ -910,6 +910,8 @@ enum EnvelopeStatus {
   FAILED_MOVED
   /// a summons still ready, superseded by «إعادة الاستدعاء» of its party (lot 4و): never dispatched
   SUPERSEDED
+  /// its certificate of delivery filed, its effect not drawn by the rapporteur yet (decision 142)
+  CERTIFICATE_FILED
 }
 
 model Envelope {
@@ -1000,9 +1002,9 @@ model DeliveryCertificate {
   recipientIdNumber String?
   recipientCapacity String?
   /// when the act was done, not when it was sent (prompt, «عمل المفوض القضائي في الميدان»)
-  occurredAt        DateTime  @db.Timestamptz(3)
-  signature         String
-  outcome           String
+  occurredAt        DateTime? @db.Timestamptz(3)
+  signature         String?
+  outcome           String?
   recordedByUserId  String    @db.Uuid
   source            String
   /// the scan of the paper certificate it transcribes (art. 85: «وتضم إلى الملف»; lot «سجل الأعطال والشهادة الورقية»)
@@ -1013,6 +1015,13 @@ model DeliveryCertificate {
   identityRefused   Boolean   @default(false)
   /// the visa of a territorial collectivity served (art. 84, third paragraph; lot 6ب)
   localAuthorityVisa String?
+  /// the note the bailiff wrote on the certificate, as he wrote it (decision 142); never in the event log
+  note               String?
+  /// the date and hour of the bailiff's act (decision 142)
+  actAt              DateTime? @db.Timestamptz(3)
+  /// the rapporteur who drew its effect, and when (decision 142)
+  assessedByUserId   String?   @db.Uuid
+  assessedAt         DateTime? @db.Timestamptz(3)
 }
 
 /// «الإشعار بالتوصل» (art. 629; lot 5د): issued once per envelope deposited in an electronic account, written once

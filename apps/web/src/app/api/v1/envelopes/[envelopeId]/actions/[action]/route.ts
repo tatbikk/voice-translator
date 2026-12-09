@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ACTIONS } from '@mahkama/core';
-import { envelopeExecutable, executeEnvelopeAction } from '@/server/cases/executors';
+import { envelopeExecutorKind, executeEnvelopeAction } from '@/server/cases/executors';
 import { envelopeResource } from '@/server/cases/resources';
 import { appendStandaloneEvent } from '@/server/events/append';
 import { defineEndpoint } from '@/server/http/endpoint';
@@ -26,7 +26,7 @@ export const POST = defineEndpoint({
     const code = action ?? params.action;
     const key = req.headers.get('idempotency-key');
     if (key !== null && !RequestKey.safeParse(key).success) return fail(400, 'INVALID_INPUT');
-    if (envelopeExecutable(code) && subject.kind === 'user' && session) {
+    if (envelopeExecutorKind(code) === 'json' && subject.kind === 'user' && session) {
       const result = await executeEnvelopeAction(code, params.envelopeId, subject, session.actor, { body, bytes: null, query: {}, ...(key !== null ? { requestKey: key } : {}) });
       return result.ok ? ok(result.data) : fail(result.status, result.code);
     }

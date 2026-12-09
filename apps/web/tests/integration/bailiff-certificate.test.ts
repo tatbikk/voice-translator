@@ -22,7 +22,7 @@ import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createCaseFile, createUser, type TestUser } from '../helpers/factories';
-import { giveSigningSecret, runJobs } from '../helpers/filings';
+import { giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables } from '../helpers/rules';
@@ -129,7 +129,9 @@ async function inProgress(options: FileOptions & { start?: boolean } = {}): Prom
   if (options.start ?? true) expect((await onEnvelope(who, envelope.id, 'envelope.start')).status).toBe(200);
   // Accepted (and started) yesterday, as the field work the certificate records happens after it.
   await sql(`ALTER TABLE "Envelope" DISABLE TRIGGER "Envelope_agent_guard"`);
-  await sql(`UPDATE "Envelope" SET "acceptedAt" = "acceptedAt" - interval '1 day', "startedAt" = "startedAt" - interval '1 day' WHERE id = $1`, [envelope.id]);
+  await sql(`ALTER TABLE "Envelope" DISABLE TRIGGER "Envelope_dispatch_guard"`);
+  await sql(`UPDATE "Envelope" SET "dispatchedAt" = "dispatchedAt" - interval '2 days', "acceptedAt" = "acceptedAt" - interval '1 day', "startedAt" = "startedAt" - interval '1 day' WHERE id = $1`, [envelope.id]);
+  await sql(`ALTER TABLE "Envelope" ENABLE TRIGGER "Envelope_dispatch_guard"`);
   await sql(`ALTER TABLE "Envelope" ENABLE TRIGGER "Envelope_agent_guard"`);
   return { ...f, envelopeId: envelope.id };
 }

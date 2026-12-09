@@ -169,6 +169,13 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     module: '@/app/api/v1/envelopes/[envelopeId]/actions/[action]/route',
   },
   {
+    id: 'envelopes.upload',
+    method: 'POST',
+    path: '/api/v1/envelopes/:envelopeId/uploads/:action',
+    access: { kind: 'named-action', prefix: 'envelope.' },
+    module: '@/app/api/v1/envelopes/[envelopeId]/uploads/[action]/route',
+  },
+  {
     id: 'envelopes.document',
     method: 'GET',
     path: '/api/v1/envelopes/:envelopeId/document',

@@ -86,15 +86,23 @@ beforeAll(async () => {
   otherCourtClerk = await createUser({ roles: [{ role: 'CLERK_NOTIFICATION', courtId: other.id }], label: 'pages-other-clerk' });
   awaitingId = await envelope(scenario.defendantPartyId, 'REGISTERED_MAIL');
   failedId = await envelope(scenario.plaintiffPartyId, 'CLERK');
-  // The certificate of failure, recorded through the route as the form sends it.
-  const yesterday = new Date(`${addDays(moroccoDay(clock.now()), -1)}T10:00:00+01:00`).toISOString();
-  const header = Buffer.from(JSON.stringify({ envelopeId: failedId, occurredAt: yesterday, agentSigned: 'true', ground: 'MOVED', secret: await giveSigningSecret(clerk.id, 'Pages-secret-2026') }), 'utf8').toString('base64url');
-  const res = await (await as(clerk)).post(`/api/v1/cases/${scenario.caseFileId}/uploads/case.certificate.record-paper.failed`, undefined, {
+  // The certificate filed through the route as the form sends it (its scan alone), then its effect drawn by the
+  // rapporteur: impossible service (decision 142).
+  const header = Buffer.from(JSON.stringify({ envelopeId: failedId, secret: await giveSigningSecret(clerk.id, 'Pages-secret-2026') }), 'utf8').toString('base64url');
+  const res = await (await as(clerk)).post(`/api/v1/cases/${scenario.caseFileId}/uploads/case.certificate.record-paper`, undefined, {
     query: { name: 'certificate.pdf' },
     rawBody: Buffer.from(pdfBytes('paper certificate')),
     headers: { 'content-type': 'application/octet-stream', 'x-certificate': header },
   });
   expect(res.status).toBe(200);
+  const yesterday = new Date(`${addDays(moroccoDay(clock.now()), -1)}T10:00:00+01:00`).toISOString();
+  const assessed = await (await as(scenario.users.rapporteur)).post(`/api/v1/cases/${scenario.caseFileId}/actions/case.certificate.assess.failed`, {
+    envelopeId: failedId,
+    occurredAt: yesterday,
+    ground: 'MOVED',
+    secret: await giveSigningSecret(scenario.users.rapporteur.id, 'Pages-rapporteur-2026'),
+  });
+  expect(assessed.status).toBe(200);
 }, 120_000);
 
 describe('«مكتب التبليغ»: the paper certificates', () => {

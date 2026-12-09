@@ -526,7 +526,7 @@ export interface EnvelopeActContext<T> extends ActContext<T> {
 }
 
 export interface EnvelopeActExecutor<T> {
-  readonly input: 'json';
+  readonly input: 'json' | 'upload';
   /** validation outside the transaction (the bailiff's signing secret is checked here, lot 6ب) */
   prepare(input: ExecutorInput, envelopeId: string, now: Date, subject: UserSubject): Promise<Prepared<T> | Invalid>;
   run(context: EnvelopeActContext<T>): Promise<ActResult>;
@@ -537,6 +537,7 @@ export interface EnvelopeActExecutor<T> {
 export interface EnvelopeActRegistry {
   codes(): readonly string[];
   has(code: string): boolean;
+  kind(code: string): 'json' | 'upload' | null;
   prepare(code: string, input: ExecutorInput, envelopeId: string, now: Date, subject: UserSubject): Promise<Prepared<unknown> | Invalid>;
   execute(code: string, context: EnvelopeActContext<unknown>): Promise<Record<string, unknown>>;
 }
@@ -560,6 +561,7 @@ export function envelopeActExecutors(
   return {
     codes: () => [...table.keys()],
     has: (code) => table.has(code),
+    kind: (code) => table.get(code)?.executor.input ?? null,
     prepare: (code, input, envelopeId, now, subject) => entry(code).executor.prepare(input, envelopeId, now, subject),
     async execute(code, context) {
       const { executor, action } = entry(code);

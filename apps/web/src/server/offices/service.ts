@@ -154,7 +154,7 @@ export interface ReturnRow {
 
 const PAPER_CHANNELS = ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] as const;
 const FAILED = ['FAILED_UNKNOWN', 'FAILED_MOVED'] as const;
-const PAPER_ACT = 'case.certificate.record-paper.served';
+const PAPER_ACT = 'case.certificate.record-paper';
 
 /** The notification office of that court, as the core grants its page (court.service-office.view). */
 const ofOffice = (subject: UserSubject, courtId: string, context: AuthorizationContext) =>

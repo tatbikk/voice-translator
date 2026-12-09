@@ -325,38 +325,58 @@ const RUNS: Readonly<Record<string, ActRun>> = {
         secret: await giveSigningSecret((await referringJudge()).id, 'Referral-secret-2026'),
       })(client, caseFileId),
   },
-  // The paper certificate of an envelope dispatched by the clerk (art. 85; lot «سجل الأعطال والشهادة الورقية»).
+  // The paper certificate of an envelope dispatched by the clerk: its scan filed, signed (art. 85; decision 142).
+  'case.certificate.record-paper': {
+    file: async () => paperFile(),
+    as: async () => login(await notificationClerk()),
+    run: async (client: Client, caseFileId: string) =>
+      client.post(`/api/v1/cases/${caseFileId}/uploads/case.certificate.record-paper`, undefined, {
+        query: { name: 'certificate.pdf' },
+        rawBody: Buffer.from(pdfBytes('paper certificate')),
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-certificate': Buffer.from(
+            JSON.stringify({
+              envelopeId: (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1`, [caseFileId])).id,
+              secret: await giveSigningSecret((await notificationClerk()).id, 'Paper-secret-2026'),
+            }),
+            'utf8',
+          ).toString('base64url'),
+        },
+      }),
+  },
+  // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(
     (['served', 'refused', 'failed'] as const).map((outcome) => [
-      `case.certificate.record-paper.${outcome}`,
+      `case.certificate.assess.${outcome}`,
       {
-        file: async () => paperFile(),
-        as: async () => login(await notificationClerk()),
+        file: async () => filedFile(),
+        as: async () => login(await assessingJudge()),
         run: async (client: Client, caseFileId: string) =>
-          client.post(`/api/v1/cases/${caseFileId}/uploads/case.certificate.record-paper.${outcome}`, undefined, {
-            query: { name: 'certificate.pdf' },
-            rawBody: Buffer.from(pdfBytes(`paper ${outcome}`)),
-            headers: {
-              'content-type': 'application/octet-stream',
-              // The certificate's fields travel in one header, never in the URL (review M-3).
-              'x-certificate': Buffer.from(
-                JSON.stringify({
-                  envelopeId: (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1`, [caseFileId])).id,
-                  occurredAt: new Date(clock.now().getTime() - 3_600_000).toISOString(),
-                  agentSigned: 'true',
-                  // Signed with the clerk's secret (F3-20; lot 6ب).
-                  secret: await giveSigningSecret((await notificationClerk()).id, 'Paper-secret-2026'),
-                  ...(outcome === 'failed' ? { ground: 'MOVED' } : { recipientName: 'متسلم الاختبار', recipientIdNumber: 'T000000' }),
-                  ...(outcome === 'served' ? { recipientCapacity: 'SELF', recipientSignature: 'SIGNED' } : {}),
-                }),
-                'utf8',
-              ).toString('base64url'),
-            },
-          }),
+          json(`case.certificate.assess.${outcome}`, {
+            envelopeId: (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1`, [caseFileId])).id,
+            occurredAt: new Date(clock.now().getTime() - 3_600_000).toISOString(),
+            ...(outcome === 'failed' ? { ground: 'MOVED' } : {}),
+            secret: await giveSigningSecret((await assessingJudge()).id, 'Assessing-secret-2026'),
+          })(client, caseFileId),
       } satisfies ActRun,
     ]),
   ),
 };
+
+/** A file whose paper certificate is filed, its effect not drawn (decision 142). */
+async function filedFile(): Promise<string> {
+  const caseFileId = await paperFile();
+  const envelope = await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1`, [caseFileId]);
+  await sql(`INSERT INTO "DeliveryCertificate" (id, "envelopeId", "recordedByUserId", "recordedAt", source) VALUES (gen_random_uuid(), $1, $2, now(), 'PAPER')`, [envelope.id, (await notificationClerk()).id]);
+  await sql(`UPDATE "Envelope" SET status = 'CERTIFICATE_FILED' WHERE id = $1`, [envelope.id]);
+  // Its own rapporteur, so that the judges of the other runs are not signed in once too often.
+  await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [caseFileId, (await assessingJudge()).id]);
+  return caseFileId;
+}
+let assessing: Promise<TestUser> | undefined;
+/** The rapporteur who draws the effect of the certificates (decision 142). */
+const assessingJudge = () => (assessing ??= (async () => createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'assessing-judge' }))());
 
 /** A file in notification whose one defendant's summons the clerk dispatched on paper yesterday. */
 async function paperFile(): Promise<string> {

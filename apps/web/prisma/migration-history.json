@@ -131,6 +131,10 @@
     {
       "name": "20261209230000_bailiff_certificate",
       "sha256": "462054e2458ca88f48b91839f4950454708fbdcf89347a8274c765c4cf50d182"
+    },
+    {
+      "name": "20261209240000_certificate_assessment",
+      "sha256": "e1aef5e7a089d03504cc676c8fae3037b08745191b30f7165606ba9a708eb9e9"
     }
   ]
 }

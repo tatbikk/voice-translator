@@ -53,7 +53,9 @@ export async function printBailiffCertificate(certificateId: string, context: Pr
       },
     },
   });
-  if (!row || row.source !== 'BAILIFF' || row.documentId !== null) return;
+  // Only a certificate of lot 6ب written by the bailiff, never printed; since decision 142 the bailiff files its scan.
+  if (!row || row.source !== 'BAILIFF' || row.documentId !== null || row.outcome === null || row.occurredAt === null) return;
+  const { outcome, occurredAt } = row;
   const served = row.envelope.documentId;
   const deposited = served ? await db.document.findUnique({ where: { id: served }, select: { sha256: true } }) : null;
   const bailiff = await db.user.findUnique({ where: { id: row.recordedByUserId }, select: { fullName: true } });
@@ -63,8 +65,8 @@ export async function printBailiffCertificate(certificateId: string, context: Pr
   const rows: { label: string; value: string }[] = [
     { label: t('documents.deliveryCertificate.party'), value: envelope.party.displayName },
     { label: t('documents.deliveryCertificate.kind'), value: t(`documents.receiptNotice.purpose.${envelope.purpose === 'SUMMONS' ? 'SUMMONS' : 'CURE_DEFECTS'}`) },
-    { label: t('documents.deliveryCertificate.outcome'), value: t(OUTCOME_KEY[row.outcome] ?? 'case.certificate.outcome.failed') },
-    { label: t(row.outcome === 'REFUSED' ? 'documents.deliveryCertificate.refusedAt' : row.outcome === 'SERVED' ? 'documents.deliveryCertificate.servedAt' : 'documents.deliveryCertificate.attemptedAt'), value: at(row.occurredAt) },
+    { label: t('documents.deliveryCertificate.outcome'), value: t(OUTCOME_KEY[outcome] ?? 'case.certificate.outcome.failed') },
+    { label: t(row.outcome === 'REFUSED' ? 'documents.deliveryCertificate.refusedAt' : row.outcome === 'SERVED' ? 'documents.deliveryCertificate.servedAt' : 'documents.deliveryCertificate.attemptedAt'), value: at(occurredAt) },
   ];
   if (row.outcome === 'SERVED' || row.outcome === 'REFUSED') {
     if (row.identityRefused) {
@@ -82,7 +84,7 @@ export async function printBailiffCertificate(certificateId: string, context: Pr
   if (row.outcome === 'FAILED_UNKNOWN' || row.outcome === 'FAILED_MOVED') {
     rows.push({ label: t('serviceOffice.paper.ground'), value: t(`serviceOffice.paper.grounds.${row.outcome === 'FAILED_MOVED' ? 'MOVED' : 'UNKNOWN_AT_ADDRESS'}`) });
   }
-  const signedAt = row.recordedAt ?? row.occurredAt;
+  const signedAt = row.recordedAt ?? occurredAt;
   const title = t('documents.title.delivery-certificate');
   const generate: GenerateInput = {
     template: 'order-copy',

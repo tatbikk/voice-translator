@@ -17,6 +17,8 @@ export const CASE_FACTS = [
   // an envelope signed by the clerk waits for the bailiff the plaintiff designates (art. 87, decision 101)
   'BAILIFF_TO_DESIGNATE',
   'PAPER_CERTIFICATE_PENDING',
+  // a certificate of delivery filed (its scan), whose effect the rapporteur has not drawn yet (decision 142)
+  'CERTIFICATE_TO_ASSESS',
   // a limit of the file was extended by a recorded outage, provisionally (art. 639; decision 111)
   'OUTAGE_EXTENSION_PROVISIONAL',
   'ELECTRONIC_DOCUMENT',

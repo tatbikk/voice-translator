@@ -319,9 +319,26 @@ at(4, 'envelope.start', {
   resource: 'envelope', statuses: [], holders: [bailiff], envelopeWhen: [{ envelopeStatus: 'DISPATCHED' }, { envelopeFact: 'ACCEPTED' }],
   articles: [83, 634], level: 'HUMAN_DECISION', awaited: true, envelopeNext: 'IN_PROGRESS',
 });
-// The certificate signed by the bailiff (art. 85, IR-47) joins the file, and only then has its effect.
-// Three outcomes: impossible service is one button whatever its ground, unknown at the address or
-// moved from it, which the form records (art. 86; conception, «تعذر التبليغ»; decision 105).
+// The certificate of delivery (art. 85; decision 142, the owner's). The bailiff files the scan of the certificate he and
+// whoever received the summons signed, with the date of his act and the note he wrote on it, and confirms with his
+// secret; the notification office files the scan of a paper certificate that came back, alone, transcribing nothing.
+// Filing has no effect but the scan joined to the file: the rapporteur reads it and draws its effect, signed, at the
+// date he reads, in one of three outcomes (impossible service is one, whatever its ground: art. 86; decision 105).
+at(4, 'envelope.certificate.file', {
+  resource: 'envelope', statuses: [], holders: [bailiff],
+  envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'IN_PROGRESS' }], articles: [85, 625],
+  level: 'HUMAN_DECISION', awaited: true, signature: true, files: 'DELIVERY_CERTIFICATE', envelopeNext: 'DONE',
+  // A copy to whoever designated the bailiff (conception, «تلقي شواهد التسليم»; decision 101).
+  notifies: ['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR'],
+});
+// The paper certificate of an envelope dispatched by the clerk, the administrative way or registered mail (art. 85:
+// «يجب أن يرجع المكلف بالتبليغ شهادة التسليم إلى كتابة الضبط بعد توقيعه عليها وتضم إلى الملف»; RV-01), signed with the
+// clerk's secret (F3-20). A warning is dispatched while the file is still «معين مقرره» (decision 127).
+at(4, 'case.certificate.record-paper', {
+  statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')],
+  when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], articles: [85], awaited: true, files: 'DELIVERY_CERTIFICATE',
+  signature: true, level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'],
+});
 const OUTCOME_EFFECTS = {
   served: { articles: [84, 85], setsParty: ['SERVED'] },
   refused: { articles: [84, 85], opens: ['DEEMED_SERVICE_AFTER_REFUSAL'] },
@@ -329,27 +346,10 @@ const OUTCOME_EFFECTS = {
 } as const;
 for (const outcome of ['served', 'refused', 'failed'] as const) {
   const { articles, ...effects } = OUTCOME_EFFECTS[outcome];
-  at(4, `envelope.certificate.${outcome}`, {
-    resource: 'envelope', statuses: [], holders: [bailiff],
-    envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'IN_PROGRESS' }], articles: [...articles],
-    level: 'HUMAN_DECISION', awaited: true, signature: true, files: 'DELIVERY_CERTIFICATE', envelopeNext: 'DONE',
-    // A copy to whoever designated the bailiff (conception, «تلقي شواهد التسليم»; decision 101; lot 6ب).
-    notifies: ['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR'], ...effects,
-  });
-}
-
-// The paper certificate of an envelope dispatched by the clerk, the administrative way or registered mail, recorded
-// by the notification office when it comes back signed (art. 85: «يجب أن يرجع المكلف بالتبليغ شهادة التسليم إلى
-// كتابة الضبط بعد توقيعه عليها وتضم إلى الملف»; arts. 83 and 86; RV-01; lot «سجل الأعطال والشهادة الورقية»): the same
-// three outcomes as the bailiff's, with the same effects, for the party the executor names. A warning is dispatched
-// while the file is still «معين مقرره» (decision 127), so its certificate may come back then too.
-for (const outcome of ['served', 'refused', 'failed'] as const) {
-  const { articles, ...effects } = OUTCOME_EFFECTS[outcome];
-  at(4, `case.certificate.record-paper.${outcome}`, {
-    statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')],
-    when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], articles: [...articles], awaited: true, files: 'DELIVERY_CERTIFICATE',
-    // Signed with the clerk's secret: it establishes service and opens limits (F3-20; lot 6ب).
-    signature: true, level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'], ...effects,
+  at(4, `case.certificate.assess.${outcome}`, {
+    statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [rapporteur],
+    when: [{ fact: 'CERTIFICATE_TO_ASSESS' }], articles: [...articles], awaited: true, signature: true,
+    level: 'HUMAN_DECISION', ...effects,
   });
 }
 
@@ -862,7 +862,7 @@ export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
   // service was established exhausted (art. 86, para. 4).
   automatic('auto.service.complete', 4, {
     statuses: ['IN_NOTIFICATION'],
-    after: ['envelope.certificate.served', 'case.certificate.record-paper.served', 'case.service.exhausted', 'case.envelopes.dispatch'],
+    after: ['case.certificate.assess.served', 'case.service.exhausted', 'case.envelopes.dispatch'],
     when: [{ everyParty: { sides: SUMMONED_SIDES, anyOf: [{ facts: ['SERVED'] }, { facts: ['DEEMED_SERVED'] }, { facts: ['SERVICE_EXHAUSTED'] }] } }],
     articles: [85, 86, 101],
     nextStatus: 'IN_PREPARATION',

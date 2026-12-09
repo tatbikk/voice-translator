@@ -186,6 +186,8 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   // Phase 3, lot 6أ: an envelope exists only for its bailiff; for every other subject, the bailiff of the matrix
   // included, it is unknown.
   'POST /api/v1/envelopes/:envelopeId/actions/:action': caseOpen,
+  // Lot 6ب-2: the scan of the certificate, filed on the bailiff's envelope (decision 142).
+  'POST /api/v1/envelopes/:envelopeId/uploads/:action': caseOpen,
   'GET /api/v1/envelopes/:envelopeId/document': caseOpen,
   'GET /api/v1/cases/:caseId/documents/:documentId/file': caseRead,
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
@@ -264,6 +266,7 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/cases/:caseId/available-actions': { kinds: ['action'], action: 'case.actions.list' },
   'POST /api/v1/cases/:caseId/actions/:action': { kinds: ['named-action'] },
   'POST /api/v1/envelopes/:envelopeId/actions/:action': { kinds: ['named-action'] },
+  'POST /api/v1/envelopes/:envelopeId/uploads/:action': { kinds: ['named-action'] },
   'GET /api/v1/envelopes/:envelopeId/document': { kinds: ['action'], action: 'envelope.view' },
   'GET /api/v1/cases/:caseId/documents/:documentId/file': { kinds: ['action'], action: 'case.document.read' },
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
@@ -388,6 +391,12 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'GET /api/v1/cases/:caseId/available-actions': ({ client }) => client.get(`/api/v1/cases/${fixtures.caseFile.id}/available-actions`),
   'POST /api/v1/cases/:caseId/actions/:action': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/actions/case.registration.stamp`, {}),
   'POST /api/v1/envelopes/:envelopeId/actions/:action': ({ client }) => client.post(`/api/v1/envelopes/${fixtures.envelopeId}/actions/envelope.accept`, {}),
+  'POST /api/v1/envelopes/:envelopeId/uploads/:action': ({ client }) =>
+    client.post(`/api/v1/envelopes/${fixtures.envelopeId}/uploads/envelope.certificate.file`, undefined, {
+      query: { name: 'certificate.pdf' },
+      rawBody: Buffer.from(pdfBytes('matrix certificate')),
+      headers: { 'content-type': 'application/octet-stream' },
+    }),
   'GET /api/v1/envelopes/:envelopeId/document': ({ client }) => client.get(`/api/v1/envelopes/${fixtures.envelopeId}/document`),
   'GET /api/v1/cases/:caseId/documents/:documentId/file': ({ client }) =>
     client.get(`/api/v1/cases/${fixtures.caseFile.id}/documents/${fixtures.documentId}/file`),
@@ -616,7 +625,7 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const action = endpoint.access.action ?? '';
         if (action.startsWith('case.')) expect(reads, endpoint.id).toContain(action);
       }
-      expect(ENDPOINTS.filter((e) => e.access.kind === 'named-action').map((e) => e.id).sort()).toEqual(['cases.action', 'cases.upload', 'envelopes.action']);
+      expect(ENDPOINTS.filter((e) => e.access.kind === 'named-action').map((e) => e.id).sort()).toEqual(['cases.action', 'cases.upload', 'envelopes.action', 'envelopes.upload']);
     });
 
     it('declares the demo endpoints as demo-only, behind a demo action', () => {
@@ -924,6 +933,29 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const registry = await login(await createUser({ roles: ['CLERK_REGISTRATION'] }));
         await registry.csrf();
         return { run: () => registry.post(`/api/v1/cases/${filed.caseFileId}/actions/case.registration.stamp`, {}), actions: ['case.registration.stamped'] };
+      },
+      'POST /api/v1/envelopes/:envelopeId/uploads/:action': async () => {
+        const bailiff = await createUser({ roles: ['BAILIFF'] });
+        const secret = await giveSigningSecret(bailiff.id);
+        const envelopeId = randomUUID();
+        const partyId = (await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 LIMIT 1`, [fixtures.caseFile.id]))[0]?.id;
+        await sql(
+          `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "acceptedAt", "startedAt", "createdAt")
+           VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', $4, 'IN_PROGRESS', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day', now() - interval '2 days')`,
+          [envelopeId, fixtures.caseFile.id, partyId, bailiff.id],
+        );
+        const client = await login(bailiff);
+        await client.csrf();
+        const header = Buffer.from(JSON.stringify({ actAt: new Date(Date.now() - 3_600_000).toISOString(), note: 'سلم الاستدعاء', secret }), 'utf8').toString('base64url');
+        return {
+          run: () =>
+            client.post(`/api/v1/envelopes/${envelopeId}/uploads/envelope.certificate.file`, undefined, {
+              query: { name: 'certificate.pdf' },
+              rawBody: Buffer.from(pdfBytes('matrix certificate')),
+              headers: { 'content-type': 'application/octet-stream', 'x-certificate': header },
+            }),
+          actions: ['case.certificate.filed'],
+        };
       },
       'POST /api/v1/envelopes/:envelopeId/actions/:action': async () => {
         const bailiff = await createUser({ roles: ['BAILIFF'] });

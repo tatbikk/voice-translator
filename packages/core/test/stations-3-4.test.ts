@@ -144,35 +144,23 @@ describe('station 4: hearing, summons and service', () => {
     expect(action('case.service.order-channel').holders.flatMap((h) => h.relations)).toEqual(['RAPPORTEUR']);
   });
 
-  it('gives no effect to a certificate the bailiff did not sign, and files it (IR-47); three outcomes, one for impossible service whatever its ground (decision 105)', () => {
-    for (const outcome of ['served', 'refused', 'failed']) {
-      expect(action(`envelope.certificate.${outcome}`), outcome).toMatchObject({ signature: true, files: 'DELIVERY_CERTIFICATE' });
-    }
-    expect(PROCEDURE_ACTIONS.filter((a) => a.code.startsWith('envelope.certificate.')).map((a) => a.code).sort()).toEqual(
-      ['envelope.certificate.failed', 'envelope.certificate.refused', 'envelope.certificate.served'],
-    );
-    // The paper certificate the notification office records (art. 85; lot «سجل الأعطال والشهادة الورقية», RV-01):
-    // the same three outcomes, with the same effects as the bailiff's.
-    expect(PROCEDURE_ACTIONS.filter((a) => a.code.startsWith('case.certificate.record-paper')).map((a) => a.code).sort()).toEqual(
-      ['case.certificate.record-paper.failed', 'case.certificate.record-paper.refused', 'case.certificate.record-paper.served'],
+  it('files the certificate as its scan, signed, with no effect of its own; the rapporteur draws it, signed, in three outcomes (decision 142)', () => {
+    expect(action('envelope.certificate.file')).toMatchObject({ signature: true, files: 'DELIVERY_CERTIFICATE', envelopeNext: 'DONE', setsParty: [], opens: [] });
+    expect(action('envelope.certificate.file').notifies).toEqual(['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR']);
+    expect(action('case.certificate.record-paper')).toMatchObject({ signature: true, files: 'DELIVERY_CERTIFICATE', when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], setsParty: [], opens: [] });
+    expect(action('case.certificate.record-paper').holders.map((holder) => holder.roles)).toEqual([['CLERK_NOTIFICATION']]);
+    expect(action('case.certificate.record-paper').statuses).toContain('RAPPORTEUR_ASSIGNED');
+    expect(PROCEDURE_ACTIONS.filter((a) => a.code.startsWith('envelope.certificate.') || a.code.startsWith('case.certificate.')).map((a) => a.code).sort()).toEqual(
+      ['case.certificate.assess.failed', 'case.certificate.assess.refused', 'case.certificate.assess.served', 'case.certificate.record-paper', 'envelope.certificate.file'],
     );
     for (const outcome of ['served', 'refused', 'failed'] as const) {
-      const paper = action(`case.certificate.record-paper.${outcome}`);
-      const bailiffs = action(`envelope.certificate.${outcome}`);
-      expect(paper, outcome).toMatchObject({ files: 'DELIVERY_CERTIFICATE', when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], level: 'HUMAN_DECISION' });
-      expect({ setsParty: paper.setsParty, opens: paper.opens, articles: paper.articles }, outcome).toEqual({ setsParty: bailiffs.setsParty, opens: bailiffs.opens, articles: bailiffs.articles });
-      expect(paper.holders.map((holder) => holder.roles), outcome).toEqual([['CLERK_NOTIFICATION']]);
-      // A warning is dispatched while the file is still «معين مقرره» (decision 127): its paper certificate too.
-      expect(paper.statuses, outcome).toContain('RAPPORTEUR_ASSIGNED');
+      const assess = action(`case.certificate.assess.${outcome}`);
+      expect(assess, outcome).toMatchObject({ signature: true, when: [{ fact: 'CERTIFICATE_TO_ASSESS' }], level: 'HUMAN_DECISION' });
+      expect(assess.holders.flatMap((h) => h.relations), outcome).toEqual(['RAPPORTEUR']);
     }
-    expect(action('envelope.certificate.served').setsParty).toEqual(['SERVED']);
-    expect(action('envelope.certificate.refused').opens).toEqual(['DEEMED_SERVICE_AFTER_REFUSAL']);
-    expect(action('envelope.certificate.failed')).toMatchObject({ setsParty: ['SERVICE_FAILED'], articles: [85, 86] });
-    // Lot 6ب: the paper certificate is signed with the clerk's secret (F3-20); the bailiff's tells whoever designated him (decision 101).
-    for (const outcome of ['served', 'refused', 'failed'] as const) {
-      expect(action(`case.certificate.record-paper.${outcome}`).signature, outcome).toBe(true);
-      expect(action(`envelope.certificate.${outcome}`).notifies, outcome).toEqual(expect.arrayContaining(['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR']));
-    }
+    expect(action('case.certificate.assess.served').setsParty).toEqual(['SERVED']);
+    expect(action('case.certificate.assess.refused').opens).toEqual(['DEEMED_SERVICE_AFTER_REFUSAL']);
+    expect(action('case.certificate.assess.failed')).toMatchObject({ setsParty: ['SERVICE_FAILED'], articles: [85, 86] });
   });
 
   it('lets the plaintiff or his lawyer designate the bailiff, never the notification office (art. 87, decision 101)', () => {
@@ -222,7 +210,7 @@ describe('the three levels of the conception (decision 95)', () => {
 describe('the automatic transitions, declared in the table (IR-48, IR-51)', () => {
   it('moves the file to preparation once every defendant and guarantor is served, deemed served, or exhausted', () => {
     const after = (b: PartyFact[], j: PartyFact[]) =>
-      automaticTransitionsAfter('envelope.certificate.served', snapshotWith({ status: 'IN_NOTIFICATION', b, j }), NOW).map((t) => t.code);
+      automaticTransitionsAfter('case.certificate.assess.served', snapshotWith({ status: 'IN_NOTIFICATION', b, j }), NOW).map((t) => t.code);
     expect(after(['SERVED'], ['SERVED'])).toEqual(['auto.service.complete']);
     expect(after(['SERVED'], ['DEEMED_SERVED'])).toEqual(['auto.service.complete']);
     expect(after(['SERVED'], ['SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_EXHAUSTED'])).toEqual(['auto.service.complete']);
@@ -231,12 +219,12 @@ describe('the automatic transitions, declared in the table (IR-48, IR-51)', () =
     const complete = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.service.complete');
     expect(complete).toMatchObject({ statuses: ['IN_NOTIFICATION'], nextStatus: 'IN_PREPARATION', level: 'SCRIPT' });
     // Only in notification: a file already in preparation stays there.
-    expect(automaticTransitionsAfter('envelope.certificate.served', snapshotWith({ status: 'IN_PREPARATION', b: ['SERVED'], j: ['SERVED'] }), NOW)).toEqual([]);
+    expect(automaticTransitionsAfter('case.certificate.assess.served', snapshotWith({ status: 'IN_PREPARATION', b: ['SERVED'], j: ['SERVED'] }), NOW)).toEqual([]);
   });
 
   it('follows only the acts that may complete service', () => {
     const complete = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.service.complete');
-    expect([...(complete?.after ?? [])].sort()).toEqual(['case.certificate.record-paper.served', 'case.envelopes.dispatch', 'case.service.exhausted', 'envelope.certificate.served'].sort());
+    expect([...(complete?.after ?? [])].sort()).toEqual(['case.certificate.assess.served', 'case.envelopes.dispatch', 'case.service.exhausted'].sort());
     for (const code of complete?.after ?? []) expect(PROCEDURE_ACTIONS.some((a) => a.code === code), code).toBe(true);
   });
 
@@ -282,7 +270,7 @@ function afterAct(code: string, before: CaseSnapshot, partyId: string | null = n
 describe('impossible service leads, from declared effects alone, to the look-up, the minutes, exhaustion and the exit (review R1)', () => {
   it('asks no file fact that no act sets: the guarantor the bailiff could not serve is enough to look his address up', () => {
     const notified = snapshotWith({ status: 'IN_NOTIFICATION', rapporteurUserId: RAPPORTEUR, facts: ['REGISTRATION_STAMPED', 'HEARING_SET'], b: ['SERVED'] });
-    const failed = afterAct('envelope.certificate.failed', notified, J);
+    const failed = afterAct('case.certificate.assess.failed', notified, J);
     expect(authorize(rapporteurJudge, 'case.address.lookup', onCase(failed), CONTEXT).allowed).toBe(true);
     const lookedUp = afterAct('case.address.lookup', failed, J);
     expect(authorize(rapporteurJudge, 'case.address.lookup', onCase(lookedUp), CONTEXT).allowed, 'once per party').toBe(false);
@@ -368,7 +356,7 @@ describe('the bailiff accepts or declines an envelope with a declared effect (re
     // The clerk signed the summons once (art. 84, decision 104): a declined envelope stays dispatched, without its bailiff.
     expect(action('envelope.decline')).toMatchObject({ setsEnvelope: [], envelopeNext: null, releasesAgent: true, sets: ['BAILIFF_TO_DESIGNATE'] });
     expect(action('envelope.start')).toMatchObject({ envelopeNext: 'IN_PROGRESS', releasesAgent: false });
-    for (const outcome of ['served', 'refused', 'failed']) expect(action(`envelope.certificate.${outcome}`), outcome).toMatchObject({ envelopeNext: 'DONE', releasesAgent: false });
+    expect(action('envelope.certificate.file')).toMatchObject({ envelopeNext: 'DONE', releasesAgent: false });
   });
 
   it('lets an accepted envelope be started, and never declined after', () => {
@@ -377,7 +365,7 @@ describe('the bailiff accepts or declines an envelope with a declared effect (re
     expect(may('envelope.accept', accepted)).toBe(false);
     expect(may('envelope.start', accepted)).toBe(true);
     const started = afterEnvelope(action('envelope.start'), accepted);
-    expect(may('envelope.certificate.failed', started)).toBe(true);
+    expect(may('envelope.certificate.file', started)).toBe(true);
   });
 
   it('sends a declined envelope back without its bailiff, who can neither accept it nor decline it again, and asks no new signature', () => {
@@ -415,7 +403,7 @@ describe('who each act of station 4 informs, as its confirmation window says (re
     expect(action('envelope.accept').notifies).toEqual(['DESIGNATOR', 'NOTIFICATION_OFFICE']);
     expect(action('envelope.decline').notifies).toEqual(['DESIGNATOR', 'NOTIFICATION_OFFICE', 'RAPPORTEUR']);
     expect(action('envelope.start').notifies).toEqual([]);
-    for (const outcome of ['served', 'refused', 'failed']) expect(action(`envelope.certificate.${outcome}`).notifies, outcome).toEqual(['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR']);
+    expect(action('envelope.certificate.file').notifies).toEqual(['DESIGNATOR', 'REGISTRY', 'RAPPORTEUR']);
     expect(action('case.bailiff.designate').notifies).toEqual(['DESIGNATED_BAILIFF', 'NOTIFICATION_OFFICE']);
     expect(action('case.address.lookup').notifies).toEqual(['REGISTRY']);
     expect(action('case.service.failure-minutes').notifies).toEqual(['RAPPORTEUR']);

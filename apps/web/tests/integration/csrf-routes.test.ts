@@ -243,6 +243,32 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const c = await login(world.registry);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/cases/${filed.caseFileId}/actions/case.registration.stamp`, {}, o) };
   },
+  // Phase 3, lot 6ب-2: the bailiff files the scan of the certificate on his envelope in progress (decision 142).
+  'envelopes.upload': async () => {
+    const bailiff = await createUser({ roles: ['BAILIFF'], label: 'csrf-bailiff-certificate' });
+    const secret = await giveSigningSecret(bailiff.id, 'Csrf-bailiff-2026');
+    const lawyer = await filingLawyer();
+    const filed = await fileCase(lawyer.client, lawyer.secret, { exhibits: 1 });
+    const party = (await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 LIMIT 1`, [filed.caseFileId]))[0]?.id;
+    await sql(
+      `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "acceptedAt", "startedAt", "createdAt")
+       VALUES (gen_random_uuid(), $1, $2, 'SUMMONS', 'BAILIFF', $3, 'IN_PROGRESS', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day', now() - interval '2 days')`,
+      [filed.caseFileId, party, bailiff.id],
+    );
+    const created = (await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND "agentUserId" = $2`, [filed.caseFileId, bailiff.id]))[0]?.id;
+    const c = await login(bailiff);
+    const header = Buffer.from(JSON.stringify({ actAt: new Date(Date.now() - 3_600_000).toISOString(), note: 'سلم الاستدعاء', secret }), 'utf8').toString('base64url');
+    return {
+      witness: 'changes',
+      send: (o) =>
+        c.post(`/api/v1/envelopes/${String(created)}/uploads/envelope.certificate.file`, undefined, {
+          ...o,
+          ...pdfBody('certificate'),
+          query: { name: 'certificate.pdf' },
+          headers: { 'content-type': 'application/octet-stream', 'x-certificate': header },
+        }),
+    };
+  },
   // Phase 3, lot 6أ: the bailiff's act on his envelope.
   'envelopes.action': async () => {
     const bailiff = await createUser({ roles: ['BAILIFF'], label: 'csrf-bailiff' });
