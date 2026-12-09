@@ -42,6 +42,7 @@ const NOTIFIED: Readonly<Record<string, string>> = {
   FORMER_RAPPORTEUR: 'المقرر السابق',
   DESIGNATOR: 'من عين المفوض القضائي',
   DESIGNATED_BAILIFF: 'المفوض القضائي المعين',
+  SERVED_ACCOUNTS: 'أصحاب الحسابات التي أودع فيها التبليغ',
 };
 
 /** The envelope's states an act leads to (review R4). */
