@@ -22,12 +22,18 @@ export const PAGE_SIZE = {
   referrals: 10,
   /** «ينتظر إجراء مني», in files */
   awaiting: 10,
+  /** «ملفات جديدة» of the rapporteur (Phase 3, lot 4b) */
+  newFiles: 10,
   /** «آجال تقترب» */
   deadlines: 10,
   /** «تعيين القاضي المقرر»: the files waiting for their rapporteur */
   assignment: 10,
   /** «الإشعارات», and the tab of the same name of a case page */
   notifications: 25,
+  /** «طيات جاهزة» of the notification office, in files (Phase 3, شطر 5أ) */
+  readyFiles: 10,
+  /** «لوحة التتبع» of the notification office, in envelopes */
+  tracking: 25,
 } as const;
 
 const LAST_PAGE_ASKED = 10_000;

@@ -137,6 +137,9 @@ describe('station 4: hearing, summons and service', () => {
 
   it('distributes no summons the clerk has not signed, and lets the rapporteur alone order another channel, signed and reasoned (decision 86, IR-50)', () => {
     expect(action('case.envelopes.dispatch')).toMatchObject({ signature: true, level: 'HUMAN_DECISION' });
+    // The warning's envelopes are dispatched once ready, the file still «معين مقرره» (شطر 5أ, decision 127).
+    expect(action('case.envelopes.dispatch').statuses[0]).toBe('RAPPORTEUR_ASSIGNED');
+    expect(action('case.envelopes.dispatch').statuses).toEqual(expect.arrayContaining(['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION']));
     expect(action('case.service.order-channel')).toMatchObject({ signature: true, reasonRequired: true, articles: [83] });
     expect(action('case.service.order-channel').holders.flatMap((h) => h.relations)).toEqual(['RAPPORTEUR']);
   });
@@ -221,7 +224,10 @@ describe('the automatic transitions, declared in the table (IR-48, IR-51)', () =
 
   it('updates the hearing roll and tells the prosecution of the court each time a hearing is set (art. 90)', () => {
     const roll = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.hearing.roll');
-    expect(roll).toMatchObject({ after: ['case.hearing.set'], articles: [90], notifies: ['PROSECUTION_OF_COURT'], files: 'HEARING_ROLL', nextStatus: null });
+    // The roll is the hearing's, not a document of one file (lot 4هـ, plan decision 4): it records a new
+    // version of the roll of each hearing the act changed, and files nothing in the file.
+    expect(roll).toMatchObject({ after: ['case.hearing.set'], articles: [90], notifies: ['PROSECUTION_OF_COURT'], records: ['HEARING_ROLL'], files: null, nextStatus: null });
+    expect(AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.service.complete')?.records).toEqual([]);
     expect(automaticTransitionsAfter('case.hearing.set', snapshotWith({ status: 'IN_NOTIFICATION' }), NOW).map((t) => t.code)).toEqual(['auto.hearing.roll']);
   });
 
@@ -395,5 +401,22 @@ describe('who each act of station 4 informs, as its confirmation window says (re
     expect(action('case.address.lookup').notifies).toEqual(['REGISTRY']);
     expect(action('case.service.failure-minutes').notifies).toEqual(['RAPPORTEUR']);
     expect(action('case.service.exhausted').notifies).toEqual(['REGISTRY', 'COUNSEL']);
+  });
+});
+
+describe('the limit of a warning to cure (art. 77), from its service (Phase 3, lot 4a)', () => {
+  // «ينذر ... داخل أجل يحدده»: the limit the judge fixes runs from the service of the warning, which
+  // happens after the act (lots 5 and 6): the act cannot open it, its service does.
+  it('is not opened by «إنذار بتدارك البيانات» itself, which declares it opened by the service of its envelope', () => {
+    const cure = action('case.order.cure-defects');
+    expect(cure.opens).toEqual([]);
+    expect(cure.opensOnService).toEqual(['CURE_DEFECTS']);
+  });
+
+  it('is declared opened by service only where the act leaves an envelope to serve, and no act both opens a limit and leaves it to service', () => {
+    for (const a of PROCEDURE_ACTIONS) {
+      for (const code of a.opensOnService) expect(a.opens, a.code).not.toContain(code);
+    }
+    expect(PROCEDURE_ACTIONS.filter((a) => a.opensOnService.length > 0).map((a) => a.code)).toEqual(['case.order.cure-defects']);
   });
 });

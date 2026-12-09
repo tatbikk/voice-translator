@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { moroccoDay } from '@mahkama/core';
 import { accountDraft, adminSession, createAccount } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor } from '../helpers/auth';
+import { caseScenario } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
@@ -174,6 +175,30 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const target = await createUser({ roles: ['LAWYER'], password: null, isDemo: false });
     return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/accounts/${target.id}/activation`, undefined, o) };
   },
+  // Phase 3, شطر 5ب: the account's lifecycle (decision 130).
+  'admin.accounts.disable': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/accounts/${target.id}/disable`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-CSRF-5B-0001' }, o) };
+  },
+  'admin.accounts.enable': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false, disabled: true });
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/accounts/${target.id}/enable`, { reason: 'ERROR_CORRECTION', requestReference: 'REQ-CSRF-5B-0002' }, o) };
+  },
+  'admin.roles.revoke': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-CSRF-5B-0003' }, o) };
+  },
+  'admin.lawyers.standing': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+    return {
+      witness: 'changes',
+      send: (o) => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-CSRF-5B-0004' }, o),
+    };
+  },
   'demo.switch-account': async () => {
     const target = await createUser({ roles: ['LITIGANT'], isDemo: true });
     const c = await visitor();
@@ -268,6 +293,12 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const { client: c, secret } = await filingLawyer();
     const draftId = await prepareDraft(c, { exhibits: 1 });
     return { witness: 'changes', send: (o) => c.post(`/api/v1/filings/${draftId}/submit`, { secret }, o) };
+  },
+  // Phase 3, lot 4a: «فتح» in «ملفات جديدة» (review of lot 4d, S-3).
+  'cases.open': async () => {
+    const scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    const c = await login(scenario.users.rapporteur);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/cases/${scenario.caseFileId}/open`, {}, o) };
   },
   // Phase 3: the president's delegation (decision 87).
   'court.delegations.grant': async () => {

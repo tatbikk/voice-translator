@@ -88,7 +88,7 @@ describe('the cause of a failure of the applier (V-09)', () => {
   });
 
   it('fails an act whose limit runs from a day no time-limit table is in force, with the cause NO_RULE_IN_FORCE, and writes nothing', async () => {
-    const scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    const scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const rapporteur = { userId: scenario.users.rapporteur.id, roleAssignmentId: scenario.users.rapporteur.roleAssignmentId, role: 'JUDGE_RAPPORTEUR', viaDemoSwitch: false };
     const before = await caseSnapshot(scenario.caseFileId, clock.now());
     const events = await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId]);
@@ -97,15 +97,15 @@ describe('the cause of a failure of the applier (V-09)', () => {
       const failure = await eventTransaction((tx) =>
         applyDeclaredEffects(tx, {
           caseFileId: scenario.caseFileId,
-          action: declaration('case.order.cure-defects'),
+          action: declaration('case.order.reply-deadline'),
           before: before!,
           actor: rapporteur,
           now: clock.now(),
-          limits: { CURE_DEFECTS: [{ partyId: scenario.defendantPartyId, electronic: true, fixedDate: '2026-12-30' }] },
+          limits: { REPLY: [{ partyId: scenario.defendantPartyId, electronic: true, fixedDate: '2026-12-30' }] },
         }),
       ).catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(DeclaredEffectError);
-      expect((failure as DeclaredEffectError).reason).toBe('NO_RULE_IN_FORCE:CURE_DEFECTS');
+      expect((failure as DeclaredEffectError).reason).toBe('NO_RULE_IN_FORCE:REPLY');
       expect((failure as DeclaredEffectError).cause).toBe('NO_RULE_IN_FORCE');
       expect((failure as DeclaredEffectError).declaredRefusal).toBe(true);
     } finally {

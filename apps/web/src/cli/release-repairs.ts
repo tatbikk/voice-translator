@@ -10,11 +10,16 @@
 //   transaction, the check that migration 20261208120000 added NOT VALID is
 //   validated, so the database holds every Word original at that visibility. A
 //   later run finds nothing to move and the check already valid.
+// - Review of lot 4هـ, C-2: a file named in a hearing before listings existed
+//   (CaseFile.nextHearingId set, no open HearingListing) gets its open listing
+//   back, one event per file, and the roll of that hearing is recorded
+//   (server/cases/hearing-roll.ts, restoreOpenListings). A later run finds none.
 import { PrismaPg } from '@prisma/adapter-pg';
 import { z } from 'zod';
 import { PrismaClient } from '@/generated/prisma/client';
 import { clock } from '@/server/clock';
 import { closeDb } from '@/server/db';
+import { restoreOpenListings } from '@/server/cases/hearing-roll';
 import { appendEvent, lockEventLog } from '@/server/events/append';
 
 const VISIBILITY_MIGRATION = '20261208120000_application_source_visibility';
@@ -64,6 +69,16 @@ async function repairApplicationSourceVisibility(owner: PrismaClient): Promise<{
   );
 }
 
+async function repairOpenListings(owner: PrismaClient): Promise<{ restored: number; rolls: number }> {
+  return owner.$transaction(
+    async (tx) => {
+      await lockEventLog(tx);
+      return restoreOpenListings(tx, clock.now());
+    },
+    { timeout: 60_000 },
+  );
+}
+
 const env = z.object({ MIGRATION_DATABASE_URL: z.string().min(1) }).safeParse(process.env);
 if (!env.success) {
   console.error(JSON.stringify({ level: 'error', msg: 'release repairs refused', code: 'NO_OWNER_CONNECTION' }));
@@ -75,7 +90,17 @@ if (!env.success) {
   try {
     await clock.refresh();
     const visibility = await repairApplicationSourceVisibility(owner);
-    console.log(JSON.stringify({ level: 'info', msg: 'release repairs done', applicationSourceMoved: visibility.moved, visibilityCheckValidated: visibility.validated }));
+    const listings = await repairOpenListings(owner);
+    console.log(
+      JSON.stringify({
+        level: 'info',
+        msg: 'release repairs done',
+        applicationSourceMoved: visibility.moved,
+        visibilityCheckValidated: visibility.validated,
+        openListingsRestored: listings.restored,
+        hearingRollsRecorded: listings.rolls,
+      }),
+    );
   } finally {
     await owner.$disconnect();
     await closeDb();

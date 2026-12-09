@@ -11,10 +11,13 @@
 //     address are the fixture's own, by its name or, its name changed since, by
 //     its place and address; a party the fixture does not know is left as it is.
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS } from '@/cli/seed-data/accounts';
 import { runBundled, type ProcessResult } from '../helpers/cli';
-import { events, one, sql } from '../helpers/db';
+import { WEB_ROOT } from '../helpers/env';
+import { count, events, one, sql } from '../helpers/db';
 import { closeAppDb, resetDatabase, useFreshDatabase } from '../helpers/reset';
 import { findLeaks, trackSensitive } from '../helpers/sensitive';
 
@@ -24,6 +27,9 @@ useFreshDatabase();
 
 const MIGRATION = '20261208120000_application_source_visibility';
 const CHECK = 'Document_application_source_visibility_check';
+
+/** A migration's SQL as `migrate deploy` runs it. */
+const migrationText = (name: string) => readFileSync(join(WEB_ROOT, 'prisma', 'migrations', name, 'migration.sql'), 'utf8');
 
 async function seed(): Promise<ProcessResult> {
   await closeAppDb();
@@ -40,9 +46,13 @@ beforeAll(async () => {
 
 describe('a Word original at the visibility of the file (review V-01)', () => {
   it('is moved to its depositor\'s and the court\'s at the next release, which records it; the database then refuses another', async () => {
-    // The published database before this release: the guard not yet applied.
+    // The database the release repair meets: the previous version wrote a Word original at the
+    // file's visibility in the window, before the check existed; then `migrate deploy` applied
+    // migration 20261208120000, which adds the check NOT VALID and reads no row already written.
+    // The check is dropped for the window's write and then added again by the migration's own text,
+    // and the migration stays recorded as applied: a database without it but with every later
+    // migration cannot exist, and the release's migration guard rightly refuses one (decision 83).
     await sql(`ALTER TABLE "Document" DROP CONSTRAINT "${CHECK}"`);
-    // The previous version wrote a Word original at the file's visibility in the window.
     const file = await one<{ id: string }>(`SELECT id FROM "CaseFile" WHERE "isDemo" AND number = 1188 LIMIT 1`);
     const documentId = randomUUID();
     await sql(
@@ -50,16 +60,12 @@ describe('a Word original at the visibility of the file (review V-01)', () => {
        VALUES ($1, $2, $3, $4, 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'APPLICATION_SOURCE', 'ELECTRONIC', now(), 'CASE')`,
       [documentId, file.id, `cases/${file.id}/${documentId}`, 'a'.repeat(64)],
     );
-    // The release's migrate deploy then adds the check NOT VALID over that row, as MIGRATION does,
-    // and the repairs run on what it left. (The migration's row is kept: later migrations are
-    // applied in this database, so a missing earlier one would be refused by the migration guard,
-    // a state no deployed database can reach; apps/web/scripts/upgrade-check.mjs covers the deploy itself.)
-    await sql(
-      `ALTER TABLE "Document" ADD CONSTRAINT "${CHECK}" CHECK ("docType" <> 'APPLICATION_SOURCE' OR "visibility" = 'DEPOSITOR_AND_COURT') NOT VALID`,
-    );
+    await sql(migrationText(MIGRATION));
+    expect(await one(`SELECT convalidated AS valid FROM pg_constraint WHERE conname = $1`, [CHECK])).toEqual({ valid: false });
     const before = (await events('document.visibility.corrected')).length;
 
     await seed();
+    expect(await one(`SELECT convalidated AS valid FROM pg_constraint WHERE conname = $1`, [CHECK])).toEqual({ valid: true });
     expect(await one(`SELECT visibility::text AS visibility FROM "Document" WHERE id = $1`, [documentId])).toEqual({ visibility: 'DEPOSITOR_AND_COURT' });
     const corrected = (await events('document.visibility.corrected')).slice(before);
     expect(corrected.map((e) => e.details)).toEqual([
@@ -133,4 +139,76 @@ describe('the demo parties seeded before their quality and their place (review V
     await seed();
     expect((await events('demo.parties.completed')).length).toBe(before + completed.length);
   }, 600_000);
+});
+
+// Review of شطر 5أ (F3-R-01), written before the fix: the published demo database holds the Phase 1 file 1188
+// with a summons envelope ready and no summons, and its hearing, seeded days ago, has passed. The release's seed
+// sets a new hearing through the rapporteur's act, then summons again, and never stops on it.
+describe('a demo summons envelope ready without its summons, its hearing past (review of شطر 5أ, F3-R-01)', () => {
+  const legacy = () => count(`SELECT count(*)::text AS n FROM "Envelope" WHERE status = 'READY' AND purpose = 'SUMMONS' AND "documentId" IS NULL`);
+
+  it('is summoned again at the next run, a new hearing set first, and a third run adds nothing', async () => {
+    const file = await one<{ id: string; hearing: string }>(`SELECT id, "nextHearingId" AS hearing FROM "CaseFile" WHERE "isDemo" AND number = 1188`);
+    const party = await one<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 AND side <> 'PLAINTIFF' ORDER BY position LIMIT 1`, [file.id]);
+    await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'READY', now() - interval '20 days')`, [
+      randomUUID(),
+      file.id,
+      party.id,
+    ]);
+    await sql(`UPDATE "Hearing" SET "startsAt" = now() - interval '3 days' WHERE id = $1`, [file.hearing]);
+    expect(await legacy()).toBe(1);
+
+    await seed();
+    expect(await legacy(), 'no summons envelope ready without its summons').toBe(0);
+    const after = await one<{ hearing: string; startsAt: Date }>(`SELECT f."nextHearingId" AS hearing, h."startsAt" FROM "CaseFile" f JOIN "Hearing" h ON h.id = f."nextHearingId" WHERE f.id = $1`, [file.id]);
+    expect(after.hearing).not.toBe(file.hearing);
+    expect(after.startsAt.getTime()).toBeGreaterThan(Date.now());
+    const counts = async () => ({
+      envelopes: await count(`SELECT count(*)::text AS n FROM "Envelope"`),
+      hearings: await count(`SELECT count(*)::text AS n FROM "Hearing"`),
+      events: await count(`SELECT count(*)::text AS n FROM "Event" WHERE "caseFileId" = $1`, [file.id]),
+    });
+    const before = await counts();
+    await seed();
+    expect(await counts()).toEqual(before);
+  }, 900_000);
+
+  // The cause of the CI failure of f74fb68, written before the fix: the V-03 test above leaves one demo party, drawn
+  // by its random id, unknown to the fixture and without a place. When it falls in file 1188, the time to appear is
+  // taken as the longest (three months, art. 89; س42, س48), past the six weeks of «جدول جلسات الهيئة»: no hearing
+  // to propose, and the seed left the envelope ready, so «تنفيذ» would refuse the file at every try. The panel's
+  // schedule must give a hearing on or after the earliest day, then the summons is reissued.
+  it('is summoned again even when a party of the file has no known place, a hearing scheduled past the earliest day', async () => {
+    const file = await one<{ id: string; hearing: string }>(`SELECT id, "nextHearingId" AS hearing FROM "CaseFile" WHERE "isDemo" AND number = 1188`);
+    const parties = await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 AND side <> 'PLAINTIFF' ORDER BY position`, [file.id]);
+    const party = parties[0];
+    if (!party) throw new Error('no defendant in file 1188');
+    // A party the fixture does not know (so the seed does not restore its place), with no place at all.
+    await sql(`UPDATE "CaseParty" SET "displayName" = 'طرف لا تعرفه التهيئة' WHERE id = $1`, [party.id]);
+    await sql(`UPDATE "PartyAddress" SET value = 'عنوان لا تعرفه التهيئة', locality = NULL, country = NULL, "withinCourtDistrict" = NULL WHERE "partyId" = $1`, [party.id]);
+    await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'READY', now() - interval '20 days')`, [
+      randomUUID(),
+      file.id,
+      party.id,
+    ]);
+    await sql(`UPDATE "Hearing" SET "startsAt" = now() - interval '3 days' WHERE id = $1`, [file.hearing]);
+    expect(await legacy()).toBe(1);
+
+    await seed();
+    expect(await legacy(), 'no summons envelope ready without its summons').toBe(0);
+    const after = await one<{ hearing: string; startsAt: Date }>(`SELECT f."nextHearingId" AS hearing, h."startsAt" FROM "CaseFile" f JOIN "Hearing" h ON h.id = f."nextHearingId" WHERE f.id = $1`, [file.id]);
+    expect(after.hearing).not.toBe(file.hearing);
+    expect(after.startsAt.getTime(), 'past the six weeks of the schedule: the longest time to appear').toBeGreaterThan(Date.now() + 42 * 24 * 3600_000);
+    const set = (await events('case.hearing.set')).filter((e) => e.details.caseFileId === file.id).at(-1);
+    expect(set?.details.hearingId).toBe(after.hearing);
+    expect(set?.details.earlierThanProposal, 'the hearing set is the proposed one, not an earlier one').toBe(false);
+    const counts = async () => ({
+      envelopes: await count(`SELECT count(*)::text AS n FROM "Envelope"`),
+      hearings: await count(`SELECT count(*)::text AS n FROM "Hearing"`),
+      events: await count(`SELECT count(*)::text AS n FROM "Event" WHERE "caseFileId" = $1`, [file.id]),
+    });
+    const before = await counts();
+    await seed();
+    expect(await counts()).toEqual(before);
+  }, 900_000);
 });

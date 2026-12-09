@@ -94,6 +94,35 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     access: { kind: 'action', action: 'admin.accounts.reissue-activation' },
     module: '@/app/api/v1/admin/accounts/[id]/activation/route',
   },
+  // Phase 3, شطر 5ب: the account's lifecycle (decision 130).
+  {
+    id: 'admin.accounts.disable',
+    method: 'POST',
+    path: '/api/v1/admin/accounts/:id/disable',
+    access: { kind: 'action', action: 'admin.accounts.disable' },
+    module: '@/app/api/v1/admin/accounts/[id]/disable/route',
+  },
+  {
+    id: 'admin.accounts.enable',
+    method: 'POST',
+    path: '/api/v1/admin/accounts/:id/enable',
+    access: { kind: 'action', action: 'admin.accounts.enable' },
+    module: '@/app/api/v1/admin/accounts/[id]/enable/route',
+  },
+  {
+    id: 'admin.roles.revoke',
+    method: 'POST',
+    path: '/api/v1/admin/roles/:id/revoke',
+    access: { kind: 'action', action: 'admin.roles.revoke' },
+    module: '@/app/api/v1/admin/roles/[id]/revoke/route',
+  },
+  {
+    id: 'admin.lawyers.standing',
+    method: 'POST',
+    path: '/api/v1/admin/roles/:id/standing',
+    access: { kind: 'action', action: 'admin.lawyers.standing' },
+    module: '@/app/api/v1/admin/roles/[id]/standing/route',
+  },
   {
     id: 'public.case-status',
     method: 'GET',
@@ -130,6 +159,13 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     access: { kind: 'action', action: 'case.document.read' },
     module: '@/app/api/v1/cases/[caseId]/documents/[documentId]/signatures/route',
     sideEffects: true,
+  },
+  {
+    id: 'cases.open',
+    method: 'POST',
+    path: '/api/v1/cases/:caseId/open',
+    access: { kind: 'action', action: 'case.file.open' },
+    module: '@/app/api/v1/cases/[caseId]/open/route',
   },
   {
     id: 'cases.upload',

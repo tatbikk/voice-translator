@@ -58,7 +58,19 @@ export type ErrorCode =
   | 'DELEGATION_ENDED'
   | 'NO_PROPOSAL'
   | 'NOT_THE_PROPOSAL'
-  | 'JUDGE_NOT_ELIGIBLE';
+  | 'JUDGE_NOT_ELIGIBLE'
+  | 'HEARING_NOT_AVAILABLE'
+  | 'SAME_HEARING'
+  | 'HEARING_PASSED'
+  | 'SUMMONS_STALE'
+  | 'SUMMONS_UNSIGNABLE'
+  | 'ENVELOPES_CHANGED'
+  | 'ACCOUNT_UNAVAILABLE'
+  | 'NO_CHANGE'
+  | 'LAST_ADMINISTRATOR'
+  | 'NO_SERVICE_ACCOUNT'
+  | 'UNKNOWN_REFERRAL_GROUND'
+  | 'REFERRAL_ALREADY_RECORDED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

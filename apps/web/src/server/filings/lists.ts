@@ -1,7 +1,8 @@
 import 'server-only';
-import { authorize, type AuthorizationContext, type UserSubject } from '@mahkama/core';
+import { authorize, onCourtSide, type AuthorizationContext, type IndicativeDeadline, type UserSubject } from '@mahkama/core';
 import { getDb } from '../db';
 import { caseSnapshot } from '../cases/snapshot';
+import { indicativeOf } from '../cases/indicative';
 import { scopesWhere } from '../cases/scope';
 import { emptyPage, PAGE_SIZE, readPage, withRows, type Page } from '../lists/paging';
 
@@ -55,6 +56,8 @@ export interface CaseRow {
   readonly courtName: string;
   readonly parties: readonly string[];
   readonly nextHearing: Date | null;
+  /** the indicative deadline of the file (decision 109), to the court's side only (lot 4b) */
+  readonly indicative: IndicativeDeadline | null;
 }
 
 /**
@@ -78,6 +81,7 @@ export async function casesOf(subject: UserSubject, context: AuthorizationContex
       year: true,
       caseType: true,
       status: true,
+      registeredAt: true,
       rapporteurUserId: true,
       court: { select: { name: true } },
       nextHearing: { select: { startsAt: true } },
@@ -97,6 +101,7 @@ export async function casesOf(subject: UserSubject, context: AuthorizationContex
       courtName: r.court.name,
       parties: r.parties.map((p) => p.displayName),
       nextHearing: r.nextHearing?.startsAt ?? null,
+      indicative: onCourtSide(subject, snapshot) ? await indicativeOf(r, now) : null,
     });
   }
   return withRows(read, out);

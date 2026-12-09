@@ -75,6 +75,42 @@
     {
       "name": "20261208180000_review_115_fixes",
       "sha256": "9acd1e719b9e784f86c9e955eb24d917fc9dc5d6aa27940299afdd5eb3e272c7"
+    },
+    {
+      "name": "20261208190000_case_opening_indicative_deadlines",
+      "sha256": "3f51daf71cd228d361e8327fbc37810fde6def2f1f70320ee647e61d6f85d0a5"
+    },
+    {
+      "name": "20261208191000_envelope_fixed_days",
+      "sha256": "b4523c03948e8f14402514c4f07ccc07d847dfd00531fa536a02a6cd674d42f4"
+    },
+    {
+      "name": "20261208192000_envelope_cure_days_required",
+      "sha256": "458d8153090731d6e3dc5baffe3f0c522cb48178505792a29d88420aa681f532"
+    },
+    {
+      "name": "20261208200000_hearing_roll",
+      "sha256": "a69b3d9d0ee223ad5b7a007b3056097e7921bdd50cf9c73b348d1d8a0531cc38"
+    },
+    {
+      "name": "20261208220000_hearing_listing_guard",
+      "sha256": "d5618464b3853415087f831c595c88a073748c993a682591c501fd4a78eef4a0"
+    },
+    {
+      "name": "20261209100000_summons",
+      "sha256": "435f505af921fe944d938662b9a4863f745111612de7a0ae87792a453c4e77ab"
+    },
+    {
+      "name": "20261209120000_summons_guard",
+      "sha256": "6450dc213fb7f5b1acddde9e10f86a382f6666a527b9baad194e3387e5c7bc19"
+    },
+    {
+      "name": "20261209140000_envelope_dispatch_guard",
+      "sha256": "28fcf53205a26ba01787cd54dcbe337d764a03e8fd8fdd4e576e7244fbf4f302"
+    },
+    {
+      "name": "20261209160000_account_lifecycle",
+      "sha256": "15164ed3d3921331ff849447919cde16d81440e41d4e9df739df937c2f95b143"
     }
   ]
 }

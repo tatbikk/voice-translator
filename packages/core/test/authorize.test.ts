@@ -6,6 +6,7 @@ import {
   ROLE_CODES,
   ROLES,
   authorize,
+  holdsActionRole,
   availableActions,
   knowsCase,
   resolveLegalBasis,
@@ -69,6 +70,12 @@ const counselledCase: Resource = {
   },
 };
 
+// A file the subject is the rapporteur of (case.file.open, lot 4a).
+const rapporteurCase: Resource = {
+  kind: 'case',
+  snapshot: { ...counselledCase.snapshot, status: 'RAPPORTEUR_ASSIGNED', courtId: COURT_ID, rapporteurUserId: USER_ID, parties: [] },
+};
+
 const passingResource: Partial<Record<string, Resource>> = {
   'notifications.mark-read-own': { kind: 'notification', ownerUserId: USER_ID },
   'admin.accounts.create': { kind: 'account-draft', role: 'LAWYER' },
@@ -78,8 +85,12 @@ const passingResource: Partial<Record<string, Resource>> = {
     isDemo: false,
     activated: false,
     disabled: false,
-    role: 'LAWYER',
+    role: 'LAWYER', lifecycleDemo: false
   },
+  'admin.accounts.disable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER', lifecycleDemo: false },
+  'admin.accounts.enable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: true, role: 'LAWYER', lifecycleDemo: false },
+  'admin.roles.revoke': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false },
+  'admin.lawyers.standing': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'LAWYER', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false },
   'case.view': counselledCase,
   'case.actions.list': counselledCase,
   'case.document.read': { ...counselledCase, kind: 'case-document', visibility: 'CASE', documentId: OTHER_ID, depositorUserId: null },
@@ -97,12 +108,16 @@ const passingResource: Partial<Record<string, Resource>> = {
   'court.assignment.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.distribution.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
   'court.files.list': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [USER_ID] },
+  'court.hearing-roll.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [] },
+  'court.service-office.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [] },
+  'case.file.open': rapporteurCase,
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
 };
 
 /** The subject of the matrix: of the court the court's actions name, of none otherwise. */
 const matrixSubject = (action: string, role: RoleCode): Subject =>
-  action.startsWith('court.') ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID } : userSubject(role, 2);
+  // A court's own actions, and the opening of a file by its rapporteur, are held in the subject's court.
+  action.startsWith('court.') || action === 'case.file.open' ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID } : userSubject(role, 2);
 
 // Independent statement of who may do what in Phase 0 (contract §4.2). It is
 // written out here on purpose, not derived from ACTIONS.
@@ -116,6 +131,10 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'admin.accounts.list': ['SYSTEM_ADMIN'],
   'admin.accounts.create': ['SYSTEM_ADMIN'],
   'admin.accounts.reissue-activation': ['SYSTEM_ADMIN'],
+  'admin.accounts.disable': ['SYSTEM_ADMIN'],
+  'admin.accounts.enable': ['SYSTEM_ADMIN'],
+  'admin.roles.revoke': ['SYSTEM_ADMIN'],
+  'admin.lawyers.standing': ['SYSTEM_ADMIN'],
   'case.view': ['LAWYER'],
   'case.actions.list': ['LAWYER'],
   'case.document.read': ['LAWYER'],
@@ -170,6 +189,27 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // «قواعد التوزيع»: the president, and the deputy who reads its log (lot 3d); the court's running files: the president alone.
   'court.distribution.view': ['COURT_PRESIDENT', 'JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER'],
   'court.files.list': ['COURT_PRESIDENT'],
+  'case.file.open': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
+  // «جدول الجلسة» (art. 90; lot 4هـ, memo row 43): the court's side of the court and its prosecution, never
+  // counsel, a party, the bailiff, the expert, the enforcement judge, nor the administrators.
+  'court.hearing-roll.view': [
+    'JUDGE_RAPPORTEUR',
+    'JUDGE_IN_CHARGE',
+    'COUNSELLOR_RAPPORTEUR',
+    'PANEL_PRESIDENT',
+    'PANEL_MEMBER',
+    'COURT_PRESIDENT',
+    'CLERK_REGISTRATION',
+    'CLERK_CASHIER',
+    'CLERK_NOTIFICATION',
+    'CLERK_HEARING',
+    'CLERK_COPIES_ENFORCEMENT',
+    'CHIEF_CLERK',
+    'PUBLIC_PROSECUTOR',
+  ],
+  // «مكتب التبليغ» (study, «واجهة كتابة الضبط»; شطر 5أ): «طيات جاهزة» and «لوحة التتبع», the notification
+  // office's alone, in its own court.
+  'court.service-office.view': ['CLERK_NOTIFICATION'],
 };
 
 describe('authorization matrix: every role against every action', () => {
@@ -208,6 +248,27 @@ describe('the president\'s delegation (decision 87)', () => {
     expect(authorize(president, 'court.files.list', court(COURT_ID), demo).allowed).toBe(true);
     expect(authorize(president, 'court.files.list', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
     expect(authorize(judge, 'court.files.list', court(COURT_ID, [USER_ID]), demo)).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
+  });
+  it('opens «مكتب التبليغ» to the notification clerk of the court alone (شطر 5أ)', () => {
+    const clerk = { ...president, role: 'CLERK_NOTIFICATION' as const };
+    expect(authorize(clerk, 'court.service-office.view', court(COURT_ID), demo).allowed).toBe(true);
+    expect(authorize(clerk, 'court.service-office.view', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize({ ...clerk, courtId: null }, 'court.service-office.view', court(COURT_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    for (const role of ['CLERK_REGISTRATION', 'CLERK_HEARING', 'CHIEF_CLERK', 'JUDGE_RAPPORTEUR', 'COURT_PRESIDENT', 'LAWYER', 'BAILIFF', 'SYSTEM_ADMIN'] as const) {
+      expect(authorize({ ...clerk, role }, 'court.service-office.view', court(COURT_ID), demo).allowed, role).toBe(false);
+    }
+  });
+  it('opens «جدول الجلسة» to the court\'s side and its prosecution, in their own court only (memo row 43)', () => {
+    const prosecutor = { ...president, role: 'PUBLIC_PROSECUTOR' as const };
+    const clerk = { ...president, role: 'CLERK_HEARING' as const };
+    expect(authorize(prosecutor, 'court.hearing-roll.view', court(COURT_ID), demo).allowed).toBe(true);
+    expect(authorize(clerk, 'court.hearing-roll.view', court(COURT_ID), demo).allowed).toBe(true);
+    // The prosecution of another court: the roll of this one does not exist for it.
+    expect(authorize(prosecutor, 'court.hearing-roll.view', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    expect(authorize({ ...prosecutor, courtId: null }, 'court.hearing-roll.view', court(COURT_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    for (const role of ['LAWYER', 'LITIGANT', 'BAILIFF', 'EXPERT', 'ROYAL_COMMISSIONER', 'SYSTEM_ADMIN'] as const) {
+      expect(authorize({ ...president, role }, 'court.hearing-roll.view', court(COURT_ID), demo).allowed, role).toBe(false);
+    }
   });
   it('is granted and ended in his own court only: another court does not exist for him', () => {
     expect(authorize(president, 'court.delegation.grant', court(OTHER_ID), demo)).toEqual({ allowed: false, reason: 'NOT_FOUND' });
@@ -284,7 +345,7 @@ describe('resource conditions', () => {
     const decision = authorize(
       userSubject('SYSTEM_ADMIN'),
       'admin.accounts.reissue-activation',
-      { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER' },
+      { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER', lifecycleDemo: false },
       demo,
     );
     expect(decision).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
@@ -294,12 +355,35 @@ describe('resource conditions', () => {
     const decision = authorize(
       userSubject('SYSTEM_ADMIN'),
       'admin.accounts.reissue-activation',
-      { kind: 'account', userId: OTHER_ID, isDemo: false, activated: false, disabled: true, role: 'LAWYER' },
+      { kind: 'account', userId: OTHER_ID, isDemo: false, activated: false, disabled: true, role: 'LAWYER', lifecycleDemo: false },
       demo,
     );
     expect(decision).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
   });
 
+  // Phase 3, شطر 5ب (decision 130).
+  it('never disables the administrator\'s own account, nor withdraws his own capacity', () => {
+    const self = userSubject('SYSTEM_ADMIN');
+    const own = { kind: 'account', userId: self.kind === 'user' ? self.userId : '', isDemo: false, activated: true, disabled: false, role: 'SYSTEM_ADMIN', lifecycleDemo: false } as const;
+    expect(authorize(self, 'admin.accounts.disable', own, demo)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+    const ownRole = { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: own.userId, role: 'SYSTEM_ADMIN', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false } as const;
+    expect(authorize(self, 'admin.roles.revoke', ownRole, demo)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+  });
+
+  it('records a standing for a lawyer\'s capacity alone, still held', () => {
+    const admin = userSubject('SYSTEM_ADMIN');
+    const judge = { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false } as const;
+    expect(authorize(admin, 'admin.lawyers.standing', judge, demo).allowed).toBe(false);
+    expect(authorize(admin, 'admin.lawyers.standing', { ...judge, role: 'LAWYER', revoked: true }, demo).allowed).toBe(false);
+    expect(authorize(admin, 'admin.lawyers.standing', { ...judge, role: 'LAWYER' }, demo).allowed).toBe(true);
+  });
+
+  it('enables an account only when it is disabled, and disables it only when it is not', () => {
+    const admin = userSubject('SYSTEM_ADMIN');
+    const account = { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER', lifecycleDemo: false } as const;
+    expect(authorize(admin, 'admin.accounts.enable', account, demo).allowed).toBe(false);
+    expect(authorize(admin, 'admin.accounts.disable', { ...account, disabled: true }, demo).allowed).toBe(false);
+  });
 });
 
 describe('demo tools', () => {
@@ -427,5 +511,30 @@ describe('stored time-limit status (review P1-S-02)', () => {
   it('treats a limit met or closed as neither open nor absent', () => {
     expect(deadlineState([{ code: 'APPEAL', partyId: 'p', endsAt: future, status: 'MET' }], 'APPEAL', 'p', now)).toBe('CLOSED');
     expect(deadlineState([], 'APPEAL', 'p', now)).toBe('ABSENT');
+  });
+});
+
+describe('holdsActionRole (lot 4b)', () => {
+  it('answers whether the role may hold the action, the resource aside, and refuses an unknown action and a visitor', () => {
+    expect(holdsActionRole(userSubject('JUDGE_RAPPORTEUR'), 'case.file.open')).toBe(true);
+    expect(holdsActionRole(userSubject('COUNSELLOR_RAPPORTEUR'), 'case.file.open')).toBe(true);
+    for (const role of ['LAWYER', 'PANEL_PRESIDENT', 'CLERK_REGISTRATION', 'SYSTEM_ADMIN'] as const) {
+      expect(holdsActionRole(userSubject(role), 'case.file.open'), role).toBe(false);
+    }
+    expect(holdsActionRole(userSubject('JUDGE_RAPPORTEUR'), 'no.such.action')).toBe(false);
+    expect(holdsActionRole({ kind: 'anonymous' }, 'case.file.open')).toBe(false);
+  });
+});
+
+// Review of شطر 5ب, F3-R-07: in the demo environment, the lifecycle acts touch only the demo accounts open to them.
+describe('the lifecycle acts on demo accounts (F3-R-07)', () => {
+  const admin = { kind: 'user', userId: '99999999-9999-4999-8999-999999999999', role: 'SYSTEM_ADMIN', roleAssignmentId: '99999999-9999-4999-8999-999999999998', courtId: null, panelId: null, organizationId: null, isDemoAccount: true, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' } as const;
+  const role = { kind: 'role-assignment', roleAssignmentId: '88888888-8888-4888-8888-888888888888', userId: '77777777-7777-4777-8777-777777777777', role: 'CLERK_HEARING', revoked: false, barStanding: 'PRACTISING', isDemo: true, lifecycleDemo: false } as const;
+  const context = { mode: 'demo', demoToolsEnabled: true } as const;
+  it('refuses a demo account not open to them, in the demo environment alone', () => {
+    expect(authorize(admin, 'admin.roles.revoke', role, context).allowed).toBe(false);
+    expect(authorize(admin, 'admin.roles.revoke', { ...role, lifecycleDemo: true }, context).allowed).toBe(true);
+    expect(authorize(admin, 'admin.roles.revoke', { ...role, isDemo: false }, context).allowed).toBe(true);
+    expect(authorize(admin, 'admin.roles.revoke', role, { mode: 'production', demoToolsEnabled: false }).allowed).toBe(true);
   });
 });

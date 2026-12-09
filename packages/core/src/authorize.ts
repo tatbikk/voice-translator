@@ -57,6 +57,38 @@ export function onCourtSide(subject: UserSubject, snapshot: CaseSnapshot): boole
   return COURT_SIDE_HOLDERS.some((h) => holds(subject, snapshot, h)) || holds(subject, snapshot, PRESIDENT_DEPUTY_HOLDER);
 }
 
+/** The statuses of an envelope that never left the court: ready, or superseded while ready (lot 4و). */
+export const COURT_ONLY_ENVELOPE_STATUSES: readonly string[] = ['READY', 'SUPERSEDED'];
+
+/**
+ * Whether the subject sees an envelope of the file in its services (memo row 40): one still «جاهز»
+ * is the court's alone until «تنفيذ» dispatches it (lot 5), and so is one superseded by
+ * «إعادة الاستدعاء» while ready, which never left the court (lot 4و); once dispatched, whoever sees
+ * the services of the file reads it. The bailiff reads only his own envelopes, never the file.
+ */
+export function envelopeVisible(subject: UserSubject, snapshot: CaseSnapshot, status: string): boolean {
+  return COURT_ONLY_ENVELOPE_STATUSES.includes(status) ? onCourtSide(subject, snapshot) : true;
+}
+
+/**
+ * «الفحص الأولي» (Phase 3, lot 4c): its checklist, art. 605 included, is the file's rapporteur's, who
+ * warns to cure. The defects of the application are the court's, not the registry office's (decision 115).
+ */
+export function seesPreliminaryReview(subject: UserSubject, snapshot: CaseSnapshot): boolean {
+  return holdsRelation(subject, snapshot, 'RAPPORTEUR');
+}
+
+/** Whether the subject presides over the file's court. */
+const presidesFileCourt = (subject: UserSubject, snapshot: CaseSnapshot) => subject.role === 'COURT_PRESIDENT' && subject.courtId === snapshot.courtId;
+
+/**
+ * The files related to this one by a party of the same identifier (arts. 179 and 180; decision 64):
+ * the rapporteur's, and the president's and his deputy's, who assign the file. Never counsel's.
+ */
+export function seesRelatedFiles(subject: UserSubject, snapshot: CaseSnapshot): boolean {
+  return seesPreliminaryReview(subject, snapshot) || presidesFileCourt(subject, snapshot) || holdsRelation(subject, snapshot, 'PRESIDENT_DEPUTY');
+}
+
 /**
  * Whether a document of the given visibility, deposited by the given user (null
  * for what the platform printed), may be shown to the subject. The application as
@@ -134,6 +166,19 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
   if (!procedure.holders.some((h) => holds(subject, snapshot, h))) return deny('CONDITION_NOT_MET');
   if (!procedure.when.every((c) => conditionHolds(c, subject, snapshot, now))) return deny('CONDITION_NOT_MET');
   return { allowed: true, rule };
+}
+
+/**
+ * Whether the subject's role may hold the action at all, before any resource: a list or a box
+ * shown to the holders of an act asks the core, never compares roles itself (review A-04; the
+ * rapporteur's «ملفات جديدة», Phase 3, lot 4b). Each entry of it is then decided by authorize.
+ */
+export function holdsActionRole(subject: Subject, action: string): boolean {
+  if (subject.kind !== 'user' || !isActionCode(action)) return false;
+  const rule = ACTIONS[action];
+  if (!rule) return false;
+  if (rule.holders === 'ANY_VISITOR' || rule.holders === 'ANY_ACTIVE_USER') return true;
+  return rule.holders.includes(subject.role);
 }
 
 export function authorize(

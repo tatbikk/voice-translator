@@ -29,6 +29,7 @@ export const PAGE_TITLES = {
   reauth: 'إعادة التحقق من الهوية', // contract §7
   adminAccounts: 'الحسابات', // contract §7
   adminAccountsNew: 'إنشاء حساب', // contract §7
+  adminAccount: 'الحساب',
   demoOutbox: 'صندوق الرسائل الصادرة', // contract §7, prompt
   caseFile: 'صفحة الملف', // study «العناصر المشتركة» (Phase 1)
   // Phase 2 (docs/phases/phase-2.md)
@@ -43,6 +44,10 @@ export const PAGE_TITLES = {
   assignment: 'تعيين القاضي المقرر', // the conception, president's interface: «تعيين القاضي المقرر أو المكلف بالقضية»
   distribution: 'قواعد التوزيع', // study, «شاشة قواعد التوزيع»
   courtFiles: 'الملفات الرائجة بالمحكمة', // the conception, president's interface: «الولوج إلى جميع الملفات الرائجة بالمحكمة»
+  // Phase 3, lot 4هـ: study, «جدول الجلسة. يولد النظام جدول كل جلسة من الملفات المدرجة فيها، ويبلغه إلى النيابة العامة»
+  hearingRoll: 'جدول الجلسة',
+  // Phase 3, شطر 5أ: study, «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي بتبليغه»
+  serviceOffice: 'مكتب التبليغ',
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */
@@ -155,6 +160,59 @@ export const ASSIGNMENT = {
   delegations: 'تفويض النيابة في التعيين',
   mainNav: 'القائمة الرئيسية', // the top bar's entries (shell.nav.main)
   menu: 'القائمة', // the button that opens them on a phone
+} as const;
+
+/** «مكتب التبليغ» in the browser (Phase 3, شطر 5أ): the study's names (study, «واجهة كتابة الضبط»). */
+export const SERVICE_OFFICE = {
+  office: 'مكتب التبليغ',
+  ready: 'طيات جاهزة',
+  tracking: 'لوحة التتبع',
+  dispatch: 'تنفيذ', // study: «وينفذه بزر «تنفيذ»»
+  dispatched: 'موزع على القناة', // case.services.status.DISPATCHED
+} as const;
+
+/** The account's lifecycle at the administrator's (Phase 3, شطر 5ب; decision 130). */
+export const ACCOUNT_LIFECYCLE = {
+  accounts: 'الحسابات',
+  account: 'الحساب',
+  disable: 'تعطيل الحساب',
+  enable: 'إعادة تفعيل الحساب',
+  revoke: 'سحب الصفة',
+  standing: 'تغيير وضعية المحامي',
+  newStanding: 'الوضعية الجديدة',
+  reason: 'السبب',
+  reference: 'مرجع الطلب',
+  suspended: 'موقوف',
+  barDecision: 'مقرر هيئة المحامين',
+  endOfDuties: 'انتهاء المهام',
+  errorCorrection: 'تصحيح خطأ',
+  suspendedState: 'وضعية المحامي: موقوف',
+  disabledState: 'معطل، والسبب: انتهاء المهام.',
+  activeState: 'مفعل',
+  ok: 'تأكيد',
+} as const;
+
+/** Station 4 at the rapporteur's, in the browser (Phase 3, lot 4ز): the conception's and the study's names. */
+export const RAPPORTEUR_PATH = {
+  newFiles: 'ملفات جديدة', // the conception, line 345
+  notOpened: 'لم يفتح بعد', // the conception, line 345
+  open: 'فتح الملف', // lot 4b
+  review: 'الفحص الأولي', // the conception, «الفحص الأولي»
+  cure: 'إنذار بتصحيح المسطرة', // the owner's decision of 8 December 2026 (decision 124; arts. 11 and 77)
+  conditionsGround: 'إثبات توفر شروط الدعوى', // decision 124, the ground of art. 11
+  capacity: 'الصفة', // art. 11
+  days: 'الأجل بالأيام',
+  hearingSet: 'تعيين الجلسة', // study
+  proposed: 'مقترحة', // lot 4هـ
+  summons: 'استدعاء الأطراف وتبليغ المقال الافتتاحي', // study
+  referral: 'إحالة على النيابة العامة', // study, art. 19 (IR-13)
+  referralReason: 'تعليل الإحالة', // lot 4ز (the act is reasoned)
+  hearingRoll: 'جدول الجلسة', // the plan, «جدول الجلسة» (art. 90)
+  servicesTab: 'التبليغات', // study, the case page's tabs
+  ready: 'جاهز للتوزيع', // case.services.status.READY
+  noEnvelope: 'لم يوجه في هذا الملف طي بعد.', // case.services.empty
+  secret: 'الرمز السري للتوقيع',
+  ok: 'تأكيد',
 } as const;
 
 export const CASE_PAGE = {

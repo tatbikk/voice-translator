@@ -23,4 +23,11 @@ describe('the repairs of a release on the timeline', () => {
   it('an act of the procedure still is', () => {
     expect(timelineVisible('case.transition.recorded', { action: 'case.registry.stamp' }, new Set(), false, false)).toBe(true);
   });
+
+  // Review of lot 4 (L4-R-01): the rapporteur opening a file is the court's own work; read by the
+  // parties it would date the assignment that decision 113 keeps from them.
+  it('the opening of a file by its rapporteur is shown to the court alone', () => {
+    expect(timelineVisible('case.file.opened', { caseFileId: FILE }, new Set(), false, false)).toBe(false);
+    expect(timelineVisible('case.file.opened', { caseFileId: FILE }, new Set(), false, true)).toBe(true);
+  });
 });

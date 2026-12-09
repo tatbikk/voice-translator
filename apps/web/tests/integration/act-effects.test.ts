@@ -47,7 +47,7 @@ import { PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acc
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { capturingEvents, count, one, sql } from '../helpers/db';
-import { createCaseFile, createCourt, createUser, theCourt, type TestUser } from '../helpers/factories';
+import { createCaseFile, createCourt, createPanel, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { fileCase, giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
@@ -164,6 +164,9 @@ const proposedFor = async (caseFileId: string): Promise<string> => {
   return userId;
 };
 
+/** The hearing of its panel each file of «تعيين الجلسة» is set to (lot 4هـ). */
+const hearingOf = new Map<string, string>();
+
 const RUNS: Readonly<Record<string, ActRun>> = {
   'case.registration.stamp': { file: registeredCase, as: () => login(registryUser), run: json('case.registration.stamp') },
   'case.registration.note-to-judge': {
@@ -204,7 +207,103 @@ const RUNS: Readonly<Record<string, ActRun>> = {
       return json('case.rapporteur.change', { judgeUserId: judges[1].id, reason: 'تعليل للاختبار', secret: signing })(client, caseFileId);
     },
   },
+  // Station 4 (lot 4d): «إنذار بتصحيح المسطرة» by the rapporteur, to the claimant the checklist names (decision 124).
+  'case.order.cure-defects': {
+    file: async () => {
+      const caseFileId = await waitingFile((await assigners()).judges[1]);
+      await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES (gen_random_uuid(), $1, 'PLAINTIFF', 'LEGAL', 'شركة للاختبار', 1)`, [caseFileId]);
+      return caseFileId;
+    },
+    as: async () => login((await assigners()).judges[1]),
+    run: async (client, caseFileId) => {
+      const judge = (await assigners()).judges[1];
+      return json('case.order.cure-defects', { grounds: ['STATEMENTS'], text: 'نص الإنذار للاختبار', days: 10, secret: await giveSigningSecret(judge.id, 'Cure-secret-2026') })(client, caseFileId);
+    },
+  },
+  // Station 4 (lot 4هـ): «تعيين الجلسة» by the rapporteur, a hearing of the file's panel; no signature.
+  'case.hearing.set': {
+    file: async () => {
+      const caseFileId = await waitingFile((await assigners()).judges[1]);
+      const court = await theCourt();
+      const panelId = await createPanel(court.id);
+      await sql(`UPDATE "CaseFile" SET "panelId" = $2 WHERE id = $1`, [caseFileId, panelId]);
+      const hearingId = randomUUID();
+      await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt") VALUES ($1, $2, $3, 'القاعة 1', now() + interval '40 days')`, [hearingId, court.id, panelId]);
+      hearingOf.set(caseFileId, hearingId);
+      return caseFileId;
+    },
+    as: async () => login((await assigners()).judges[1]),
+    run: (client, caseFileId) => json('case.hearing.set', { hearingId: hearingOf.get(caseFileId) })(client, caseFileId),
+  },
+  // Station 4 (lot 4و): «استدعاء الأطراف وتبليغ المقال الافتتاحي», signed, once the hearing is set.
+  'case.summons.order': {
+    file: () => summonedFile('RAPPORTEUR_ASSIGNED'),
+    as: async () => login((await assigners()).judges[1]),
+    run: async (client, caseFileId) => json('case.summons.order', { secret: await rapporteurSecret() })(client, caseFileId),
+  },
+  // «إعادة الاستدعاء» for one party, in notification.
+  'case.summons.reissue': {
+    file: () => summonedFile('IN_NOTIFICATION'),
+    as: async () => login((await assigners()).judges[1]),
+    run: async (client, caseFileId) => json('case.summons.reissue', { partyIds: [partyOf.get(caseFileId)], secret: await rapporteurSecret() })(client, caseFileId),
+  },
+  // «الأمر بالتبليغ بطريقة أخرى»: the clerk, signed and reasoned (art. 83, decision 86).
+  'case.service.order-channel': {
+    file: () => summonedFile('RAPPORTEUR_ASSIGNED'),
+    as: async () => login((await assigners()).judges[1]),
+    run: async (client, caseFileId) =>
+      json('case.service.order-channel', { partyIds: [partyOf.get(caseFileId)], channel: 'CLERK', reason: 'تعليل للاختبار', secret: await rapporteurSecret() })(client, caseFileId),
+  },
+  // Station 4 (lot 4ز): «إحالة على النيابة العامة», a ground of the referral table in force, reasoned and signed (decision 122).
+  // A rapporteur of its own: the second factor caps the codes issued to one account in a window.
+  'case.prosecution.refer': {
+    file: async () => waitingFile(await referringJudge()),
+    as: async () => login(await referringJudge()),
+    run: async (client, caseFileId) =>
+      json('case.prosecution.refer', { ground: 'PRINCIPAL_PARTY', item: 4, reason: 'تعليل للاختبار', secret: await giveSigningSecret((await referringJudge()).id, 'Referral-secret-2026') })(client, caseFileId),
+  },
+  // Station 4 at the notification office (شطر 5أ): «تنفيذ» of a file summoned, signed by the clerk of the court.
+  'case.envelopes.dispatch': {
+    file: async () => {
+      // A rapporteur of its own: the second factor caps the codes issued to one account in a window.
+      const caseFileId = await summonedFile('RAPPORTEUR_ASSIGNED');
+      const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'dispatch-judge' });
+      await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [caseFileId, judge.id]);
+      const res = await (await login(judge)).post(`/api/v1/cases/${caseFileId}/actions/case.summons.order`, { secret: await giveSigningSecret(judge.id, 'Dispatch-judge-2026') });
+      if (res.status !== 200) throw new Error(`summons refused: ${String(res.status)}`);
+      return caseFileId;
+    },
+    as: async () => login(await notificationClerk()),
+    run: async (client, caseFileId) =>
+      json('case.envelopes.dispatch', {
+        envelopeIds: (await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND status = 'READY'`, [caseFileId])).map((e) => e.id),
+        secret: await giveSigningSecret((await notificationClerk()).id, 'Dispatch-secret-2026'),
+      })(client, caseFileId),
+  },
 };
+
+let clerkOfNotification: Promise<TestUser> | undefined;
+/** The notification clerk of the court (شطر 5أ). */
+const notificationClerk = () => (clerkOfNotification ??= (async () => createUser({ roles: [{ role: 'CLERK_NOTIFICATION', courtId: (await theCourt()).id }], label: 'dispatch-clerk' }))());
+let referring: Promise<TestUser> | undefined;
+/** The rapporteur of the referral's file (lot 4ز). */
+const referringJudge = () => (referring ??= (async () => createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'referring-judge' }))());
+/** The party of each file of lot 4و. */
+const partyOf = new Map<string, string>();
+const rapporteurSecret = async () => giveSigningSecret((await assigners()).judges[1].id, 'Summons-secret-2026');
+/** A file of the rapporteur in the given status, a hearing of its panel set, and one defendant (lot 4و). */
+async function summonedFile(status: string): Promise<string> {
+  const caseFileId = await waitingFile((await assigners()).judges[1]);
+  const court = await theCourt();
+  const panelId = await createPanel(court.id);
+  const hearingId = randomUUID();
+  await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt") VALUES ($1, $2, $3, 'القاعة 1', now() + interval '40 days')`, [hearingId, court.id, panelId]);
+  await sql(`UPDATE "CaseFile" SET "panelId" = $2, "nextHearingId" = $3, status = $4::"CaseStatus" WHERE id = $1`, [caseFileId, panelId, hearingId, status]);
+  const partyId = randomUUID();
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'LEGAL', 'شركة للاختبار', 1)`, [partyId, caseFileId]);
+  partyOf.set(caseFileId, partyId);
+  return caseFileId;
+}
 
 describe('every act that has an executor does what its declaration says (independent review IR-10)', () => {
   it('has a run for every executable act, and every executable act is a procedural act of the core', () => {
@@ -263,13 +362,13 @@ describe('the applier of what an act declares (independent review IR-10, decisio
   });
 
   it('opens a declared limit with its start, its end and the rule version, computed with the time-limit table of its trigger’s day and the calendar known on the day of the computation', async () => {
-    scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    scenario = await caseScenario({ status: 'IN_PREPARATION' });
     // A file registered before the trigger: a trigger is bounded by the file's registration.
     await sql(`UPDATE "CaseFile" SET "registeredAt" = $2 WHERE id = $1`, [scenario.caseFileId, moroccoInstant('2026-08-25 09:00')]);
     const trigger = moroccoInstant('2026-09-01 10:00');
     const statement = { partyId: scenario.defendantPartyId, trigger, electronic: true, fixedDate: '2026-09-21' };
     const { events } = await capturingEvents(() =>
-      apply(scenario.caseFileId, declaration('case.order.cure-defects'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), { CURE_DEFECTS: [statement] }),
+      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), { REPLY: [statement] }),
     );
 
     // What the engine computes with the time-limit table in force on 1 September 2026 and the
@@ -278,7 +377,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     const rules = await timeLimitRules(trigger);
     const calendar = await holidayCalendar(clock.now());
     expect(calendar.version, 'the calendar of the day of the computation, not the trigger’s').not.toBe((await holidayCalendar(trigger)).version);
-    const rule = rules.rules.find((r) => r.code === 'CURE_DEFECTS')!;
+    const rule = rules.rules.find((r) => r.code === 'REPLY')!;
     const expected = computeTimeLimit({ rule, settings: rules.settings, trigger, electronic: true, calendar, fixedDate: '2026-09-21' });
 
     const rows = await sql<{ id: string; ruleCode: string; partyId: string | null; startsAt: Date; endsAt: Date; lastDay: string; electronic: boolean; status: string; computation: Record<string, unknown>; version: string }>(
@@ -289,7 +388,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     expect(rows).toHaveLength(1);
     const limit = rows[0]!;
     expect(limit).toMatchObject({
-      ruleCode: 'CURE_DEFECTS',
+      ruleCode: 'REPLY',
       partyId: scenario.defendantPartyId,
       startsAt: trigger,
       endsAt: expected.endsAt,
@@ -300,7 +399,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     });
     // What the computation relied on is kept with it, as for the seeded limits (review P1-A-09).
     expect(limit.computation).toMatchObject({
-      action: 'case.order.cure-defects',
+      action: 'case.order.reply-deadline',
       ruleVersion: rules.version,
       calendarVersion: calendar.version,
       coversUntil: calendar.coversUntil,
@@ -315,12 +414,12 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     expect(opened).toHaveLength(1);
     expect(opened[0]).toMatchObject({
       caseFileId: scenario.caseFileId,
-      legalBasis: basisOf('case.order.cure-defects'),
+      legalBasis: basisOf('case.order.reply-deadline'),
       details: {
         caseFileId: scenario.caseFileId,
         timeLimitId: limit.id,
-        action: 'case.order.cure-defects',
-        ruleCode: 'CURE_DEFECTS',
+        action: 'case.order.reply-deadline',
+        ruleCode: 'REPLY',
         ruleVersion: rules.version,
         calendarVersion: calendar.version,
         partyId: scenario.defendantPartyId,
@@ -329,17 +428,17 @@ describe('the applier of what an act declares (independent review IR-10, decisio
       },
     });
     const after = await snapshotOf(scenario.caseFileId);
-    expect(after.deadlines).toContainEqual(expect.objectContaining({ code: 'CURE_DEFECTS', partyId: scenario.defendantPartyId, endsAt: expected.endsAt }));
+    expect(after.deadlines).toContainEqual(expect.objectContaining({ code: 'REPLY', partyId: scenario.defendantPartyId, endsAt: expected.endsAt }));
     // An order opens no limit by itself: the status stays.
-    expect(after.status).toBe('RAPPORTEUR_ASSIGNED');
+    expect(after.status).toBe('IN_PREPARATION');
   });
 
   it('counts from the act itself, with today’s tables, when no trigger is given', async () => {
-    scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const now = clock.now();
     const fixedDate = addDays(moroccoDay(now), 15);
-    await apply(scenario.caseFileId, declaration('case.order.cure-defects'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), {
-      CURE_DEFECTS: [{ partyId: scenario.defendantPartyId, electronic: false, fixedDate }],
+    await apply(scenario.caseFileId, declaration('case.order.reply-deadline'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), {
+      REPLY: [{ partyId: scenario.defendantPartyId, electronic: false, fixedDate }],
     });
     const limit = await one<{ startsAt: Date; status: string; computation: { calendarVersion: string; fixedDate: string } }>(
       `SELECT "startsAt", status::text, computation FROM "TimeLimit" WHERE "caseFileId" = $1`,
@@ -353,20 +452,20 @@ describe('the applier of what an act declares (independent review IR-10, decisio
   });
 
   it('refuses a declared limit the executor did not state, and a limit the act does not declare: nothing is written', async () => {
-    scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const rapporteur = actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR');
     const before = await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId]);
-    await expect(apply(scenario.caseFileId, declaration('case.order.cure-defects'), rapporteur)).rejects.toBeInstanceOf(DeclaredEffectError);
+    await expect(apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur)).rejects.toBeInstanceOf(DeclaredEffectError);
     await expect(
-      apply(scenario.caseFileId, declaration('case.order.cure-defects'), rapporteur, {
-        CURE_DEFECTS: [{ partyId: scenario.defendantPartyId, electronic: true, fixedDate: '2026-12-30' }],
+      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur, {
+        REPLY: [{ partyId: scenario.defendantPartyId, electronic: true, fixedDate: '2026-12-30' }],
         APPEAL: [{ partyId: scenario.defendantPartyId, electronic: true }],
       }),
     ).rejects.toBeInstanceOf(DeclaredEffectError);
     // A limit against someone who is not a party of the file.
     await expect(
-      apply(scenario.caseFileId, declaration('case.order.cure-defects'), rapporteur, {
-        CURE_DEFECTS: [{ partyId: scenario.users.rapporteur.id, electronic: true, fixedDate: '2026-12-30' }],
+      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur, {
+        REPLY: [{ partyId: scenario.users.rapporteur.id, electronic: true, fixedDate: '2026-12-30' }],
       }),
     ).rejects.toBeInstanceOf(DeclaredEffectError);
     expect(await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [scenario.caseFileId])).toBe(0);
@@ -374,13 +473,13 @@ describe('the applier of what an act declares (independent review IR-10, decisio
   });
 
   it('refuses a trigger later than the act or earlier than the file’s registration, and a judge’s day before the trigger’s: nothing is written', async () => {
-    scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
+    scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const rapporteur = actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR');
-    const cure = declaration('case.order.cure-defects');
+    const reply = declaration('case.order.reply-deadline');
     const now = clock.now();
     const before = await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId]);
     const refused = async (statement: readonly LimitStatement[], reason: RegExp) => {
-      const error = await apply(scenario.caseFileId, cure, rapporteur, { CURE_DEFECTS: statement }).then(
+      const error = await apply(scenario.caseFileId, reply, rapporteur, { REPLY: statement }).then(
         () => null,
         (e: unknown) => e,
       );
@@ -389,11 +488,11 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     };
     const party = scenario.defendantPartyId;
     // An event that has not happened yet.
-    await refused([{ partyId: party, trigger: new Date(now.getTime() + 86_400_000), electronic: true, fixedDate: addDays(moroccoDay(now), 20) }], /^TRIGGER_AFTER_ACT:CURE_DEFECTS$/);
+    await refused([{ partyId: party, trigger: new Date(now.getTime() + 86_400_000), electronic: true, fixedDate: addDays(moroccoDay(now), 20) }], /^TRIGGER_AFTER_ACT:REPLY$/);
     // An event before the file existed in the register (the file was registered at the scenario's creation).
-    await refused([{ partyId: party, trigger: new Date(now.getTime() - 30 * 86_400_000), electronic: true, fixedDate: addDays(moroccoDay(now), 20) }], /^TRIGGER_BEFORE_FILE:CURE_DEFECTS$/);
+    await refused([{ partyId: party, trigger: new Date(now.getTime() - 30 * 86_400_000), electronic: true, fixedDate: addDays(moroccoDay(now), 20) }], /^TRIGGER_BEFORE_FILE:REPLY$/);
     // A day fixed by the judge before the day the limit runs from.
-    await refused([{ partyId: party, electronic: true, fixedDate: addDays(moroccoDay(now), -1) }], /^FIXED_DATE_BEFORE_TRIGGER:CURE_DEFECTS$/);
+    await refused([{ partyId: party, electronic: true, fixedDate: addDays(moroccoDay(now), -1) }], /^FIXED_DATE_BEFORE_TRIGGER:REPLY$/);
     expect(await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [scenario.caseFileId])).toBe(0);
     expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId])).toBe(before);
   });
@@ -506,7 +605,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
       [envelope, scenario.caseFileId, scenario.defendantPartyId],
     );
     expect(await facts()).toContain('ENVELOPES_READY');
-    await sql(`UPDATE "Envelope" SET status = 'DISPATCHED' WHERE id = $1`, [envelope]);
+    await sql(`UPDATE "Envelope" SET status = 'DISPATCHED', "dispatchedAt" = now() WHERE id = $1`, [envelope]);
     expect(await facts()).not.toContain('ENVELOPES_READY');
   });
 

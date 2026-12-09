@@ -5,6 +5,7 @@ import {
   ruleInForce,
   type CaseTypeRuleSet,
   type DistributionRuleSet,
+  type IndicativeDeadlineRuleSet,
   type DistrictRuleSet,
   type JurisdictionRuleSet,
   type ReferralRuleSet,
@@ -22,6 +23,7 @@ import districtsData from '../../../../../rules/districts.json';
 import referralsData from '../../../../../rules/referrals.json';
 import jurisdictionData from '../../../../../rules/jurisdiction.json';
 import distributionData from '../../../../../rules/distribution.json';
+import indicativeDeadlinesData from '../../../../../rules/indicative-deadlines.json';
 import { getDb } from '../db';
 
 // The dated, sourced rule tables (prompt, rule 5: «القواعد القانونية معطيات لا
@@ -30,7 +32,7 @@ import { getDb } from '../db';
 // the application reads them from there only, by the date of the act. The
 // runtime role may read the table and never write it (src/cli/db-roles.ts).
 
-export type RuleKind = 'TIME_LIMITS' | 'FEES' | 'HOLIDAYS' | 'INTEREST' | 'CASE_TYPES' | 'DISTRICTS' | 'REFERRALS' | 'JURISDICTION' | 'DISTRIBUTION';
+export type RuleKind = 'TIME_LIMITS' | 'FEES' | 'HOLIDAYS' | 'INTEREST' | 'CASE_TYPES' | 'DISTRICTS' | 'REFERRALS' | 'JURISDICTION' | 'DISTRIBUTION' | 'INDICATIVE_DEADLINES';
 
 export interface HolidayRuleSet {
   readonly version: string;
@@ -52,6 +54,7 @@ const SOURCE_FILES: Readonly<Record<RuleKind, readonly { version: string; validF
   REFERRALS: referralsData,
   JURISDICTION: jurisdictionData,
   DISTRIBUTION: distributionData,
+  INDICATIVE_DEADLINES: indicativeDeadlinesData,
 };
 
 const canonical = (value: unknown) => JSON.stringify(value);
@@ -178,6 +181,8 @@ export const referralRules = (at: Date) => inForce<ReferralRuleSet>('REFERRALS',
 export const jurisdictionRules = (at: Date) => inForce<JurisdictionRuleSet>('JURISDICTION', at);
 /** The distribution rule of rapporteurs (decision 113): presumed values, s53. */
 export const distributionRules = (at: Date) => inForce<DistributionRuleSet>('DISTRIBUTION', at);
+/** The indicative deadlines (decision 109): presumed values, s64; no legal effect. */
+export const indicativeDeadlineRules = (at: Date) => inForce<IndicativeDeadlineRuleSet>('INDICATIVE_DEADLINES', at);
 
 /** The RuleSet row of a version in force, for the records that cite the rule they applied. */
 export async function ruleSetId(kind: RuleKind, version: string): Promise<string> {

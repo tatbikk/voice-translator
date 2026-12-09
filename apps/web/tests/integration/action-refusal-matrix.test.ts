@@ -22,7 +22,7 @@ import { PROCEDURE_ACTIONS, SECURITY_POLICY } from '@mahkama/core';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { eventsAfter, headSeq, sql } from '../helpers/db';
-import { createOrganization, createUser, type TestUser } from '../helpers/factories';
+import { createCourt, createOrganization, createUser, type TestUser } from '../helpers/factories';
 import type { Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 
@@ -70,8 +70,9 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
   RAPPORTEUR_ASSIGNED: {
     plaintiffLawyer: ['case.address.change-notice'],
     defenseLawyer: ['case.address.change-notice'],
-    // Station 4: the rapporteur sets the hearing, or orders defects cured (art. 77, 628).
-    rapporteur: ['case.hearing.set', 'case.order.cure-defects'],
+    // Station 4: the rapporteur sets the hearing, orders defects cured (art. 77, 628), or refers the file
+    // to the prosecution (art. 19, IR-13; lot 4ز).
+    rapporteur: ['case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
     registrationClerk: ['case.registration.note-to-judge'],
     // «تغيير القاضي المقرر» (art. 628, para. 4).
     courtPresident: ['case.rapporteur.change'],
@@ -82,8 +83,8 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     plaintiffLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     // A new hearing may be set once in notification (IR-46); the seeded file has none yet, so neither
-    // new summons nor another channel (both ask a hearing set).
-    rapporteur: ['case.hearing.set', 'case.order.cure-defects'],
+    // new summons nor another channel (both ask a hearing set). The referral to the prosecution stays his (lot 4ز).
+    rapporteur: ['case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
     registrationClerk: ['case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],
     litigant: ['case.litigant.documents'],
@@ -100,6 +101,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
       'case.order.produce-document',
       'case.order.produce-original',
       'case.order.reply-deadline',
+      'case.prosecution.refer',
     ],
     registrationClerk: ['case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],
@@ -241,5 +243,55 @@ for (const status of STATUSES) {
         }, 180_000);
       }
     }
+  });
+}
+
+// Phase 3, شطر 5أ: «تنفيذ» (case.envelopes.dispatch) is the notification office's of the file's court once an
+// envelope is ready (ENVELOPES_READY, read from the envelopes), the file still «معين مقرره» for a warning
+// (decision 127). The seeded files above have none; here one is ready, and the table is the same for every
+// other member, the notification clerk holding «تنفيذ» alone. A notification clerk of another court meets a
+// file that does not exist.
+const WITH_READY: readonly Status[] = ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'];
+for (const status of WITH_READY) {
+  describe(`with an envelope ready, on a file ${status} (شطر 5أ)`, () => {
+    let cast: Cast;
+    let otherNotificationClerk: TestUser;
+    beforeAll(async () => {
+      cast = await castOf(status);
+      const party = (await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 AND side = 'DEFENDANT'`, [cast.caseFileId]))[0];
+      await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "fixedDays", "createdAt") VALUES ($1, $2, $3, 'CURE_DEFECTS', 'BAILIFF', 'READY', 10, now())`, [
+        randomUUID(),
+        cast.caseFileId,
+        party?.id,
+      ]);
+      otherNotificationClerk = await createUser({ roles: [{ role: 'CLERK_NOTIFICATION', courtId: (await createCourt()).id }], label: 'matrix-other-notification' });
+    }, 120_000);
+
+    it('the notification clerk of the court lists «تنفيذ» alone, and is refused 403 for every other action', async () => {
+      const user = cast.users.notificationClerk;
+      const list = await (await login(user)).get(`/api/v1/cases/${cast.caseFileId}/available-actions`);
+      expect((list.data as { actions: { code: string }[] }).actions.map((a) => a.code)).toEqual(['case.envelopes.dispatch']);
+      const { wrong } = await refuseAllBut(user, cast.caseFileId, new Set(['case.envelopes.dispatch']), true);
+      expect(wrong).toEqual([]);
+    }, 180_000);
+
+    it('every other member of the file lists what the hand-written table lets it do, and is refused 403 «تنفيذ»', async () => {
+      for (const member of RELATED.filter((m) => m !== 'notificationClerk')) {
+        const user = cast.users[member];
+        const client = await login(user);
+        const list = await client.get(`/api/v1/cases/${cast.caseFileId}/available-actions`);
+        const listed = (list.data as { actions: { code: string }[] }).actions.map((a) => a.code).sort();
+        expect(listed, member).toEqual([...(MAY[status][member] ?? [])].sort());
+        const res = await client.post(`/api/v1/cases/${cast.caseFileId}/actions/case.envelopes.dispatch`, {});
+        expect([res.status, res.code], member).toEqual([403, 'FORBIDDEN']);
+      }
+    }, 180_000);
+
+    it('a notification clerk of another court meets a file that does not exist', async () => {
+      const client = await login(otherNotificationClerk);
+      expect((await client.get(`/api/v1/cases/${cast.caseFileId}/available-actions`)).status).toBe(404);
+      const res = await client.post(`/api/v1/cases/${cast.caseFileId}/actions/case.envelopes.dispatch`, {});
+      expect([res.status, res.code]).toEqual([404, 'NOT_FOUND']);
+    }, 60_000);
   });
 }

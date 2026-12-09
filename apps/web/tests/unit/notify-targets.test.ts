@@ -7,8 +7,8 @@ import { NOTIFY_TARGETS, PROCEDURE_ACTIONS } from '@mahkama/core';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from '@/server/cases/notify-targets';
 
 describe('the recipients of an act', () => {
-  it('resolves today the rapporteur, the president before him, the lawyers of the parties, the registry office and the former rapporteur (lot 3c)', () => {
-    expect([...RESOLVED_NOTIFY_TARGETS].sort()).toEqual(['COUNSEL', 'FORMER_RAPPORTEUR', 'RAPPORTEUR', 'RAPPORTEUR_OR_PRESIDENT', 'REGISTRY']);
+  it('resolves today the rapporteur, the president before him, the lawyers of the parties, the registry office, the former rapporteur (lot 3c) and the prosecution of the court (lot 4هـ)', () => {
+    expect([...RESOLVED_NOTIFY_TARGETS].sort()).toEqual(['COUNSEL', 'FORMER_RAPPORTEUR', 'PROSECUTION_OF_COURT', 'RAPPORTEUR', 'RAPPORTEUR_OR_PRESIDENT', 'REGISTRY']);
   });
 
   it('finds nothing unresolved in the acts executed since Phase 2, nor in the three acts of station 3', () => {
@@ -21,8 +21,11 @@ describe('the recipients of an act', () => {
     expect(unresolvedNotifyTargets(['case.bailiff.designate'])).toEqual([{ code: 'case.bailiff.designate', target: 'DESIGNATED_BAILIFF' }]);
   });
 
-  it('names too the targets of the automatic transitions that follow the acts', () => {
-    expect(unresolvedNotifyTargets(['case.hearing.set'])).toEqual([{ code: 'auto.hearing.roll', target: 'PROSECUTION_OF_COURT' }]);
+  it('names too the targets of the automatic transitions that follow the acts: none for «تعيين الجلسة» once the prosecution of the court is resolved (lot 4هـ)', () => {
+    // The prosecution of the court resolves to the prosecutors of the file's court, role standing and
+    // account active (tests/integration/hearing-set.test.ts); the bailiff designated is still unresolved.
+    expect(unresolvedNotifyTargets(['case.hearing.set'])).toEqual([]);
+    expect(unresolvedNotifyTargets(['case.hearing.set', 'case.bailiff.designate'])).toEqual([{ code: 'case.bailiff.designate', target: 'DESIGNATED_BAILIFF' }]);
   });
 
   it('knows every target the table uses', () => {

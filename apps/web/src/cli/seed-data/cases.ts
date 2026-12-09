@@ -170,6 +170,57 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       operative: ['حكمت المحكمة علنيا ابتدائيا وحضوريا بأداء المدعى عليهما بالتضامن لفائدة المدعية أصل الدين مع الفوائد القانونية من تاريخ الطلب، وتحميلهما المصاريف.'],
     },
   },
+  // Phase 3, lot 4ز: the two new files of the demo rapporteur (DEMO_NEW_FILES), registered and assigned, not opened.
+  {
+    number: 1214,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن تجهيزات مطبخ صناعي',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة باء ميم للتجهيز', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 64', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد تاء دال', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 23', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.defendants' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 76_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1215,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن لوازم مكتبية',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة جيم راء للوازم', quality: 'مدعية', legalForm: sa, address: 'الدار البيضاء، زنقة النموذج، رقم 17', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة كاف نون للخدمات', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 92', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.defendants' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 54_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'LEGAL_INTEREST', dirhams: null },
+    ],
+  },
+  // Phase 3, شطر 5أ: the file summoned by the demo rapporteur, its envelopes ready at the notification office
+  // (DEMO_SUMMONED_FILES): the plaintiff through its lawyer's account, the defendant, without a lawyer, by a bailiff.
+  {
+    number: 1216,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن معدات تبريد',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة لام سين للتبريد', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 31', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد فاء عين', quality: 'مدعى عليه', address: 'الدار البيضاء، حي النموذج، رقم 47', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 38_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
   {
     number: 312,
     kind: 'APPEAL',
@@ -185,6 +236,49 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     claims: [{ party: 'a', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 150_000 }],
   },
 ];
+
+/**
+ * The hearings each demo panel holds («جدول جلسات الهيئة», Phase 3, lot 4ز): its weekdays (1 Monday to 5
+ * Friday), its hour and its room, from tomorrow for the weeks given, skipping the holidays of the calendar in
+ * force. The court programs them in Phase 9; until then the demo data stand for its programme (presumed).
+ */
+export interface DemoPanelSchedule {
+  readonly panel: 'fiFirst' | 'fiSecond' | 'apFirst';
+  readonly weekdays: readonly number[];
+  readonly time: string;
+  readonly room: string;
+}
+
+export const DEMO_HEARING_SCHEDULE: { readonly weeks: number; readonly panels: readonly DemoPanelSchedule[] } = {
+  weeks: 6,
+  panels: [
+    { panel: 'fiFirst', weekdays: [1, 3], time: '09:30', room: 'القاعة 2' },
+    { panel: 'fiSecond', weekdays: [2, 4], time: '10:30', room: 'القاعة 3' },
+    { panel: 'apFirst', weekdays: [3], time: '10:00', room: 'القاعة 1' },
+  ],
+};
+
+/**
+ * The files of lot 4ز the president assigns to the demo rapporteur by an act of station 3, which she has
+ * not opened yet («ملفات جديدة»), and the reason he gives when the rule proposes another judge (decision
+ * 113). The reason is presumed, as every demo datum.
+ */
+export const DEMO_NEW_FILES = {
+  numbers: [1214, 1215],
+  judge: 'judge.rapporteur',
+  reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
+} as const;
+
+/**
+ * The file of شطر 5أ the demo rapporteur summons through the acts of stations 2 to 4 (stamped, assigned, its
+ * hearing set to the proposed one, its parties summoned), so that the notification office finds its envelopes
+ * ready (seed-lot5.ts). The reason is the president's when the rule proposes another judge (decision 113).
+ */
+export const DEMO_SUMMONED_FILES = {
+  numbers: [1216],
+  judge: 'judge.rapporteur',
+  reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
+} as const;
 
 /**
  * The names the seed wrote in "caseType" before review IR-40, and the code of

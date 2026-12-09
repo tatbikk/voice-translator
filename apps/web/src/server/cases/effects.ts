@@ -2,14 +2,20 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
   ACTIONS,
+  AUTOMATIC_TRANSITIONS,
+  automaticTransitionsAfter,
   computeTimeLimit,
   effectViolations,
+  lawArticles,
   moroccoDay,
+  type AutomaticRecord,
+  type CaseEffects,
   type CaseFact,
   type CaseSnapshot,
   type CaseStatus,
   type DeadlineCode,
   type EffectViolation,
+  type LegalBasis,
   type ProcedureAction,
   type UserSubject,
 } from '@mahkama/core';
@@ -19,6 +25,7 @@ import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { asJson } from '../json';
 import { holidayCalendar, NoRuleInForceError, ruleSetId, timeLimitRules } from '../rules/store';
+import { staleRolls } from './hearing-roll';
 import { caseSnapshot, DERIVED_CASE_FACTS } from './snapshot';
 
 // The one place that applies what the core's declarative table
@@ -29,7 +36,11 @@ import { caseSnapshot, DERIVED_CASE_FACTS } from './snapshot';
 // every declared effect holds; if one does not, the transaction fails and
 // nothing of the act stays. Every effect is recorded in the event log with the
 // act's legal basis (IR-12). The executors of the acts are registered through
-// actExecutors() below and run only from here.
+// actExecutors() below and run only from here. After an act, the automatic
+// transitions that follow it on the file as it left it (the core's
+// automaticTransitionsAfter) are applied here too, each with its own executor
+// and its own events, no actor, and verified as an act is (Phase 3, lot 4هـ):
+// a transition whose effect does not hold fails the whole act.
 
 type Tx = Prisma.TransactionClient;
 
@@ -91,16 +102,25 @@ const MOMENT_COLUMNS = {
 type MomentColumn = (typeof MOMENT_COLUMNS)[keyof typeof MOMENT_COLUMNS];
 const momentColumn = (fact: CaseFact): MomentColumn | undefined => (MOMENT_COLUMNS as Partial<Record<CaseFact, MomentColumn>>)[fact];
 
+/** What the applier carries out: an act's declaration, or an automatic transition's (lot 4هـ). */
+export type Declaration = CaseEffects & {
+  readonly code: string;
+  /** what an automatic transition records outside the file, verified after it */
+  readonly records?: readonly AutomaticRecord[];
+};
+
 export interface ApplyInput {
   readonly caseFileId: string;
-  /** the act's declaration, from the core's table */
-  readonly action: ProcedureAction;
+  /** the act's declaration, from the core's table, or an automatic transition's */
+  readonly action: Declaration;
   /** the snapshot the act was authorized on, inside its transaction */
   readonly before: CaseSnapshot;
   readonly actor: EventActor | null;
   /** the platform time of the act */
   readonly now: Date;
   readonly limits?: LimitStatements;
+  /** the legal basis its events carry; the act's, from the core's table, when not given */
+  readonly legalBasis?: LegalBasis;
 }
 
 export interface AppliedEffects {
@@ -112,7 +132,7 @@ export interface AppliedEffects {
 export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<AppliedEffects> {
   const { caseFileId, action, before, actor, now } = input;
   const code = action.code;
-  const legalBasis = basisOf(code, now, { kind: 'case', snapshot: before });
+  const legalBasis = input.legalBasis ?? basisOf(code, now, { kind: 'case', snapshot: before });
   const statements = input.limits ?? {};
 
   // What the executor states is what the table declares, no more, no less.
@@ -276,6 +296,12 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   if (!after) throw new DeclaredEffectError(code, 'NO_FILE');
   const violations = effectViolations(action, before, after, opened, now);
   if (violations.length > 0) throw new DeclaredEffectError(code, 'NOT_HELD', violations);
+  // 6. What a transition records outside the file holds too: the roll of every hearing still to come the
+  // file is or was listed in is, in its latest version, the hearing's list now (lot 4هـ, plan decision 4;
+  // a hearing held or begun keeps its roll, review of lot 4هـ, S-1).
+  if ((action.records ?? []).includes('HEARING_ROLL') && (await staleRolls(tx, caseFileId, now)).length > 0) {
+    throw new DeclaredEffectError(code, 'NOT_HELD:HEARING_ROLL');
+  }
   return { status: after.status, opened, closed };
 }
 
@@ -317,6 +343,8 @@ export interface ActResult {
   readonly data: Record<string, unknown>;
   /** how each limit the table declares the act opens runs */
   readonly limits?: LimitStatements;
+  /** the basis of the act when its input narrows the table's (the grounds of a warning, decision 124) */
+  readonly legalBasis?: LegalBasis;
 }
 
 /** The executor of an act: what is particular to it. What the table declares is the applier's. */
@@ -339,13 +367,43 @@ export interface ActRegistry {
   execute(code: string, context: ActContext<unknown>): Promise<Record<string, unknown>>;
 }
 
-/** The only way to register the executors of the acts: each must be a state-changing act of a file in the core's table. */
-export function actExecutors(entries: Readonly<Record<string, ActExecutor<never>>>): ActRegistry {
+/** What an automatic transition's executor receives: the file as the act left it, inside its transaction. */
+export interface TransitionContext {
+  readonly tx: Tx;
+  readonly caseFileId: string;
+  readonly snapshot: CaseSnapshot;
+  /** the act it follows */
+  readonly after: string;
+  readonly now: Date;
+  /** the transition's own articles */
+  readonly legalBasis: LegalBasis;
+}
+
+/** The executor of an automatic transition: what is particular to it (what it records, whom it tells). */
+export interface TransitionExecutor {
+  run(context: TransitionContext): Promise<void>;
+}
+
+/**
+ * The only way to register the executors of the acts: each must be a state-changing act of a file in
+ * the core's table; and those of the automatic transitions, each a transition of the core's table. A
+ * transition following a registered act that informs, records or files must have its executor.
+ */
+export function actExecutors(entries: Readonly<Record<string, ActExecutor<never>>>, automatic: Readonly<Record<string, TransitionExecutor>> = {}): ActRegistry {
   const table = new Map<string, { readonly executor: ActExecutor<unknown>; readonly action: ProcedureAction }>();
   for (const [code, executor] of Object.entries(entries)) {
     const action = ACTIONS[code]?.procedure;
     if (!action || action.resource !== 'case' || !action.changesState) throw new Error(`executor: ${code} is not a procedural act on a file`);
     table.set(code, { executor, action });
+  }
+  for (const code of Object.keys(automatic)) {
+    if (!AUTOMATIC_TRANSITIONS.some((t) => t.code === code)) throw new Error(`executor: ${code} is not an automatic transition of the core`);
+  }
+  for (const code of table.keys()) {
+    for (const t of AUTOMATIC_TRANSITIONS.filter((x) => x.after.includes(code))) {
+      const particular = t.notifies.length > 0 || t.records.length > 0 || t.files !== null;
+      if (particular && !Object.hasOwn(automatic, t.code)) throw new Error(`executor: ${t.code} follows ${code} and has no executor`);
+    }
   }
   const entry = (code: string) => {
     const found = table.get(code);
@@ -366,7 +424,22 @@ export function actExecutors(entries: Readonly<Record<string, ActExecutor<never>
         actor: context.actor,
         now: context.now,
         ...(result.limits ? { limits: result.limits } : {}),
+        ...(result.legalBasis ? { legalBasis: result.legalBasis } : {}),
       });
+      // The automatic transitions that follow the act on the file as it left it, each applied and
+      // verified as an act, with its own events and no actor (lot 4هـ).
+      const { tx, caseFileId, now } = context;
+      let left = await caseSnapshot(caseFileId, now, { db: tx });
+      if (!left) throw new DeclaredEffectError(code, 'NO_FILE');
+      for (const transition of automaticTransitionsAfter(code, left, now)) {
+        const legalBasis = lawArticles(...transition.articles);
+        await appendEvent(tx, { action: 'case.transition.automatic', details: { caseFileId, transition: transition.code, after: code }, caseFileId, actor: null, legalBasis });
+        const run = automatic[transition.code];
+        if (run) await run.run({ tx, caseFileId, snapshot: left, after: code, now, legalBasis });
+        await applyDeclaredEffects(tx, { caseFileId, action: transition, before: left, actor: null, now, legalBasis });
+        left = await caseSnapshot(caseFileId, now, { db: tx });
+        if (!left) throw new DeclaredEffectError(transition.code, 'NO_FILE');
+      }
       return result.data;
     },
   };

@@ -14,6 +14,8 @@ export const RESOLVED_NOTIFY_TARGETS: ReadonlySet<NotifyTarget> = new Set<Notify
   // Phase 3, lot 3c: the registry office of the file's court, and the rapporteur a change replaces.
   'REGISTRY',
   'FORMER_RAPPORTEUR',
+  // Phase 3, lot 4هـ: the prosecution of the file's court, told of each hearing roll (art. 90).
+  'PROSECUTION_OF_COURT',
 ]);
 
 /**

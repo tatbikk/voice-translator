@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PUBLIC_ENTITY_KINDS,
+  judicialAgentChecks,
   preSignatureChecks,
   referralsFor,
   ruleInForce,
@@ -125,22 +126,30 @@ describe('art. 20, item 1: any public-law person, whatever its category (indepen
   });
 });
 
-describe('the judicial agent warning in plain language (art. 605)', () => {
+describe('the judicial agent warning in plain language (art. 605), in the rapporteur\'s checklist', () => {
+  it('is no longer recalled to the filing lawyer on his card (decision 116)', () => {
+    const card: FilingCard = { parties: parties('مدع شركة؛ مدعى عليه مؤسسة عمومية'), summary: 'موجز', claims: claims('دين 120000') };
+    const checks = preSignatureChecks({
+      channel: 'ELECTRONIC',
+      card,
+      attested: ['PLAINTIFFS', 'DEFENDANTS', 'SUMMARY', 'CLAIMS'],
+      application: { present: true, fixedCopyReady: true },
+      documents: [],
+      filer: { professionalNumber: 'X', professionalBody: 'Y', email: 'z@example.test' },
+      caseType: typeOf('8201'),
+      courtSpecialty: 'COMMERCIAL',
+      referrals: referralRules,
+      jurisdiction,
+    });
+    expect(checks.map((c) => c.code)).not.toContain('STATE_JUDICIAL_AGENT_MISSING');
+    expect(judicialAgentChecks({ parties: card.parties, claims: card.claims, caseType: typeOf('8201'), referrals: referralRules }).map((c) => c.code)).toEqual(['STATE_JUDICIAL_AGENT_MISSING']);
+  });
+
   for (const [caseText = '', code = '', partiesCell = '', claimsCell = '', expected = ''] of rows('referrals.md', 'التنبيه إلى إدخال الوكيل القضائي (م 605)')) {
     it(caseText, () => {
       const card: FilingCard = { parties: parties(partiesCell), summary: 'موجز', claims: claims(claimsCell) };
-      const checks = preSignatureChecks({
-        channel: 'ELECTRONIC',
-        card,
-        attested: ['PLAINTIFFS', 'DEFENDANTS', 'SUMMARY', 'CLAIMS'],
-        application: { present: true, fixedCopyReady: true },
-        documents: [],
-        filer: { professionalNumber: 'X', professionalBody: 'Y', email: 'z@example.test' },
-        caseType: typeOf(code),
-        courtSpecialty: 'COMMERCIAL',
-        referrals: referralRules,
-        jurisdiction,
-      });
+      // The rule of art. 605 itself, as the rapporteur's checklist reads it (decision 116): the card no longer recalls it.
+      const checks = judicialAgentChecks({ parties: card.parties, claims: card.claims, caseType: typeOf(code), referrals: referralRules });
       const agent = checks.filter((c) => c.code === 'STATE_JUDICIAL_AGENT_MISSING' || c.code === 'LOCAL_AUTHORITIES_AGENT_MISSING');
       const text = agent.length === 0 ? 'لا تنبيه' : agent.map((c) => (c.code === 'STATE_JUDICIAL_AGENT_MISSING' ? 'الوكيل القضائي للمملكة' : 'الوكيل القضائي للجماعات الترابية')).join('؛ ');
       expect(text).toBe(expected);

@@ -54,6 +54,7 @@ export default async function AccountsPage() {
                   isDemo: a.isDemo,
                   activated: a.activated,
                   disabled: a.disabled,
+                  lifecycleDemo: a.lifecycleDemo,
                   role: a.roles[0]?.role ?? null,
                 };
                 const basis = legalBasisText(t, resolveLegalBasis(rule, resource));
@@ -65,7 +66,7 @@ export default async function AccountsPage() {
                 return (
                   <tr key={a.id} className={TABLE.row}>
                     <td className={TABLE.td}>
-                      {a.fullName}
+                      <a href={`/admin/accounts/${a.id}`}>{a.fullName}</a>
                       {a.isDemo ? <span className="mt-0.5 block whitespace-nowrap text-sm text-text-muted">{t('admin.accounts.demo')}</span> : null}
                     </td>
                     <td className={TABLE.td}>
@@ -78,6 +79,7 @@ export default async function AccountsPage() {
                             {r.courtName
                               ? t('admin.accounts.roleWithCourt', { role: t(roleLabelKey(r.role, r.courtDegree)), court: r.courtName })
                               : t(roleLabelKey(r.role, r.courtDegree))}
+                            {r.barStanding !== 'PRACTISING' ? ` (${t(`admin.standings.${r.barStanding}`)})` : ''}
                           </li>
                         ))}
                       </ul>

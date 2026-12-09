@@ -52,6 +52,10 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   // Phase 3, lot 3d: the rule, its departures and the delegation; the court's running files.
   { path: '/court/distribution', guards: ['page'], actions: ['court.distribution.view'], title: PAGE_TITLES.distribution, session: 'active' },
   { path: '/court/files', guards: ['page'], actions: ['court.files.list'], title: PAGE_TITLES.courtFiles, session: 'active' },
+  // Phase 3, lot 4هـ: the roll of each hearing of the court, for its court side and its prosecution (art. 90).
+  { path: '/court/hearing-roll', guards: ['page'], actions: ['court.hearing-roll.view'], title: PAGE_TITLES.hearingRoll, session: 'active' },
+  // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع», for the notification office of the court.
+  { path: '/service-office', guards: ['page'], actions: ['court.service-office.view'], title: PAGE_TITLES.serviceOffice, session: 'active' },
   { path: '/reauth', guards: ['page'], actions: ['account.view-own'], title: PAGE_TITLES.reauth, session: 'active' },
   {
     path: '/admin/accounts',
@@ -66,6 +70,15 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
     guards: ['page'],
     actions: ['admin.accounts.list', 'admin.accounts.create'],
     title: PAGE_TITLES.adminAccountsNew,
+    session: 'active',
+    adminOnly: true,
+  },
+  // Phase 3, شطر 5ب: «الحساب», the account's lifecycle (decision 130).
+  {
+    path: '/admin/accounts/:userId',
+    guards: ['page'],
+    actions: ['admin.accounts.list'],
+    title: PAGE_TITLES.adminAccount,
     session: 'active',
     adminOnly: true,
   },

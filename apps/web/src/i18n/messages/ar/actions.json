@@ -43,6 +43,19 @@
   "actions.basis.articles.many": "المواد {articles} من القانون رقم 58.25",
   "actions.case.view.label": "الاطلاع على الملف",
   "actions.case.actions.list.label": "الاطلاع على الإجراءات المتاحة",
+  "actions.case.file.open.label": "فتح الملف",
   "actions.events.chain-status.view.label": "الاطلاع على حالة سلسلة سجل الأحداث",
-  "actions.environment.view.label": "الاطلاع على مكونات بيئة العرض"
+  "actions.environment.view.label": "الاطلاع على مكونات بيئة العرض",
+  "actions.admin.accounts.disable.label": "تعطيل الحساب",
+  "actions.admin.accounts.disable.effect": "يعطل الحساب فورا: تنتهي جلساته المفتوحة، ولا يدخل صاحبه المنصة، ولا يبلغ في حسابه، وتبطل روابط تفعيله المعلقة. ولا يمحى منه شيء ولا تنقل ملفاته، ويدون الإجراء في سجل الأحداث بسببه ومرجع الطلب.",
+  "actions.admin.accounts.disable.notified": "رئيس المحكمة إن كان صاحب الحساب قاضيا مقررا في ملفات رائجة، والقاضي المقرر في كل ملف ينوب فيه صاحب الحساب إن كان محاميا.",
+  "actions.admin.accounts.enable.label": "إعادة تفعيل الحساب",
+  "actions.admin.accounts.enable.effect": "يدخل صاحب الحساب المنصة من جديد بصفاته التي لم تسحب، ولا تعود معه صفة سحبت. ويدون الإجراء في سجل الأحداث بسببه ومرجع الطلب.",
+  "actions.admin.accounts.enable.notified": "لا أحد.",
+  "actions.admin.roles.revoke.label": "سحب الصفة",
+  "actions.admin.roles.revoke.effect": "تسحب هذه الصفة من الحساب وتنتهي جلساتها المفتوحة، ويبقى الحساب بصفاته الأخرى. ولا تعود الصفة إلا بإسنادها من جديد، ويدون الإجراء في سجل الأحداث بسببه ومرجع الطلب.",
+  "actions.admin.roles.revoke.notified": "رئيس المحكمة إن كانت الصفة صفة قاض مقرر في ملفات رائجة، والقاضي المقرر في كل ملف ينوب فيه صاحب الحساب إن كانت صفة محام.",
+  "actions.admin.lawyers.standing.label": "تغيير وضعية المحامي",
+  "actions.admin.lawyers.standing.effect": "تدون وضعية المحامي في جدول هيئته كما وردت في إشعارها. والمحامي غير المزاول لا يدخل المنصة بصفته ولا يودع ولا يختار في إيداع ورقي ولا يبلغ في حسابه، وتنتهي جلساته بها فورا.",
+  "actions.admin.lawyers.standing.notified": "القاضي المقرر في كل ملف ينوب فيه المحامي، إن لم يعد مزاولا."
 }

@@ -55,13 +55,13 @@ export const DEMO_REGISTER_ENTRIES: readonly RegisterEntrySeed[] = [
 ];
 
 /** The professional data the check before signature reads (art. 77): number and bar. */
-export const DEMO_BAR = { body: 'هيئة المحامين النموذجية', numbers: { 'lawyer.plaintiff': 'DEMO-A-0101', 'lawyer.defendants': 'DEMO-A-0202' } } as const;
+export const DEMO_BAR = { body: 'هيئة المحامين النموذجية', numbers: { 'lawyer.plaintiff': 'DEMO-A-0101', 'lawyer.defendants': 'DEMO-A-0202', 'lawyer.lifecycle': 'DEMO-A-0303', 'lawyer.lifecycle.second': 'DEMO-A-0404' } } as const;
 
 /**
  * A filing against a public establishment, made by the plaintiff's lawyer (art. 20, first case),
  * for a debt under a commercial contract of carriage (art. 35, first case). The State judicial
- * agent is left out on purpose: the check before signature then shows the warning of art. 605
- * (STATE_JUDICIAL_AGENT_MISSING), which never stops the filing (decision 55; review P2-L-50).
+ * agent is left out on purpose: the rapporteur's preliminary review then shows the warning of
+ * art. 605 (STATE_JUDICIAL_AGENT_MISSING), which never stops anything (decisions 55, 115, 116).
  */
 export const DEMO_REFERRED_FILING = {
   caseType: '8201',

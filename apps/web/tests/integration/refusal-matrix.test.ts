@@ -121,6 +121,8 @@ const staff = (s: Subject) => s.is.kind === 'active' && s.is.roleCount === 1 && 
 const caseRead = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : staff(s) ? USABLE : UNRELATED);
 /** stamping a file already in preparation: refused to its staff, unknown to the others */
 const caseStamp = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : staff(s) ? NOT_PERMITTED : UNRELATED);
+/** opening a file from «ملفات جديدة» (lot 4a): its rapporteur only; anyone else, its staff included, meets a file that does not exist */
+const caseOpen = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : UNRELATED);
 /** an action of these roles only, with no resource: usable by them, refused to the others */
 const rolesOnly = (roles: readonly RoleCode[]) => (s: Subject): Expectation =>
   none(s) ? GATE : !active(s) ? SESSION : s.is.kind === 'active' && s.is.roleCount === 1 && roles.includes(s.is.role) ? USABLE : FORBIDDEN;
@@ -154,6 +156,11 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /api/v1/admin/accounts': adminOnly,
   'POST /api/v1/admin/accounts': adminWithReauth,
   'POST /api/v1/admin/accounts/:id/activation': adminWithReauth,
+  // Phase 3, شطر 5ب: the account's lifecycle (decision 130).
+  'POST /api/v1/admin/accounts/:id/disable': adminWithReauth,
+  'POST /api/v1/admin/accounts/:id/enable': adminWithReauth,
+  'POST /api/v1/admin/roles/:id/revoke': adminWithReauth,
+  'POST /api/v1/admin/roles/:id/standing': adminWithReauth,
   'GET /api/v1/public/case-status': gateLevel,
   'GET /api/v1/public/hearings': gateLevel,
   'GET /api/v1/cases/:caseId/available-actions': caseRead,
@@ -161,6 +168,7 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /api/v1/cases/:caseId/documents/:documentId/file': caseRead,
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
+  'POST /api/v1/cases/:caseId/open': caseOpen,
   'POST /api/v1/filings': rolesOnly(['LAWYER', 'LITIGANT']),
   'POST /api/v1/filings/paper': rolesOnly(['CLERK_REGISTRATION']),
   'GET /api/v1/filings/:draftId': someoneElses(FILERS),
@@ -222,6 +230,10 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/admin/accounts': { kinds: ['action'], action: 'admin.accounts.list' },
   'POST /api/v1/admin/accounts': { kinds: ['action'], action: 'admin.accounts.create' },
   'POST /api/v1/admin/accounts/:id/activation': { kinds: ['action'], action: 'admin.accounts.reissue-activation' },
+  'POST /api/v1/admin/accounts/:id/disable': { kinds: ['action'], action: 'admin.accounts.disable' },
+  'POST /api/v1/admin/accounts/:id/enable': { kinds: ['action'], action: 'admin.accounts.enable' },
+  'POST /api/v1/admin/roles/:id/revoke': { kinds: ['action'], action: 'admin.roles.revoke' },
+  'POST /api/v1/admin/roles/:id/standing': { kinds: ['action'], action: 'admin.lawyers.standing' },
   'GET /api/v1/public/case-status': { kinds: ['gate'] },
   'GET /api/v1/public/hearings': { kinds: ['gate'] },
   'GET /api/v1/cases/:caseId/available-actions': { kinds: ['action'], action: 'case.actions.list' },
@@ -229,6 +241,7 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/cases/:caseId/documents/:documentId/file': { kinds: ['action'], action: 'case.document.read' },
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
   'POST /api/v1/cases/:caseId/uploads/:action': { kinds: ['named-action'] },
+  'POST /api/v1/cases/:caseId/open': { kinds: ['action'], action: 'case.file.open' },
   'POST /api/v1/filings': { kinds: ['action'], action: 'filing.new' },
   'POST /api/v1/filings/paper': { kinds: ['action'], action: 'filing.paper' },
   'GET /api/v1/filings/:draftId': { kinds: ['action'], action: 'filing.draft.read' },
@@ -277,6 +290,9 @@ interface Fixtures {
   readonly intentId: string;
   /** Phase 3: a delegation of another court's president */
   readonly delegationId: string;
+  /** Phase 3, شطر 5ب: a lawyer whose account, capacity and standing the administrator may change, and a disabled account */
+  readonly lifecycleLawyer: TestUser;
+  readonly disabledAccount: TestUser;
 }
 
 let fixtures!: Fixtures;
@@ -318,6 +334,14 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'POST /api/v1/admin/accounts': ({ client }) => createAccount(client, accountDraft()),
   'POST /api/v1/admin/accounts/:id/activation': ({ client }) =>
     client.post(`/api/v1/admin/accounts/${fixtures.unactivated.id}/activation`),
+  'POST /api/v1/admin/accounts/:id/disable': ({ client }) =>
+    client.post(`/api/v1/admin/accounts/${fixtures.lifecycleLawyer.id}/disable`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-1' }),
+  'POST /api/v1/admin/accounts/:id/enable': ({ client }) =>
+    client.post(`/api/v1/admin/accounts/${fixtures.disabledAccount.id}/enable`, { reason: 'ERROR_CORRECTION', requestReference: 'REQ-MATRIX-5B-2' }),
+  'POST /api/v1/admin/roles/:id/revoke': ({ client }) =>
+    client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-3' }),
+  'POST /api/v1/admin/roles/:id/standing': ({ client }) =>
+    client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-MATRIX-5B-4' }),
   'GET /api/v1/public/case-status': ({ client }) =>
     client.get('/api/v1/public/case-status', {
       query: {
@@ -341,6 +365,7 @@ const PROBES: Readonly<Record<string, Probe>> = {
       rawBody: Buffer.from(pdfBytes('matrix conclusions')),
       headers: { 'content-type': 'application/octet-stream' },
     }),
+  'POST /api/v1/cases/:caseId/open': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/open`, {}),
   'POST /api/v1/filings': ({ client }) => client.post('/api/v1/filings', {}),
   'POST /api/v1/filings/paper': ({ client }) => client.post('/api/v1/filings/paper', {}),
   'GET /api/v1/filings/:draftId': ({ client }) => client.get(`/api/v1/filings/${fixtures.draftId}`),
@@ -506,6 +531,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
       demoTarget,
       someoneElse,
       someoneElsesNotification,
+      lifecycleLawyer: await createUser({ roles: ['LAWYER'], label: 'lifecycle-lawyer', isDemo: false }),
+      disabledAccount: await createUser({ roles: ['LAWYER'], label: 'disabled-account', isDemo: false, disabled: true }),
     };
   });
 
@@ -540,7 +567,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
     });
 
     it('reaches a case file only through its reading and the two endpoints that name the action (Phase 1 memo row 9, Phase 2)', () => {
-      const reads = ['case.view', 'case.actions.list', 'case.document.read'];
+      // and the opening of a file by its rapporteur (lot 4a), which writes a record of its own and no act of the file.
+      const reads = ['case.view', 'case.actions.list', 'case.document.read', 'case.file.open'];
       for (const endpoint of ENDPOINTS) {
         const action = endpoint.access.action ?? '';
         if (action.startsWith('case.')) expect(reads, endpoint.id).toContain(action);
@@ -727,6 +755,42 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
           actions: ['admin.account.activation-reissued'],
         };
       },
+      'POST /api/v1/admin/accounts/:id/disable': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/accounts/${target.id}/disable`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-5' }),
+          actions: ['admin.account.disabled'],
+        };
+      },
+      'POST /api/v1/admin/accounts/:id/enable': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false, disabled: true });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/accounts/${target.id}/enable`, { reason: 'ERROR_CORRECTION', requestReference: 'REQ-MATRIX-5B-6' }),
+          actions: ['admin.account.enabled'],
+        };
+      },
+      'POST /api/v1/admin/roles/:id/revoke': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-7' }),
+          actions: ['admin.role.revoked'],
+        };
+      },
+      'POST /api/v1/admin/roles/:id/standing': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-MATRIX-5B-8' }),
+          actions: ['admin.lawyer.standing-changed'],
+        };
+      },
       'POST /api/v1/filings': async () => {
         const client = await login(await createUser({ roles: ['LAWYER'] }));
         await client.csrf();
@@ -812,6 +876,15 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
             }),
           actions: ['case.document.filed'],
         };
+      },
+      'POST /api/v1/cases/:caseId/open': async () => {
+        const court = await theCourt();
+        const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }] });
+        const file = await createCaseFile({ courtId: court.id, status: 'RAPPORTEUR_ASSIGNED' });
+        await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [file.id, judge.id]);
+        const client = await login(judge);
+        await client.csrf();
+        return { run: () => client.post(`/api/v1/cases/${file.id}/open`, {}), actions: ['case.file.opened'] };
       },
       'POST /api/v1/court/delegations': async () => {
         const court = await theCourt();

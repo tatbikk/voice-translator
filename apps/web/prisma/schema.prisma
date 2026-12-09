@@ -34,6 +34,13 @@ enum OrganizationKind {
   BAILIFF_OFFICE
 }
 
+/// A lawyer's standing on his bar's roll (conception, line 155; decision 130). Meaningless for other roles.
+enum BarStanding {
+  PRACTISING
+  SUSPENDED
+  STRUCK_OFF
+}
+
 enum RoleCode {
   LAWYER
   LAWYER_ASSISTANT
@@ -133,6 +140,10 @@ model User {
   passwordHash       String?
   isDemo             Boolean   @default(false)
   disabledAt         DateTime? @db.Timestamptz(3)
+  /// شطر 5ب (decision 130): the code of the reason of «تعطيل الحساب», from the core's closed list; null while enabled
+  disabledReason     String?
+  /// Review of شطر 5ب (F3-R-07): a demo account the demo administrator may disable, change or withdraw a capacity of
+  lifecycleDemo      Boolean   @default(false)
   lastLoginAt        DateTime? @db.Timestamptz(3)
   createdByUserId    String?   @db.Uuid
   /// The administrator's session that created the account: the only one that
@@ -159,6 +170,8 @@ model User {
   representations    Representation[]
   signingCredential  SigningCredential?
   drafts             FilingDraft[]
+  caseOpenings       CaseOpening[]
+  hearingListings    HearingListing[]        @relation("HearingListingBy")
   draftSignatures    FilingSignature[]
 }
 
@@ -180,6 +193,11 @@ model RoleAssignment {
   professionalBody   String?
   createdAt          DateTime           @default(now()) @db.Timestamptz(3)
   revokedAt          DateTime?          @db.Timestamptz(3)
+  /// شطر 5ب (decision 130): the code of the reason of «سحب الصفة», from the core's closed list
+  revokedReason      String?
+  /// شطر 5ب (decision 130): a lawyer's standing on his bar's roll; a lawyer who does not practise uses no role (core roleUsable)
+  barStanding        BarStanding        @default(PRACTISING)
+  barStandingSince   DateTime?          @db.Timestamptz(3)
 
   sessions Session[]
 
@@ -531,6 +549,9 @@ model CaseFile {
   referrals       CaseReferral[]
   notes           CaseNote[]
   assignments     RapporteurAssignment[]
+  openings        CaseOpening[]
+  rollsCaused     HearingRoll[]
+  channelOrders   ServiceChannelOrder[]
   draftSignatures FilingSignature[]
 
   @@unique([courtId, number, code, year])
@@ -554,6 +575,9 @@ model Hearing {
 
   caseFiles CaseFile[]
   listings  HearingListing[]
+  movedIn   HearingListing[] @relation("HearingListingMovedTo")
+  rolls     HearingRoll[]
+  envelopes Envelope[]
 
   @@index([courtId, startsAt])
 }
@@ -627,7 +651,9 @@ model CaseParty {
   claimsMade      ClaimParty[]
   envelopes       Envelope[]
   timeLimits      TimeLimit[]
+  channelOrders   ServiceChannelOrder[]
 
+  @@unique([id, caseFileId])
   @@index([caseFileId])
   @@index([litigantUserId])
   @@index([organizationId])
@@ -784,6 +810,7 @@ model Document {
   paragraphs       DocumentParagraph[]
   attestations     Document[]             @relation("DocumentAttestation")
   assignmentOrders RapporteurAssignment[]
+  channelOrders    ServiceChannelOrder[]
 
   @@index([caseFileId])
   @@index([attestsDocumentId])
@@ -832,29 +859,59 @@ enum EnvelopeStatus {
   REFUSED
   FAILED_UNKNOWN
   FAILED_MOVED
+  /// a summons still ready, superseded by «إعادة الاستدعاء» of its party (lot 4و): never dispatched
+  SUPERSEDED
 }
 
 model Envelope {
-  id             String          @id @default(uuid()) @db.Uuid
-  caseFileId     String          @db.Uuid
-  caseFile       CaseFile        @relation(fields: [caseFileId], references: [id])
-  partyId        String          @db.Uuid
-  party          CaseParty       @relation(fields: [partyId], references: [id])
-  purpose        String
-  channel        EnvelopeChannel
-  agentUserId    String?         @db.Uuid
-  status         EnvelopeStatus  @default(READY)
-  dispatchedAt   DateTime?       @db.Timestamptz(3)
-  servedAt       DateTime?       @db.Timestamptz(3)
-  deemedServedAt DateTime?       @db.Timestamptz(3)
-  documentId     String?         @db.Uuid
-  createdAt      DateTime        @db.Timestamptz(3)
+  id              String          @id @default(uuid()) @db.Uuid
+  caseFileId      String          @db.Uuid
+  caseFile        CaseFile        @relation(fields: [caseFileId], references: [id])
+  partyId         String          @db.Uuid
+  party           CaseParty       @relation(fields: [partyId], references: [id])
+  purpose         String
+  channel         EnvelopeChannel
+  agentUserId     String?         @db.Uuid
+  status          EnvelopeStatus  @default(READY)
+  dispatchedAt    DateTime?       @db.Timestamptz(3)
+  servedAt        DateTime?       @db.Timestamptz(3)
+  deemedServedAt  DateTime?       @db.Timestamptz(3)
+  documentId      String?         @db.Uuid
+  /// the days the judge fixed for a limit that the service of this envelope opens (art. 77: «داخل أجل يحدده»; lot 4d)
+  fixedDays       Int?
+  /// the hearing a summons calls the party to (art. 81; lot 4و)
+  hearingId       String?         @db.Uuid
+  hearing         Hearing?        @relation(fields: [hearingId], references: [id])
+  /// the keyed hash of the summons code printed in the summons, never the code itself (memo row 18; lot 4و); set once (trigger Envelope_summons_guard, which also keeps SUPERSEDED terminal)
+  summonsCodeHash String?         @unique @db.Char(64)
+  createdAt       DateTime        @db.Timestamptz(3)
 
   certificate DeliveryCertificate?
   receipt     ReceiptNotice?
 
   @@index([caseFileId])
   @@index([agentUserId])
+  @@index([hearingId])
+}
+
+/// «الأمر بالتبليغ بطريقة أخرى» for one party (art. 83; decision 86; lot 4و): written once, the latest of a
+/// party governing its next summons. The reason is in the signed order (documentId) alone.
+model ServiceChannelOrder {
+  id              String          @id @default(uuid()) @db.Uuid
+  caseFileId      String          @db.Uuid
+  caseFile        CaseFile        @relation(fields: [caseFileId], references: [id])
+  partyId         String          @db.Uuid
+  // Also tied to its own file by the key (partyId, caseFileId) -> CaseParty (id, caseFileId), in migration
+  // 20261209120000_summons_guard (review of lot 4و).
+  party           CaseParty       @relation(fields: [partyId], references: [id])
+  channel         EnvelopeChannel
+  documentId      String          @db.Uuid
+  document        Document        @relation(fields: [documentId], references: [id])
+  orderedByUserId String          @db.Uuid
+  orderedAt       DateTime        @db.Timestamptz(3)
+
+  @@index([caseFileId])
+  @@index([partyId, orderedAt])
 }
 
 model DeliveryCertificate {
@@ -889,7 +946,37 @@ model HearingListing {
   outcomeReason     String?
   minutesDocumentId String?  @db.Uuid
 
-  @@unique([hearingId, caseFileId])
+  // Phase 3, lot 4هـ (IR-46): who listed the file and when; a move keeps the listing, with its outcome
+  // MOVED, when it happened and the hearing the file went to (check HearingListing_moved_check). One open
+  // listing per file and per hearing (partial unique indexes HearingListing_open_per_case_key and
+  // HearingListing_open_per_hearing_key, in the migration).
+  listedAt         DateTime? @db.Timestamptz(3)
+  listedByUserId   String?   @db.Uuid
+  listedBy         User?     @relation("HearingListingBy", fields: [listedByUserId], references: [id])
+  outcomeAt        DateTime? @db.Timestamptz(3)
+  movedToHearingId String?   @db.Uuid
+  movedToHearing   Hearing?  @relation("HearingListingMovedTo", fields: [movedToHearingId], references: [id])
+
+  @@index([hearingId])
+  @@index([caseFileId])
+}
+
+/// Phase 3, lot 4هـ (art. 90, plan decision 4): a version of the roll of a hearing, the ordered list of
+/// the files listed in it and its sha256, recorded by auto.hearing.roll after each «تعيين الجلسة» that
+/// changed it, and told to the prosecution of the court. Written once, never changed nor deleted.
+model HearingRoll {
+  id              String   @id @db.Uuid
+  hearingId       String   @db.Uuid
+  hearing         Hearing  @relation(fields: [hearingId], references: [id])
+  version         Int
+  caseFileIds     String[] @db.Uuid
+  sha256          String   @db.Char(64)
+  recordedAt      DateTime @db.Timestamptz(3)
+  /// the file whose act changed the roll
+  causeCaseFileId String   @db.Uuid
+  causeCaseFile   CaseFile @relation(fields: [causeCaseFileId], references: [id])
+
+  @@unique([hearingId, version])
 }
 
 model Decision {
@@ -1436,4 +1523,19 @@ model RapporteurAssignment {
 
   @@index([courtId, createdAt])
   @@index([caseFileId])
+}
+
+/// Phase 3, lot 4a: the rapporteur opened a file assigned to him, from «ملفات جديدة» (the conception,
+/// line 345). A file is new to its rapporteur until he has an opening since his latest assignment.
+/// Written once per opening, never changed nor deleted.
+model CaseOpening {
+  id         String   @id @default(uuid()) @db.Uuid
+  caseFileId String   @db.Uuid
+  caseFile   CaseFile @relation(fields: [caseFileId], references: [id])
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id])
+  /// platform time
+  openedAt   DateTime @db.Timestamptz(3)
+
+  @@index([caseFileId, userId])
 }

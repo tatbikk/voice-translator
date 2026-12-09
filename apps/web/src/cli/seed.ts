@@ -14,15 +14,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { z } from 'zod';
-import { SECURITY_POLICY, moroccoCalendarDate, roleLabelKey } from '@mahkama/core';
+import { SECURITY_POLICY, moroccoCalendarDate, roleLabelKey, type RoleCode } from '@mahkama/core';
 import { clock } from '@/server/clock';
 import { closeDb, getDb } from '@/server/db';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '@/server/events/append';
 import { hashPassword } from '@/server/auth/passwords';
+import { restoreOpenListings } from '@/server/cases/hearing-roll';
 import { enforceBuild } from '@/server/boot/build-info';
 import { migrationsMayDeploy } from './migration-guard';
 import { seedCaseContent } from './seed-cases';
 import { seedReferredFiling } from './seed-filings';
+import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './seed-lot4';
+import { resummonLegacyEnvelopes, seedSummonedFiles } from './seed-lot5';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
 import {
@@ -60,30 +63,6 @@ function run(args: string[]): void {
 function prismaCli(): string {
   const require = createRequire(import.meta.url);
   return join(dirname(require.resolve('prisma/package.json')), 'build', 'index.js');
-}
-
-/** A wall-clock time in Morocco on a calendar day, as an instant (any offset, Ramadan included). */
-function moroccoInstant(day: string, time: string): Date {
-  const [h, m] = time.split(':').map(Number) as [number, number];
-  const [y, mo, d] = day.split('-').map(Number) as [number, number, number];
-  let guess = Date.UTC(y, mo - 1, d, h, m);
-  for (let i = 0; i < 2; i += 1) {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Africa/Casablanca',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(new Date(guess));
-    const lh = Number(parts.find((p) => p.type === 'hour')?.value ?? h);
-    const lm = Number(parts.find((p) => p.type === 'minute')?.value ?? m);
-    guess -= (lh * 60 + lm - (h * 60 + m)) * 60_000;
-  }
-  return new Date(guess);
-}
-
-function addDays(day: string, days: number): string {
-  const [y, mo, d] = day.split('-').map(Number) as [number, number, number];
-  return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);
 }
 
 /** Who signs the acts of station 3 in the demo: the presidents and the judge delegated (lot 3e). */
@@ -226,13 +205,17 @@ async function main(): Promise<void> {
     let user = await db.user.findUnique({ where: { email } });
     if (!user) {
       user = await db.user.create({
-        data: { email, fullName: demo.fullName, phone: demoPhone(index), passwordHash, isDemo: true, createdAt: now, nationalIdNumber: demo.nationalIdNumber ?? null },
+        data: { email, fullName: demo.fullName, phone: demoPhone(index), passwordHash, isDemo: true, createdAt: now, nationalIdNumber: demo.nationalIdNumber ?? null, lifecycleDemo: demo.lifecycle ?? false },
       });
       createdUsers += 1;
     } else if (demo.nationalIdNumber && !user.nationalIdNumber) {
       // A demo account seeded before decision 120 receives its fictitious identity number.
       user = await db.user.update({ where: { id: user.id }, data: { nationalIdNumber: demo.nationalIdNumber } });
     }
+    // Review of شطر 5ب (F3-R-07): the demo accounts open to the lifecycle acts are marked; a demo account the seed
+    // owns that was disabled, lost a capacity or had its lawyer suspended is put back, one event per account.
+    if ((demo.lifecycle ?? false) !== user.lifecycleDemo) user = await db.user.update({ where: { id: user.id }, data: { lifecycleDemo: demo.lifecycle ?? false } });
+    await restoreDemoAccount(user.id, demo.roles.map((r) => ({ role: r.role, courtId: r.court ? courtIds[r.court] : null, panelId: r.panel ? panelIds[r.panel] : null })));
     for (const r of demo.roles) {
       const courtId = r.court ? courtIds[r.court] : null;
       const panelId = r.panel ? panelIds[r.panel] : null;
@@ -341,11 +324,44 @@ async function main(): Promise<void> {
   }
   const delegated = await seedDemoDelegation(courtIds.firstInstance, now);
 
+  // Phase 3, lot 4ز: «جدول جلسات الهيئة» several weeks ahead, and the new files of the demo rapporteur,
+  // assigned by the acts of station 3 themselves and not opened (seed-lot4.ts).
+  const hearingsScheduled = await seedHearingSchedule(courtIds, panelIds);
+  const newFiles = await seedNewFiles(courtIds, env.SEED_DEMO_PASSWORD);
+
+  // The demo files named in a hearing are listed in it, as the release repairs a database of an
+  // earlier version (review of lot 4هـ, C-2): one source for the next hearing.
+  const listingsRestored = (await eventTransaction((tx) => restoreOpenListings(tx, clock.now()))).restored;
+
+  // Phase 3, شطر 5أ: a file summoned by the demo rapporteur, its envelopes ready at the notification office; and
+  // the summons envelopes of the Phase 1 files summoned again with their summons, by the acts themselves (seed-lot5.ts).
+  const summonedFiles = await seedSummonedFiles(courtIds, env.SEED_DEMO_PASSWORD);
+  const resummoned = await resummonLegacyEnvelopes(env.SEED_DEMO_PASSWORD, panelIds);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned }));
   await closeDb();
 }
 
 await main();
+
+/**
+ * Puts a demo account the seed owns back as the seed made it, in one transaction with its event (review of شطر 5ب,
+ * F3-R-07): enabled, the capacities of its demo roles held again, its lawyer practising. Nothing when it is so.
+ */
+async function restoreDemoAccount(userId: string, roles: readonly { role: RoleCode; courtId: string | null; panelId: string | null }[]): Promise<void> {
+  const db = getDb();
+  const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { disabledAt: true } });
+  const owned = await db.roleAssignment.findMany({ where: { userId, OR: roles.map((r) => ({ role: r.role, courtId: r.courtId, panelId: r.panelId })) }, select: { id: true, revokedAt: true, barStanding: true } });
+  const revoked = owned.filter((r) => r.revokedAt !== null).map((r) => r.id);
+  const suspended = owned.filter((r) => r.barStanding !== 'PRACTISING').map((r) => r.id);
+  if (!user.disabledAt && revoked.length === 0 && suspended.length === 0) return;
+  await eventTransaction(async (tx) => {
+    if (user.disabledAt) await tx.user.update({ where: { id: userId }, data: { disabledAt: null, disabledReason: null } });
+    if (revoked.length > 0) await tx.roleAssignment.updateMany({ where: { id: { in: revoked } }, data: { revokedAt: null, revokedReason: null } });
+    if (suspended.length > 0) await tx.roleAssignment.updateMany({ where: { id: { in: suspended } }, data: { barStanding: 'PRACTISING', barStandingSince: clock.now() } });
+    await appendEvent(tx, { action: 'demo.account.restored', details: { userId, enabled: user.disabledAt !== null, roles: revoked.length, standings: suspended.length } });
+  });
+}

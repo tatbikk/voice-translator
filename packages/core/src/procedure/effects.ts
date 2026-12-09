@@ -30,8 +30,11 @@ export type EffectViolation =
   /** a limit the act meets or closes is still open after it */
   | { readonly kind: 'NOT_CLOSED'; readonly code: DeadlineCode; readonly partyId: string | null };
 
+/** What an act or an automatic transition declares of the file (its next status, facts and limits). */
+export type CaseEffects = Pick<ProcedureAction, 'nextStatus' | 'sets' | 'clears' | 'opens' | 'meets' | 'closes'>;
+
 export function effectViolations(
-  action: ProcedureAction,
+  action: CaseEffects,
   before: CaseSnapshot,
   after: CaseSnapshot,
   opened: readonly OpenedLimit[],

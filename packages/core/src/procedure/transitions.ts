@@ -48,9 +48,14 @@ export type FiledDocumentType =
   /** «شهادة التسليم», signed by whoever served (art. 85, IR-47) */
   | 'DELIVERY_CERTIFICATE'
   /** the minutes of art. 86, para. 3 (IR-48) */
-  | 'SERVICE_MINUTES'
-  /** the roll of a hearing (art. 90, IR-51) */
-  | 'HEARING_ROLL';
+  | 'SERVICE_MINUTES';
+
+/**
+ * What an automatic transition records outside the file (lot 4هـ, plan decision 4):
+ * - HEARING_ROLL: a new version of the roll of each hearing the act changed, the ordered list of the
+ *   files listed in it and its sha256 (art. 90). The roll is the hearing's, not a document of one file.
+ */
+export type AutomaticRecord = 'HEARING_ROLL';
 
 export interface ProcedureAction {
   readonly code: string;
@@ -82,6 +87,13 @@ export interface ProcedureAction {
   readonly changesState: boolean;
   readonly nextStatus: CaseStatus | null;
   readonly opens: readonly DeadlineCode[];
+  /**
+   * the time limits the service of the envelope the act leaves opens, not the act itself (Phase 3,
+   * lot 4a): a limit that runs from the service (art. 77: «داخل أجل يحدده», from the warning's
+   * service) cannot be opened before it happens. The act keeps the length the judge fixed; the
+   * service of its envelope opens the limit (lots 5 and 6).
+   */
+  readonly opensOnService: readonly DeadlineCode[];
   /** effects (review P1-A-05): the facts the act establishes */
   readonly sets: readonly CaseFact[];
   /** the facts the act establishes for the party its executor names (IR-10, decision 73) */
@@ -189,9 +201,14 @@ at(3, 'case.rapporteur.change', {
 // ---------------------------------------------------------------------------
 // Station 4: hearing, summons and service
 
+// «إنذار بتصحيح المسطرة» (decision 124). The limit the judge fixes runs from the service of the warning
+// (art. 77; rules/time-limits.json, startsFrom: service): the act keeps its length, the service of its
+// envelope opens it (lot 4a). It leaves an envelope ready for each addressee, which «تنفيذ» dispatches
+// (lot 4d). The table declares the warning's own articles, 11 and 77 (art. 216 in appeal); each event
+// rests on the articles of the grounds the judge chose (cureWarningBasis), art. 313 or 45 among them.
 at(4, 'case.order.cure-defects', {
-  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [77],
-  signature: true, opens: ['CURE_DEFECTS'], level: 'HUMAN_DECISION',
+  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [11, 77], articlesFor: { APPEAL: [11, 216] },
+  signature: true, opensOnService: ['CURE_DEFECTS'], sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
 });
 // A hearing set once in notification or preparation moves the file to the new hearing (IR-46);
 // the roll is updated and told to the prosecution by the automatic transition below (IR-51).
@@ -205,15 +222,25 @@ at(4, 'case.summons.order', {
   kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [81, 101, 629], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION', sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
 });
-// New summons to the hearing set, for the parties the rapporteur chooses (IR-46).
+// New summons to the hearing set, for the parties the rapporteur chooses (IR-46); in first instance, as
+// the summons itself: the appeal's summons has its own articles and labels (review of lot 4و, finding 1).
 at(4, 'case.summons.reissue', {
-  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
+  kinds: ['FIRST_INSTANCE'], statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
 });
 // The bailiff is the rule (art. 83); the rapporteur alone orders another channel, signed and reasoned (decision 86).
 at(4, 'case.service.order-channel', {
-  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
+  kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [83], signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
+});
+// «إحالة على النيابة العامة» (IR-13; plan of lot 4, decision 12; lot 4ز): the rapporteur refers the file
+// of his own motion (art. 19, item 4) on a ground of the referral table in force, the prosecution as a
+// principal party (art. 18) or the file communicated to it (art. 20). Signed and reasoned; it records the
+// referral as registration does and makes the file referred to the prosecution of the court, which is
+// told (decision 61: information). The server refuses a ground the table does not know or already recorded.
+at(4, 'case.prosecution.refer', {
+  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [18, 19, 20],
+  signature: true, reasonRequired: true, sets: ['REFERRED_TO_PROSECUTION'], notifies: ['PROSECUTION_OF_COURT'], level: 'HUMAN_DECISION',
 });
 // A party the bailiff could not serve, unknown at the address or moved from it (art. 86): the ground
 // is the party's, set by the failed certificate (review R1).
@@ -223,8 +250,9 @@ at(4, 'case.address.lookup', {
   articles: [86, 610], awaited: true, setsParty: ['ADDRESS_LOOKED_UP'], notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
 });
 // The clerk signs the summons before they are distributed (art. 84, decision 86); the script distributes them.
+// The warning's envelopes are dispatched once ready, the file still «معين مقرره» (شطر 5أ, decision 127).
 at(4, 'case.envelopes.dispatch', {
-  statuses: between('IN_NOTIFICATION', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')], when: [{ fact: 'ENVELOPES_READY' }],
+  statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')], when: [{ fact: 'ENVELOPES_READY' }],
   articles: [83, 84, 629], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(4, 'case.certificate.record-paper', {
@@ -718,6 +746,7 @@ export const PROCEDURE_ACTIONS: readonly ProcedureAction[] = table.map(([code, s
   changesState: d.changesState ?? true,
   nextStatus: d.nextStatus ?? null,
   opens: d.opens ?? [],
+  opensOnService: d.opensOnService ?? [],
   sets: d.sets ?? [],
   setsParty: d.setsParty ?? [],
   clears: d.clears ?? [],
@@ -764,6 +793,8 @@ export interface AutomaticTransition {
   readonly closes: readonly DeadlineCode[];
   readonly notifies: readonly NotifyTarget[];
   readonly files: FiledDocumentType | null;
+  /** what it records outside the file, verified by the applier after it */
+  readonly records: readonly AutomaticRecord[];
 }
 
 const automatic = (
@@ -784,6 +815,7 @@ const automatic = (
   closes: [],
   notifies: [],
   files: null,
+  records: [],
   ...definition,
 });
 
@@ -801,13 +833,15 @@ export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
     articles: [85, 86, 101],
     nextStatus: 'IN_PREPARATION',
   }),
-  // «يهيأ جدول كل جلسة، ويبلغ إلى النيابة العامة» (art. 90): each time a hearing is set.
+  // «يهيأ جدول كل جلسة، ويبلغ إلى النيابة العامة» (art. 90): each time a hearing is set, a new version
+  // of the roll of each hearing the act changed, told to the prosecution of the court (decision 61:
+  // information, not legal service). The roll is the hearing's, not a document of the file (lot 4هـ).
   automatic('auto.hearing.roll', 4, {
     statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'],
     after: ['case.hearing.set'],
     articles: [90],
     notifies: ['PROSECUTION_OF_COURT'],
-    files: 'HEARING_ROLL',
+    records: ['HEARING_ROLL'],
   }),
 ];
 

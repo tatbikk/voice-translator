@@ -24,6 +24,11 @@ export const ACTION_CODES = [
   'admin.accounts.list',
   'admin.accounts.create',
   'admin.accounts.reissue-activation',
+  // Phase 3, شطر 5ب: the account's lifecycle (decision 130).
+  'admin.accounts.disable',
+  'admin.accounts.enable',
+  'admin.roles.revoke',
+  'admin.lawyers.standing',
   'case.view',
   'case.actions.list',
   'case.document.read',
@@ -52,6 +57,11 @@ export const ACTION_CODES = [
   'court.assignment.list',
   'court.distribution.view',
   'court.files.list',
+  'case.file.open',
+  // Phase 3, lot 4هـ: «جدول الجلسة» (art. 90).
+  'court.hearing-roll.view',
+  // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع» (arts. 83 to 85).
+  'court.service-office.view',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -110,7 +120,7 @@ export const ACCOUNT_CREATION_BASIS = [
 }[];
 
 export function accountCreationBasis(resource: Resource | undefined, onDay?: string): LegalBasis {
-  const role = resource?.kind === 'account-draft' || resource?.kind === 'account' ? resource.role : null;
+  const role = resource?.kind === 'account-draft' || resource?.kind === 'account' || resource?.kind === 'role-assignment' ? resource.role : null;
   if (!role) return PLATFORM_ADMINISTRATION;
   // The table in force on the day of the act; before the law's entry into
   // force, the first table (accounts are created to prepare it).
@@ -236,6 +246,41 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['SYSTEM_ADMIN'],
     requires: ['TARGET_NOT_ACTIVATED', 'TARGET_NOT_DISABLED'],
     resourceKind: 'account',
+  }),
+  // «تعطيل الحساب», «إعادة تفعيل الحساب», «سحب الصفة» and «تغيير وضعية المحامي» (Phase 3, شطر 5ب; decision 130): the
+  // administrator's decision, on a documented request, after re-authentication, never on his own account. The legal
+  // basis is the account's (arts. 624 to 627), as at its creation.
+  'admin.accounts.disable': rule('admin.accounts.disable', {
+    level: 'HUMAN_DECISION',
+    legalBasis: accountCreationBasis,
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'TARGET_NOT_DISABLED'],
+    resourceKind: 'account',
+  }),
+  'admin.accounts.enable': rule('admin.accounts.enable', {
+    level: 'HUMAN_DECISION',
+    legalBasis: accountCreationBasis,
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'TARGET_DISABLED'],
+    resourceKind: 'account',
+  }),
+  'admin.roles.revoke': rule('admin.roles.revoke', {
+    level: 'HUMAN_DECISION',
+    legalBasis: accountCreationBasis,
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'ROLE_NOT_REVOKED'],
+    resourceKind: 'role-assignment',
+  }),
+  'admin.lawyers.standing': rule('admin.lawyers.standing', {
+    level: 'HUMAN_DECISION',
+    legalBasis: accountCreationBasis,
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'ROLE_NOT_REVOKED', 'ROLE_HOLDS_BAR_STANDING'],
+    resourceKind: 'role-assignment',
   }),
   'case.view': rule('case.view', {
     // The case page: whoever has a relation with the file (interface book,
@@ -478,6 +523,43 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: false,
     button: false,
     holders: ['COURT_PRESIDENT'],
+    requires: ['COURT_OF_SUBJECT'],
+    resourceKind: 'court',
+  }),
+  // «ملفات جديدة» (the conception, line 345): the rapporteur opens a file assigned to him from the box,
+  // which takes it out of the box; his relation to the file, as for his acts (Phase 3, lot 4a).
+  'case.file.open': rule('case.file.open', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(101, 628),
+    confirm: false,
+    button: false,
+    holders: [...JUDGES],
+    caseHolders: [{ roles: JUDGES, relations: ['RAPPORTEUR'] }],
+    requires: [],
+    resourceKind: 'case',
+  }),
+  // «جدول الجلسة» (art. 90; study, «جدول الجلسة»; lot 4هـ, memo row 43): the roll of each hearing of the
+  // court, its files by number, panel, room and time, for the court's side of the court and its
+  // prosecution, to which it is told. Never counsel nor a party: the public page «جدول الجلسات» stays
+  // theirs (art. 90, numbers and panels, no party name).
+  'court.hearing-roll.view': rule('court.hearing-roll.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(90),
+    confirm: false,
+    button: false,
+    holders: [...JUDGES, 'PANEL_PRESIDENT', 'PANEL_MEMBER', 'COURT_PRESIDENT', ...CLERKS, 'PUBLIC_PROSECUTOR'],
+    requires: ['COURT_OF_SUBJECT'],
+    resourceKind: 'court',
+  }),
+  // «مكتب التبليغ» (study, «واجهة كتابة الضبط»: «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي
+  // بتبليغه، وينفذه بزر «تنفيذ»… وتبين لوحة التتبع موقع كل طي»): the notification office of the court, in its own
+  // court (Phase 3, شطر 5أ).
+  'court.service-office.view': rule('court.service-office.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(83, 84, 85),
+    confirm: false,
+    button: false,
+    holders: ['CLERK_NOTIFICATION'],
     requires: ['COURT_OF_SUBJECT'],
     resourceKind: 'court',
   }),

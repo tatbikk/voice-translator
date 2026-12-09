@@ -4,6 +4,7 @@ import { translator } from '@/i18n/translate';
 import { Frame } from '@/components/shell/Frames';
 import { dateTime } from '@/components/case/format';
 import { CaseNumber } from '@/components/ui/CaseNumber';
+import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { TABLE } from '@/components/ui/table-style';
@@ -28,6 +29,8 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
   const rows = page.rows;
   const cut = listCutLines(t, page, { list: t('screens.cases'), hrefFor: (n) => pageHref('/cases', { page: page.page }, 'page', n) });
   const numberLabel = t('common.caseNumberLabel');
+  // The indicative deadline is the court's side's (decision 109, lot 4b): a column only for it.
+  const withIndicative = rows.some((r) => r.indicative !== null);
   return (
     <Frame context={context}>
       <PageHeader title={t('screens.cases')} />
@@ -44,6 +47,7 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
                 <th scope="col" className={TABLE.th}>{t('case.header.type')}</th>
                 <th scope="col" className={TABLE.th}>{t('case.header.status')}</th>
                 <th scope="col" className={TABLE.th}>{t('case.header.nextHearing')}</th>
+                {withIndicative ? <th scope="col" className={TABLE.th}>{t('case.indicative.title')}</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -59,6 +63,7 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
                   <td className={TABLE.td}>{r.caseType ? t(`case.type.${r.caseType}`) : t('case.type.unknown')}</td>
                   <td className={TABLE.td}>{r.awaitingRapporteur ? t('case.status.awaitingRapporteur') : t(statusLabelKey(r.status as Parameters<typeof statusLabelKey>[0]))}</td>
                   <td className={TABLE.td}>{r.nextHearing ? dateTime(t, r.nextHearing) : '—'}</td>
+                  {withIndicative ? <td className={TABLE.td}>{r.indicative ? <IndicativeDeadline t={t} value={r.indicative} compact titled={false} /> : '—'}</td> : null}
                 </tr>
               ))}
             </tbody>

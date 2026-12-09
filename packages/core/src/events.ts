@@ -3,7 +3,11 @@
 // identifiers, hashes, counts, enumerated codes, booleans and timestamps. No free
 // text, no e-mail, no name, no phone number, no code, no token.
 import { z } from 'zod';
+import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './procedure/cure-defects';
+import { COURT_REFERRAL_GROUNDS } from './filing/referrals';
 import { NOTE_REASONS } from './procedure/notes';
+import { ORDERED_CHANNELS } from './procedure/summons';
+import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
 
 export type EventOutcome = 'DONE' | 'DENIED' | 'FAILED';
 
@@ -23,9 +27,15 @@ const roleCode = z.string().regex(/^[A-Z_]{2,40}$/);
 const factCodes = z.string().regex(/^[A-Z_]{2,40}(:[A-Z_]{2,40}){0,19}$/);
 
 const detailsOf = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape);
+/** Codes of one closed list of the core, each once, joined by «:» (decision 124). */
+const codesOf = (list: readonly string[]) =>
+  z.string().refine((value) => {
+    const codes = value.split(':');
+    return codes.every((c) => list.includes(c)) && new Set(codes).size === codes.length;
+  });
 
 /** The kinds of dated rule tables (rules/*.json). */
-export const RULE_KINDS = ['TIME_LIMITS', 'FEES', 'HOLIDAYS', 'INTEREST', 'CASE_TYPES', 'DISTRICTS', 'REFERRALS', 'JURISDICTION', 'DISTRIBUTION'] as const;
+export const RULE_KINDS = ['TIME_LIMITS', 'FEES', 'HOLIDAYS', 'INTEREST', 'CASE_TYPES', 'DISTRICTS', 'REFERRALS', 'JURISDICTION', 'DISTRIBUTION', 'INDICATIVE_DEADLINES'] as const;
 
 const channel = z.enum(['ELECTRONIC', 'PAPER']);
 const draftDocumentKind = z.enum(['APPLICATION_ORIGINAL', 'APPLICATION_COPY', 'EXHIBIT', 'PAYMENT_RECEIPT']);
@@ -87,6 +97,8 @@ export const EVENT_TYPES = {
         'REAUTH_LOCK',
         'SECOND_FACTOR_LOCK',
         'LOGOUT',
+        // a lawyer who no longer practises (شطر 5ب, decision 130)
+        'BAR_STANDING',
       ]),
     }),
   },
@@ -118,6 +130,32 @@ export const EVENT_TYPES = {
     }),
   },
   'admin.account.activation-reissued': { outcome: 'DONE', details: detailsOf({ userId: id }) },
+  // The account's lifecycle (Phase 3, شطر 5ب; decision 130): the reason as its code, the documented reference as its
+  // hash, and the number of sessions the act ended; never a name, a file or free text.
+  'admin.account.disabled': {
+    outcome: 'DONE',
+    details: detailsOf({ userId: id, reason: z.enum(LIFECYCLE_REASONS.disable), requestReferenceHash: hash, sessionsEnded: count }),
+  },
+  'admin.account.enabled': {
+    outcome: 'DONE',
+    details: detailsOf({ userId: id, reason: z.enum(LIFECYCLE_REASONS.enable), requestReferenceHash: hash }),
+  },
+  'admin.role.revoked': {
+    outcome: 'DONE',
+    details: detailsOf({ userId: id, roleAssignmentId: id, role: roleCode, reason: z.enum(LIFECYCLE_REASONS.revoke), requestReferenceHash: hash, sessionsEnded: count }),
+  },
+  'admin.lawyer.standing-changed': {
+    outcome: 'DONE',
+    details: detailsOf({
+      userId: id,
+      roleAssignmentId: id,
+      from: z.enum(BAR_STANDINGS),
+      to: z.enum(BAR_STANDINGS),
+      reason: z.enum(LIFECYCLE_REASONS.standing),
+      requestReferenceHash: hash,
+      sessionsEnded: count,
+    }),
+  },
   'notification.read': { outcome: 'DONE', details: detailsOf({ notificationId: id }) },
   'preferences.updated': {
     outcome: 'DONE',
@@ -138,7 +176,11 @@ export const EVENT_TYPES = {
    * get them from the fixture, where the party and its address are the fixture's own; how many parties
    * and addresses were filled, and how many parties of the file the fixture does not know
    */
+  /** a demo account the seed owns, put back as the seed made it: enabled, its capacities restored, its lawyer practising (review of شطر 5ب, F3-R-07) */
+  'demo.account.restored': { outcome: 'DONE', details: detailsOf({ userId: id, enabled: z.boolean(), roles: count, standings: count }) },
   'demo.parties.completed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, parties: count, addresses: count, unmatched: count }) },
+  /** A hearing of a demo panel's schedule («جدول جلسات الهيئة», Phase 3, lot 4ز), which the court programs in Phase 9. */
+  'demo.hearing.scheduled': { outcome: 'DONE', details: detailsOf({ hearingId: id, courtId: id, panelId: id, startsAt: iso }) },
   'demo.data.reset': {
     outcome: 'DONE',
     details: detailsOf({ previousHeadSeq: count.nullable(), previousHeadHash: hash.nullable() }),
@@ -325,6 +367,112 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, assignmentId: id, kind: z.enum(['CONFIRM', 'OTHER', 'CHANGE']), assignedUserId: id, delegationId: id.nullable(), ruleVersion: code }),
   },
+  /**
+   * «إنذار بتصحيح المسطرة» (arts. 11 and 77, lot 4d; decision 124): its order, the days the judge fixed,
+   * how many envelopes it left ready, whether the judge kept the ready text as generated, and its grounds,
+   * the conditions of art. 11 it names and its prior procedure, as codes of the core's lists. The text,
+   * the judge's own ground included, is in the order alone.
+   */
+  'case.cure-defects.ordered': {
+    outcome: 'DONE',
+    details: detailsOf({
+      caseFileId: id,
+      documentId: id,
+      days: count,
+      envelopes: count,
+      readyTextKept: z.boolean(),
+      grounds: codesOf(CURE_GROUNDS),
+      conditions: codesOf(CURE_ACTION_CONDITIONS).nullable(),
+      priorProcedure: z.enum(CURE_PRIOR_PROCEDURES).nullable(),
+    }),
+  },
+  /** an envelope left ready for the notification office by an order (lot 4d): to whom, why, by which channel */
+  'case.envelope.prepared': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: code, channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']) }),
+  },
+  /**
+   * «استدعاء الأطراف وتبليغ المقال الافتتاحي» (arts. 81, 101 and 629; lot 4و): its order, the hearing, and how
+   * many envelopes it left ready. The summons code is in each summons alone, kept as its keyed hash on
+   * its envelope (memo row 18); the names and addresses are in the summons alone.
+   */
+  'case.summons.ordered': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, hearingId: id, envelopes: count }),
+  },
+  /** «إعادة الاستدعاء» (lot 4و): as the summons, and how many earlier envelopes still ready it superseded */
+  'case.summons.reissued': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, hearingId: id, envelopes: count, superseded: count }),
+  },
+  // «تنفيذ» (شطر 5أ): each envelope dispatched on its channel, then the act; never a code, a name or an address.
+  'case.envelope.dispatched': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']), channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']), documentId: id }),
+  },
+  'case.envelopes.dispatched': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopes: count, summonses: count }),
+  },
+  // The summons signed by the clerk, printed by the worker (شطر 5أ).
+  'case.summons.printed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, attestsDocumentId: id }),
+  },
+  /** an envelope still ready, superseded by a new summons of its party (lot 4و): never dispatched */
+  'case.envelope.superseded': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id }),
+  },
+  /**
+   * «الأمر بالتبليغ بطريقة أخرى» (art. 83; decision 86; lot 4و): for one party, the channel ordered and its
+   * order. The reason is in the order alone.
+   */
+  'case.service.channel-ordered': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, orderId: id, partyId: id, channel: z.enum(ORDERED_CHANNELS) }),
+  },
+  /**
+   * «إحالة على النيابة العامة» (art. 19, item 4; IR-13, lot 4ز): the referral recorded, its signed order,
+   * the referral table it rests on and its ground; never the reason, which is in the order alone
+   */
+  'case.prosecution.referred': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, referralId: id, documentId: id, ruleVersion: code, ground: z.enum(COURT_REFERRAL_GROUNDS), article: count, item: count }),
+  },
+  /** the printed copy of a signed order of the file, attesting it (decision 113, item 4; lot 4d) */
+  'case.order.printed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, attestsDocumentId: id }),
+  },
+  /**
+   * «تعيين الجلسة» (arts. 81, 88 and 89; lot 4هـ): the hearing chosen and the file's listing in it; the
+   * hearing it left and the listing kept with the move (IR-46), none on a first setting; whether the
+   * hearing is earlier than the proposal allows (a warning, decision 55), and whether the proposal was provisional.
+   */
+  'case.hearing.set': {
+    outcome: 'DONE',
+    details: detailsOf({
+      caseFileId: id,
+      hearingId: id,
+      listingId: id,
+      previousHearingId: id.nullable(),
+      movedListingId: id.nullable(),
+      earlierThanProposal: z.boolean(),
+      proposalUncertain: z.boolean(),
+    }),
+  },
+  /** an automatic transition (transitions.ts AUTOMATIC_TRANSITIONS) the applier ran after the act it follows; no actor */
+  'case.transition.automatic': { outcome: 'DONE', details: detailsOf({ caseFileId: id, transition: code, after: code }) },
+  /** a new version of a hearing's roll (art. 90, lot 4هـ): its files counted and its sha256, for the file whose act changed it */
+  'case.hearing.roll.recorded': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, hearingId: id, rollId: id, version: count, files: count, sha256: hash }),
+  },
+  /** the open listing of a file named in a hearing before listings existed, restored by the release or the seed (review of lot 4هـ, C-2); no actor */
+  'case.hearing.listing.restored': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, listingId: id }) },
+  /** the rapporteur opened a file assigned to him, from «ملفات جديدة» (Phase 3, lot 4a): once per assignment */
+  'case.file.opened': { outcome: 'DONE', details: detailsOf({ caseFileId: id }) },
   /** the president's delegation to a judge of his court to assign the rapporteur (decision 87) */
   'court.delegation.granted': {
     outcome: 'DONE',

@@ -33,7 +33,7 @@ import { forgetRuleCache } from '@/server/rules/store';
 import { login } from '../helpers/auth';
 import { capturingEvents, count, events, one, sql, type EventRow } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, type CourtFixture, type TestUser } from '../helpers/factories';
-import { giveSigningSecret } from '../helpers/filings';
+import { giveSigningSecret, runJobs } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { useFreshDatabase } from '../helpers/reset';
@@ -542,5 +542,24 @@ describe('what the parties see (memo row 36)', () => {
     // The court sees the act on the timeline.
     const courtView = await caseView(fileId, await subjectOf(president), snapshot);
     expect((courtView?.timeline ?? []).some((e) => e.detailAction === 'case.rapporteur.assign-other')).toBe(true);
+  });
+});
+
+describe('the printed copy of the order (decision 113, item 4; Phase 3, lot 4d)', () => {
+  it('is queued with the act and printed once by the worker: a PDF attesting the order, for the court alone', async () => {
+    const fileId = await registeredFile();
+    const judgeId = await proposed(fileId);
+    const res = await asPresident.post(path(fileId, 'confirm'), { proposedUserId: judgeId, secret: presidentSecret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    const documentId = (await logOf(fileId))[0]?.documentId;
+    expect(await count(`SELECT count(*) FROM "Job" WHERE type = 'case.order.print' AND payload->>'documentId' = $1`, [documentId])).toBe(1);
+    await runJobs();
+    await runJobs();
+    const copies = await sql<{ visibility: string; mediaType: string; generated: boolean }>(
+      `SELECT visibility::text AS visibility, "mediaType", generated FROM "Document" WHERE "attestsDocumentId" = $1 AND "docType" = 'ORDER_COPY'`,
+      [documentId],
+    );
+    expect(copies).toEqual([{ visibility: 'DEPOSITOR_AND_COURT', mediaType: 'application/pdf', generated: true }]);
+    expect((await events('case.order.printed')).filter((e) => e.details.attestsDocumentId === documentId)).toHaveLength(1);
   });
 });

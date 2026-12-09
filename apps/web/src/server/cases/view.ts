@@ -1,6 +1,7 @@
 import 'server-only';
 import {
   documentVisible,
+  envelopeVisible,
   holdsRelation,
   onCourtSide,
   readsRegistryNotes,
@@ -9,10 +10,13 @@ import {
   type CaseTab,
   storedFeeUncertain,
   type CaseSnapshot,
+  type IndicativeDeadline,
   type TimeLimitRuleSet,
   type UserSubject,
 } from '@mahkama/core';
+import { clock } from '../clock';
 import { getDb } from '../db';
+import { indicativeOf } from './indicative';
 import type { Page } from '../lists/paging';
 import { emptyPage, PAGE_SIZE } from '../lists/paging';
 import { notificationPage, type NotificationView } from '../notifications/service';
@@ -38,6 +42,8 @@ export interface CaseHeader {
   readonly status: string;
   readonly nextHearing: Date | null;
   readonly rapporteurName: string | null;
+  /** the indicative deadline (decision 109), to the court's side only (lot 4b) */
+  readonly indicative: IndicativeDeadline | null;
 }
 
 export interface CaseView {
@@ -122,6 +128,9 @@ export interface CaseView {
 
 export async function caseView(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot): Promise<CaseView | null> {
   const db = getDb();
+  // The envelopes a ready one is hidden from are not loaded at all: the query follows the core's
+  // envelopeVisible, and the filter below still applies it (review of lot 4d, C-5).
+  const seesReady = envelopeVisible(subject, snapshot, 'READY');
   const file = await db.caseFile.findUnique({
     where: { id: caseFileId },
     include: {
@@ -138,7 +147,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       },
       claims: { orderBy: { filedAt: 'asc' }, include: { claimants: { select: { partyId: true } } } },
       documents: { orderBy: { depositedAt: 'asc' }, include: { circles: { include: { signatures: { select: { provider: true } } } } } },
-      envelopes: { orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true } } } },
+      envelopes: { where: seesReady ? {} : { status: { notIn: ['READY', 'SUPERSEDED'] } }, orderBy: { createdAt: 'asc' }, include: { certificate: { select: { id: true } }, receipt: { select: { id: true } } } },
       timeLimits: { orderBy: { endsAt: 'asc' } },
       fees: { orderBy: { assessedAt: 'asc' } },
       payments: { orderBy: { paidAt: 'asc' }, include: { intent: { select: { breakdown: true } } } },
@@ -192,6 +201,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       status: file.status,
       nextHearing: file.nextHearing?.startsAt ?? null,
       rapporteurName: file.rapporteur?.fullName ?? null,
+      indicative: courtSide ? await indicativeOf(file, clock.now()) : null,
     },
     timeline: events
       .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide))
@@ -248,7 +258,8 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         .map((id) => partyName.get(id))
         .filter((name): name is string => name !== undefined),
     })),
-    services: file.envelopes.map((e) => ({
+    // An envelope still «جاهز» is the court's alone until «تنفيذ» dispatches it (memo row 40).
+    services: file.envelopes.filter((e) => envelopeVisible(subject, snapshot, e.status)).map((e) => ({
       id: e.id,
       party: partyName.get(e.partyId) ?? '',
       purpose: e.purpose,
@@ -381,7 +392,7 @@ function isLawBasis(value: unknown): value is { kind: 'LAW'; articles: number[] 
  * Kept in the event log, never shown on the file's timeline: the access records, and
  * the facts an act establishes or ends, which the act's own line already shows (decision 73).
  */
-// The repairs of a release (release-repairs, completeDemoParties, recodeDemoCaseTypes) are no act of
+// The repairs of a release (release-repairs, completeDemoParties, recodeDemoCaseTypes, restoreOpenListings) are no act of
 // the procedure: they stay in the event log, off the file's timeline (independent review of V-01, V-03).
 const OFF_TIMELINE: ReadonlySet<string> = new Set([
   'document.downloaded',
@@ -391,6 +402,7 @@ const OFF_TIMELINE: ReadonlySet<string> = new Set([
   'document.visibility.corrected',
   'demo.parties.completed',
   'demo.case.type.recoded',
+  'case.hearing.listing.restored',
 ]);
 /** Acts of the deliberation, secret until pronouncement (art. 108): the panel's alone. */
 const DELIBERATION_ACTS: ReadonlySet<string> = new Set(['case.deliberation.open', 'case.judgment.draft', 'case.judgment.sign', 'case.judgment.sign-substitute']);
@@ -401,12 +413,53 @@ const DELIBERATION_ACTS: ReadonlySet<string> = new Set(['case.deliberation.open'
  * was departed from. The parties read only who their rapporteur is, in the header.
  */
 const ASSIGNMENT_ACTS: ReadonlySet<string> = new Set(['case.rapporteur.confirm', 'case.rapporteur.assign-other', 'case.rapporteur.change']);
+/**
+ * «إنذار بتصحيح المسطرة» and the envelopes it leaves ready are the court's until «تنفيذ» (memo row 40,
+ * lot 4d): its addressee learns of it by its service (lots 5 and 6), never from the timeline before.
+ */
+const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
+  ...ASSIGNMENT_ACTS,
+  'case.order.cure-defects',
+  // The summons, its reissue and another channel (lot 4و): the party learns of them by its summons, at «تنفيذ».
+  'case.summons.order',
+  'case.summons.reissue',
+  'case.service.order-channel',
+  // «إحالة على النيابة العامة» (lot 4ز): its order and reason are the court's; the prosecution is told by a notice.
+  'case.prosecution.refer',
+  // «تنفيذ» (شطر 5أ): the office's work; the parties read each envelope dispatched in «التبليغات», and learn of
+  // their summons by its deposit or its delivery (شطر 5د, lot 6).
+  'case.envelopes.dispatch',
+]);
+/**
+ * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
+ * (lot 4و); whether the hearing is earlier than the proposal, and the roll told to the prosecution, are
+ * the court's. The header shows the next hearing as before.
+ */
+const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
+  'case.rapporteur.assigned',
+  'case.envelope.prepared',
+  'case.envelope.superseded',
+  'case.summons.ordered',
+  'case.summons.reissued',
+  'case.service.channel-ordered',
+  'case.hearing.set',
+  'case.transition.automatic',
+  'case.hearing.roll.recorded',
+  'case.prosecution.referred',
+  // «تنفيذ» and the summons it prints (شطر 5أ): the clerk's signature and the print are the court's until delivery.
+  'case.envelope.dispatched',
+  'case.envelopes.dispatched',
+  'case.summons.printed',
+  // The rapporteur opening a file from «ملفات جديدة» (lot 4a): the court's own work, which would
+  // date the assignment kept from the parties (decision 113; review of lot 4, L4-R-01).
+  'case.file.opened',
+]);
 
 export function timelineVisible(action: string, details: unknown, visibleDocumentIds: ReadonlySet<string>, panelSide: boolean, courtSide: boolean): boolean {
   if (OFF_TIMELINE.has(action)) return false;
   const d = (typeof details === 'object' && details !== null ? details : {}) as { documentId?: unknown; action?: unknown };
   if (typeof d.documentId === 'string' && !visibleDocumentIds.has(d.documentId)) return false;
   if (action === 'case.transition.recorded' && typeof d.action === 'string' && DELIBERATION_ACTS.has(d.action) && !panelSide) return false;
-  if (!courtSide && (action === 'case.rapporteur.assigned' || (typeof d.action === 'string' && ASSIGNMENT_ACTS.has(d.action)))) return false;
+  if (!courtSide && (COURT_ONLY_EVENTS.has(action) || (typeof d.action === 'string' && COURT_ONLY_ACTS.has(d.action)))) return false;
   return true;
 }

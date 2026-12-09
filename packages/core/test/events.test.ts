@@ -35,6 +35,16 @@ describe('event catalogue', () => {
     expect(() => validateEventDetails('case.referrals.reviewed', { caseFileId: UUID, ruleVersion: '2026-08-23.1', referrals: 1, grounds: 'A'.repeat(401) })).toThrow(EventValidationError);
   });
 
+  it('records «تنفيذ» by identifiers and codes alone, never a summons code nor a name (شطر 5أ)', () => {
+    const dispatched = { caseFileId: UUID, envelopeId: UUID, partyId: UUID, purpose: 'SUMMONS', channel: 'BAILIFF', documentId: UUID };
+    expect(validateEventDetails('case.envelope.dispatched', dispatched)).toEqual(dispatched);
+    expect(() => validateEventDetails('case.envelope.dispatched', { ...dispatched, channel: 'PIGEON' })).toThrow(EventValidationError);
+    expect(() => validateEventDetails('case.envelope.dispatched', { ...dispatched, purpose: 'السيد عين' })).toThrow(EventValidationError);
+    expect(() => validateEventDetails('case.envelope.dispatched', { ...dispatched, code: 'ABCD-EFGH-JKMN-PQRS-TVWX' })).toThrow(EventValidationError);
+    expect(validateEventDetails('case.envelopes.dispatched', { caseFileId: UUID, envelopes: 3, summonses: 2 })).toBeDefined();
+    expect(validateEventDetails('case.summons.printed', { caseFileId: UUID, documentId: UUID, attestsDocumentId: UUID })).toBeDefined();
+  });
+
   it('refuses unknown keys in every event type', () => {
     for (const action of Object.keys(EVENT_TYPES) as EventAction[]) {
       expect(() => validateEventDetails(action, { unexpected: 'x' })).toThrow(EventValidationError);

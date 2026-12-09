@@ -20,6 +20,7 @@ import { appendRefusalEvent } from '../security/refusals';
 import { activeLock, attemptsFor, bucketFor, lastEndedLock, markAttemptSucceeded, recordAttempt, reserveAttempt, startLock, type Bucket } from './attempts';
 import { deviceIdFromRequest, newDeviceId, rememberDevice } from './device-cookie';
 import { needsRehash, hashPassword, verifyPassword } from './passwords';
+import { USABLE_ROLE } from '../accounts/usable';
 import { createSession, revokeSession, rotateSession, type SessionContext } from './sessions';
 import { safeEqual } from './tokens';
 
@@ -213,7 +214,8 @@ export async function loginWithPassword(
     return { kind: 'locked', retryAfterSeconds: secondsUntil(until) };
   }
 
-  const usableRoles = user ? await db.roleAssignment.count({ where: { userId: user.id, revokedAt: null } }) : 0;
+  // Usable roles alone: a withdrawn capacity, or a lawyer who no longer practises, signs in with none (شطر 5ب).
+  const usableRoles = user ? await db.roleAssignment.count({ where: { userId: user.id, ...USABLE_ROLE } }) : 0;
   const usable = user !== null && user.disabledAt === null && user.passwordHash !== null && usableRoles > 0;
   const ok = await verifyPassword(usable ? user.passwordHash : null, password);
 
@@ -356,7 +358,7 @@ export async function verifySecondFactor(
     });
     if (consumed.count !== 1) return null;
     await markAttemptSucceeded(attemptId, tx);
-    const roles = await tx.roleAssignment.findMany({ where: { userId: user.id, revokedAt: null }, orderBy: { createdAt: 'asc' } });
+    const roles = await tx.roleAssignment.findMany({ where: { userId: user.id, ...USABLE_ROLE }, orderBy: { createdAt: 'asc' } });
     const single = roles.length === 1 ? (roles[0] ?? null) : null;
     const rotated = await rotateSession(tx, session.id, {
       state: single ? 'ACTIVE' : 'PENDING_ROLE',
@@ -418,7 +420,7 @@ export async function selectRole(context: SessionContext, clientIdHash: string, 
   const { user, session, actor } = context;
   const db = getDb();
   const assignment = await db.roleAssignment.findFirst({
-    where: { id: roleAssignmentId, userId: user.id, revokedAt: null },
+    where: { id: roleAssignmentId, userId: user.id, ...USABLE_ROLE },
   });
   if (!assignment) return { kind: 'not-found' };
   const token = await eventTransaction(async (tx) => {

@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   ACTIONS,
+  AUTOMATIC_TRANSITIONS,
   authorize,
+  formatMoroccoDate,
+  formatMoroccoTime,
   moroccoDay,
   NOTE_REASONS,
   noteToJudgeBasis,
@@ -26,9 +29,25 @@ import { createNotification } from '../notifications/service';
 import { checkSigningSecret } from '../signature/service';
 import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '../assignment/assign';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
-import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid } from './effects';
+import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid, type TransitionExecutor } from './effects';
+import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
+import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
+import { CureBody, orderCureDefects, type CureInput, type CureRefusal } from './cure-defects';
+import { DISPATCH_ACT, DispatchBody, dispatchEnvelopes, type DispatchRefusal } from './dispatch';
+import { REFERRAL_ACT, ReferralBody, referToProsecution, type ReferralInput, type ReferralRefusal } from './referral';
+import {
+  ChannelBody,
+  issueSummons,
+  orderServiceChannel,
+  ReissueBody,
+  SummonsBody,
+  type ChannelInput,
+  type ChannelRefusal,
+  type ReissueInput,
+  type SummonsRefusal,
+} from './summons';
 
 // The executors of the procedural acts, from Phase 2 on (decision 46). The
 // route authorizes the act on a snapshot read before the transaction; the
@@ -91,6 +110,15 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
   },
   // The rapporteur a change replaced, which the act states (the snapshot after it names the new one).
   FORMER_RAPPORTEUR: (_tx, _snapshot, facts) => Promise.resolve(facts.formerRapporteurUserId ? [facts.formerRapporteurUserId] : []),
+  // The prosecution of the file's court (art. 90, lot 4هـ; memo rows 28 and 43): its prosecutors whose role
+  // stands and whose account is active; never the prosecution of another court.
+  PROSECUTION_OF_COURT: async (tx, snapshot) => {
+    const prosecutors = await tx.roleAssignment.findMany({
+      where: { role: 'PUBLIC_PROSECUTOR', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
+      select: { userId: true },
+    });
+    return [...new Set(prosecutors.map((p) => p.userId))];
+  },
 };
 // The resolvers and the list the load check reads are one and the same set: refuse to load otherwise.
 if (Object.keys(RESOLVERS).sort().join() !== [...RESOLVED_NOTIFY_TARGETS].sort().join()) {
@@ -330,7 +358,225 @@ function assignment(kind: AssignmentKind): ActExecutor<{ judgeUserId: string; re
   };
 }
 
-// Registered through the applier, which applies each act's declaration after it.
+// ---------------------------------------------------------------------------
+// Station 4: «إنذار بتصحيح المسطرة» (arts. 11 and 77, lot 4d; decision 124). Signed with the rapporteur's secret, checked
+// here before the transaction; what it writes is cure-defects.ts's. It opens no limit (memo row 41).
+
+const CURE_REFUSALS: Readonly<Record<CureRefusal, { status: number; code: ErrorCode }>> = {
+  NO_ADDRESSEE: { status: 422, code: 'INVALID_INPUT' },
+  NOT_A_PARTY: { status: 422, code: 'INVALID_INPUT' },
+};
+
+const cureDefects: ActExecutor<CureInput> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = CureBody.safeParse(input.body);
+    if (!parsed.success) return invalid('BODY');
+    const refused = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refused) return refused;
+    const { secret: _secret, ...value } = parsed.data;
+    return { ok: true, value };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    // Its basis is the articles of the grounds the judge chose (cureWarningBasis, decision 124).
+    const outcome = await orderCureDefects(tx, { caseFileId, snapshot, subject, actor, now, value });
+    if (!outcome.ok) {
+      const answer = CURE_REFUSALS[outcome.refusal];
+      throw new InputRefused(outcome.refusal, answer.status, answer.code);
+    }
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds }, legalBasis: outcome.legalBasis };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Station 4: «تعيين الجلسة» (arts. 81, 88 and 89; lot 4هـ). No signature (the core's table); what it
+// writes is hearing.ts's. The roll it changes is recorded by the automatic transition below.
+
+const HEARING_REFUSALS: Readonly<Record<HearingRefusal, { status: number; code: ErrorCode }>> = {
+  HEARING_NOT_AVAILABLE: { status: 422, code: 'HEARING_NOT_AVAILABLE' },
+  SAME_HEARING: { status: 409, code: 'SAME_HEARING' },
+  // No time-limit table with the rules of the time to appear in force today (review of lot 4هـ, C-4).
+  NO_TIME_LIMIT_RULE_IN_FORCE: { status: 409, code: 'NO_TIME_LIMIT_RULE_IN_FORCE' },
+};
+
+const hearingSet: ActExecutor<HearingInput> = {
+  input: 'json',
+  prepare(input) {
+    const parsed = HearingBody.safeParse(input.body);
+    return Promise.resolve(parsed.success ? { ok: true, value: parsed.data } : invalid('BODY'));
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await setHearing(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.hearing.set', context) });
+    if (!outcome.ok) {
+      const answer = HEARING_REFUSALS[outcome.refusal];
+      throw new InputRefused(outcome.refusal, answer.status, answer.code);
+    }
+    // The warning of a hearing earlier than the proposal goes back to the interface (decision 55).
+    return { data: { hearingId: outcome.hearingId, listingId: outcome.listingId, earlierThanProposal: outcome.earlierThanProposal } };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Station 4 (lot 4و): «استدعاء الأطراف وتبليغ المقال الافتتاحي», «إعادة الاستدعاء» and «الأمر بالتبليغ بطريقة
+// أخرى». Each signed with the rapporteur's secret, checked here before the transaction; what they write
+// is summons.ts's. They leave envelopes ready and dispatch nothing (plan decision 1).
+
+const SUMMONS_REFUSALS: Readonly<Record<SummonsRefusal | ChannelRefusal, { status: number; code: ErrorCode }>> = {
+  NOT_A_PARTY: { status: 422, code: 'INVALID_INPUT' },
+  NO_PARTY: { status: 422, code: 'INVALID_INPUT' },
+  // A hearing held or past (memo row 20): a new hearing first.
+  HEARING_PASSED: { status: 409, code: 'HEARING_PASSED' },
+  // The electronic account of a party who has none (plan decision 5).
+  NO_ACCOUNT: { status: 422, code: 'NO_SERVICE_ACCOUNT' },
+};
+const summonsRefused = (refusal: SummonsRefusal | ChannelRefusal): never => {
+  const answer = SUMMONS_REFUSALS[refusal];
+  throw new InputRefused(refusal, answer.status, answer.code);
+};
+
+const summonsOrder: ActExecutor<null> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = SummonsBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    return (await signingRefusal(subject.userId, parsed.data.secret)) ?? { ok: true, value: null };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now } = context;
+    const outcome = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis: basisOfAct('case.summons.order', context), partyIds: null });
+    if (!outcome.ok) return summonsRefused(outcome.refusal);
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds } };
+  },
+};
+
+const summonsReissue: ActExecutor<ReissueInput> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ReissueBody.safeParse(input.body);
+    if (!parsed.success) return invalid('BODY');
+    const refused = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refused) return refused;
+    return { ok: true, value: { partyIds: parsed.data.partyIds } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis: basisOfAct('case.summons.reissue', context), partyIds: value.partyIds });
+    if (!outcome.ok) return summonsRefused(outcome.refusal);
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds } };
+  },
+};
+
+const serviceChannel: ActExecutor<ChannelInput> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ChannelBody.safeParse(input.body);
+    if (!parsed.success) return invalid('BODY');
+    const refused = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refused) return refused;
+    const { secret: _secret, ...value } = parsed.data;
+    return { ok: true, value };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await orderServiceChannel(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.service.order-channel', context) });
+    if (!outcome.ok) return summonsRefused(outcome.refusal);
+    return { data: { documentId: outcome.documentId, orderIds: outcome.orderIds } };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Station 4 (lot 4ز): «إحالة على النيابة العامة» (art. 19, item 4; IR-13). Signed with the rapporteur's
+// secret, checked here before the transaction; what it writes is referral.ts's. The applier makes the file
+// referred to the prosecution; the prosecution of the court is told, as information (decision 61).
+
+const REFERRAL_REFUSALS: Readonly<Record<ReferralRefusal, { status: number; code: ErrorCode }>> = {
+  UNKNOWN_GROUND: { status: 422, code: 'UNKNOWN_REFERRAL_GROUND' },
+  ALREADY_RECORDED: { status: 409, code: 'REFERRAL_ALREADY_RECORDED' },
+};
+
+const prosecutionReferral: ActExecutor<ReferralInput> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ReferralBody.safeParse(input.body);
+    if (!parsed.success) return invalid('BODY');
+    const refused = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refused) return refused;
+    const { secret: _secret, ...value } = parsed.data;
+    return { ok: true, value };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await referToProsecution(tx, { caseFileId, snapshot, subject, actor, now, value });
+    if (!outcome.ok) {
+      const answer = REFERRAL_REFUSALS[outcome.refusal];
+      throw new InputRefused(outcome.refusal, answer.status, answer.code);
+    }
+    await inform(tx, context, REFERRAL_ACT, 'notifications.case.prosecution-referred', { article: outcome.article, item: outcome.item });
+    return { data: { referralId: outcome.referralId, documentId: outcome.documentId }, legalBasis: outcome.legalBasis };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Station 4 at the notification office (شطر 5أ): «تنفيذ», the clerk's decision signed with his secret, checked
+// here before the transaction (art. 84, decisions 104 and 127); what it writes is dispatch.ts's.
+
+const DISPATCH_REFUSALS: Readonly<Record<DispatchRefusal, { status: number; code: ErrorCode }>> = {
+  // A summons of a hearing held, passed or no longer the file's: the rapporteur summons again.
+  SUMMONS_STALE: { status: 409, code: 'SUMMONS_STALE' },
+  // A ready envelope without its document, or of a kind the office does not dispatch.
+  SUMMONS_UNSIGNABLE: { status: 409, code: 'SUMMONS_UNSIGNABLE' },
+  // The envelopes ready are no longer those the clerk was shown (review of شطر 5أ, F3-R-02).
+  ENVELOPES_CHANGED: { status: 409, code: 'ENVELOPES_CHANGED' },
+  // An electronic envelope ready for an account that no longer receives service (شطر 5ب, decision 131; F3-01).
+  ACCOUNT_UNAVAILABLE: { status: 409, code: 'ACCOUNT_UNAVAILABLE' },
+};
+
+const envelopesDispatch: ActExecutor<{ envelopeIds: readonly string[] }> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = DispatchBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    return (await signingRefusal(subject.userId, parsed.data.secret)) ?? { ok: true, value: { envelopeIds: parsed.data.envelopeIds } };
+  },
+  async run(context) {
+    const { tx, caseFileId, subject, actor, now, value } = context;
+    const outcome = await dispatchEnvelopes(tx, { caseFileId, subject, actor, now, legalBasis: basisOfAct(DISPATCH_ACT, context), envelopeIds: value.envelopeIds });
+    if (!outcome.ok) {
+      const answer = DISPATCH_REFUSALS[outcome.refusal];
+      throw new InputRefused(outcome.refusal, answer.status, answer.code);
+    }
+    return { data: { envelopeIds: outcome.envelopeIds, summonses: outcome.summonses } };
+  },
+};
+
+// auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
+// told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
+// «جدول الجلسة», not at a file it may not open.
+const hearingRoll: TransitionExecutor = {
+  async run(context) {
+    const { tx, caseFileId, snapshot, now, legalBasis } = context;
+    const recorded = await recordHearingRolls(tx, caseFileId, now, legalBasis);
+    const targets = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.hearing.roll')?.notifies ?? [];
+    const users = [...new Set([...(await recipientsOf(tx, snapshot, targets, {})).values()].flat())];
+    for (const roll of recorded) {
+      const hearing = await tx.hearing.findUniqueOrThrow({ where: { id: roll.hearingId }, select: { startsAt: true, room: true, panel: { select: { name: true } } } });
+      for (const userId of users) {
+        await createNotification(tx, {
+          userId,
+          kind: 'INFORMATION',
+          templateKey: 'notifications.hearing.roll',
+          params: { date: formatMoroccoDate(hearing.startsAt), time: formatMoroccoTime(hearing.startsAt), room: hearing.room, panel: hearing.panel.name, files: roll.files },
+          targetPath: '/court/hearing-roll',
+        });
+      }
+    }
+  },
+};
+
+// Registered through the applier, which applies each act's declaration after it, then the automatic
+// transitions that follow it.
 const EXECUTORS = actExecutors({
   'case.registration.stamp': stamp as ActExecutor<never>,
   'case.registration.note-to-judge': noteToJudge as ActExecutor<never>,
@@ -339,6 +585,15 @@ const EXECUTORS = actExecutors({
   'case.rapporteur.confirm': assignment('CONFIRM') as ActExecutor<never>,
   'case.rapporteur.assign-other': assignment('OTHER') as ActExecutor<never>,
   'case.rapporteur.change': assignment('CHANGE') as ActExecutor<never>,
+  'case.order.cure-defects': cureDefects as ActExecutor<never>,
+  'case.hearing.set': hearingSet as ActExecutor<never>,
+  'case.summons.order': summonsOrder as ActExecutor<never>,
+  'case.summons.reissue': summonsReissue as ActExecutor<never>,
+  'case.service.order-channel': serviceChannel as ActExecutor<never>,
+  'case.prosecution.refer': prosecutionReferral as ActExecutor<never>,
+  'case.envelopes.dispatch': envelopesDispatch as ActExecutor<never>,
+}, {
+  'auto.hearing.roll': hearingRoll,
 });
 
 // An executed act informing a target the server cannot resolve yet: refuse to load.

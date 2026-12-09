@@ -1,0 +1,126 @@
+import 'server-only';
+import {
+  actionScope,
+  authorize,
+  daysBetween,
+  moroccoDay,
+  resolveLegalBasis,
+  type AuthorizationContext,
+  type LegalBasis,
+  type UserSubject,
+} from '@mahkama/core';
+import type { Prisma } from '@/generated/prisma/client';
+import { getDb } from '../db';
+import { readyEnvelopesOf, DISPATCH_ACT, type ReadyEnvelope } from '../cases/dispatch';
+import { caseSnapshot } from '../cases/snapshot';
+import { OLDEST_FIRST, scopesWhere } from '../cases/scope';
+import { emptyPage, PAGE_SIZE, readPage, withRows, type Page } from '../lists/paging';
+
+// «مكتب التبليغ» (study, «واجهة كتابة الضبط»: «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي بتبليغه،
+// وينفذه بزر «تنفيذ» الذي يوزع الطيات على قنوات التبليغ. وتبين لوحة التتبع موقع كل طي لدى كل مفوض قضائي والمدة
+// التي انصرمت عليه بالأيام»), Phase 3, شطر 5أ. The page is authorized first (court.service-office.view, on the
+// clerk's own court); each list reads that court only, and writes nothing.
+//   - «طيات جاهزة»: the files where the core grants the clerk «تنفيذ» (actionScope of case.envelopes.dispatch,
+//     IR-11), the one registered longest ago first, each with its ready envelopes and the window's three lines;
+//     each file decided again by the core on its snapshot;
+//   - «لوحة التتبع»: the envelopes of the court dispatched and not yet returned (موزع، قيد الإنجاز), the one
+//     dispatched longest ago first, with the bailiff who holds it when one does and the days elapsed since.
+
+export interface ReadyFile {
+  readonly caseFileId: string;
+  readonly number: { readonly number: number; readonly code: number; readonly year: number };
+  readonly envelopes: readonly ReadyEnvelope[];
+  /** «تنفيذ» on this file, as the core grants it: its keys and its basis */
+  readonly dispatch: { readonly labelKey: string; readonly effectKey: string; readonly notifiedKey: string; readonly basis: LegalBasis };
+}
+
+export interface TrackedEnvelope {
+  readonly id: string;
+  readonly caseFileId: string;
+  readonly number: { readonly number: number; readonly code: number; readonly year: number };
+  readonly party: string;
+  readonly purpose: string;
+  readonly channel: string;
+  readonly status: string;
+  /** the bailiff who holds the envelope; null until one is designated (lot 6) or for another channel */
+  readonly agent: string | null;
+  readonly dispatchedAt: Date;
+  /** the days elapsed since the dispatch, by the days of Morocco */
+  readonly days: number;
+}
+
+/** The statuses of an envelope on its way: dispatched, not yet returned. */
+const ON_ITS_WAY = ['DISPATCHED', 'IN_PROGRESS'] as const;
+
+export async function readyFiles(subject: UserSubject, courtId: string, context: AuthorizationContext, page = 1): Promise<Page<ReadyFile>> {
+  const now = context.now;
+  if (!now || subject.courtId !== courtId) return emptyPage(PAGE_SIZE.readyFiles);
+  const db = getDb();
+  const where: Prisma.CaseFileWhereInput = { AND: [scopesWhere(subject, now, actionScope(subject, DISPATCH_ACT)), { courtId }] };
+  const read = await readPage(PAGE_SIZE.readyFiles, page, () => db.caseFile.count({ where }), (window) =>
+    db.caseFile.findMany({ where, orderBy: [...OLDEST_FIRST], ...window, select: { id: true, number: true, code: true, year: true } }),
+  );
+  const envelopes = await readyEnvelopesOf(read.rows.map((f) => f.id));
+  const rows: ReadyFile[] = [];
+  for (const f of read.rows) {
+    const snapshot = await caseSnapshot(f.id, now);
+    if (!snapshot) continue;
+    const resource = { kind: 'case' as const, snapshot };
+    const decision = authorize(subject, DISPATCH_ACT, resource, context);
+    if (!decision.allowed) continue;
+    const rule = decision.rule;
+    rows.push({
+      caseFileId: f.id,
+      number: { number: f.number, code: f.code, year: f.year },
+      envelopes: envelopes.get(f.id) ?? [],
+      dispatch: { labelKey: rule.labelKey, effectKey: rule.effectKey, notifiedKey: rule.notifiedKey, basis: resolveLegalBasis(rule, resource) },
+    });
+  }
+  return withRows(read, rows);
+}
+
+export async function trackedEnvelopes(subject: UserSubject, courtId: string, context: AuthorizationContext, page = 1): Promise<Page<TrackedEnvelope>> {
+  const now = context.now;
+  if (!now || subject.courtId !== courtId) return emptyPage(PAGE_SIZE.tracking);
+  const db = getDb();
+  const where: Prisma.EnvelopeWhereInput = { status: { in: [...ON_ITS_WAY] }, dispatchedAt: { not: null }, caseFile: { courtId } };
+  const read = await readPage(PAGE_SIZE.tracking, page, () => db.envelope.count({ where }), (window) =>
+    db.envelope.findMany({
+      where,
+      orderBy: [{ dispatchedAt: 'asc' }, { id: 'asc' }],
+      ...window,
+      select: {
+        id: true,
+        purpose: true,
+        channel: true,
+        status: true,
+        agentUserId: true,
+        dispatchedAt: true,
+        party: { select: { displayName: true } },
+        caseFile: { select: { id: true, number: true, code: true, year: true } },
+      },
+    }),
+  );
+  const agentIds = [...new Set(read.rows.map((r) => r.agentUserId).filter((a): a is string => a !== null))];
+  const agents = new Map((await db.user.findMany({ where: { id: { in: agentIds } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
+  const today = moroccoDay(now);
+  return withRows(
+    read,
+    read.rows.map((r) => {
+      const dispatchedAt = r.dispatchedAt ?? now;
+      return {
+        id: r.id,
+        caseFileId: r.caseFile.id,
+        number: { number: r.caseFile.number, code: r.caseFile.code, year: r.caseFile.year },
+        party: r.party.displayName,
+        purpose: r.purpose,
+        channel: r.channel,
+        status: r.status,
+        agent: r.agentUserId ? (agents.get(r.agentUserId) ?? null) : null,
+        dispatchedAt,
+        // The days elapsed: those strictly between, and the day of today itself.
+        days: Math.max(0, daysBetween(moroccoDay(dispatchedAt), today) + 1),
+      };
+    }),
+  );
+}

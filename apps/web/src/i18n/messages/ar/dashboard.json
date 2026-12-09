@@ -38,5 +38,12 @@
   "dashboard.box.headingLabel": "{title}، العدد: {count}",
   "dashboard.awaiting.cutSummary": "يعرض ما ينتظر منكم في الملفات من {from} إلى {to}، من أصل {total}، وهو عدد الملفات التي بلغت مرحلة تنتظر فيها المسطرة إجراء منكم، الأقدم أولا.",
   "dashboard.awaiting.changedOnPage": "لم يعد في ملفات هذه الصفحة إجراء ينتظركم، وقد تكون حالتها تغيرت منذ عدها. يرجى إعادة تحميل الصفحة.",
-  "dashboard.deadlines.cutSummary": "يعرض من {from} إلى {to}، من أصل {total} من الآجال التي تقترب، أقربها انتهاء أولا."
+  "dashboard.deadlines.cutSummary": "يعرض من {from} إلى {to}، من أصل {total} من الآجال التي تقترب، أقربها انتهاء أولا.",
+  "dashboard.boxes.newFiles": "ملفات جديدة",
+  "dashboard.empty.newFiles": "لا ملف جديد أسند إليكم ولم تفتحوه.",
+  "dashboard.newFiles.notOpened": "لم يفتح بعد",
+  "dashboard.newFiles.assignedAt": "تاريخ الإسناد: {date}",
+  "dashboard.newFiles.cutSummary": "يعرض من {from} إلى {to}، من أصل {total} من الملفات الجديدة، أقدمها إسنادا أولا.",
+  "notifications.rapporteurUnavailable": "عطل حساب قاض مقرر بالمحكمة أو سحبت صفته، وعدد ملفاته الرائجة {files}. يعين لها قاض مقرر آخر بـ«تغيير».",
+  "notifications.counselUnavailable": "لم يعد محامي أحد الأطراف في الملف رقم {number} يبلغ في حسابه المهني. يستدعى الطرف بقناة أخرى بـ«إعادة الاستدعاء»."
 }

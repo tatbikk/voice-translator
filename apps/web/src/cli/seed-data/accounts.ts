@@ -46,6 +46,8 @@ export interface DemoUser {
   readonly roles: readonly DemoRole[];
   /** a fictitious national identity number, for the litigant who files for himself (decision 120) */
   readonly nationalIdNumber?: string;
+  /** open to the lifecycle acts in the demo environment (review of شطر 5ب, F3-R-07) */
+  readonly lifecycle?: true;
 }
 
 export const DEMO_USERS: readonly DemoUser[] = [
@@ -55,6 +57,9 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'clerk.registration', fullName: 'السيد زاي', roles: [{ role: 'CLERK_REGISTRATION', court: 'firstInstance' }] },
   { key: 'clerk.cashier', fullName: 'السيدة حاء', roles: [{ role: 'CLERK_CASHIER', court: 'firstInstance' }] },
   { key: 'clerk.notification', fullName: 'السيد طاء', roles: [{ role: 'CLERK_NOTIFICATION', court: 'firstInstance' }] },
+  // Phase 3, شطر 5أ: a second clerk of the notification office of the court, so that each browser project of the
+  // acceptance path signs in with its own account (the cap on the codes of one account, SECURITY_POLICY.secondFactor).
+  { key: 'clerk.notification.second', fullName: 'السيدة طاء نون', roles: [{ role: 'CLERK_NOTIFICATION', court: 'firstInstance' }] },
   { key: 'clerk.hearing', fullName: 'السيدة ياء', roles: [{ role: 'CLERK_HEARING', court: 'firstInstance' }] },
   { key: 'clerk.copies', fullName: 'السيد كاف', roles: [{ role: 'CLERK_COPIES_ENFORCEMENT', court: 'firstInstance' }] },
   { key: 'clerk.chief', fullName: 'السيدة لام', roles: [{ role: 'CHIEF_CLERK', court: 'firstInstance' }] },
@@ -104,6 +109,12 @@ export const DEMO_USERS: readonly DemoUser[] = [
     fullName: 'المستشارة فاء راء',
     roles: [{ role: 'PANEL_PRESIDENT', court: 'appeal', panel: 'apFirst' }],
   },
+  // Phase 3, شطر 5ب: two lawyers who represent nobody, whose account, capacity and standing the administrator may
+  // change from «الحساب» without touching another path; and a second administrator, so that each browser project of
+  // the acceptance path signs in with its own account (the cap on the codes of one account).
+  { key: 'lawyer.lifecycle', fullName: 'الأستاذ صاد عين', roles: [{ role: 'LAWYER' }], lifecycle: true },
+  { key: 'lawyer.lifecycle.second', fullName: 'الأستاذة غين راء', roles: [{ role: 'LAWYER' }], lifecycle: true },
+  { key: 'system-admin.second', fullName: 'السيدة غين نون', roles: [{ role: 'SYSTEM_ADMIN' }] },
 ];
 
 export function demoEmail(key: string): string {
@@ -139,7 +150,7 @@ export interface DemoCase {
   readonly room: string;
 }
 
-// Six case files at different stages (the model case itself is not created:
+// Case files at different stages (the model case itself is not created:
 // Phase 2 files it from the first screen). The code inside each number is the
 // code of the file's case type in rules/case-types.json (decision 53; review of
 // IR-40): 8201 for a commercial payment, 8202 for the damages claim of 1067, and
@@ -152,4 +163,12 @@ export const DEMO_CASES: readonly DemoCase[] = [
   { court: 'firstInstance', number: 1067, code: 8202, year: 2026, status: 'IN_DELIBERATION', hearingInDays: 7, hearingTime: '11:00', panel: 'fiSecond', room: 'القاعة 3' },
   { court: 'firstInstance', number: 980, code: 8201, year: 2026, status: 'JUDGMENT_ISSUED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'appeal', number: 312, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 12, hearingTime: '10:00', panel: 'apFirst', room: 'القاعة 1' },
+  // Phase 3, lot 4ز: two files registered, then assigned to the demo rapporteur by an act of station 3 and not
+  // opened yet («ملفات جديدة»; seed-lot4.ts, DEMO_NEW_FILES in seed-data/cases.ts). Each acceptance project
+  // of the browser acts on one of them.
+  { court: 'firstInstance', number: 1214, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1215, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 3, شطر 5أ: a file registered, then stamped, assigned, its hearing set and its parties summoned by the acts
+  // themselves (seed-lot5.ts, DEMO_SUMMONED_FILES), so that «طيات جاهزة» of the notification office is not empty.
+  { court: 'firstInstance', number: 1216, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
 ];
