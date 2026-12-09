@@ -196,16 +196,21 @@ describe('the extension (art. 639)', () => {
     expect(events.filter((e) => e.action === 'platform.outage.recorded')).toHaveLength(1);
   });
 
-  it('an ongoing outage counts until now, and its end computes the extension again', async () => {
+  it('an ongoing outage counts until now; its end never takes back a day already shown (review H-1)', async () => {
     const day = addDays(today(), -5);
     const id = await limitEnding(day);
     const created = await record(primary.client, { startedAt: at(day, 22).toISOString() });
     expectOk(created);
     const outageId = (created.data as { outageId: string }).outageId;
     // Ongoing: the platform has not resumed, the limit runs at least until tomorrow.
-    expect((await limitRow(id)).lastDay > today()).toBe(true);
+    const shown = (await limitRow(id)).lastDay;
+    expect(shown > today()).toBe(true);
+    // Ended in the past: recomputed alone, the limit would end on a day already passed. A party relied on the day shown.
     expectOk(await end(primary.client, outageId, at(addDays(day, 1), 3)));
-    expect((await limitRow(id)).lastDay).toBe(addDays(day, 2));
+    const after = await limitRow(id);
+    expect(after.lastDay).toBe(shown);
+    expect(after.endsAt.getTime()).toBeGreaterThan(clock.now().getTime());
+    expect(after.provisional).toBe(true);
   });
 
   it('reopens a limit that elapsed on a day the outage met: the act stays possible until the extended day', async () => {
@@ -276,6 +281,17 @@ describe('the judge confirms the extension in the file (decision 111)', () => {
     expect(events.find((e) => e.action === 'case.time-limit.extension-confirmed')?.details).toMatchObject({ timeLimitId: limitId });
     const again = await client.post(path, { timeLimitId: limitId, secret: rapporteurSecret });
     expect(again.status, describeResponse(again)).toBe(409);
+  });
+
+  it('a confirmation holds for the day confirmed: an outage that extends the limit again makes it provisional again (review M-2)', async () => {
+    const lastDay = (await limitRow(limitId)).lastDay;
+    expectOk(await reauthenticate(primary.client, primary.admin.password ?? ''));
+    expectOk(await record(primary.client, { startedAt: at(lastDay, 9).toISOString(), endedAt: at(lastDay, 10).toISOString() }));
+    const row = await limitRow(limitId);
+    expect(row.lastDay).toBe(addDays(lastDay, 1));
+    expect(row).toMatchObject({ provisional: true, extensionConfirmedAt: null });
+    const listed = await affectedFiles(scenario.users.rapporteur.id, clock.now());
+    expect(listed.flatMap((f) => f.limits).find((l) => l.timeLimitId === limitId)).toMatchObject({ provisional: true, confirmedAt: null });
   });
 
   it('a limit of another file, or one never extended, is not confirmed', async () => {
