@@ -14,7 +14,7 @@ import { clock } from '@/server/clock';
 import { getDb } from '@/server/db';
 import { appendEvent, eventTransaction, type EventActor } from '@/server/events/append';
 import { holidayCalendar } from '@/server/rules/store';
-import { DEMO_HEARING_SCHEDULE, DEMO_NEW_FILES } from './seed-data/cases';
+import { DEMO_HEARING_SCHEDULE, DEMO_NEW_FILES, type DemoPanelSchedule } from './seed-data/cases';
 import { demoEmail, type DemoCourtKey, type DemoPanelKey } from './seed-data/accounts';
 
 /** A wall-clock time in Morocco on a calendar day, as an instant (any offset, Ramadan included). */
@@ -61,17 +61,45 @@ export async function seedHearingSchedule(courtIds: Record<DemoCourtKey, string>
     for (let offset = 1; offset <= DEMO_HEARING_SCHEDULE.weeks * 7; offset += 1) {
       const day = addDays(today, offset);
       if (!schedule.weekdays.includes(isoWeekday(day)) || isHoliday(calendar, day)) continue;
-      const startsAt = moroccoInstant(day, schedule.time);
-      if (await db.hearing.findFirst({ where: { panelId, startsAt }, select: { id: true } })) continue;
-      // The hearing and its event together: a run stopped between them leaves neither.
-      await eventTransaction(async (tx) => {
-        const hearing = await tx.hearing.create({ data: { courtId: panel.courtId, panelId, room: schedule.room, startsAt, isDemo: true }, select: { id: true } });
-        await appendEvent(tx, { action: 'demo.hearing.scheduled', details: { hearingId: hearing.id, courtId: panel.courtId, panelId, startsAt: startsAt.toISOString() } });
-      });
-      added += 1;
+      if ((await scheduleDemoHearing(panelId, panel.courtId, schedule, day)).added) added += 1;
     }
   }
   return added;
+}
+
+/** One hearing of a demo panel's schedule on `day`, unless the panel already holds one at that hour. */
+async function scheduleDemoHearing(panelId: string, courtId: string, schedule: DemoPanelSchedule, day: string): Promise<{ hearingId: string; added: boolean }> {
+  const db = getDb();
+  const startsAt = moroccoInstant(day, schedule.time);
+  const existing = await db.hearing.findFirst({ where: { panelId, startsAt }, select: { id: true } });
+  if (existing) return { hearingId: existing.id, added: false };
+  // The hearing and its event together: a run stopped between them leaves neither.
+  const hearingId = await eventTransaction(async (tx) => {
+    const hearing = await tx.hearing.create({ data: { courtId, panelId, room: schedule.room, startsAt, isDemo: true }, select: { id: true } });
+    await appendEvent(tx, { action: 'demo.hearing.scheduled', details: { hearingId: hearing.id, courtId, panelId, startsAt: startsAt.toISOString() } });
+    return hearing.id;
+  });
+  return { hearingId, added: true };
+}
+
+/**
+ * The first hearing of a demo panel's schedule on or after `fromDay` (its weekday, not a holiday), scheduled
+ * if the panel does not hold it yet; null for a panel without a demo schedule. For a file whose time to appear
+ * runs past the weeks scheduled ahead (a party of unknown place: three months, art. 89), so that the seed
+ * never leaves it without a hearing to set (review of شطر 5أ, F3-R-01).
+ */
+export async function demoHearingFrom(panelIds: Record<DemoPanelKey, string>, panelId: string, fromDay: string): Promise<string | null> {
+  const schedule = DEMO_HEARING_SCHEDULE.panels.find((p) => panelIds[p.panel] === panelId);
+  if (!schedule) return null;
+  const db = getDb();
+  const panel = await db.panel.findUniqueOrThrow({ where: { id: panelId }, select: { courtId: true } });
+  const calendar = await holidayCalendar(clock.now());
+  for (let offset = 0; offset < 366; offset += 1) {
+    const day = addDays(fromDay, offset);
+    if (!schedule.weekdays.includes(isoWeekday(day)) || isHoliday(calendar, day)) continue;
+    return (await scheduleDemoHearing(panelId, panel.courtId, schedule, day)).hearingId;
+  }
+  return null;
 }
 
 /** The demo user `key` acting in `role`, as a session of that role would be. */
