@@ -489,6 +489,8 @@ const cureDefects: ActExecutor<CureInput> = {
 const HEARING_REFUSALS: Readonly<Record<HearingRefusal, { status: number; code: ErrorCode }>> = {
   HEARING_NOT_AVAILABLE: { status: 422, code: 'HEARING_NOT_AVAILABLE' },
   SAME_HEARING: { status: 409, code: 'SAME_HEARING' },
+  // No time-limit table with the rules of the time to appear in force today (review of lot 4هـ, C-4).
+  NO_TIME_LIMIT_RULE_IN_FORCE: { status: 409, code: 'NO_TIME_LIMIT_RULE_IN_FORCE' },
 };
 
 const hearingSet: ActExecutor<HearingInput> = {

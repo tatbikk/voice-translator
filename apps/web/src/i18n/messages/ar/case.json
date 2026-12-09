@@ -352,5 +352,5 @@
   "documents.orderCopy.attests": "وهذه نسخة مطبوعة من الأمر الموقع إلكترونيا في الملف، تطابقه متى طابقت البصمة الرقمية المبينة أعلاه بصمة الأمر المحفوظ.",
   "case.timeline.event.case.hearing.set": "تعيين الجلسة",
   "case.timeline.event.case.transition.automatic": "انتقال آلي",
-  "case.timeline.event.case.hearing.roll.recorded": "تحيين جدول الجلسة"
+  "case.timeline.event.case.hearing.roll.recorded": "تحديث جدول الجلسة"
 }

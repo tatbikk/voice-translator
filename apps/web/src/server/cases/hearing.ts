@@ -2,11 +2,13 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
+  APPEARANCE_RULES,
   appearancePlaceOf,
   authorize,
   earlierThanProposal,
   moroccoDay,
   proposeHearing,
+  startOfMoroccoDay,
   type CaseSnapshot,
   type HearingProposal,
   type LegalBasis,
@@ -16,7 +18,8 @@ import type { Prisma } from '@/generated/prisma/client';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { appendEvent, type EventActor } from '../events/append';
-import { districtRules, holidayCalendar, timeLimitRules } from '../rules/store';
+import { restoreListing } from './hearing-roll';
+import { districtRules, holidayCalendar, NoRuleInForceError, timeLimitRules } from '../rules/store';
 
 // «تعيين الجلسة» (case.hearing.set, arts. 81, 88 and 89; Phase 3, lot 4هـ, plan of lot 4, decision 3).
 // The judge chooses one of the panel's scheduled hearings («جدول جلسات الهيئة»: the hearings of the
@@ -37,7 +40,7 @@ export const HEARING_SET_ACT = 'case.hearing.set';
 export const HearingBody = z.strictObject({ hearingId: z.uuid() });
 export type HearingInput = z.infer<typeof HearingBody>;
 
-/** How many of the panel's hearings the window offers. */
+/** How many of the panel's first hearings the window offers; the proposed one is offered besides. */
 const SCHEDULE_SHOWN = 50;
 
 export interface ScheduledHearing {
@@ -46,39 +49,67 @@ export interface ScheduledHearing {
   readonly room: string;
 }
 
-/** «جدول جلسات الهيئة»: the hearings of the court and the panel, not held, after now, in their order. */
+const SCHEDULED = { id: true, startsAt: true, room: true } as const;
+
+/** «جدول جلسات الهيئة»: the first hearings of the court and the panel, not held, after now, in their order. */
 async function scheduleOf(db: Db, courtId: string, panelId: string, now: Date): Promise<ScheduledHearing[]> {
   return db.hearing.findMany({
     where: { courtId, panelId, heldAt: null, startsAt: { gt: now } },
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
     take: SCHEDULE_SHOWN,
-    select: { id: true, startsAt: true, room: true },
+    select: SCHEDULED,
   });
+}
+
+/** No time-limit table in force today, or one without the three rules of the time to appear: a declared refusal (V-09). */
+export class NoAppearanceRuleError extends Error {
+  constructor(reason: string) {
+    super(`no appearance rule in force: ${reason}`);
+    this.name = 'NoAppearanceRuleError';
+  }
 }
 
 /**
  * The proposal for a file (a script): every party of the file is summoned by the same order (decision
  * 85), each from the place its addresses kept at registration give; with the time-limit table and the
- * holidays in force today, and whether the districts table in force is marked uncertain (س42).
+ * holidays in force today, and whether the districts table in force is marked uncertain (س42). The
+ * proposed hearing is selected in the database, among all the panel's hearings from the earliest day
+ * on, never among the first ones shown (review of lot 4هـ, C-1).
  */
-async function proposalOf(db: Db, caseFileId: string, schedule: readonly ScheduledHearing[], now: Date): Promise<HearingProposal> {
+async function proposalOf(db: Db, caseFileId: string, courtId: string, panelId: string, now: Date): Promise<{ proposal: HearingProposal; proposed: ScheduledHearing | null }> {
   const parties = await db.caseParty.findMany({
     where: { caseFileId },
     orderBy: [{ position: 'asc' }, { id: 'asc' }],
     select: { id: true, addresses: { where: { supersededAt: null }, select: { kind: true, locality: true, country: true, withinCourtDistrict: true } } },
   });
-  const [rules, calendar, districts] = await Promise.all([timeLimitRules(now), holidayCalendar(now), districtRules(now)]);
-  return proposeHearing({
+  let rules: Awaited<ReturnType<typeof timeLimitRules>>;
+  try {
+    rules = await timeLimitRules(now);
+  } catch (error) {
+    if (error instanceof NoRuleInForceError) throw new NoAppearanceRuleError('NO_TABLE');
+    throw error;
+  }
+  const missing = Object.values(APPEARANCE_RULES).filter((code) => !rules.rules.some((r) => r.code === code));
+  if (missing.length > 0) throw new NoAppearanceRuleError(missing.join(','));
+  const [calendar, districts] = await Promise.all([holidayCalendar(now), districtRules(now)]);
+  const input = {
     parties: parties.map((p) => ({ partyId: p.id, place: appearancePlaceOf(p.addresses) })),
     rules,
     calendar,
     today: moroccoDay(now),
-    hearings: schedule,
     districtTableUncertain: districts.uncertain === true,
+  };
+  // The earliest day first, then the first hearing on or after it, whatever its rank in the schedule.
+  const { earliestDay } = proposeHearing({ ...input, hearings: [] });
+  const proposed = await db.hearing.findFirst({
+    where: { courtId, panelId, heldAt: null, AND: [{ startsAt: { gt: now } }, { startsAt: { gte: startOfMoroccoDay(earliestDay) } }] },
+    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    select: SCHEDULED,
   });
+  return { proposal: proposeHearing({ ...input, hearings: proposed ? [proposed] : [] }), proposed };
 }
 
-export type HearingRefusal = 'HEARING_NOT_AVAILABLE' | 'SAME_HEARING';
+export type HearingRefusal = 'HEARING_NOT_AVAILABLE' | 'SAME_HEARING' | 'NO_TIME_LIMIT_RULE_IN_FORCE';
 
 export type HearingOutcome =
   | { readonly ok: true; readonly hearingId: string; readonly listingId: string; readonly earlierThanProposal: boolean }
@@ -103,12 +134,22 @@ export async function setHearing(
   ) {
     return { ok: false, refusal: 'HEARING_NOT_AVAILABLE' };
   }
-  const open = await tx.hearingListing.findFirst({ where: { caseFileId, outcome: null }, select: { id: true, hearingId: true } });
+  let open = await tx.hearingListing.findFirst({ where: { caseFileId, outcome: null }, select: { id: true, hearingId: true } });
   if (file.nextHearingId === hearing.id || open?.hearingId === hearing.id) return { ok: false, refusal: 'SAME_HEARING' };
 
-  const proposal = await proposalOf(tx, caseFileId, await scheduleOf(tx, file.courtId, file.panelId, now), now);
+  let proposal: HearingProposal;
+  try {
+    proposal = (await proposalOf(tx, caseFileId, file.courtId, file.panelId, now)).proposal;
+  } catch (error) {
+    // Refused before anything is written (review of lot 4هـ, C-4).
+    if (error instanceof NoAppearanceRuleError) return { ok: false, refusal: 'NO_TIME_LIMIT_RULE_IN_FORCE' };
+    throw error;
+  }
   const earlier = earlierThanProposal(moroccoDay(hearing.startsAt), proposal);
 
+  // A file named in its hearing before listings existed, not yet repaired by the release (review of lot
+  // 4هـ, C-2): its listing is restored first, so that the move keeps the trace of the hearing it leaves.
+  if (!open && file.nextHearingId !== null) open = { id: await restoreListing(tx, caseFileId, file.nextHearingId), hearingId: file.nextHearingId };
   // The move (IR-46): the listing the file leaves stays, with the move recorded.
   if (open) await tx.hearingListing.update({ where: { id: open.id }, data: { outcome: 'MOVED', outcomeAt: now, movedToHearingId: hearing.id } });
   const listingId = randomUUID();
@@ -137,7 +178,8 @@ export async function setHearing(
 
 export interface HearingChoices {
   readonly hearings: readonly (ScheduledHearing & { readonly day: string; readonly proposed: boolean })[];
-  readonly proposal: HearingProposal;
+  /** null when no time-limit table with the rules of the time to appear is in force today: the schedule alone */
+  readonly proposal: HearingProposal | null;
 }
 
 /** «جدول جلسات الهيئة» and the proposal, for whoever may set the hearing of the file; null otherwise. */
@@ -147,9 +189,18 @@ export async function hearingChoicesOf(caseFileId: string, subject: UserSubject,
   if (snapshot.panelId === null) return null;
   const db = getDb();
   const schedule = await scheduleOf(db, snapshot.courtId, snapshot.panelId, now);
-  const proposal = await proposalOf(db, caseFileId, schedule, now);
+  let found: Awaited<ReturnType<typeof proposalOf>> | null;
+  try {
+    found = await proposalOf(db, caseFileId, snapshot.courtId, snapshot.panelId, now);
+  } catch (error) {
+    if (!(error instanceof NoAppearanceRuleError)) throw error;
+    found = null;
+  }
+  // The proposed hearing is offered even when it lies past the first hearings shown.
+  const proposed = found?.proposed ?? null;
+  const offered = proposed && !schedule.some((h) => h.id === proposed.id) ? [...schedule, proposed] : schedule;
   return {
-    hearings: schedule.map((h) => ({ ...h, day: moroccoDay(h.startsAt), proposed: h.id === proposal.hearingId })),
-    proposal,
+    hearings: offered.map((h) => ({ ...h, day: moroccoDay(h.startsAt), proposed: h.id === found?.proposal.hearingId })),
+    proposal: found?.proposal ?? null,
   };
 }

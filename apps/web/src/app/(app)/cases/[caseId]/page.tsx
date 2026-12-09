@@ -1,4 +1,4 @@
-import { formatMoroccoDate, lawArticles, roleLabelKey, statusLabelKey, type CaseTab, type RoleCode } from '@mahkama/core';
+import { formatMoroccoDate, lawArticles, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
 import { CaseNumber } from '@/components/ui/CaseNumber';
@@ -25,7 +25,7 @@ import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { PreliminaryReview } from '@/components/case/PreliminaryReview';
 import { reviewOf } from '@/server/cases/review';
 import { cureDraftOf } from '@/server/cases/cure-defects';
-import { hearingChoicesOf, type HearingChoices } from '@/server/cases/hearing';
+import { hearingChoicesOf } from '@/server/cases/hearing';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
@@ -52,9 +52,20 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.hearing.set': 'hearing-set',
 };
 
+/**
+ * The warning of a hearing earlier than the proposal (decision 55), by the rule that governs: art. 88
+ * attaches the postponement to its own five and fifteen days only; art. 89 states no consequence, and
+ * none is said (review of lot 4هـ, C-1; س81).
+ */
+function earlierWarning(t: Translator, p: HearingProposal, day: string): string {
+  const rule = p.governing?.ruleCode;
+  if (rule === 'APPEARANCE_IN_DISTRICT' || rule === 'APPEARANCE_IN_KINGDOM') return t('case.act.hearingEarlier', { day });
+  if (rule === 'APPEARANCE_ABROAD') return t('case.act.hearingEarlierAbroad', { day });
+  return t('case.act.hearingEarlierPlain', { day });
+}
+
 /** The proposal as the window states it: its day, its hearing, its reason in plain words, and its mark (lot 4هـ). */
-function proposalView(t: Translator, choices: HearingChoices) {
-  const p = choices.proposal;
+function proposalView(t: Translator, p: HearingProposal) {
   const day = longDay(p.earliestDay);
   const reason = p.hearingId === null
     ? t('case.hearing.proposal.none', { day })
@@ -66,7 +77,14 @@ function proposalView(t: Translator, choices: HearingChoices) {
           articles: legalBasisText(t, lawArticles(...p.articles)),
         });
   const unknown = p.uncertainties.some((u) => u.kind === 'UNKNOWN_PLACE') ? ` ${t('case.hearing.proposal.unknown')}` : '';
-  return { earliestDay: p.earliestDay, earliestLabel: day, hearingId: p.hearingId, reason: `${reason}${unknown}`, provisional: p.uncertainties.length > 0 };
+  return {
+    earliestDay: p.earliestDay,
+    earliestLabel: day,
+    hearingId: p.hearingId,
+    reason: `${reason}${unknown}`,
+    provisional: p.uncertainties.length > 0,
+    earlierWarning: earlierWarning(t, p, day),
+  };
 }
 
 // «صفحة الملف» (interface book, «العناصر المشتركة»): the header, the eight
@@ -106,7 +124,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const hearingProps = hearingChoices
     ? {
         hearings: hearingChoices.hearings.map((c) => ({ id: c.id, day: c.day, label: dateTime(t, c.startsAt), room: c.room, proposed: c.proposed })),
-        proposal: proposalView(t, hearingChoices),
+        ...(hearingChoices.proposal ? { proposal: proposalView(t, hearingChoices.proposal) } : {}),
       }
     : {};
   const judgeProps = (code: string) =>

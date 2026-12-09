@@ -296,9 +296,10 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   if (!after) throw new DeclaredEffectError(code, 'NO_FILE');
   const violations = effectViolations(action, before, after, opened, now);
   if (violations.length > 0) throw new DeclaredEffectError(code, 'NOT_HELD', violations);
-  // 6. What a transition records outside the file holds too: the roll of every hearing the file is or
-  // was listed in is, in its latest version, the hearing's list now (lot 4هـ, plan decision 4).
-  if ((action.records ?? []).includes('HEARING_ROLL') && (await staleRolls(tx, caseFileId)).length > 0) {
+  // 6. What a transition records outside the file holds too: the roll of every hearing still to come the
+  // file is or was listed in is, in its latest version, the hearing's list now (lot 4هـ, plan decision 4;
+  // a hearing held or begun keeps its roll, review of lot 4هـ, S-1).
+  if ((action.records ?? []).includes('HEARING_ROLL') && (await staleRolls(tx, caseFileId, now)).length > 0) {
     throw new DeclaredEffectError(code, 'NOT_HELD:HEARING_ROLL');
   }
   return { status: after.status, opened, closed };

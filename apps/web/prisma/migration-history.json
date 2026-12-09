@@ -75,6 +75,10 @@
     {
       "name": "20261208200000_hearing_roll",
       "sha256": "a69b3d9d0ee223ad5b7a007b3056097e7921bdd50cf9c73b348d1d8a0531cc38"
+    },
+    {
+      "name": "20261208220000_hearing_listing_guard",
+      "sha256": "d5618464b3853415087f831c595c88a073748c993a682591c501fd4a78eef4a0"
     }
   ]
 }

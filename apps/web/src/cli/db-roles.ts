@@ -109,6 +109,10 @@ async function main(): Promise<void> {
     // Phase 3, lot 4هـ: a version of a hearing's roll is written once; a listing is never deleted (a move keeps it, IR-46).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "HearingRoll" FROM ${ident}`);
     await client.query(`REVOKE DELETE, TRUNCATE ON "HearingListing" FROM ${ident}`);
+    // Review of lot 4هـ, C-5: of a listing, only its outcome changes; the hearing, the file, and who listed it
+    // and when never do (IR-46). The outcome itself is set once (trigger HearingListing_outcome_once).
+    await client.query(`REVOKE UPDATE ON "HearingListing" FROM ${ident}`);
+    await client.query(`GRANT UPDATE ("outcome", "outcomeReason", "outcomeAt", "movedToHearingId", "minutesDocumentId") ON "HearingListing" TO ${ident}`);
     await client.query(`REVOKE ALL ON "_prisma_migrations" FROM ${ident}`);
     // Read only: the boot check compares the applied migrations with the code.
     await client.query(`GRANT SELECT ON "_prisma_migrations" TO ${ident}`);

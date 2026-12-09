@@ -339,6 +339,8 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, hearingId: id, rollId: id, version: count, files: count, sha256: hash }),
   },
+  /** the open listing of a file named in a hearing before listings existed, restored by the release or the seed (review of lot 4هـ, C-2); no actor */
+  'case.hearing.listing.restored': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, listingId: id }) },
   /** the rapporteur opened a file assigned to him, from «ملفات جديدة» (Phase 3, lot 4a): once per assignment */
   'case.file.opened': { outcome: 'DONE', details: detailsOf({ caseFileId: id }) },
   /** the president's delegation to a judge of his court to assign the rapporteur (decision 87) */

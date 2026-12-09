@@ -36,6 +36,8 @@ export interface HearingProposalView {
   readonly hearingId: string | null;
   readonly reason: string;
   readonly provisional: boolean;
+  /** the warning of an earlier hearing, by the rule that governs (art. 88, or art. 89 with no consequence) */
+  readonly earlierWarning: string;
 }
 
 /** A party a warning may address, chosen by default when the checklist names it. */
@@ -138,7 +140,7 @@ export function CaseActionButton({
       return;
     }
     if (kind === 'hearing-set' && hearingId === '') {
-      setError(t('errors.HEARING_NOT_AVAILABLE'));
+      setError(t('case.act.noHearing'));
       return;
     }
     setBusy(true);
@@ -179,12 +181,17 @@ export function CaseActionButton({
       >
         {label}
       </Button>
-      {notice ? (
-        <p role="status" className="mt-2 text-sm text-approaching">
-          {notice}{' '}
-          <button type="button" className="underline" onClick={() => { navigate(after ?? window.location.pathname); }}>
-            {t('case.act.hearingShow')}
-          </button>
+      {kind === 'hearing-set' ? (
+        // Mounted empty beside the button, then filled (review of lot 4هـ, C-4).
+        <p role="status" aria-live="polite" className="mt-2 text-sm text-approaching">
+          {notice ? (
+            <>
+              {notice}{' '}
+              <button type="button" className="underline" onClick={() => { navigate(after ?? window.location.pathname); }}>
+                {t('case.act.hearingShow')}
+              </button>
+            </>
+          ) : null}
         </p>
       ) : null}
       <ConfirmDialog
@@ -342,7 +349,7 @@ export function CaseActionButton({
                 </p>
               </div>
             ) : null}
-            <fieldset aria-describedby={`${id}-hearing-hint`}>
+            <fieldset aria-describedby={proposal ? `${id}-proposal ${id}-hearing-hint` : `${id}-hearing-hint`}>
               <legend className="mb-1.5 block font-medium">{t('case.act.hearing')}</legend>
               <p id={`${id}-hearing-hint`} className="mb-2 text-sm text-text-muted">
                 {t(hearings.length === 0 ? 'case.act.hearingNone' : 'case.act.hearingHint')}
@@ -366,11 +373,10 @@ export function CaseActionButton({
                 ))}
               </ul>
             </fieldset>
-            {earlier ? (
-              <p role="status" aria-live="polite" className="text-sm text-approaching">
-                {t('case.act.hearingEarlier', { day: proposal.earliestLabel })}
-              </p>
-            ) : null}
+            {/* Mounted empty with the window, then filled: a live region inserted already filled is not announced (review of lot 4هـ, C-4). */}
+            <p role="status" aria-live="polite" className="text-sm text-approaching">
+              {earlier ? proposal.earlierWarning : ''}
+            </p>
           </div>
         ) : null}
         {signed ? (

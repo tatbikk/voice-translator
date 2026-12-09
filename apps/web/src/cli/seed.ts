@@ -19,6 +19,7 @@ import { clock } from '@/server/clock';
 import { closeDb, getDb } from '@/server/db';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '@/server/events/append';
 import { hashPassword } from '@/server/auth/passwords';
+import { restoreOpenListings } from '@/server/cases/hearing-roll';
 import { enforceBuild } from '@/server/boot/build-info';
 import { migrationsMayDeploy } from './migration-guard';
 import { seedCaseContent } from './seed-cases';
@@ -337,10 +338,14 @@ async function main(): Promise<void> {
   }
   const delegated = await seedDemoDelegation(courtIds.firstInstance, now);
 
+  // The demo files named in a hearing are listed in it, as the release repairs a database of an
+  // earlier version (review of lot 4هـ, C-2): one source for the next hearing.
+  const listingsRestored = (await eventTransaction((tx) => restoreOpenListings(tx, clock.now()))).restored;
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, listingsRestored }));
   await closeDb();
 }
 

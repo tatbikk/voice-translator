@@ -75,8 +75,21 @@ export async function hearingsOn(clientIdHash: string, courtId: string, date: st
   const rows = await getDb().hearing.findMany({
     where: { courtId, startsAt: { gte: from, lt: to } },
     orderBy: { startsAt: 'asc' },
-    include: { panel: { select: { name: true } }, caseFiles: { select: { number: true, code: true, year: true } } },
+    include: {
+      panel: { select: { name: true } },
+      caseFiles: { select: { id: true, number: true, code: true, year: true }, orderBy: [{ year: 'asc' }, { code: 'asc' }, { number: 'asc' }] },
+      rolls: { orderBy: { version: 'desc' }, take: 1, select: { caseFileIds: true } },
+    },
   });
+  // In the order of the latest version of the roll told to the prosecution (art. 90; review of lot 4هـ,
+  // C-3); a file the roll does not hold yet (named in the hearing before listings existed) after them.
+  const inRollOrder = <T extends { id: string }>(files: readonly T[], roll: readonly string[]): T[] => {
+    const rank = (id: string) => {
+      const i = roll.indexOf(id);
+      return i === -1 ? roll.length : i;
+    };
+    return [...files].sort((a, b) => rank(a.id) - rank(b.id));
+  };
   return {
     kind: 'ok',
     value: rows
@@ -85,7 +98,7 @@ export async function hearingsOn(clientIdHash: string, courtId: string, date: st
         startsAt: h.startsAt,
         room: h.room,
         panelName: h.panel.name,
-        caseNumbers: h.caseFiles.map((c) => formatCaseNumber({ number: c.number, code: c.code, year: c.year })),
+        caseNumbers: inRollOrder(h.caseFiles, h.rolls[0]?.caseFileIds ?? []).map((c) => formatCaseNumber({ number: c.number, code: c.code, year: c.year })),
       })),
   };
 }

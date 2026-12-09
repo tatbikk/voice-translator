@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import { moroccoDay, startOfMoroccoDay, type LegalBasis } from '@mahkama/core';
+import { lawArticles, moroccoDay, startOfMoroccoDay, type LegalBasis } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { appendEvent } from '../events/append';
@@ -13,6 +13,9 @@ import { appendEvent } from '../events/append';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, 'hearingListing' | 'hearingRoll'>;
+
+/** The listings of a file in hearings still to come: not held, and not begun (review of lot 4هـ, S-1 and C-3). */
+const toCome = (caseFileId: string, now: Date) => ({ caseFileId, hearing: { heldAt: null, startsAt: { gt: now } } });
 
 /** The fingerprint of a roll version: the sha256 of its hearing, version and ordered files, as canonical JSON. */
 export function rollSha256(hearingId: string, version: number, caseFileIds: readonly string[]): string {
@@ -39,12 +42,13 @@ export interface StaleRoll {
 }
 
 /**
- * The hearings the file is or was listed in whose latest roll version differs from their list now
- * (a hearing never rolled and with no file has nothing to record). Read only: the applier asks it to
- * verify the transition, which asks it to know what to record.
+ * The hearings still to come the file is or was listed in whose latest roll version differs from their
+ * list now (a hearing never rolled and with no file has nothing to record). A hearing held, or whose
+ * time has come, keeps the roll it sat with (art. 90): it is never rewritten after the fact. Read only:
+ * the applier asks it to verify the transition, which asks it to know what to record.
  */
-export async function staleRolls(db: Db, caseFileId: string): Promise<StaleRoll[]> {
-  const listed = await db.hearingListing.findMany({ where: { caseFileId }, distinct: ['hearingId'], select: { hearingId: true }, orderBy: { hearingId: 'asc' } });
+export async function staleRolls(db: Db, caseFileId: string, now: Date): Promise<StaleRoll[]> {
+  const listed = await db.hearingListing.findMany({ where: toCome(caseFileId, now), distinct: ['hearingId'], select: { hearingId: true }, orderBy: { hearingId: 'asc' } });
   const out: StaleRoll[] = [];
   for (const { hearingId } of listed) {
     const list = await listOf(db, hearingId);
@@ -67,10 +71,10 @@ export interface RecordedRoll {
  * the same version (the second reads the first's listing once it holds the lock).
  */
 export async function recordHearingRolls(tx: Tx, caseFileId: string, now: Date, legalBasis: LegalBasis): Promise<RecordedRoll[]> {
-  const listed = await tx.hearingListing.findMany({ where: { caseFileId }, distinct: ['hearingId'], select: { hearingId: true }, orderBy: { hearingId: 'asc' } });
+  const listed = await tx.hearingListing.findMany({ where: toCome(caseFileId, now), distinct: ['hearingId'], select: { hearingId: true }, orderBy: { hearingId: 'asc' } });
   for (const { hearingId } of listed) await tx.$queryRaw`SELECT id FROM "Hearing" WHERE id = ${hearingId}::uuid FOR UPDATE`;
   const recorded: RecordedRoll[] = [];
-  for (const stale of await staleRolls(tx, caseFileId)) {
+  for (const stale of await staleRolls(tx, caseFileId, now)) {
     const rollId = randomUUID();
     const sha256 = rollSha256(stale.hearingId, stale.nextVersion, stale.caseFileIds);
     await tx.hearingRoll.create({
@@ -86,6 +90,51 @@ export async function recordHearingRolls(tx: Tx, caseFileId: string, now: Date, 
     recorded.push({ rollId, hearingId: stale.hearingId, version: stale.nextVersion, files: stale.caseFileIds.length });
   }
   return recorded;
+}
+
+// ---------------------------------------------------------------------------
+// One source for the next hearing (review of lot 4هـ, C-2): a file named in a hearing before this lot
+// (the seed, a database migrated from an earlier version) has a next hearing and no listing. The
+// release, and the seed after it creates its files, restore its open listing, one event per file, and
+// record the roll of that hearing; from then on the database keeps the next hearing the hearing of the
+// open listing (trigger CaseFile_next_hearing_listing_check). A restored listing has no author nor
+// moment: who listed the file and when is not known, and nothing is invented. The roll recorded is
+// told to nobody: it states what the hearing already held, and the next act that changes it is told
+// to the prosecution as every roll is.
+
+/** The basis of a restored listing and of the roll it completes: the roll of art. 90. */
+const ROLL_BASIS = lawArticles(90);
+
+export async function restoreOpenListings(tx: Tx, now: Date): Promise<{ readonly restored: number; readonly rolls: number }> {
+  const files = await tx.$queryRaw<{ id: string; nextHearingId: string }[]>`
+    SELECT f.id, f."nextHearingId" FROM "CaseFile" f
+     WHERE f."nextHearingId" IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM "HearingListing" l WHERE l."caseFileId" = f.id AND l.outcome IS NULL)
+     ORDER BY f.id FOR UPDATE OF f`;
+  let rolls = 0;
+  for (const file of files) {
+    await restoreListing(tx, file.id, file.nextHearingId);
+    rolls += (await recordHearingRolls(tx, file.id, now, ROLL_BASIS)).length;
+  }
+  return { restored: files.length, rolls };
+}
+
+/**
+ * The open listing of one file in the hearing it is named in, with its event: by the repair above, and
+ * by «تعيين الجلسة» on a file not yet repaired, so that its move keeps the trace of the hearing it leaves
+ * (IR-46). The caller holds the file's lock and has found it with no open listing.
+ */
+export async function restoreListing(tx: Tx, caseFileId: string, hearingId: string): Promise<string> {
+  const listingId = randomUUID();
+  await tx.hearingListing.create({ data: { id: listingId, hearingId, caseFileId } });
+  await appendEvent(tx, {
+    action: 'case.hearing.listing.restored',
+    details: { caseFileId, hearingId, listingId },
+    caseFileId,
+    actor: null,
+    legalBasis: ROLL_BASIS,
+  });
+  return listingId;
 }
 
 // ---------------------------------------------------------------------------

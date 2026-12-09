@@ -11,7 +11,7 @@
 //   extension when the table cites it, marked (decision 89, س54).
 // - an unknown place is treated as the longest, and the proposal is marked provisional while the
 //   districts (س42) and the residence (س48) are open; a place resting on the districts table while
-//   it is marked uncertain, or on a residence rather than a domicile, is marked too.
+//   it is marked uncertain is marked too, and a residence only where art. 89 turns on it (س48).
 // - no «average duration of service» is added, as the study suggests: the text gives it no basis.
 // - the proposal is indicative: the judge chooses, and an earlier hearing is a warning, never a
 //   refusal (decision 55).
@@ -52,16 +52,20 @@ const PLACE_KINDS: ReadonlySet<string> = new Set(['DOMICILE', 'RESIDENCE', 'REGI
  * The place of a party from its addresses (arts. 88 and 89): within the district when one of its
  * places lies within it; elsewhere in the Kingdom when one is in a city of the Kingdom (its district
  * known to lie outside, or not known); abroad only when every place it has is abroad; unknown with no
- * place at all. A residence alone where a domicile would decide is marked (س48).
+ * place at all. Art. 88 treats a residence as a domicile («موطن أو محل إقامة»), so a place in the
+ * Kingdom resting on a residence is certain; it is marked (س48) only where art. 89 turns on it: a
+ * residence in the Kingdom beside a domicile abroad, or a residence abroad (review of lot 4هـ, C-2).
  */
 export function appearancePlaceOf(addresses: readonly PlaceAddress[]): PartyPlace {
   const places = addresses.filter((a) => PLACE_KINDS.has(a.kind));
-  const within = places.filter((a) => a.withinCourtDistrict === true);
-  if (within.length > 0) return { place: 'IN_DISTRICT', residence: within.every((a) => a.kind === 'RESIDENCE'), fromDistrictTable: true };
-  const kingdom = places.filter((a) => a.locality !== null && a.country === null);
-  if (kingdom.length > 0) return { place: 'IN_KINGDOM', residence: kingdom.every((a) => a.kind === 'RESIDENCE'), fromDistrictTable: true };
   const abroad = places.filter((a) => a.country !== null);
-  if (abroad.length > 0) return { place: 'ABROAD', residence: abroad.every((a) => a.kind === 'RESIDENCE'), fromDistrictTable: false };
+  const domicileAbroad = abroad.some((a) => a.kind !== 'RESIDENCE');
+  const onResidence = (rows: readonly PlaceAddress[]) => rows.every((a) => a.kind === 'RESIDENCE');
+  const within = places.filter((a) => a.withinCourtDistrict === true);
+  if (within.length > 0) return { place: 'IN_DISTRICT', residence: domicileAbroad && onResidence(within), fromDistrictTable: true };
+  const kingdom = places.filter((a) => a.locality !== null && a.country === null);
+  if (kingdom.length > 0) return { place: 'IN_KINGDOM', residence: domicileAbroad && onResidence(kingdom), fromDistrictTable: true };
+  if (abroad.length > 0) return { place: 'ABROAD', residence: onResidence(abroad), fromDistrictTable: false };
   return { place: 'UNKNOWN', residence: false, fromDistrictTable: false };
 }
 

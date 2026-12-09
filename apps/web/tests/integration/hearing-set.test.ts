@@ -311,6 +311,8 @@ describe('setting the hearing', () => {
     const fileId = await freshFile();
     const a = await hearing(scenario.panelId, 20);
     const b = await hearing(scenario.panelId, 25);
+    // The file named in the hearing first: the database keeps the next hearing the open listing's (review of lot 4هـ, C-2).
+    await sql(`UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $1`, [fileId, a]);
     await sql(`INSERT INTO "HearingListing" (id, "hearingId", "caseFileId", "listedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), a, fileId]);
     await expect(sql(`INSERT INTO "HearingListing" (id, "hearingId", "caseFileId", "listedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), b, fileId])).rejects.toThrow(/HearingListing_open_per_case_key/);
     // A move names where the file went.
