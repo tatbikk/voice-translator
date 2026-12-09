@@ -175,6 +175,30 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const target = await createUser({ roles: ['LAWYER'], password: null, isDemo: false });
     return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/accounts/${target.id}/activation`, undefined, o) };
   },
+  // Phase 3, شطر 5ب: the account's lifecycle (decision 130).
+  'admin.accounts.disable': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/accounts/${target.id}/disable`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-CSRF-5B-0001' }, o) };
+  },
+  'admin.accounts.enable': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false, disabled: true });
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/accounts/${target.id}/enable`, { reason: 'ERROR_CORRECTION', requestReference: 'REQ-CSRF-5B-0002' }, o) };
+  },
+  'admin.roles.revoke': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-CSRF-5B-0003' }, o) };
+  },
+  'admin.lawyers.standing': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+    return {
+      witness: 'changes',
+      send: (o) => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-CSRF-5B-0004' }, o),
+    };
+  },
   'demo.switch-account': async () => {
     const target = await createUser({ roles: ['LITIGANT'], isDemo: true });
     const c = await visitor();

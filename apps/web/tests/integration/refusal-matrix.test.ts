@@ -156,6 +156,11 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /api/v1/admin/accounts': adminOnly,
   'POST /api/v1/admin/accounts': adminWithReauth,
   'POST /api/v1/admin/accounts/:id/activation': adminWithReauth,
+  // Phase 3, شطر 5ب: the account's lifecycle (decision 130).
+  'POST /api/v1/admin/accounts/:id/disable': adminWithReauth,
+  'POST /api/v1/admin/accounts/:id/enable': adminWithReauth,
+  'POST /api/v1/admin/roles/:id/revoke': adminWithReauth,
+  'POST /api/v1/admin/roles/:id/standing': adminWithReauth,
   'GET /api/v1/public/case-status': gateLevel,
   'GET /api/v1/public/hearings': gateLevel,
   'GET /api/v1/cases/:caseId/available-actions': caseRead,
@@ -225,6 +230,10 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/admin/accounts': { kinds: ['action'], action: 'admin.accounts.list' },
   'POST /api/v1/admin/accounts': { kinds: ['action'], action: 'admin.accounts.create' },
   'POST /api/v1/admin/accounts/:id/activation': { kinds: ['action'], action: 'admin.accounts.reissue-activation' },
+  'POST /api/v1/admin/accounts/:id/disable': { kinds: ['action'], action: 'admin.accounts.disable' },
+  'POST /api/v1/admin/accounts/:id/enable': { kinds: ['action'], action: 'admin.accounts.enable' },
+  'POST /api/v1/admin/roles/:id/revoke': { kinds: ['action'], action: 'admin.roles.revoke' },
+  'POST /api/v1/admin/roles/:id/standing': { kinds: ['action'], action: 'admin.lawyers.standing' },
   'GET /api/v1/public/case-status': { kinds: ['gate'] },
   'GET /api/v1/public/hearings': { kinds: ['gate'] },
   'GET /api/v1/cases/:caseId/available-actions': { kinds: ['action'], action: 'case.actions.list' },
@@ -281,6 +290,9 @@ interface Fixtures {
   readonly intentId: string;
   /** Phase 3: a delegation of another court's president */
   readonly delegationId: string;
+  /** Phase 3, شطر 5ب: a lawyer whose account, capacity and standing the administrator may change, and a disabled account */
+  readonly lifecycleLawyer: TestUser;
+  readonly disabledAccount: TestUser;
 }
 
 let fixtures!: Fixtures;
@@ -322,6 +334,14 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'POST /api/v1/admin/accounts': ({ client }) => createAccount(client, accountDraft()),
   'POST /api/v1/admin/accounts/:id/activation': ({ client }) =>
     client.post(`/api/v1/admin/accounts/${fixtures.unactivated.id}/activation`),
+  'POST /api/v1/admin/accounts/:id/disable': ({ client }) =>
+    client.post(`/api/v1/admin/accounts/${fixtures.lifecycleLawyer.id}/disable`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-1' }),
+  'POST /api/v1/admin/accounts/:id/enable': ({ client }) =>
+    client.post(`/api/v1/admin/accounts/${fixtures.disabledAccount.id}/enable`, { reason: 'ERROR_CORRECTION', requestReference: 'REQ-MATRIX-5B-2' }),
+  'POST /api/v1/admin/roles/:id/revoke': ({ client }) =>
+    client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-3' }),
+  'POST /api/v1/admin/roles/:id/standing': ({ client }) =>
+    client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-MATRIX-5B-4' }),
   'GET /api/v1/public/case-status': ({ client }) =>
     client.get('/api/v1/public/case-status', {
       query: {
@@ -511,6 +531,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
       demoTarget,
       someoneElse,
       someoneElsesNotification,
+      lifecycleLawyer: await createUser({ roles: ['LAWYER'], label: 'lifecycle-lawyer', isDemo: false }),
+      disabledAccount: await createUser({ roles: ['LAWYER'], label: 'disabled-account', isDemo: false, disabled: true }),
     };
   });
 
@@ -731,6 +753,42 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
             return res;
           },
           actions: ['admin.account.activation-reissued'],
+        };
+      },
+      'POST /api/v1/admin/accounts/:id/disable': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/accounts/${target.id}/disable`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-5' }),
+          actions: ['admin.account.disabled'],
+        };
+      },
+      'POST /api/v1/admin/accounts/:id/enable': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false, disabled: true });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/accounts/${target.id}/enable`, { reason: 'ERROR_CORRECTION', requestReference: 'REQ-MATRIX-5B-6' }),
+          actions: ['admin.account.enabled'],
+        };
+      },
+      'POST /api/v1/admin/roles/:id/revoke': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-7' }),
+          actions: ['admin.role.revoked'],
+        };
+      },
+      'POST /api/v1/admin/roles/:id/standing': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-MATRIX-5B-8' }),
+          actions: ['admin.lawyer.standing-changed'],
         };
       },
       'POST /api/v1/filings': async () => {
