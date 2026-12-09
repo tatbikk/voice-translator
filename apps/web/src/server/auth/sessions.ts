@@ -7,6 +7,7 @@ import { getDb } from '../db';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { COOKIES, clearCookie, readCookie, serializeCookie } from '../http/cookies';
 import { isBackgroundRefresh } from '../http/request-info';
+import { USABLE_ROLE, usable } from '../accounts/usable';
 import { randomToken, sha256Hex } from './tokens';
 
 // Sessions (contract §5). The cookie holds an opaque random token; the database
@@ -93,7 +94,8 @@ export type RevokeCause =
   | 'DEMO_SWITCH'
   | 'REAUTH_LOCK'
   | 'SECOND_FACTOR_LOCK'
-  | 'LOGOUT';
+  | 'LOGOUT'
+  | 'BAR_STANDING';
 
 /**
  * Ends a session and writes it to the event log in the same transaction, once:
@@ -158,13 +160,15 @@ export async function resolveSession(req: Request): Promise<SessionContext | nul
   let invalid: RevokeCause | null = null;
   if (user.disabledAt) invalid = 'USER_DISABLED';
   else if (roleAssignment?.revokedAt) invalid = 'ROLE_REVOKED';
+  // A lawyer who no longer practises uses no role (شطر 5ب, decision 130; open question 91).
+  else if (roleAssignment && !usable(roleAssignment, user)) invalid = 'BAR_STANDING';
   if (invalid) {
     // revokeSession writes auth.session.revoked with the cause.
     await eventTransaction((tx) => revokeSession(tx, session.id, invalid));
     return null;
   }
 
-  const roleCount = await db.roleAssignment.count({ where: { userId: user.id, revokedAt: null } });
+  const roleCount = await db.roleAssignment.count({ where: { userId: user.id, ...USABLE_ROLE } });
 
   if (!isBackgroundRefresh(req) && now.getTime() - session.lastSeenAt.getTime() > TOUCH_EVERY_MS) {
     await db.session.update({ where: { id: session.id }, data: { lastSeenAt: now } });

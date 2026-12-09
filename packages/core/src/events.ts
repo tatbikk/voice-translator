@@ -7,6 +7,7 @@ import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './p
 import { COURT_REFERRAL_GROUNDS } from './filing/referrals';
 import { NOTE_REASONS } from './procedure/notes';
 import { ORDERED_CHANNELS } from './procedure/summons';
+import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
 
 export type EventOutcome = 'DONE' | 'DENIED' | 'FAILED';
 
@@ -96,6 +97,8 @@ export const EVENT_TYPES = {
         'REAUTH_LOCK',
         'SECOND_FACTOR_LOCK',
         'LOGOUT',
+        // a lawyer who no longer practises (شطر 5ب, decision 130)
+        'BAR_STANDING',
       ]),
     }),
   },
@@ -127,6 +130,32 @@ export const EVENT_TYPES = {
     }),
   },
   'admin.account.activation-reissued': { outcome: 'DONE', details: detailsOf({ userId: id }) },
+  // The account's lifecycle (Phase 3, شطر 5ب; decision 130): the reason as its code, the documented reference as its
+  // hash, and the number of sessions the act ended; never a name, a file or free text.
+  'admin.account.disabled': {
+    outcome: 'DONE',
+    details: detailsOf({ userId: id, reason: z.enum(LIFECYCLE_REASONS.disable), requestReferenceHash: hash, sessionsEnded: count }),
+  },
+  'admin.account.enabled': {
+    outcome: 'DONE',
+    details: detailsOf({ userId: id, reason: z.enum(LIFECYCLE_REASONS.enable), requestReferenceHash: hash }),
+  },
+  'admin.role.revoked': {
+    outcome: 'DONE',
+    details: detailsOf({ userId: id, roleAssignmentId: id, role: roleCode, reason: z.enum(LIFECYCLE_REASONS.revoke), requestReferenceHash: hash, sessionsEnded: count }),
+  },
+  'admin.lawyer.standing-changed': {
+    outcome: 'DONE',
+    details: detailsOf({
+      userId: id,
+      roleAssignmentId: id,
+      from: z.enum(BAR_STANDINGS),
+      to: z.enum(BAR_STANDINGS),
+      reason: z.enum(LIFECYCLE_REASONS.standing),
+      requestReferenceHash: hash,
+      sessionsEnded: count,
+    }),
+  },
   'notification.read': { outcome: 'DONE', details: detailsOf({ notificationId: id }) },
   'preferences.updated': {
     outcome: 'DONE',

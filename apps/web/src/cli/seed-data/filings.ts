@@ -55,7 +55,7 @@ export const DEMO_REGISTER_ENTRIES: readonly RegisterEntrySeed[] = [
 ];
 
 /** The professional data the check before signature reads (art. 77): number and bar. */
-export const DEMO_BAR = { body: 'هيئة المحامين النموذجية', numbers: { 'lawyer.plaintiff': 'DEMO-A-0101', 'lawyer.defendants': 'DEMO-A-0202' } } as const;
+export const DEMO_BAR = { body: 'هيئة المحامين النموذجية', numbers: { 'lawyer.plaintiff': 'DEMO-A-0101', 'lawyer.defendants': 'DEMO-A-0202', 'lawyer.lifecycle': 'DEMO-A-0303', 'lawyer.lifecycle.second': 'DEMO-A-0404' } } as const;
 
 /**
  * A filing against a public establishment, made by the plaintiff's lawyer (art. 20, first case),

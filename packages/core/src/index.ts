@@ -1,4 +1,5 @@
 export * from './roles';
+export * from './lifecycle';
 export * from './legal-basis';
 export * from './subject';
 export * from './conditions';

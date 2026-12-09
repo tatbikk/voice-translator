@@ -21,6 +21,7 @@ import {
   type Specialty,
 } from '@mahkama/core';
 import type { FilingSignature, Prisma } from '@/generated/prisma/client';
+import { USABLE_ROLE } from '../accounts/usable';
 import { clock } from '../clock';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
@@ -271,8 +272,8 @@ export async function registrationBlocker(tx: Tx, fresh: DraftWithParts, prepare
         id: standing.signerRoleAssignmentId,
         userId: standing.signerUserId,
         role: standing.signerRole as RoleCode,
-        revokedAt: null,
-        user: { disabledAt: null },
+        // A signer who no longer practises registers nothing (شطر 5ب, decision 130).
+        ...USABLE_ROLE,
         // A litigant whose identity is no longer verified registers nothing (memo row 38).
         ...(litigant ? { verificationStatus: { not: 'UNVERIFIED' as const } } : {}),
       },
@@ -295,7 +296,7 @@ export async function registrationBlocker(tx: Tx, fresh: DraftWithParts, prepare
   }
   if (fresh.channel === 'PAPER' && fresh.paperLawyerUserId) {
     const lawyer = await tx.roleAssignment.findFirst({
-      where: { userId: fresh.paperLawyerUserId, role: 'LAWYER', revokedAt: null, user: { disabledAt: null } },
+      where: { ...USABLE_ROLE, userId: fresh.paperLawyerUserId, role: 'LAWYER' },
       select: { id: true },
     });
     if (!lawyer) return 'DRAFT_CHANGED';

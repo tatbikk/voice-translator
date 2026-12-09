@@ -36,6 +36,7 @@ import { appendEvent, type EventActor } from '../events/append';
 import { enqueue } from '../jobs/queue';
 import { hmacHex, masterKey } from '../keys';
 import { signAloneInTransaction } from '../signature/service';
+import { withServiceableAccounts } from '../accounts/usable';
 import { orderBytes } from './cure-defects';
 
 // «استدعاء الأطراف وتبليغ المقال الافتتاحي» (case.summons.order, arts. 81, 101 and 629), «إعادة الاستدعاء»
@@ -57,7 +58,7 @@ import { orderBytes } from './cure-defects';
 // signed and reasoned; the next summons of the party uses it. Its reason is in the order alone.
 
 type Tx = Prisma.TransactionClient;
-type Db = Pick<Tx, 'caseParty' | 'serviceChannelOrder'>;
+type Db = Pick<Tx, 'caseParty' | 'serviceChannelOrder' | 'roleAssignment'>;
 
 export const SUMMONS_ACT = 'case.summons.order';
 export const SUMMONS_REISSUE_ACT = 'case.summons.reissue';
@@ -133,16 +134,19 @@ async function orderedChannels(db: Db, caseFileId: string): Promise<Map<string, 
   return out;
 }
 
-/** What the law reads of a party to serve it: its counsel and accounts from the snapshot, its kind from its row. */
-function channelParty(snapshot: CaseSnapshot, row: PartyRow): ServiceChannelParty {
+/**
+ * What the law reads of a party to serve it: its counsel and accounts from the snapshot, its kind from its row,
+ * without the accounts that no longer receive service (شطر 5ب, decision 131).
+ */
+async function channelParty(db: Db, snapshot: CaseSnapshot, row: PartyRow): Promise<ServiceChannelParty> {
   const party = snapshot.parties.find((p) => p.partyId === row.id);
-  return {
+  return withServiceableAccounts(db, {
     counselUserIds: party?.counselUserIds ?? [],
     litigantUserId: party?.litigantUserId ?? null,
     eServiceAccepted: party?.facts.includes('E_SERVICE_ACCEPTED') ?? false,
     organizationId: party?.organizationId ?? null,
     publicEntityKind: row.publicEntityKind,
-  };
+  });
 }
 
 /** A party a summons calls, as the windows and the parties' tab show it. */
@@ -164,12 +168,14 @@ export async function summonsPartiesOf(caseFileId: string, subject: UserSubject,
   if (!onCourtSide(subject, snapshot)) return null;
   const db = getDb();
   const [rows, ordered] = await Promise.all([partyRows(db, caseFileId), orderedChannels(db, caseFileId)]);
-  return rows
-    .filter((r) => summonedSide(snapshot.kind, r.side))
-    .map((r) => {
-      const party = channelParty(snapshot, r);
-      return { id: r.id, name: r.displayName, side: r.side, channel: summonsChannel(party, ordered.get(r.id) ?? null), account: hasServiceAccount(party) };
-    });
+  return Promise.all(
+    rows
+      .filter((r) => summonedSide(snapshot.kind, r.side))
+      .map(async (r) => {
+        const party = await channelParty(db, snapshot, r);
+        return { id: r.id, name: r.displayName, side: r.side, channel: summonsChannel(party, ordered.get(r.id) ?? null), account: hasServiceAccount(party) };
+      }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -318,7 +324,9 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
     orderBy: { depositedAt: 'desc' },
     select: { id: true, sha256: true },
   });
-  const items = chosen.map((row) => ({ row, envelopeId: randomUUID(), summonsId: randomUUID(), channel: summonsChannel(channelParty(snapshot, row), ordered.get(row.id) ?? null) }));
+  const items = await Promise.all(
+    chosen.map(async (row) => ({ row, envelopeId: randomUUID(), summonsId: randomUUID(), channel: summonsChannel(await channelParty(tx, snapshot, row), ordered.get(row.id) ?? null) })),
+  );
   // The envelopes of the parties summoned again still ready: superseded, never dispatched.
   const earlier = reissue
     ? await tx.envelope.findMany({ where: { caseFileId, purpose: SUMMONS_PURPOSE, status: 'READY', partyId: { in: items.map((i) => i.row.id) } }, orderBy: { createdAt: 'asc' }, select: { id: true, partyId: true } })
@@ -447,7 +455,7 @@ export async function orderServiceChannel(tx: Tx, input: ChannelOrderInput): Pro
   if (!chosen.every((r): r is PartyRow => r !== undefined)) return { ok: false, refusal: 'NOT_A_PARTY' };
   // Never the electronic account of a party who has none (plan decision 5, memo row 45).
   const channel = value.channel;
-  if (!chosen.every((r) => channelOrderAllowed(channel, channelParty(snapshot, r)))) return { ok: false, refusal: 'NO_ACCOUNT' };
+  for (const r of chosen) if (!channelOrderAllowed(channel, await channelParty(tx, snapshot, r))) return { ok: false, refusal: 'NO_ACCOUNT' };
 
   const order: Order = { tx, caseFileId, subject, actor, now, legalBasis };
   // The reason, free text, is in the signed order alone (memo row 46).

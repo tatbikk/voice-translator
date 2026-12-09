@@ -107,6 +107,10 @@
     {
       "name": "20261209140000_envelope_dispatch_guard",
       "sha256": "28fcf53205a26ba01787cd54dcbe337d764a03e8fd8fdd4e576e7244fbf4f302"
+    },
+    {
+      "name": "20261209160000_account_lifecycle",
+      "sha256": "71eb6f5e0c55e53ac85eb3f4bfff379e64e44db89aeeed494ff72e26fd9eb979"
     }
   ]
 }

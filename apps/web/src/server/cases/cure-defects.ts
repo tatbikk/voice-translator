@@ -35,6 +35,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, type EventActor } from '../events/append';
 import { enqueue } from '../jobs/queue';
 import { signAloneInTransaction } from '../signature/service';
+import { withServiceableAccounts } from '../accounts/usable';
 import { reviewChecksOf } from './review';
 
 // «إنذار بتصحيح المسطرة» (case.order.cure-defects, arts. 11 and 77; Phase 3, lot 4d; named and given its
@@ -228,17 +229,22 @@ export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<C
   if (!partyIds.every((id) => byId.has(id))) return { ok: false, refusal: 'NOT_A_PARTY' };
   const rows = await tx.caseParty.findMany({ where: { caseFileId, id: { in: [...partyIds] } }, select: { id: true, displayName: true, publicEntityKind: true } });
   const row = new Map(rows.map((r) => [r.id, r]));
-  const channels = partyIds.map((id) => {
-    const party = byId.get(id);
-    if (!party) throw new Error('cure-defects: an addressee vanished');
-    return originalServiceChannel({
-      counselUserIds: party.counselUserIds,
-      litigantUserId: party.litigantUserId,
-      eServiceAccepted: party.facts.includes('E_SERVICE_ACCEPTED'),
-      organizationId: party.organizationId,
-      publicEntityKind: row.get(id)?.publicEntityKind ?? null,
-    });
-  });
+  // Never in an account that no longer receives service (شطر 5ب, decision 131).
+  const channels = await Promise.all(
+    partyIds.map(async (id) => {
+      const party = byId.get(id);
+      if (!party) throw new Error('cure-defects: an addressee vanished');
+      return originalServiceChannel(
+        await withServiceableAccounts(tx, {
+          counselUserIds: party.counselUserIds,
+          litigantUserId: party.litigantUserId,
+          eServiceAccepted: party.facts.includes('E_SERVICE_ACCEPTED'),
+          organizationId: party.organizationId,
+          publicEntityKind: row.get(id)?.publicEntityKind ?? null,
+        }),
+      );
+    }),
+  );
   // The ready text compared as the body reads the judge's (review of lot 4d, C-3).
   const ready = composeCureText(draft.parts, { ...choice, priorLaw: value.priorLaw ?? '', otherGround: value.otherGround ?? '' });
   const readyTextKept = value.text === stripInvisible(ready).trim();

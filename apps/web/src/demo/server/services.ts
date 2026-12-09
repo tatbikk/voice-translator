@@ -1,5 +1,6 @@
 import 'server-only';
 import { getEnv } from '@/server/config/env';
+import { USABLE_ROLE, usable } from '@/server/accounts/usable';
 import { getDb } from '@/server/db';
 import { appendEvent, appendStandaloneEvent, type EventActor, eventTransaction } from '@/server/events/append';
 import { createSession, revokeSession } from '@/server/auth/sessions';
@@ -61,7 +62,7 @@ export interface DemoAccount {
 
 export async function demoAccounts(): Promise<DemoAccount[]> {
   const rows = await getDb().roleAssignment.findMany({
-    where: { revokedAt: null, user: { isDemo: true, disabledAt: null, passwordHash: { not: null } } },
+    where: { ...USABLE_ROLE, user: { isDemo: true, disabledAt: null, passwordHash: { not: null } } },
     include: { user: { select: { fullName: true } }, court: { select: { name: true, degree: true } } },
     orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
   });
@@ -80,7 +81,7 @@ export async function switchTarget(roleAssignmentId: string) {
     where: { id: roleAssignmentId },
     include: { user: { select: { id: true, isDemo: true, disabledAt: true, passwordHash: true } } },
   });
-  if (!row || row.revokedAt || row.user.disabledAt || !row.user.passwordHash) return null;
+  if (!row || !usable(row, row.user) || !row.user.passwordHash) return null;
   return { kind: 'demo-account' as const, userId: row.user.id, isDemo: row.user.isDemo };
 }
 

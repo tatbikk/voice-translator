@@ -29,6 +29,7 @@ export const PAGE_TITLES = {
   reauth: 'إعادة التحقق من الهوية', // contract §7
   adminAccounts: 'الحسابات', // contract §7
   adminAccountsNew: 'إنشاء حساب', // contract §7
+  adminAccount: 'الحساب',
   demoOutbox: 'صندوق الرسائل الصادرة', // contract §7, prompt
   caseFile: 'صفحة الملف', // study «العناصر المشتركة» (Phase 1)
   // Phase 2 (docs/phases/phase-2.md)
@@ -168,6 +169,27 @@ export const SERVICE_OFFICE = {
   tracking: 'لوحة التتبع',
   dispatch: 'تنفيذ', // study: «وينفذه بزر «تنفيذ»»
   dispatched: 'موزع على القناة', // case.services.status.DISPATCHED
+} as const;
+
+/** The account's lifecycle at the administrator's (Phase 3, شطر 5ب; decision 130). */
+export const ACCOUNT_LIFECYCLE = {
+  accounts: 'الحسابات',
+  account: 'الحساب',
+  disable: 'تعطيل الحساب',
+  enable: 'إعادة تفعيل الحساب',
+  revoke: 'سحب الصفة',
+  standing: 'تغيير وضعية المحامي',
+  newStanding: 'الوضعية الجديدة',
+  reason: 'السبب',
+  reference: 'مرجع الطلب',
+  suspended: 'موقوف',
+  barDecision: 'مقرر هيئة المحامين',
+  endOfDuties: 'انتهاء المهام',
+  errorCorrection: 'تصحيح خطأ',
+  suspendedState: 'وضعية المحامي: موقوف',
+  disabledState: 'معطل، والسبب: انتهاء المهام.',
+  activeState: 'مفعل',
+  ok: 'تأكيد',
 } as const;
 
 /** Station 4 at the rapporteur's, in the browser (Phase 3, lot 4ز): the conception's and the study's names. */

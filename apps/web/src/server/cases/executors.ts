@@ -529,6 +529,8 @@ const DISPATCH_REFUSALS: Readonly<Record<DispatchRefusal, { status: number; code
   SUMMONS_UNSIGNABLE: { status: 409, code: 'SUMMONS_UNSIGNABLE' },
   // The envelopes ready are no longer those the clerk was shown (review of شطر 5أ, F3-R-02).
   ENVELOPES_CHANGED: { status: 409, code: 'ENVELOPES_CHANGED' },
+  // An electronic envelope ready for an account that no longer receives service (شطر 5ب, decision 131; F3-01).
+  ACCOUNT_UNAVAILABLE: { status: 409, code: 'ACCOUNT_UNAVAILABLE' },
 };
 
 const envelopesDispatch: ActExecutor<{ envelopeIds: readonly string[] }> = {

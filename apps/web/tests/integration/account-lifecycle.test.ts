@@ -69,6 +69,17 @@ async function trace(userId: string): Promise<unknown> {
 
 const path = (fileId: string, code: string) => `/api/v1/cases/${fileId}/actions/${code}`;
 
+/** One session per user for the whole file: the second factor is capped per account (SECURITY_POLICY.secondFactor). */
+const sessions = new Map<string, Client>();
+async function as(user: TestUser): Promise<Client> {
+  let client = sessions.get(user.id);
+  if (!client) {
+    client = await login(user);
+    sessions.set(user.id, client);
+  }
+  return client;
+}
+
 beforeAll(async () => {
   loadRuleTables();
   primary = await adminSession();
@@ -256,7 +267,7 @@ describe('the effects on service and on the files (decision 131, F3-01)', () => 
   }
 
   const summon = async (fileId: string, partyIds?: string[]) => {
-    const rapporteur = await login(scenario.users.rapporteur);
+    const rapporteur = await as(scenario.users.rapporteur);
     const res = partyIds
       ? await rapporteur.post(path(fileId, 'case.summons.reissue'), { partyIds, secret: rapporteurSecret })
       : await rapporteur.post(path(fileId, 'case.summons.order'), { secret: rapporteurSecret });
@@ -281,7 +292,7 @@ describe('the effects on service and on the files (decision 131, F3-01)', () => 
     expectOk(await standing(primary.client, lawyer.roleAssignmentId, 'SUSPENDED'));
 
     const before = await dispatchTrace(f.id);
-    const office = await login(clerk);
+    const office = await as(clerk);
     expectStatusCode(await office.post(path(f.id, 'case.envelopes.dispatch'), await dispatchBody(f.id)), 409, 'ACCOUNT_UNAVAILABLE');
     expect(await dispatchTrace(f.id)).toEqual(before);
 
@@ -306,7 +317,7 @@ describe('the effects on service and on the files (decision 131, F3-01)', () => 
     await summon(g.id);
     expect((await channelOf(g.id, g.plaintiff)).channel).toBe('ELECTRONIC');
     expectOk(await disable(primary.client, litigant.id, { reason: 'HOLDER_REQUEST', requestReference: reference() }));
-    const office = await login(clerk);
+    const office = await as(clerk);
     expectStatusCode(await office.post(path(g.id, 'case.envelopes.dispatch'), await dispatchBody(g.id)), 409, 'ACCOUNT_UNAVAILABLE');
     await summon(g.id, [g.plaintiff]);
     expect((await channelOf(g.id, g.plaintiff)).channel).toBe('BAILIFF');

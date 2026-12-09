@@ -1,5 +1,5 @@
 import 'server-only';
-import { ROLES, accountCreationBasis, canCombineRoles, filesForHimself, isRoleCode, roleLabelKey, type CourtDegree, type RoleCode } from '@mahkama/core';
+import { ROLES, accountCreationBasis, type BarStanding, canCombineRoles, filesForHimself, isRoleCode, roleLabelKey, type CourtDegree, type RoleCode } from '@mahkama/core';
 import type { OrganizationKind } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -37,7 +37,7 @@ export interface AccountListItem {
   readonly isDemo: boolean;
   readonly activated: boolean;
   readonly disabled: boolean;
-  readonly roles: readonly { readonly role: RoleCode; readonly courtName: string | null; readonly courtDegree: 'FIRST_INSTANCE' | 'APPEAL' | null }[];
+  readonly roles: readonly { readonly role: RoleCode; readonly courtName: string | null; readonly courtDegree: 'FIRST_INSTANCE' | 'APPEAL' | null; readonly barStanding: BarStanding }[];
 }
 
 export async function listAccounts(): Promise<AccountListItem[]> {
@@ -57,6 +57,7 @@ export async function listAccounts(): Promise<AccountListItem[]> {
       role: r.role,
       courtName: r.court?.name ?? null,
       courtDegree: r.court?.degree ?? null,
+      barStanding: r.barStanding,
     })),
   }));
 }

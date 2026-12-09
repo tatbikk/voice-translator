@@ -107,6 +107,12 @@ export const DEMO_USERS: readonly DemoUser[] = [
     fullName: 'المستشارة فاء راء',
     roles: [{ role: 'PANEL_PRESIDENT', court: 'appeal', panel: 'apFirst' }],
   },
+  // Phase 3, شطر 5ب: two lawyers who represent nobody, whose account, capacity and standing the administrator may
+  // change from «الحساب» without touching another path; and a second administrator, so that each browser project of
+  // the acceptance path signs in with its own account (the cap on the codes of one account).
+  { key: 'lawyer.lifecycle', fullName: 'الأستاذ صاد عين', roles: [{ role: 'LAWYER' }] },
+  { key: 'lawyer.lifecycle.second', fullName: 'الأستاذة غين راء', roles: [{ role: 'LAWYER' }] },
+  { key: 'system-admin.second', fullName: 'السيدة غين نون', roles: [{ role: 'SYSTEM_ADMIN' }] },
 ];
 
 export function demoEmail(key: string): string {

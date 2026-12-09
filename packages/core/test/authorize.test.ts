@@ -87,6 +87,10 @@ const passingResource: Partial<Record<string, Resource>> = {
     disabled: false,
     role: 'LAWYER',
   },
+  'admin.accounts.disable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER' },
+  'admin.accounts.enable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: true, role: 'LAWYER' },
+  'admin.roles.revoke': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING' },
+  'admin.lawyers.standing': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'LAWYER', revoked: false, barStanding: 'PRACTISING' },
   'case.view': counselledCase,
   'case.actions.list': counselledCase,
   'case.document.read': { ...counselledCase, kind: 'case-document', visibility: 'CASE', documentId: OTHER_ID, depositorUserId: null },
@@ -127,6 +131,10 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'admin.accounts.list': ['SYSTEM_ADMIN'],
   'admin.accounts.create': ['SYSTEM_ADMIN'],
   'admin.accounts.reissue-activation': ['SYSTEM_ADMIN'],
+  'admin.accounts.disable': ['SYSTEM_ADMIN'],
+  'admin.accounts.enable': ['SYSTEM_ADMIN'],
+  'admin.roles.revoke': ['SYSTEM_ADMIN'],
+  'admin.lawyers.standing': ['SYSTEM_ADMIN'],
   'case.view': ['LAWYER'],
   'case.actions.list': ['LAWYER'],
   'case.document.read': ['LAWYER'],
@@ -353,6 +361,29 @@ describe('resource conditions', () => {
     expect(decision).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
   });
 
+  // Phase 3, شطر 5ب (decision 130).
+  it('never disables the administrator\'s own account, nor withdraws his own capacity', () => {
+    const self = userSubject('SYSTEM_ADMIN');
+    const own = { kind: 'account', userId: self.kind === 'user' ? self.userId : '', isDemo: false, activated: true, disabled: false, role: 'SYSTEM_ADMIN' } as const;
+    expect(authorize(self, 'admin.accounts.disable', own, demo)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+    const ownRole = { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: own.userId, role: 'SYSTEM_ADMIN', revoked: false, barStanding: 'PRACTISING' } as const;
+    expect(authorize(self, 'admin.roles.revoke', ownRole, demo)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
+  });
+
+  it('records a standing for a lawyer\'s capacity alone, still held', () => {
+    const admin = userSubject('SYSTEM_ADMIN');
+    const judge = { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING' } as const;
+    expect(authorize(admin, 'admin.lawyers.standing', judge, demo).allowed).toBe(false);
+    expect(authorize(admin, 'admin.lawyers.standing', { ...judge, role: 'LAWYER', revoked: true }, demo).allowed).toBe(false);
+    expect(authorize(admin, 'admin.lawyers.standing', { ...judge, role: 'LAWYER' }, demo).allowed).toBe(true);
+  });
+
+  it('enables an account only when it is disabled, and disables it only when it is not', () => {
+    const admin = userSubject('SYSTEM_ADMIN');
+    const account = { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER' } as const;
+    expect(authorize(admin, 'admin.accounts.enable', account, demo).allowed).toBe(false);
+    expect(authorize(admin, 'admin.accounts.disable', { ...account, disabled: true }, demo).allowed).toBe(false);
+  });
 });
 
 describe('demo tools', () => {

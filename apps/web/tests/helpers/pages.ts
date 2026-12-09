@@ -73,6 +73,15 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
     session: 'active',
     adminOnly: true,
   },
+  // Phase 3, شطر 5ب: «الحساب», the account's lifecycle (decision 130).
+  {
+    path: '/admin/accounts/:userId',
+    guards: ['page'],
+    actions: ['admin.accounts.list'],
+    title: PAGE_TITLES.adminAccount,
+    session: 'active',
+    adminOnly: true,
+  },
   {
     path: '/demo/outbox',
     guards: ['demo'],

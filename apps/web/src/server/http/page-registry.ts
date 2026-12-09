@@ -59,6 +59,8 @@ export const PAGES: readonly PageMeta[] = [
     action: 'admin.accounts.list',
     file: '(app)/admin/accounts/new/page.tsx',
   },
+  // Phase 3, شطر 5ب: «الحساب», the account's lifecycle (decision 130); each act authorized on its own.
+  { id: 'admin.account', path: '/admin/accounts/:userId', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/[userId]/page.tsx' },
   {
     id: 'demo.outbox',
     path: '/demo/outbox',

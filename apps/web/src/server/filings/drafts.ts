@@ -30,6 +30,7 @@ import {
 } from '@mahkama/core';
 import type { FilingDraft, FilingDocument, FilingSignature, Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
+import { USABLE_ROLE } from '../accounts/usable';
 import { getDb } from '../db';
 import { asJson } from '../json';
 import { caseTypeRules, districtRules, feeSchedule, jurisdictionRules, referralRules } from '../rules/store';
@@ -274,7 +275,8 @@ export async function bailiffsOf(courtId: string | null, db: Db = getDb()): Prom
 /** The lawyers of the platform's roster, for a paper filing made through a lawyer. */
 export async function lawyersRoster(db: Db = getDb()): Promise<{ userId: string; name: string }[]> {
   const rows = await db.roleAssignment.findMany({
-    where: { role: 'LAWYER', revokedAt: null, user: { disabledAt: null } },
+    // A lawyer who no longer practises is not offered (شطر 5ب, decision 130).
+    where: { ...USABLE_ROLE, role: 'LAWYER' },
     select: { userId: true, user: { select: { fullName: true } } },
     orderBy: { user: { fullName: 'asc' } },
     take: 200,

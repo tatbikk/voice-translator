@@ -1,0 +1,252 @@
+import 'server-only';
+import {
+  holdsRapporteurRole,
+  servedInAccount,
+  type BarStanding,
+  type LIFECYCLE_REASONS,
+  type LifecycleAct,
+  type Resource,
+  type RoleCode,
+} from '@mahkama/core';
+import type { Prisma } from '@/generated/prisma/client';
+import { revokeSession, type RevokeCause } from '../auth/sessions';
+import { sha256Hex } from '../auth/tokens';
+import { clock } from '../clock';
+import { getDb } from '../db';
+import { appendEvent, eventTransaction, type EventActor } from '../events/append';
+import { createNotification } from '../notifications/service';
+import { roleInUse, USABLE_ROLE } from './usable';
+
+// The account's lifecycle (Phase 3, شطر 5ب; decisions 130 and 131): «تعطيل الحساب», «إعادة تفعيل الحساب», «سحب الصفة»
+// and «تغيير وضعية المحامي». The administrator's decision, authorized by the core on the resource read here,
+// after re-authentication (the endpoint), with a reason of the core's closed list and the reference of the
+// documented request, logged as its hash. Each act writes once: its update is conditioned on the state it
+// changes, so that two acts at once write one, and the second answers NO_CHANGE.
+//
+// Effects, in the act's transaction: the sessions that may no longer be used end (auth.session.revoked, with the
+// cause); a disabled account's pending activation links are voided. Nothing is erased and no file moves: the
+// court's president is told how many files of his court wait for a new rapporteur, and the rapporteur of each
+// file where a lawyer is no longer served in his account is told so (decision 131). The administrator sees no
+// file, and the events name none.
+
+type Tx = Prisma.TransactionClient;
+
+export interface Administrator {
+  readonly actor: EventActor;
+  readonly clientIdHash: string;
+}
+
+export interface LifecycleInput<A extends LifecycleAct> {
+  readonly reason: (typeof LIFECYCLE_REASONS)[A][number];
+  readonly requestReference: string;
+}
+
+export type LifecycleOutcome = { readonly ok: true; readonly sessionsEnded: number } | { readonly ok: false; readonly refusal: 'NO_CHANGE' };
+
+const NO_CHANGE = { ok: false, refusal: 'NO_CHANGE' } as const;
+
+/** The authorization resource of a role assignment; null for an unknown one. */
+export async function roleAssignmentResource(roleAssignmentId: string): Promise<Resource | null> {
+  const row = await getDb().roleAssignment.findUnique({ where: { id: roleAssignmentId }, select: { id: true, userId: true, role: true, revokedAt: true, barStanding: true } });
+  if (!row) return null;
+  return { kind: 'role-assignment', roleAssignmentId: row.id, userId: row.userId, role: row.role, revoked: row.revokedAt !== null, barStanding: row.barStanding };
+}
+
+/** Ends the live sessions given, each logged with its cause; returns how many it ended. */
+async function endSessions(tx: Tx, where: Prisma.SessionWhereInput, cause: RevokeCause): Promise<number> {
+  const live = await tx.session.findMany({ where: { ...where, revokedAt: null }, select: { id: true } });
+  let ended = 0;
+  for (const session of live) if (await revokeSession(tx, session.id, cause)) ended += 1;
+  return ended;
+}
+
+// ---------------------------------------------------------------------------
+// The files the act leaves waiting.
+
+/**
+ * Tells the president of each court how many of its running files have a rapporteur who no longer holds a
+ * rapporteur's role there, after the act (art. 628: «تغيير القاضي أو المستشار المقرر»).
+ */
+async function tellPresidents(tx: Tx, userId: string): Promise<void> {
+  const remaining = await tx.roleAssignment.findMany({ where: { userId, ...USABLE_ROLE }, select: { role: true, courtId: true } });
+  const stillRapporteurIn = new Set(remaining.filter((r) => holdsRapporteurRole(r.role) && r.courtId !== null).map((r) => r.courtId));
+  const files = await tx.caseFile.groupBy({
+    by: ['courtId'],
+    where: { rapporteurUserId: userId, status: { not: 'CLOSED' } },
+    _count: { _all: true },
+  });
+  for (const group of files) {
+    if (stillRapporteurIn.has(group.courtId)) continue;
+    const presidents = await tx.roleAssignment.findMany({ where: { role: 'COURT_PRESIDENT', courtId: group.courtId, ...USABLE_ROLE }, select: { userId: true } });
+    for (const userIdOfPresident of new Set(presidents.map((p) => p.userId))) {
+      await createNotification(tx, {
+        userId: userIdOfPresident,
+        kind: 'INFORMATION',
+        templateKey: 'notifications.rapporteurUnavailable',
+        params: { files: group._count._all },
+        targetPath: '/court/files',
+      });
+    }
+  }
+}
+
+/** Tells the rapporteur of each running file where the lawyer represents a party that he is no longer served in his account. */
+async function tellRapporteurs(tx: Tx, userId: string): Promise<void> {
+  const assignments = await tx.roleAssignment.findMany({ where: { userId }, select: { role: true, revokedAt: true, barStanding: true, user: { select: { disabledAt: true } } } });
+  if (servedInAccount('COUNSEL', assignments.map((a) => roleInUse(a, a.user)))) return;
+  const files = await tx.caseFile.findMany({
+    where: { status: { not: 'CLOSED' }, rapporteurUserId: { not: null }, parties: { some: { representations: { some: { lawyerUserId: userId, endedAt: null } } } } },
+    select: { id: true, number: true, code: true, year: true, rapporteurUserId: true },
+    take: 500,
+  });
+  for (const file of files) {
+    if (!file.rapporteurUserId) continue;
+    await createNotification(tx, {
+      userId: file.rapporteurUserId,
+      kind: 'INFORMATION',
+      templateKey: 'notifications.counselUnavailable',
+      params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}` },
+      targetPath: `/cases/${file.id}`,
+      caseFileId: file.id,
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The four acts.
+
+/** «تعطيل الحساب». */
+export async function disableAccount(userId: string, input: LifecycleInput<'disable'>, admin: Administrator): Promise<LifecycleOutcome> {
+  return eventTransaction(async (tx) => {
+    const now = clock.now();
+    const changed = await tx.user.updateMany({ where: { id: userId, disabledAt: null }, data: { disabledAt: now, disabledReason: input.reason } });
+    if (changed.count !== 1) return NO_CHANGE;
+    const sessionsEnded = await endSessions(tx, { userId }, 'USER_DISABLED');
+    await tx.activationToken.updateMany({ where: { userId, usedAt: null, voidedAt: null }, data: { voidedAt: now } });
+    await appendEvent(tx, {
+      action: 'admin.account.disabled',
+      details: { userId, reason: input.reason, requestReferenceHash: sha256Hex(input.requestReference.trim()), sessionsEnded },
+      actor: admin.actor,
+      clientIdHash: admin.clientIdHash,
+    });
+    await tellPresidents(tx, userId);
+    await tellRapporteurs(tx, userId);
+    return { ok: true, sessionsEnded };
+  });
+}
+
+/** «إعادة تفعيل الحساب»: the capacities withdrawn stay withdrawn (open question 93). */
+export async function enableAccount(userId: string, input: LifecycleInput<'enable'>, admin: Administrator): Promise<LifecycleOutcome> {
+  return eventTransaction(async (tx) => {
+    const changed = await tx.user.updateMany({ where: { id: userId, disabledAt: { not: null } }, data: { disabledAt: null, disabledReason: null } });
+    if (changed.count !== 1) return NO_CHANGE;
+    await appendEvent(tx, {
+      action: 'admin.account.enabled',
+      details: { userId, reason: input.reason, requestReferenceHash: sha256Hex(input.requestReference.trim()) },
+      actor: admin.actor,
+      clientIdHash: admin.clientIdHash,
+    });
+    return { ok: true, sessionsEnded: 0 };
+  });
+}
+
+/** «سحب الصفة». */
+export async function revokeRole(roleAssignmentId: string, input: LifecycleInput<'revoke'>, admin: Administrator): Promise<LifecycleOutcome> {
+  return eventTransaction(async (tx) => {
+    const row = await tx.roleAssignment.findUniqueOrThrow({ where: { id: roleAssignmentId }, select: { userId: true, role: true } });
+    const changed = await tx.roleAssignment.updateMany({ where: { id: roleAssignmentId, revokedAt: null }, data: { revokedAt: clock.now(), revokedReason: input.reason } });
+    if (changed.count !== 1) return NO_CHANGE;
+    const sessionsEnded = await endSessions(tx, { roleAssignmentId }, 'ROLE_REVOKED');
+    await appendEvent(tx, {
+      action: 'admin.role.revoked',
+      details: { userId: row.userId, roleAssignmentId, role: row.role, reason: input.reason, requestReferenceHash: sha256Hex(input.requestReference.trim()), sessionsEnded },
+      actor: admin.actor,
+      clientIdHash: admin.clientIdHash,
+    });
+    await tellPresidents(tx, row.userId);
+    await tellRapporteurs(tx, row.userId);
+    return { ok: true, sessionsEnded };
+  });
+}
+
+/** «تغيير وضعية المحامي»: a lawyer who does not practise uses his role no more (open question 91). */
+export async function setBarStanding(roleAssignmentId: string, to: BarStanding, input: LifecycleInput<'standing'>, admin: Administrator): Promise<LifecycleOutcome> {
+  return eventTransaction(async (tx) => {
+    const row = await tx.roleAssignment.findUniqueOrThrow({ where: { id: roleAssignmentId }, select: { userId: true, role: true, barStanding: true } });
+    const from = row.barStanding;
+    if (from === to) return NO_CHANGE;
+    const changed = await tx.roleAssignment.updateMany({
+      where: { id: roleAssignmentId, revokedAt: null, barStanding: from },
+      data: { barStanding: to, barStandingSince: clock.now() },
+    });
+    if (changed.count !== 1) return NO_CHANGE;
+    const sessionsEnded = to === 'PRACTISING' ? 0 : await endSessions(tx, { roleAssignmentId }, 'BAR_STANDING');
+    await appendEvent(tx, {
+      action: 'admin.lawyer.standing-changed',
+      details: { userId: row.userId, roleAssignmentId, from, to, reason: input.reason, requestReferenceHash: sha256Hex(input.requestReference.trim()), sessionsEnded },
+      actor: admin.actor,
+      clientIdHash: admin.clientIdHash,
+    });
+    if (from === 'PRACTISING') await tellRapporteurs(tx, row.userId);
+    return { ok: true, sessionsEnded };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The account as the administrator's screen shows it: its capacities and their standing, and counts alone of
+// what it holds in files (the administrator sees no file, study: «يرى الأعداد والأحداث التقنية»).
+
+export interface AccountDetail {
+  readonly id: string;
+  readonly fullName: string;
+  readonly email: string;
+  readonly isDemo: boolean;
+  readonly activated: boolean;
+  readonly disabled: boolean;
+  readonly disabledReason: string | null;
+  readonly roles: readonly {
+    readonly id: string;
+    readonly role: RoleCode;
+    readonly courtName: string | null;
+    readonly courtDegree: 'FIRST_INSTANCE' | 'APPEAL' | null;
+    readonly revoked: boolean;
+    readonly revokedReason: string | null;
+    readonly barStanding: BarStanding;
+  }[];
+  /** running files where the account is the rapporteur, and where it represents a party */
+  readonly rapporteurFiles: number;
+  readonly representedFiles: number;
+}
+
+export async function accountDetail(userId: string): Promise<AccountDetail | null> {
+  const db = getDb();
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    include: { roles: { include: { court: { select: { name: true, degree: true } } }, orderBy: { createdAt: 'asc' } } },
+  });
+  if (!user) return null;
+  const [rapporteurFiles, representedFiles] = await Promise.all([
+    db.caseFile.count({ where: { rapporteurUserId: userId, status: { not: 'CLOSED' } } }),
+    db.caseFile.count({ where: { status: { not: 'CLOSED' }, parties: { some: { representations: { some: { lawyerUserId: userId, endedAt: null } } } } } }),
+  ]);
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    isDemo: user.isDemo,
+    activated: user.passwordHash !== null,
+    disabled: user.disabledAt !== null,
+    disabledReason: user.disabledReason,
+    roles: user.roles.map((r) => ({
+      id: r.id,
+      role: r.role,
+      courtName: r.court?.name ?? null,
+      courtDegree: r.court?.degree ?? null,
+      revoked: r.revokedAt !== null,
+      revokedReason: r.revokedReason,
+      barStanding: r.barStanding,
+    })),
+    rapporteurFiles,
+    representedFiles,
+  };
+}

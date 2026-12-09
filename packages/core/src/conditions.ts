@@ -1,6 +1,7 @@
 // Named, pure predicates used by the action table. A failed condition maps to
 // the refusal reason the caller sees: ownership failures answer "not found" so
 // that a refusal never reveals that a resource exists.
+import { holdsBarStanding } from './lifecycle';
 import { DEPUTY_ROLES } from './procedure/conditions';
 import type { AuthorizationContext, Resource, Subject } from './subject';
 
@@ -11,6 +12,10 @@ export type ConditionCode =
   | 'TARGET_IS_DEMO_ACCOUNT'
   | 'TARGET_NOT_ACTIVATED'
   | 'TARGET_NOT_DISABLED'
+  | 'TARGET_DISABLED'
+  | 'TARGET_NOT_SELF'
+  | 'ROLE_NOT_REVOKED'
+  | 'ROLE_HOLDS_BAR_STANDING'
   | 'DEMO_MODE'
   | 'DRAFT_OWNED_BY_SUBJECT'
   | 'DRAFT_OPEN'
@@ -57,6 +62,25 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
   TARGET_NOT_DISABLED: {
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'account' && !resource.disabled,
+  },
+  // Phase 3, شطر 5ب (decision 130): the account's lifecycle.
+  TARGET_DISABLED: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource) => resource?.kind === 'account' && resource.disabled,
+  },
+  TARGET_NOT_SELF: {
+    // Nobody disables his own account nor withdraws his own capacity: the administration would lock itself out.
+    onFail: 'CONDITION_NOT_MET',
+    test: (subject, resource) =>
+      subject.kind === 'user' && (resource?.kind === 'account' || resource?.kind === 'role-assignment') && resource.userId !== subject.userId,
+  },
+  ROLE_NOT_REVOKED: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource) => resource?.kind === 'role-assignment' && !resource.revoked,
+  },
+  ROLE_HOLDS_BAR_STANDING: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource) => resource?.kind === 'role-assignment' && holdsBarStanding(resource.role),
   },
   DEMO_MODE: {
     // The page «مكونات بيئة العرض» exists in the demo environment only.

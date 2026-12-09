@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { formatMoroccoDate, formatMoroccoTime, roleLabelKey, SECURITY_POLICY, type LegalBasis, type RoleCode, type UserSubject } from '@mahkama/core';
+import { formatMoroccoDate, formatMoroccoTime, hasServiceAccount, roleLabelKey, SECURITY_POLICY, type LegalBasis, type RoleCode, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import type { EnvelopeChannel } from '@/generated/prisma/enums';
 import { translator } from '@/i18n/translate';
@@ -12,6 +12,7 @@ import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { enqueue } from '../jobs/queue';
+import { withServiceableAccounts } from '../accounts/usable';
 import { log } from '../log';
 import { signAloneInTransaction } from '../signature/service';
 import type { PrintContext } from './order-print';
@@ -62,7 +63,7 @@ export const DispatchBody = z.strictObject({
   secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(),
 });
 
-export type DispatchRefusal = 'SUMMONS_STALE' | 'SUMMONS_UNSIGNABLE' | 'ENVELOPES_CHANGED';
+export type DispatchRefusal = 'SUMMONS_STALE' | 'SUMMONS_UNSIGNABLE' | 'ENVELOPES_CHANGED' | 'ACCOUNT_UNAVAILABLE';
 
 export interface DispatchInput {
   readonly caseFileId: string;
@@ -112,6 +113,10 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
     }
     items.push({ id: envelope.id, partyId: envelope.partyId, purpose: envelope.purpose, channel: envelope.channel, documentId: document.id, sha256: document.sha256 });
   }
+  // Never in an account that no longer receives service: the rapporteur summons the party again, by the law's other
+  // channel (شطر 5ب, decision 131; F3-01). The redirection of a ready envelope comes in شطر 5د.
+  const electronic = [...new Set(items.filter((e) => e.channel === 'ELECTRONIC').map((e) => e.partyId))];
+  if (electronic.length > 0 && !(await stillServedElectronically(tx, caseFileId, electronic))) return { ok: false, refusal: 'ACCOUNT_UNAVAILABLE' };
 
   let summonses = 0;
   for (const envelope of items) {
@@ -139,6 +144,32 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
   }
   await appendEvent(tx, { action: 'case.envelopes.dispatched', details: { caseFileId, envelopes: items.length, summonses }, caseFileId, actor, legalBasis });
   return { ok: true, envelopeIds: items.map((e) => e.id), summonses };
+}
+
+/** Whether every party given still has an account to be served in (arts. 626 to 629), its accounts read now. */
+async function stillServedElectronically(tx: Tx, caseFileId: string, partyIds: readonly string[]): Promise<boolean> {
+  const parties = await tx.caseParty.findMany({
+    where: { caseFileId, id: { in: [...partyIds] } },
+    select: {
+      litigantUserId: true,
+      eServiceAcceptedAt: true,
+      organizationId: true,
+      publicEntityKind: true,
+      representations: { where: { endedAt: null }, select: { lawyerUserId: true } },
+    },
+  });
+  if (parties.length !== partyIds.length) return false;
+  for (const p of parties) {
+    const party = await withServiceableAccounts(tx, {
+      counselUserIds: p.representations.map((r) => r.lawyerUserId),
+      litigantUserId: p.litigantUserId,
+      eServiceAccepted: p.eServiceAcceptedAt !== null,
+      organizationId: p.organizationId,
+      publicEntityKind: p.publicEntityKind,
+    });
+    if (!hasServiceAccount(party)) return false;
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------
