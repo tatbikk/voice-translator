@@ -305,6 +305,27 @@ describe('seed (memo row 21)', () => {
     }).toEqual(before);
   }, 300_000);
 
+  // Review of شطر 5ب, F3-R-07: a demo account the seed owns, disabled, its capacity withdrawn or its lawyer
+  // suspended from the screen of «الحساب», is restored at the next run, one event per account, and only once.
+  it('review of شطر 5ب (F3-R-07): restores a demo account disabled, a demo capacity withdrawn and a demo lawyer suspended, one event each', async () => {
+    const clerk = await one<{ id: string }>(`SELECT id FROM "User" WHERE email = $1`, [demoEmail('clerk.hearing')]);
+    const lawyer = await one<{ id: string }>(`SELECT id FROM "User" WHERE email = $1`, [demoEmail('lawyer.lifecycle')]);
+    const president = await one<{ id: string }>(`SELECT id FROM "User" WHERE email = $1`, [demoEmail('president.first-instance')]);
+    await sql(`UPDATE "User" SET "disabledAt" = now(), "disabledReason" = 'END_OF_DUTIES' WHERE id = $1`, [clerk.id]);
+    await sql(`UPDATE "RoleAssignment" SET "revokedAt" = now(), "revokedReason" = 'END_OF_DUTIES' WHERE "userId" = $1`, [president.id]);
+    await sql(`UPDATE "RoleAssignment" SET "barStanding" = 'SUSPENDED', "barStandingSince" = now() WHERE "userId" = $1`, [lawyer.id]);
+    const result = await seed();
+    expect(result.status, result.output.slice(-3000)).toBe(0);
+    expect(await one(`SELECT "disabledAt", "disabledReason" FROM "User" WHERE id = $1`, [clerk.id])).toEqual({ disabledAt: null, disabledReason: null });
+    expect(await count(`SELECT count(*)::text AS n FROM "RoleAssignment" WHERE "userId" = $1 AND "revokedAt" IS NULL`, [president.id])).toBe(1);
+    expect(await count(`SELECT count(*)::text AS n FROM "RoleAssignment" WHERE "userId" = $1 AND "barStanding" = 'PRACTISING'`, [lawyer.id])).toBe(1);
+    const restored = await events('demo.account.restored');
+    expect(restored.map((e) => e.details.userId).sort()).toEqual([clerk.id, lawyer.id, president.id].sort());
+    const again = await seed();
+    expect(again.status, again.output.slice(-2000)).toBe(0);
+    expect(await events('demo.account.restored')).toHaveLength(3);
+  }, 900_000);
+
   // IR-40: the six files of Phase 1 carried a name in "caseType" where the
   // table holds a code; a database seeded before the fix gets the codes at the
   // next run of the seed (the release step of the demo), in place, not reset.

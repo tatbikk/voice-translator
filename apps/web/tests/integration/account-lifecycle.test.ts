@@ -85,7 +85,7 @@ beforeAll(async () => {
   primary = await adminSession();
   scenario = await caseScenario({ status: 'RAPPORTEUR_ASSIGNED' });
   rapporteurSecret = await giveSigningSecret(scenario.users.rapporteur.id, 'Rapporteur-secret-2026');
-  clerk = await createUser({ roles: ['CLERK_NOTIFICATION'], label: 'lifecycle-clerk' });
+  clerk = await createUser({ roles: ['CLERK_NOTIFICATION'], label: 'lifecycle-clerk' , isDemo: false });
   clerkSecret = await giveSigningSecret(clerk.id, 'Clerk-secret-2026');
 }, 120_000);
 
@@ -96,7 +96,7 @@ beforeEach(async () => {
 
 describe('who may act, and how (decision 130)', () => {
   it('no other role holds the four acts, and the refusal writes nothing', async () => {
-    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' });
+    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' , isDemo: false });
     const before = await trace(target.id);
     for (const user of [scenario.users.rapporteur, scenario.users.registrationClerk, scenario.users.plaintiffLawyer, scenario.users.validator]) {
       const client = await login(user);
@@ -109,7 +109,7 @@ describe('who may act, and how (decision 130)', () => {
   });
 
   it('the administrator acts only after a re-authentication', async () => {
-    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' });
+    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' , isDemo: false });
     const { client } = await adminSession({ reauth: false });
     const before = await trace(target.id);
     expectStatusCode(await disable(client, target.id), 403, 'REAUTH_REQUIRED');
@@ -119,7 +119,7 @@ describe('who may act, and how (decision 130)', () => {
   });
 
   it('a reason outside the closed list, or no documented reference, is refused, and writes nothing', async () => {
-    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' });
+    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' , isDemo: false });
     const before = await trace(target.id);
     expectStatusCode(await disable(primary.client, target.id, { reason: 'WHIM', requestReference: reference() }), 422, 'INVALID_INPUT');
     expectStatusCode(await disable(primary.client, target.id, { reason: 'END_OF_DUTIES' }), 422, 'INVALID_INPUT');
@@ -141,8 +141,8 @@ describe('who may act, and how (decision 130)', () => {
   });
 
   it('an act that does not apply is refused: twice disabled, enabled while active, twice withdrawn, a standing of another role, the same standing', async () => {
-    const lawyer = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' });
-    const judge = await createUser({ roles: ['JUDGE_RAPPORTEUR'], label: 'lifecycle-judge' });
+    const lawyer = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' , isDemo: false });
+    const judge = await createUser({ roles: ['JUDGE_RAPPORTEUR'], label: 'lifecycle-judge' , isDemo: false });
     expectStatusCode(await enable(primary.client, lawyer.id), 403, 'FORBIDDEN');
     expectStatusCode(await standing(primary.client, judge.roleAssignmentId, 'SUSPENDED'), 403, 'FORBIDDEN');
     expectStatusCode(await standing(primary.client, lawyer.roleAssignmentId, 'PRACTISING'), 409, 'NO_CHANGE');
@@ -155,7 +155,7 @@ describe('who may act, and how (decision 130)', () => {
   });
 
   it('two disablings at once write one', async () => {
-    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' });
+    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' , isDemo: false });
     const results = await Promise.all([disable(primary.client, target.id), disable(primary.client, target.id)]);
     expect(results.filter((r) => r.status === 200)).toHaveLength(1);
     expect(await count(`SELECT count(*) FROM "Event" WHERE action = 'admin.account.disabled' AND details->>'userId' = $1`, [target.id])).toBe(1);
@@ -164,7 +164,7 @@ describe('who may act, and how (decision 130)', () => {
 
 describe('the effects on the account and its sessions (decision 130)', () => {
   it('a disabled account: its sessions end in the act, it cannot sign in, the switcher does not offer it, its pending link is voided', async () => {
-    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' });
+    const target = await createUser({ roles: ['LAWYER'], label: 'lifecycle-target' , isDemo: false });
     const client = await login(target);
     expect((await client.get('/api/v1/notifications')).status).toBe(200);
     await sql(
@@ -198,7 +198,7 @@ describe('the effects on the account and its sessions (decision 130)', () => {
   });
 
   it('a withdrawn capacity: its sessions end, the account keeps its other capacity, and the capacity does not come back with an enabling', async () => {
-    const target = await createUser({ roles: ['JUDGE_RAPPORTEUR', 'PANEL_PRESIDENT'], label: 'lifecycle-judge' });
+    const target = await createUser({ roles: ['JUDGE_RAPPORTEUR', 'PANEL_PRESIDENT'], label: 'lifecycle-judge' , isDemo: false });
     const asRapporteur = await login(target, { role: 'JUDGE_RAPPORTEUR' });
     const rapporteurRole = roleAssignmentOf(target, 'JUDGE_RAPPORTEUR');
     const { result, events: written } = await capturingEvents(() => revoke(primary.client, rapporteurRole));
@@ -219,7 +219,7 @@ describe('the effects on the account and its sessions (decision 130)', () => {
   });
 
   it('a lawyer suspended or struck off: his sessions end, he cannot sign in as a lawyer, the switcher does not offer him, nor the roster of paper filings', async () => {
-    const lawyer = await createUser({ roles: ['LAWYER'], label: 'lifecycle-lawyer' });
+    const lawyer = await createUser({ roles: ['LAWYER'], label: 'lifecycle-lawyer' , isDemo: false });
     const client = await login(lawyer);
     expect((await lawyersRoster()).map((l) => l.userId)).toContain(lawyer.id);
     const { result, events: written } = await capturingEvents(() => standing(primary.client, lawyer.roleAssignmentId, 'SUSPENDED'));
@@ -285,7 +285,7 @@ describe('the effects on service and on the files (decision 131, F3-01)', () => 
   });
 
   it('«تنفيذ» refuses a file holding an electronic envelope ready for a lawyer who no longer practises, writes nothing, and a new summons goes by the law’s other channel', async () => {
-    const lawyer = await createUser({ roles: ['LAWYER'], label: 'lifecycle-counsel' });
+    const lawyer = await createUser({ roles: ['LAWYER'], label: 'lifecycle-counsel' , isDemo: false });
     const f = await fileOf(lawyer);
     await summon(f.id);
     expect((await channelOf(f.id, f.plaintiff)).channel).toBe('ELECTRONIC');
@@ -304,13 +304,13 @@ describe('the effects on service and on the files (decision 131, F3-01)', () => 
   });
 
   it('nor is anyone served in a disabled account: a lawyer’s, or a litigant’s who accepted electronic service', async () => {
-    const lawyer = await createUser({ roles: ['LAWYER'], label: 'lifecycle-counsel' });
+    const lawyer = await createUser({ roles: ['LAWYER'], label: 'lifecycle-counsel' , isDemo: false });
     const f = await fileOf(lawyer);
     expectOk(await disable(primary.client, lawyer.id, { reason: 'TRANSFER', requestReference: reference() }));
     await summon(f.id);
     expect((await channelOf(f.id, f.plaintiff)).channel).toBe('BAILIFF');
 
-    const litigant = await createUser({ roles: ['LITIGANT'], label: 'lifecycle-litigant' });
+    const litigant = await createUser({ roles: ['LITIGANT'], label: 'lifecycle-litigant' , isDemo: false });
     const g = await fileOf(lawyer);
     await sql(`DELETE FROM "Representation" WHERE "partyId" = $1`, [g.plaintiff]);
     await sql(`UPDATE "CaseParty" SET "litigantUserId" = $2, "eServiceAcceptedAt" = now() WHERE id = $1`, [g.plaintiff, litigant.id]);
@@ -324,8 +324,8 @@ describe('the effects on service and on the files (decision 131, F3-01)', () => 
   });
 
   it('the president is told of the files of a rapporteur whose account is disabled, and sees nothing of their content in the event', async () => {
-    const president = await createUser({ roles: ['COURT_PRESIDENT'], label: 'lifecycle-president' });
-    const judge = await createUser({ roles: ['JUDGE_RAPPORTEUR'], label: 'lifecycle-judge' });
+    const president = await createUser({ roles: ['COURT_PRESIDENT'], label: 'lifecycle-president' , isDemo: false });
+    const judge = await createUser({ roles: ['JUDGE_RAPPORTEUR'], label: 'lifecycle-judge' , isDemo: false });
     const f = await createCaseFile({ courtId: scenario.courtId, status: 'RAPPORTEUR_ASSIGNED' });
     await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [f.id, judge.id]);
     const { result, events: written } = await capturingEvents(() => disable(primary.client, judge.id, { reason: 'TRANSFER', requestReference: reference() }));
