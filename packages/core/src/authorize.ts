@@ -102,21 +102,32 @@ export function documentVisible(
   visibility: DocumentVisibility,
   documentId: string,
   depositorUserId: string | null,
+  addresseePartyId: string | null = null,
 ): boolean {
   if (visibility === 'CASE') return true;
-  if (visibility === 'DEPOSITOR_AND_COURT') {
-    // The judge the president delegated to assign reads what the president reads to assign (review R5, decision 87).
-    return (
-      (depositorUserId !== null && depositorUserId === subject.userId) ||
-      COURT_SIDE_HOLDERS.some((h) => holds(subject, snapshot, h)) ||
-      holds(subject, snapshot, PRESIDENT_DEPUTY_HOLDER)
-    );
-  }
+  // The judge the president delegated to assign reads what the president reads to assign (review R5, decision 87).
+  const court = () => COURT_SIDE_HOLDERS.some((h) => holds(subject, snapshot, h)) || holds(subject, snapshot, PRESIDENT_DEPUTY_HOLDER);
+  if (visibility === 'DEPOSITOR_AND_COURT') return (depositorUserId !== null && depositorUserId === subject.userId) || court();
+  // A document addressed to one party (its summons, which carries its code; the service copy of its warning: lot 5د):
+  // the court, and whoever stands for that party, never the other parties.
+  if (visibility === 'ADDRESSEE') return court() || (addresseePartyId !== null && standsFor(subject, snapshot, addresseePartyId));
   const judge = holdsRelation(subject, snapshot, 'RAPPORTEUR');
   if (visibility === 'JUDGE') return judge;
   if (judge || holdsRelation(subject, snapshot, 'PANEL')) return true;
   // The signer whose turn it is sees the document he signs, not the rest of the panel's documents.
   return holdsRelation(subject, snapshot, 'NEXT_SIGNER') && (snapshot.nextSignerDocumentIds ?? []).includes(documentId);
+}
+
+/**
+ * Whether the subject stands for the party in the file: its counsel, the litigant himself whose account receives
+ * service, or the staff of its organisation (the institutional account).
+ */
+export function standsFor(subject: UserSubject, snapshot: CaseSnapshot, partyId: string): boolean {
+  const party = snapshot.parties.find((p) => p.partyId === partyId);
+  if (!party) return false;
+  if (subject.role === 'LAWYER') return party.counselUserIds.includes(subject.userId);
+  if (subject.role === 'LITIGANT') return party.litigantUserId === subject.userId;
+  return subject.organizationId !== null && party.organizationId === subject.organizationId && holdsRelation(subject, snapshot, 'ADMIN_PARTY');
 }
 
 /**
@@ -156,7 +167,7 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
     // document its visibility. A document one may not see does not exist for him.
     const holders = rule.caseHolders ?? [];
     if (!holders.some((h) => holds(subject, snapshot, h))) return deny('NOT_FOUND');
-    if (resource.kind === 'case-document' && !documentVisible(subject, snapshot, resource.visibility, resource.documentId, resource.depositorUserId)) return deny('NOT_FOUND');
+    if (resource.kind === 'case-document' && !documentVisible(subject, snapshot, resource.visibility, resource.documentId, resource.depositorUserId, resource.addresseePartyId ?? null)) return deny('NOT_FOUND');
     return { allowed: true, rule };
   }
   if (!context.now) throw new Error('authorize: platform time is required for a case file');

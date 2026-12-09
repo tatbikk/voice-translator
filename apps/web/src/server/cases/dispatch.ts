@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { formatMoroccoDate, formatMoroccoTime, hasServiceAccount, roleLabelKey, SECURITY_POLICY, type LegalBasis, type RoleCode, type UserSubject } from '@mahkama/core';
+import { formatMoroccoDate, formatMoroccoTime, hasServiceAccount, roleLabelKey, SECURITY_POLICY, type DeadlineCode, type LegalBasis, type RoleCode, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import type { EnvelopeChannel } from '@/generated/prisma/enums';
 import { translator } from '@/i18n/translate';
@@ -15,6 +15,8 @@ import { enqueue } from '../jobs/queue';
 import { withServiceableAccounts } from '../accounts/usable';
 import { log } from '../log';
 import { signAloneInTransaction } from '../signature/service';
+import { depositElectronic } from './deposit';
+import type { LimitStatements } from './effects';
 import type { PrintContext } from './order-print';
 import { SUMMONS_PURPOSE, summonsPrintInput, type SummonsRecord } from './summons';
 
@@ -31,9 +33,12 @@ import { SUMMONS_PURPOSE, summonsPrintInput, type SummonsRecord } from './summon
 // Refused, with nothing written: a summons whose hearing was held, has passed or is no longer the file's next
 // hearing (the rapporteur summons again), and a summons envelope without its summons (nothing to sign).
 //
-// Nothing is delivered here and no limit opens: the deposit in the electronic account, its receipt notice and
-// the limit that runs from it come in شطر 5د, after the account's lifecycle (5ب) and the outage log (5ج)
-// (decision 126). The bailiff's envelopes wait for the bailiff the plaintiff designates (lot 6).
+// An envelope dispatched electronically is deposited at once in the accounts of its party, which are told, and its
+// receipt notice issued (art. 629; شطر 5د, deposit.ts): what its order declares on service runs from it. A ready
+// warning to a party that no longer has an account to be served in is sent by the law's channel now, the bailiff
+// (art. 83; F3-04), recorded; a summons states its channel and is refused (the rapporteur summons again). Each
+// warning's addressee receives its service copy, printed by the worker (L4D-S2). The bailiff's envelopes wait for
+// the bailiff the plaintiff designates (lot 6).
 
 type Tx = Prisma.TransactionClient;
 
@@ -76,7 +81,16 @@ export interface DispatchInput {
 }
 
 export type DispatchOutcome =
-  | { readonly ok: true; readonly envelopeIds: readonly string[]; readonly summonses: number }
+  | {
+      readonly ok: true;
+      readonly envelopeIds: readonly string[];
+      readonly summonses: number;
+      /** the parties a summons deposited electronically served (setsParty) */
+      readonly served: readonly string[];
+      /** what the receipt notices open, as the envelopes' orders declare it (opensOnService) */
+      readonly onService: readonly DeadlineCode[];
+      readonly limits: LimitStatements;
+    }
   | { readonly ok: false; readonly refusal: DispatchRefusal };
 
 /** Runs inside the act's transaction, after the file's lock and the core's decision on the snapshot rebuilt there. */
@@ -89,7 +103,7 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
   const ready = await tx.envelope.findMany({
     where: { caseFileId, status: 'READY' },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, partyId: true, purpose: true, channel: true, documentId: true, hearingId: true },
+    select: { id: true, partyId: true, purpose: true, channel: true, documentId: true, hearingId: true, fixedDays: true },
   });
   // The envelopes ready now are exactly those the window listed, or nothing is signed (F3-R-02).
   const listed = new Set(input.envelopeIds);
@@ -101,7 +115,7 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
   // Each envelope is checked before anything is written: one refused refuses the act.
   const hearing = file.nextHearing;
   const hearingToCome = hearing !== null && hearing.heldAt === null && hearing.startsAt.getTime() > now.getTime() ? hearing.id : null;
-  const items: { id: string; partyId: string; purpose: DispatchedPurpose; channel: EnvelopeChannel; documentId: string; sha256: string }[] = [];
+  const items: { id: string; partyId: string; purpose: DispatchedPurpose; channel: EnvelopeChannel; documentId: string; sha256: string; fixedDays: number | null }[] = [];
   for (const envelope of ready) {
     const document = envelope.documentId ? documents.get(envelope.documentId) : undefined;
     // An envelope of another kind, or without its document of this file, has nothing the office may dispatch.
@@ -111,12 +125,25 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
       // A summons calls to the hearing set, still to come (memo row 20; IR-46): else the rapporteur summons again.
       if (hearingToCome === null || envelope.hearingId !== hearingToCome) return { ok: false, refusal: 'SUMMONS_STALE' };
     }
-    items.push({ id: envelope.id, partyId: envelope.partyId, purpose: envelope.purpose, channel: envelope.channel, documentId: document.id, sha256: document.sha256 });
+    items.push({ id: envelope.id, partyId: envelope.partyId, purpose: envelope.purpose, channel: envelope.channel, documentId: document.id, sha256: document.sha256, fixedDays: envelope.fixedDays });
   }
-  // Never in an account that no longer receives service: the rapporteur summons the party again, by the law's other
-  // channel (شطر 5ب, decision 131; F3-01). The redirection of a ready envelope comes in شطر 5د.
+  // Never in an account that no longer receives service (شطر 5ب, decision 131; F3-01): a summons states its channel,
+  // and the rapporteur summons the party again; a warning is sent by the law's channel now, the bailiff (F3-04).
   const electronic = [...new Set(items.filter((e) => e.channel === 'ELECTRONIC').map((e) => e.partyId))];
-  if (electronic.length > 0 && !(await stillServedElectronically(tx, caseFileId, electronic))) return { ok: false, refusal: 'ACCOUNT_UNAVAILABLE' };
+  const lost = electronic.length > 0 ? await partiesWithoutAccount(tx, caseFileId, electronic) : new Set<string>();
+  if (items.some((e) => e.channel === 'ELECTRONIC' && e.purpose === SUMMONS_PURPOSE && lost.has(e.partyId))) return { ok: false, refusal: 'ACCOUNT_UNAVAILABLE' };
+  for (const envelope of items) {
+    if (envelope.channel !== 'ELECTRONIC' || !lost.has(envelope.partyId)) continue;
+    await tx.envelope.update({ where: { id: envelope.id }, data: { channel: 'BAILIFF' } });
+    await appendEvent(tx, {
+      action: 'case.envelope.redirected',
+      details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId, from: 'ELECTRONIC', to: 'BAILIFF' },
+      caseFileId,
+      actor,
+      legalBasis,
+    });
+    envelope.channel = 'BAILIFF';
+  }
 
   let summonses = 0;
   for (const envelope of items) {
@@ -141,16 +168,28 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
       actor,
       legalBasis,
     });
+    // The service copy of the warning for its addressee, whatever its channel (L4D-S2).
+    if (envelope.purpose === CURE_PURPOSE) await enqueue(tx, 'case.cure-defects.copy', { envelopeId: envelope.id, legalBasis });
   }
   await appendEvent(tx, { action: 'case.envelopes.dispatched', details: { caseFileId, envelopes: items.length, summonses }, caseFileId, actor, legalBasis });
-  return { ok: true, envelopeIds: items.map((e) => e.id), summonses };
+  // The deposit in the electronic account and its receipt notice (art. 629).
+  const deposit = await depositElectronic(tx, {
+    caseFileId,
+    actor,
+    now,
+    legalBasis,
+    envelopes: items.filter((e) => e.channel === 'ELECTRONIC').map((e) => ({ id: e.id, partyId: e.partyId, purpose: e.purpose, documentId: e.documentId, fixedDays: e.fixedDays })),
+  });
+  if (!deposit.ok) return { ok: false, refusal: deposit.refusal };
+  return { ok: true, envelopeIds: items.map((e) => e.id), summonses, served: deposit.served, onService: deposit.onService, limits: deposit.limits };
 }
 
-/** Whether every party given still has an account to be served in (arts. 626 to 629), its accounts read now. */
-async function stillServedElectronically(tx: Tx, caseFileId: string, partyIds: readonly string[]): Promise<boolean> {
+/** The parties given that no longer have an account to be served in (arts. 626 to 629), their accounts read now. */
+async function partiesWithoutAccount(tx: Tx, caseFileId: string, partyIds: readonly string[]): Promise<Set<string>> {
   const parties = await tx.caseParty.findMany({
     where: { caseFileId, id: { in: [...partyIds] } },
     select: {
+      id: true,
       litigantUserId: true,
       eServiceAcceptedAt: true,
       organizationId: true,
@@ -158,7 +197,7 @@ async function stillServedElectronically(tx: Tx, caseFileId: string, partyIds: r
       representations: { where: { endedAt: null }, select: { lawyerUserId: true } },
     },
   });
-  if (parties.length !== partyIds.length) return false;
+  const lost = new Set(partyIds.filter((id) => !parties.some((p) => p.id === id)));
   // The accounts are read under a shared lock: a disabling or a withdrawal at the same instant waits for «تنفيذ», or
   // «تنفيذ» reads it once written (review of شطر 5ب, F3-R-08).
   const userIds = [...new Set(parties.flatMap((p) => [...p.representations.map((r) => r.lawyerUserId), ...(p.litigantUserId ? [p.litigantUserId] : [])]))];
@@ -174,9 +213,9 @@ async function stillServedElectronically(tx: Tx, caseFileId: string, partyIds: r
       organizationId: p.organizationId,
       publicEntityKind: p.publicEntityKind,
     });
-    if (!hasServiceAccount(party)) return false;
+    if (!hasServiceAccount(party)) lost.add(p.id);
   }
-  return true;
+  return lost;
 }
 
 // ---------------------------------------------------------------------------
@@ -236,6 +275,7 @@ export async function printSummons(documentId: string, context: PrintContext = {
       sha256: true,
       storageKey: true,
       visibility: true,
+      addresseePartyId: true,
       caseFile: { select: { court: { select: { degree: true } } } },
       circles: {
         where: { status: 'COMPLETED', purpose: CLERK_SUMMONS_SIGNATURE },
@@ -278,9 +318,11 @@ export async function printSummons(documentId: string, context: PrintContext = {
   const digest = sha256Hex(bytes);
   await documentStore().put(key, bytes, 'application/pdf');
   await eventTransaction(async (tx) => {
-    // The summons is locked: one copy, whatever runs at the same time.
+    // The summons is locked: one copy, whatever runs at the same time; its visibility read under the lock, so that a
+    // deposit at the same instant addresses the copy too (lot 5د).
     await tx.$queryRaw`SELECT id FROM "Document" WHERE id = ${doc.id}::uuid FOR UPDATE`;
     if (await tx.document.findFirst({ where: { attestsDocumentId: doc.id, docType: 'SUMMONS_COPY' }, select: { id: true } })) return;
+    const current = await tx.document.findUniqueOrThrow({ where: { id: doc.id }, select: { visibility: true, addresseePartyId: true } });
     await createCaseDocument(
       tx,
       {
@@ -299,8 +341,10 @@ export async function printSummons(documentId: string, context: PrintContext = {
         depositedAt: clock.now(),
         generated: true,
         simulated: signature.provider === 'SIMULATED',
-        visibility: doc.visibility,
+        // As the summons when it is printed: its party's and the court's once deposited (lot 5د), the court's before.
+        visibility: current.visibility,
         attestsDocumentId: doc.id,
+        addresseePartyId: current.addresseePartyId,
       },
       { legalBasis },
     );

@@ -430,6 +430,10 @@ describe('the limit of a warning to cure (art. 77), from its service (Phase 3, l
     for (const a of PROCEDURE_ACTIONS) {
       for (const code of a.opensOnService) expect(a.opens, a.code).not.toContain(code);
     }
-    expect(PROCEDURE_ACTIONS.filter((a) => a.opensOnService.length > 0).map((a) => a.code)).toEqual(['case.order.cure-defects']);
+    // The summons too, from lot 5د: the time to appear runs from the service of each summons (arts. 88 and 89).
+    expect(PROCEDURE_ACTIONS.filter((a) => a.opensOnService.length > 0).map((a) => a.code)).toEqual(['case.order.cure-defects', 'case.summons.order', 'case.summons.reissue']);
+    for (const code of ['case.summons.order', 'case.summons.reissue']) {
+      expect(action(code).opensOnService, code).toEqual(['APPEARANCE_IN_DISTRICT', 'APPEARANCE_IN_KINGDOM', 'APPEARANCE_ABROAD']);
+    }
   });
 });

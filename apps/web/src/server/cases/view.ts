@@ -1,6 +1,7 @@
 import 'server-only';
 import {
   documentVisible,
+  standsFor,
   envelopeVisible,
   holdsRelation,
   onCourtSide,
@@ -180,8 +181,22 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   for (const t of file.timeLimits) if (!tables.has(t.ruleSetId)) tables.set(t.ruleSetId, await timeLimitRulesById(t.ruleSetId));
   // The timeline shows only what the viewer may know (review P1-S-01): nothing
   // about a document hidden from them, and nothing of the deliberation outside the panel.
-  const visible = file.documents.filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId));
+  const visible = file.documents.filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId, d.addresseePartyId));
   const visibleDocumentIds = new Set(visible.map((d) => d.id));
+  // The warnings whose envelope to a party the viewer stands for left «جاهز» (C-8; lot 5د): its addressee reads the
+  // act in the timeline, not its order, which stays the court's.
+  const addressedOrderIds = courtSide
+    ? new Set<string>()
+    : new Set(
+        (
+          await getDb().envelope.findMany({
+            where: { caseFileId, purpose: 'CURE_DEFECTS', status: { notIn: ['READY', 'SUPERSEDED'] }, documentId: { not: null } },
+            select: { partyId: true, documentId: true },
+          })
+        )
+          .filter((e) => standsFor(subject, snapshot, e.partyId))
+          .map((e) => e.documentId as string),
+      );
 
   // The viewer's own notifications about this file (the conception, line 164): never another user's.
   const notifications = tabs.includes('notifications') ? await notificationPage(subject.userId, 1, caseFileId) : emptyPage<NotificationView>(PAGE_SIZE.notifications);
@@ -204,7 +219,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       indicative: courtSide ? await indicativeOf(file, clock.now()) : null,
     },
     timeline: events
-      .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide))
+      .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide, addressedOrderIds))
       .filter((e) => e.action !== 'case.note.added' || notesKnown)
       .map((e) => ({
       seq: e.seq.toString(),
@@ -455,9 +470,18 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.file.opened',
 ]);
 
-export function timelineVisible(action: string, details: unknown, visibleDocumentIds: ReadonlySet<string>, panelSide: boolean, courtSide: boolean): boolean {
+export function timelineVisible(
+  action: string,
+  details: unknown,
+  visibleDocumentIds: ReadonlySet<string>,
+  panelSide: boolean,
+  courtSide: boolean,
+  addressedOrderIds: ReadonlySet<string> = new Set(),
+): boolean {
   if (OFF_TIMELINE.has(action)) return false;
   const d = (typeof details === 'object' && details !== null ? details : {}) as { documentId?: unknown; action?: unknown };
+  // A warning whose envelope to the viewer's party was dispatched (C-8; lot 5د).
+  if (action === 'case.cure-defects.ordered' && typeof d.documentId === 'string' && addressedOrderIds.has(d.documentId)) return true;
   if (typeof d.documentId === 'string' && !visibleDocumentIds.has(d.documentId)) return false;
   if (action === 'case.transition.recorded' && typeof d.action === 'string' && DELIBERATION_ACTS.has(d.action) && !panelSide) return false;
   if (!courtSide && (COURT_ONLY_EVENTS.has(action) || (typeof d.action === 'string' && COURT_ONLY_ACTS.has(d.action)))) return false;

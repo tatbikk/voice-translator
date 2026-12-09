@@ -26,7 +26,8 @@ export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contac
  * - REGISTRY: the registry of the file's court, which follows and executes what the rapporteur orders (conception, line 339);
  * - FORMER_RAPPORTEUR: the rapporteur a change replaced (conception, line 213);
  * - DESIGNATOR: whoever designated the envelope's bailiff, the plaintiff, his agent or his lawyer (art. 87, decision 101);
- * - DESIGNATED_BAILIFF: the bailiff the act designates (decision 101).
+ * - DESIGNATED_BAILIFF: the bailiff the act designates (decision 101);
+ * - SERVED_ACCOUNTS: the accounts an envelope was deposited in (art. 629; lot 5د), told by a legal notification.
  * The server resolves a target to users only once it is built; an act informing another is refused when the server loads.
  */
 export const NOTIFY_TARGETS = [
@@ -38,6 +39,7 @@ export const NOTIFY_TARGETS = [
   'FORMER_RAPPORTEUR',
   'DESIGNATOR',
   'DESIGNATED_BAILIFF',
+  'SERVED_ACCOUNTS',
 ] as const;
 export type NotifyTarget = (typeof NOTIFY_TARGETS)[number];
 
@@ -217,16 +219,20 @@ at(4, 'case.hearing.set', {
   statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [81, 88, 89],
   awaited: true, awaitedWhen: [{ notFact: 'HEARING_SET' }], sets: ['HEARING_SET'], level: 'HUMAN_DECISION',
 });
+// The time to appear (arts. 88 and 89) runs from the service of each summons, by the place of its party: the
+// service of its envelope opens the one of the three that applies (lot 5د; open question 88).
+const APPEARANCE: readonly DeadlineCode[] = ['APPEARANCE_IN_DISTRICT', 'APPEARANCE_IN_KINGDOM', 'APPEARANCE_ABROAD'];
 // Every party is summoned by the same order, the plaintiff in his lawyer's account (decision 85).
 at(4, 'case.summons.order', {
   kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
-  articles: [81, 101, 629], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION', sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
+  articles: [81, 101, 629], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION', sets: ['ENVELOPES_READY'], opensOnService: APPEARANCE,
+  level: 'HUMAN_DECISION',
 });
 // New summons to the hearing set, for the parties the rapporteur chooses (IR-46); in first instance, as
 // the summons itself: the appeal's summons has its own articles and labels (review of lot 4و, finding 1).
 at(4, 'case.summons.reissue', {
   kinds: ['FIRST_INSTANCE'], statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
-  articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
+  articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], opensOnService: APPEARANCE, level: 'HUMAN_DECISION',
 });
 // The bailiff is the rule (art. 83); the rapporteur alone orders another channel, signed and reasoned (decision 86).
 at(4, 'case.service.order-channel', {
@@ -251,9 +257,12 @@ at(4, 'case.address.lookup', {
 });
 // The clerk signs the summons before they are distributed (art. 84, decision 86); the script distributes them.
 // The warning's envelopes are dispatched once ready, the file still «معين مقرره» (شطر 5أ, decision 127).
+// An electronic envelope is deposited at once in the accounts of its party, which are told, and its receipt notice
+// issued (art. 629; lot 5د): a summons so served establishes its party served (the parties the executor names), and
+// each envelope opens what its order declares on service (opensOnService).
 at(4, 'case.envelopes.dispatch', {
   statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')], when: [{ fact: 'ENVELOPES_READY' }],
-  articles: [83, 84, 629], signature: true, awaited: true, level: 'HUMAN_DECISION',
+  articles: [83, 84, 629], signature: true, awaited: true, setsParty: ['SERVED'], notifies: ['SERVED_ACCOUNTS'], level: 'HUMAN_DECISION',
 });
 // Art. 86: the minutes of the procedures done, signed by the clerk; then, service still impossible
 // «after the procedures above were exhausted», the minutes among them, the rapporteur establishes

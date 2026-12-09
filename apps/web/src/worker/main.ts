@@ -12,6 +12,7 @@ import { JOB_HANDLERS } from '@/server/jobs/handlers';
 import { reviveUnreadJobs, runDueJobs } from '@/server/jobs/queue';
 import { log, errorFields } from '@/server/log';
 import { cleanupExpired } from '@/server/security/maintenance';
+import { refreshRunningOutage } from '@/server/outages/register';
 import { flushThrottleSummaries } from '@/server/security/refusals';
 import { createScheduler } from './scheduler';
 
@@ -40,6 +41,11 @@ async function main(): Promise<void> {
   // deployment, or left so by any failure, is registered here (memo row 42). A task of the tick, not a
   // job: the previous worker, still draining, would declare an unknown job dead (findings V-13).
   scheduler.every(THROTTLE_EVERY_MS, 'register-paid-signed-drafts', (stopping) => registerPaidSignedDrafts(25, stopping));
+  // An ongoing outage counts until now (F3-14; lot 5د): the limits whose last day it met since it was written are
+  // computed again each minute, so none shows elapsed while the platform is down.
+  scheduler.every(THROTTLE_EVERY_MS, 'running-outage', async () => {
+    await refreshRunningOutage();
+  });
   scheduler.every(MAINTENANCE_EVERY_MS, 'chain-verification', (stopping) => verifyEventChain({ stopping }));
   scheduler.every(MAINTENANCE_EVERY_MS, 'cleanup', () => cleanupExpired());
 

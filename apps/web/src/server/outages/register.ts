@@ -4,6 +4,7 @@ import { addDays, extendForOutages, moroccoDay, startOfMoroccoDay, type Outage, 
 import type { Prisma } from '@/generated/prisma/client';
 import { sha256Hex } from '../auth/tokens';
 import { clock } from '../clock';
+import { getDb } from '../db';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import { asJson } from '../json';
 
@@ -127,7 +128,7 @@ async function candidates(tx: Tx, outageId: string, fromDay: string, toDay: stri
   }));
 }
 
-async function extendFor(tx: Tx, outageId: string, from: Date, to: Date | null, now: Date, actor: EventActor): Promise<number> {
+async function extendFor(tx: Tx, outageId: string, from: Date, to: Date | null, now: Date, actor: EventActor | null): Promise<number> {
   const outages = await registeredOutages(tx, now);
   const rows = await candidates(tx, outageId, moroccoDay(from), moroccoDay(to ?? now));
   let extended = 0;
@@ -145,6 +146,21 @@ async function overlaps(tx: Tx, startedAt: Date, endedAt: Date | null, except?: 
     select: { id: true },
   });
   return found !== null;
+}
+
+/**
+ * The worker, while an outage runs (F3-14; lot 5د): the register counts an ongoing outage until now, so every limit
+ * whose last day came during it since the last write is computed again, one event per limit it moves. With no outage
+ * running, nothing is read beyond that and nothing is written. Returns how many limits moved.
+ */
+export async function refreshRunningOutage(): Promise<number> {
+  const running = await getDb().platformOutage.findFirst({ where: { endedAt: null }, select: { id: true } });
+  if (!running) return 0;
+  return eventTransaction(async (tx) => {
+    const outage = await tx.platformOutage.findUnique({ where: { id: running.id }, select: { startedAt: true, endedAt: true } });
+    if (!outage || outage.endedAt !== null) return 0;
+    return extendFor(tx, running.id, outage.startedAt, null, clock.now(), null);
+  });
 }
 
 /** «تسجيل عطب»: its start, and its end when known; neither in the future. */

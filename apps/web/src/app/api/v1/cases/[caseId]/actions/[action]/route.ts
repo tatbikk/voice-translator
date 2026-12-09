@@ -13,7 +13,10 @@ import { fail, ok } from '@/server/http/responses';
 // whoever sends it and however. An act whose executor is registered (Phase 2 on)
 // is executed under the file's lock; an act that receives a document goes
 // through the uploads route; any other is answered that it is not executed from
-// this route (decision 46).
+// this route (decision 46). A request may carry the key the browser generated for it (header Idempotency-Key,
+// L4D-C7): the same key is answered with the first result, never executed twice.
+const RequestKey = z.uuid();
+
 export const POST = defineEndpoint({
   id: 'cases.action',
   method: 'POST',
@@ -25,10 +28,13 @@ export const POST = defineEndpoint({
   resource: (params) => caseResource(params.caseId, clock.now()),
   // Each executor validates its own body; here only its size and that it is an object.
   body: z.record(z.string(), z.unknown()),
-  handler: async ({ params, body, session, subject, action }) => {
+  handler: async ({ req, params, body, session, subject, action }) => {
     const code = action ?? params.action;
+    // The key of the request the browser generated (L4D-C7; lot 5د): a key, or none at all.
+    const key = req.headers.get('idempotency-key');
+    if (key !== null && !RequestKey.safeParse(key).success) return fail(400, 'INVALID_INPUT');
     if (executorKind(code) === 'json' && subject.kind === 'user' && session) {
-      const result = await executeCaseAction(code, params.caseId, subject, session.actor, { body, bytes: null, query: {} });
+      const result = await executeCaseAction(code, params.caseId, subject, session.actor, { body, bytes: null, query: {}, ...(key !== null ? { requestKey: key } : {}) });
       return result.ok ? ok(result.data) : fail(result.status, result.code);
     }
     await appendStandaloneEvent({

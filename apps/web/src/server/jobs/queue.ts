@@ -47,6 +47,13 @@ export const JOB_TYPES = {
   // Phase 3, شطر 5أ (art. 84).
   /** the printed summons, once the clerk signed it at «تنفيذ» */
   'case.summons.print': z.strictObject({ documentId: z.uuid(), legalBasis: actBasis }),
+  // Phase 3, lot 5د (art. 629; L4D-S2).
+  /** the text message telling the holder of an account that something was deposited in it: information, no code */
+  'case.deposit.sms': z.strictObject({ userId: z.uuid(), caseFileId: z.uuid() }),
+  /** the receipt notice printed and joined to the file */
+  'case.receipt-notice.print': z.strictObject({ receiptNoticeId: z.uuid(), legalBasis: actBasis }),
+  /** the service copy of a warning for the addressee of one of its envelopes */
+  'case.cure-defects.copy': z.strictObject({ envelopeId: z.uuid(), legalBasis: actBasis }),
 } as const;
 
 /** Technical values of the queue (real time), not legal rules. */
@@ -71,6 +78,9 @@ export const JOB_POLICY = {
     'filing.signature-certificate': 90_000,
     'case.order.print': 90_000,
     'case.summons.print': 90_000,
+    'case.deposit.sms': 60_000,
+    'case.receipt-notice.print': 90_000,
+    'case.cure-defects.copy': 90_000,
   },
 } as const;
 

@@ -74,7 +74,9 @@ export type ErrorCode =
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»
   | 'OUTAGE_OVERLAP'
   | 'OUTAGE_NOT_ENDED'
-  | 'ENVELOPE_NOT_AWAITING_CERTIFICATE';
+  | 'ENVELOPE_NOT_AWAITING_CERTIFICATE'
+  // Phase 3, lot 5د (L4D-C7)
+  | 'IDEMPOTENCY_KEY_REUSED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

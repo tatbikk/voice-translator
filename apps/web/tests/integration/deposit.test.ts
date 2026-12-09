@@ -33,6 +33,8 @@ useFreshDatabase();
 const DISPATCH = 'case.envelopes.dispatch';
 const SUMMONS = 'case.summons.order';
 const CURE = 'case.order.cure-defects';
+/** the event of the warning on the timeline */
+const CURE_ORDERED = 'case.cure-defects.ordered';
 const CODE = /[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}/;
 
 let scenario: CaseScenario;
@@ -280,7 +282,7 @@ describe('the warning (L4D-S2, F3-04, C-8)', () => {
     const f = await fileOf({ plaintiffCounsel: [plaintiffCounsel], defendantCounsel: [defendantCounsel] });
     await order(f.id, CURE, { grounds: ['STATEMENTS'], text: 'بيان الموطن الكامل للمدعى عليه', days: 10, partyIds: [f.plaintiff] });
     // The warning is the court's until «تنفيذ»: its addressee does not read it in the timeline.
-    expect((await viewFor(plaintiffCounsel, f.id))?.timeline.map((e) => e.action)).not.toContain(CURE);
+    expect((await viewFor(plaintiffCounsel, f.id))?.timeline.map((e) => e.action)).not.toContain(CURE_ORDERED);
     // Ordered days ago: the limit runs from the deposit, not from the order.
     await sql(`UPDATE "Envelope" SET "createdAt" = now() - interval '5 days' WHERE "caseFileId" = $1`, [f.id]);
     expect((await dispatch(f.id)).status).toBe(200);
@@ -307,8 +309,8 @@ describe('the warning (L4D-S2, F3-04, C-8)', () => {
     expect(orderDoc.visibility).toBe('DEPOSITOR_AND_COURT');
 
     // C-8: its addressee reads the warning in the timeline once dispatched; the other party does not.
-    expect((await viewFor(plaintiffCounsel, f.id))?.timeline.map((e) => e.action)).toContain(CURE);
-    expect((await viewFor(defendantCounsel, f.id))?.timeline.map((e) => e.action)).not.toContain(CURE);
+    expect((await viewFor(plaintiffCounsel, f.id))?.timeline.map((e) => e.action)).toContain(CURE_ORDERED);
+    expect((await viewFor(defendantCounsel, f.id))?.timeline.map((e) => e.action)).not.toContain(CURE_ORDERED);
   });
 
   it('to an account that no longer receives service: sent by the bailiff, recorded, never deposited there', async () => {

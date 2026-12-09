@@ -10,11 +10,13 @@ import {
   formatMoroccoTime,
   roleLabelKey,
   type CaseKind,
+  type CourtDegree,
   type CureGround,
   type CurePriorProcedure,
   type LegalBasis,
   type RoleCode,
 } from '@mahkama/core';
+import type { DocumentVisibility } from '@/generated/prisma/enums';
 import { translator } from '@/i18n/translate';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -173,17 +175,18 @@ function referralBody(record: OrderRecord, signer: string, signerRole: string, b
   };
 }
 
-async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind): Promise<Body> {
+async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind, addressee: string | null = null): Promise<Body> {
   if (record.act === 'SUMMONS' || record.act === 'SUMMONS_REISSUE' || record.act === 'SERVICE_CHANNEL') return summonsBody(record, signer, signerRole, basis);
   if (record.act === 'PROSECUTION_REFERRAL') return referralBody(record, signer, signerRole, basis);
   if (record.act === 'CURE_DEFECTS') {
     const days = typeof record.days === 'number' ? record.days : 0;
-    const names = texts(record.partyNames);
+    // The service copy names its addressee alone (L4D-S2): never the others, nor their channels.
+    const names = addressee !== null ? [addressee] : texts(record.partyNames);
     const terms = cureOrderTerms(record, kind, basis);
     const basisLine = basisText(terms.basis, []);
     // One addressee or several, in words that agree with them (art. 77: «كل طرف أو وكيله أو محاميه»).
     return {
-      title: t('documents.title.order-copy.CURE_DEFECTS'),
+      title: t(addressee !== null ? 'documents.title.cure-defects-copy' : 'documents.title.order-copy.CURE_DEFECTS'),
       intro: t(names.length > 1 ? 'documents.orderCopy.cure.introMany' : 'documents.orderCopy.cure.intro', {
         judge: signer,
         role: signerRole,
@@ -213,8 +216,22 @@ async function bodyOf(record: OrderRecord, signer: string, signerRole: string, b
   };
 }
 
-/** Prints the copy of the signed order `documentId`, once. */
-export async function printOrderCopy(documentId: string, context: PrintContext = { lastAttempt: true }, legalBasis: LegalBasis | null = null): Promise<void> {
+type SignedOrder = {
+  readonly doc: {
+    readonly id: string;
+    readonly caseFileId: string;
+    readonly sha256: string;
+    readonly visibility: DocumentVisibility;
+    readonly depositedAt: Date;
+    readonly caseFile: { readonly number: number; readonly code: number; readonly year: number; readonly nationalRef: string; readonly kind: CaseKind; readonly court: { readonly name: string; readonly degree: CourtDegree } };
+  };
+  readonly record: OrderRecord;
+  readonly simulated: boolean;
+  readonly signers: readonly { readonly name: string; readonly role: string; readonly when: string; readonly stamp: string }[];
+};
+
+/** The signed order `documentId` as it is printed: its record intact and signed by the rapporteur, or null. */
+async function signedOrder(documentId: string): Promise<SignedOrder | null> {
   const db = getDb();
   const doc = await db.document.findUnique({
     where: { id: documentId },
@@ -234,27 +251,33 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
       },
     },
   });
-  if (doc?.docType !== 'ORDER') return;
-  if (await db.document.findFirst({ where: { attestsDocumentId: doc.id, docType: 'ORDER_COPY' }, select: { id: true } })) return;
+  if (doc?.docType !== 'ORDER') return null;
   const circle = doc.circles.find((c) => c.documentSha256 === doc.sha256 && c.signatures.length > 0);
   const stored = await documentStore().get(doc.storageKey);
   const record = stored && sha256Hex(stored) === doc.sha256 ? parseRecord(stored) : null;
   if (!circle || !record) {
     // Nothing to print: an order unsigned, or a record that is not the one signed.
     log.warn('order copy not printed', { documentId, signed: Boolean(circle), intact: Boolean(record) });
-    return;
+    return null;
   }
-  const file = doc.caseFile;
+  const degree = doc.caseFile.court.degree;
   const signers = await Promise.all(
     circle.signatures.map(async (s) => ({
       name: await userName(s.signerUserId),
-      role: t(roleLabelKey(s.signerRole as RoleCode, file.court.degree)),
+      role: t(roleLabelKey(s.signerRole as RoleCode, degree)),
       when: t('documents.signedAt', { date: formatMoroccoDate(s.signedAt), time: formatMoroccoTime(s.signedAt) }),
       stamp: t(s.provider === 'SIMULATED' ? 'signature.stamp.simulated' : 'signature.stamp.qualified'),
     })),
   );
+  return { doc, record, simulated: circle.signatures.some((s) => s.provider === 'SIMULATED'), signers };
+}
+
+/** The PDF of a signed order, or of the service copy of a warning for its addressee; null when its last attempt failed (recorded). */
+async function orderCopyBytes(order: SignedOrder, legalBasis: LegalBasis | null, context: PrintContext, addressee: string | null): Promise<{ bytes: Uint8Array; title: string } | null> {
+  const { doc, record, signers } = order;
+  const file = doc.caseFile;
   const first = signers[0] ?? { name: '', role: '', when: '', stamp: '' };
-  const body = await bodyOf(record, first.name, first.role, legalBasis, file.kind);
+  const body = await bodyOf(record, first.name, first.role, legalBasis, file.kind, addressee);
   const generate: GenerateInput = {
     template: 'order-copy',
     header: {
@@ -279,23 +302,34 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
       ]),
       hashLabel: t('documents.orderCopy.hash'),
       hash: doc.sha256,
-      closing: `${body.closing} ${t('documents.orderCopy.attests')}`,
+      closing: `${body.closing} ${t(addressee !== null ? 'documents.cureCopy.attests' : 'documents.orderCopy.attests')}`,
     },
     signatures: signers.map((s) => ({ role: s.role, name: s.name, stamp: s.stamp, when: s.when, pendingText: '' })),
     environmentLine: t('documents.environmentLine'),
     pageLabel: t('documents.pageLabel'),
   };
-  let bytes: Uint8Array;
   try {
-    bytes = await generatePdf(generate, context.signal);
+    return { bytes: await generatePdf(generate, context.signal), title: body.title };
   } catch (error) {
     // A failure is tried again within the job's attempts; only the last is recorded (review P2-A-05).
     if (error instanceof DocumentGenerationError && context.lastAttempt) {
       await appendStandaloneEvent({ action: 'document.generation.failed', details: { template: 'order-copy', errorClass: error.stage }, caseFileId: doc.caseFileId });
-      return;
+      return null;
     }
     throw error;
   }
+}
+
+/** Prints the copy of the signed order `documentId`, once. */
+export async function printOrderCopy(documentId: string, context: PrintContext = { lastAttempt: true }, legalBasis: LegalBasis | null = null): Promise<void> {
+  const db = getDb();
+  if (await db.document.findFirst({ where: { attestsDocumentId: documentId, docType: 'ORDER_COPY' }, select: { id: true } })) return;
+  const order = await signedOrder(documentId);
+  if (!order) return;
+  const { doc } = order;
+  const printed = await orderCopyBytes(order, legalBasis, context, null);
+  if (!printed) return;
+  const { bytes } = printed;
   const id = randomUUID();
   const key = `cases/${doc.caseFileId}/${id}`;
   const digest = sha256Hex(bytes);
@@ -314,19 +348,79 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
         byteSize: bytes.byteLength,
         mediaType: 'application/pdf',
         docType: 'ORDER_COPY',
-        title: body.title,
+        title: printed.title,
         declaredNature: null,
         channel: 'ELECTRONIC',
         depositedByUserId: null,
         depositedByPartyId: null,
         depositedAt: clock.now(),
         generated: true,
-        simulated: circle.signatures.some((s) => s.provider === 'SIMULATED'),
+        simulated: order.simulated,
         visibility: doc.visibility,
         attestsDocumentId: doc.id,
       },
       { legalBasis },
     );
     await appendEvent(tx, { action: 'case.order.printed', details: { caseFileId: doc.caseFileId, documentId: id, attestsDocumentId: doc.id }, caseFileId: doc.caseFileId, legalBasis });
+  });
+}
+
+/**
+ * Prints, once, the service copy of a warning for the addressee of one of its envelopes (L4D-S2; lot 5د): the text
+ * of the warning, its limit and the addressee's name, without the other addressees, their channels or the judge's
+ * identifiers; the addressee's and the court's (ADDRESSEE), linked to the order it copies. The order stays the
+ * court's. Only for an envelope that left «جاهز».
+ */
+export async function printCureDefectsCopy(envelopeId: string, context: PrintContext = { lastAttempt: true }, legalBasis: LegalBasis | null = null): Promise<void> {
+  const db = getDb();
+  const envelope = await db.envelope.findUnique({
+    where: { id: envelopeId },
+    select: { id: true, caseFileId: true, partyId: true, purpose: true, status: true, documentId: true, party: { select: { displayName: true } } },
+  });
+  if (envelope?.purpose !== 'CURE_DEFECTS' || !envelope.documentId || envelope.status === 'READY' || envelope.status === 'SUPERSEDED') return;
+  const orderId = envelope.documentId;
+  const existing = { attestsDocumentId: orderId, docType: 'CURE_DEFECTS_COPY', addresseePartyId: envelope.partyId };
+  if (await db.document.findFirst({ where: existing, select: { id: true } })) return;
+  const order = await signedOrder(orderId);
+  if (order?.record.act !== 'CURE_DEFECTS' || order.doc.caseFileId !== envelope.caseFileId) return;
+  const printed = await orderCopyBytes(order, legalBasis, context, envelope.party.displayName);
+  if (!printed) return;
+  const { bytes } = printed;
+  const id = randomUUID();
+  const key = `cases/${envelope.caseFileId}/${id}`;
+  await documentStore().put(key, bytes, 'application/pdf');
+  await eventTransaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${envelope.id}::uuid FOR UPDATE`;
+    if (await tx.document.findFirst({ where: existing, select: { id: true } })) return;
+    await createCaseDocument(
+      tx,
+      {
+        id,
+        caseFileId: envelope.caseFileId,
+        storageKey: key,
+        sha256: sha256Hex(bytes),
+        byteSize: bytes.byteLength,
+        mediaType: 'application/pdf',
+        docType: 'CURE_DEFECTS_COPY',
+        title: printed.title,
+        declaredNature: null,
+        channel: 'ELECTRONIC',
+        depositedByUserId: null,
+        depositedByPartyId: null,
+        depositedAt: clock.now(),
+        generated: true,
+        simulated: order.simulated,
+        visibility: 'ADDRESSEE',
+        attestsDocumentId: orderId,
+        addresseePartyId: envelope.partyId,
+      },
+      { legalBasis },
+    );
+    await appendEvent(tx, {
+      action: 'case.cure-defects.copy-printed',
+      details: { caseFileId: envelope.caseFileId, documentId: id, attestsDocumentId: orderId, envelopeId: envelope.id, partyId: envelope.partyId },
+      caseFileId: envelope.caseFileId,
+      legalBasis,
+    });
   });
 }

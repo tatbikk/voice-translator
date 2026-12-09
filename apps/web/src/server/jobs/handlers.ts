@@ -1,6 +1,7 @@
 import 'server-only';
 import { printSummons } from '../cases/dispatch';
-import { printOrderCopy } from '../cases/order-print';
+import { printReceiptNotice, sendDepositMessage } from '../cases/deposit';
+import { printCureDefectsCopy, printOrderCopy } from '../cases/order-print';
 import { verifyEventChain } from '../events/verify';
 import { issueFilingReceipt, issuePaymentReceipt, issueSignatureCertificate, prepareFixedCopy } from '../filings/generated';
 import { cleanupExpired } from '../security/maintenance';
@@ -23,4 +24,8 @@ export const JOB_HANDLERS: JobHandlers = {
   'filing.signature-certificate': (payload, context) => issueSignatureCertificate(payload.documentId, context, payload.legalBasis ?? null),
   'case.order.print': (payload, context) => printOrderCopy(payload.documentId, context, payload.legalBasis ?? null),
   'case.summons.print': (payload, context) => printSummons(payload.documentId, context, payload.legalBasis ?? null),
+  // Phase 3, lot 5د (art. 629; L4D-S2).
+  'case.deposit.sms': (payload) => sendDepositMessage(payload.userId, payload.caseFileId),
+  'case.receipt-notice.print': (payload, context) => printReceiptNotice(payload.receiptNoticeId, context, payload.legalBasis ?? null),
+  'case.cure-defects.copy': (payload, context) => printCureDefectsCopy(payload.envelopeId, context, payload.legalBasis ?? null),
 };

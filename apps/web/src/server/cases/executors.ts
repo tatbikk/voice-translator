@@ -26,6 +26,7 @@ import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor }
 import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { createNotification } from '../notifications/service';
+import { asJson } from '../json';
 import { checkSigningSecret } from '../signature/service';
 import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '../assignment/assign';
 import { confirmExtension } from '../outages/confirm';
@@ -114,6 +115,9 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
   FORMER_RAPPORTEUR: (_tx, _snapshot, facts) => Promise.resolve(facts.formerRapporteurUserId ? [facts.formerRapporteurUserId] : []),
   // The prosecution of the file's court (art. 90, lot 4هـ; memo rows 28 and 43): its prosecutors whose role
   // stands and whose account is active; never the prosecution of another court.
+  // The accounts an envelope was deposited in (art. 629; lot 5د): the deposit tells them itself, by a legal
+  // notification (deposit.ts); nobody else is informed under this target.
+  SERVED_ACCOUNTS: () => Promise.resolve([]),
   PROSECUTION_OF_COURT: async (tx, snapshot) => {
     const prosecutors = await tx.roleAssignment.findMany({
       where: { role: 'PUBLIC_PROSECUTOR', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
@@ -549,7 +553,13 @@ const envelopesDispatch: ActExecutor<{ envelopeIds: readonly string[] }> = {
       const answer = DISPATCH_REFUSALS[outcome.refusal];
       throw new InputRefused(outcome.refusal, answer.status, answer.code);
     }
-    return { data: { envelopeIds: outcome.envelopeIds, summonses: outcome.summonses } };
+    // What the deposits served and opened (art. 629; lot 5د): the parties of the summonses deposited, and what the
+    // orders of the envelopes declare on service, from their receipt notices.
+    return {
+      data: { envelopeIds: outcome.envelopeIds, summonses: outcome.summonses },
+      parties: outcome.served,
+      ...(outcome.onService.length > 0 ? { onService: outcome.onService, limits: outcome.limits } : {}),
+    };
   },
 };
 
@@ -692,15 +702,30 @@ export async function executeCaseAction(
   if (!prepared.ok) return refuse(prepared.reason, prepared.status, prepared.code);
 
   const env = getEnv();
+  const key = input.requestKey ?? null;
   const outcome = await eventTransaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
     const now = clock.now();
+    // The key of the request (L4D-C7): read under the file's lock, so that two requests with the same key, from two
+    // tabs or a retry, act once; the second is answered with the first result. A key used otherwise is refused.
+    if (key !== null) {
+      const earlier = await tx.actRequest.findUnique({ where: { key }, select: { caseFileId: true, action: true, userId: true, result: true } });
+      if (earlier) {
+        if (earlier.caseFileId !== caseFileId || earlier.action !== code || earlier.userId !== subject.userId) return { reused: true as const };
+        await appendEvent(tx, { action: 'case.action.replayed', details: { caseFileId, action: code }, caseFileId, actor });
+        return { data: earlier.result as Record<string, unknown> };
+      }
+    }
     const snapshot = await caseSnapshot(caseFileId, now, { db: tx });
     if (!snapshot) return { refused: 'NOT_FOUND' as const };
     const decision = authorize(subject, code, { kind: 'case', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now });
     if (!decision.allowed) return { refused: 'ACTION_NO_LONGER_AVAILABLE' as const };
-    return { data: await EXECUTORS.execute(code, { tx, caseFileId, snapshot, subject, actor, now, value: prepared.value }) };
+    const data = await EXECUTORS.execute(code, { tx, caseFileId, snapshot, subject, actor, now, value: prepared.value });
+    if (key !== null) await tx.actRequest.create({ data: { key, caseFileId, action: code, userId: subject.userId, result: asJson(data), createdAt: now } });
+    return { data };
   }).catch(async (error: unknown) => {
+    // The same key used on another file at the same instant: its row was written first.
+    if (key !== null && (error as { code?: unknown } | null)?.code === 'P2002') return { reused: true as const };
     // A refusal raised inside the transaction rolls back whatever the act had written.
     if (error instanceof InputRefused) return { invalid: error.reason, status: error.status, code: error.code };
     // A declared effect that cannot be carried out: nothing of the act stays, and the failure is
@@ -711,6 +736,7 @@ export async function executeCaseAction(
     }
     throw error;
   });
+  if ('reused' in outcome) return refuse('IDEMPOTENCY_KEY_REUSED', 409, 'IDEMPOTENCY_KEY_REUSED');
   if ('declared' in outcome) return refuse(outcome.declared, 409, 'NO_TIME_LIMIT_RULE_IN_FORCE');
   if ('refused' in outcome) {
     return outcome.refused === 'NOT_FOUND' ? { ok: false, status: 404, code: 'NOT_FOUND' } : refuse('STATE_CHANGED', 409, 'ACTION_NO_LONGER_AVAILABLE');

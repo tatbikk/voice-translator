@@ -177,6 +177,7 @@ model User {
   outagesEnded        PlatformOutage[]        @relation("PlatformOutageEndedBy")
   outageBulletins     PlatformOutage[]        @relation("PlatformOutageBulletinBy")
   extensionsConfirmed TimeLimit[]             @relation("TimeLimitExtensionConfirmedBy")
+  actRequests         ActRequest[]
 }
 
 model RoleAssignment {
@@ -540,6 +541,7 @@ model CaseFile {
   documents       Document[]
   timeLimits      TimeLimit[]
   envelopes       Envelope[]
+  actRequests     ActRequest[]
   listings        HearingListing[]
   decisions       Decision[]
   investigations  Investigation[]
@@ -776,6 +778,8 @@ enum DocumentVisibility {
   CASE
   /// its depositor and the judges and staff of the file's court (the application as uploaded in Word, decision 71)
   DEPOSITOR_AND_COURT
+  /// the party it is addressed to (addresseePartyId) and the court: its summons, the service copy of its warning (lot 5د)
+  ADDRESSEE
   /// the panel, before pronouncement (judgment drafts)
   PANEL
   /// the judge alone
@@ -809,6 +813,9 @@ model Document {
   /// the document a «شهادة توقيع» attests (decision 72); never changes once set
   attestsDocumentId     String?            @db.Uuid
   attests               Document?          @relation("DocumentAttestation", fields: [attestsDocumentId], references: [id], onDelete: Restrict)
+  /// the party a document of visibility ADDRESSEE is addressed to; written once (trigger Document_addressee_guard).
+  /// Also tied to its own file by the key (addresseePartyId, caseFileId) -> CaseParty (id, caseFileId), in the migration.
+  addresseePartyId      String?            @db.Uuid
 
   circles          SignatureCircle[]
   paragraphs       DocumentParagraph[]
@@ -816,9 +823,11 @@ model Document {
   attestations     Document[]             @relation("DocumentAttestation")
   assignmentOrders RapporteurAssignment[]
   channelOrders    ServiceChannelOrder[]
+  receiptNotice    ReceiptNotice?         @relation("ReceiptNoticePrint")
 
   @@index([caseFileId])
   @@index([attestsDocumentId])
+  @@index([addresseePartyId])
 }
 
 enum TimeLimitStatus {
@@ -972,11 +981,32 @@ model DeliveryCertificate {
   identityRefused   Boolean   @default(false)
 }
 
+/// «الإشعار بالتوصل» (art. 629; lot 5د): issued once per envelope deposited in an electronic account, written once
+/// (trigger ReceiptNotice_guard), its printed notice set once by the worker.
 model ReceiptNotice {
-  id         String   @id @default(uuid()) @db.Uuid
-  envelopeId String   @unique @db.Uuid
-  envelope   Envelope @relation(fields: [envelopeId], references: [id])
-  issuedAt   DateTime @db.Timestamptz(3)
+  id          String    @id @default(uuid()) @db.Uuid
+  envelopeId  String    @unique @db.Uuid
+  envelope    Envelope  @relation(fields: [envelopeId], references: [id])
+  issuedAt    DateTime  @db.Timestamptz(3)
+  /// in an account that is not a lawyer's professional account (open question 2): «قيمة مؤقتة غير مؤكدة»
+  provisional Boolean   @default(false)
+  documentId  String?   @unique @db.Uuid
+  document    Document? @relation("ReceiptNoticePrint", fields: [documentId], references: [id])
+}
+
+/// The key of a request (L4D-C7; lot 5د): kept with the act's result under the file's lock, written once. The same
+/// key, user, act and file is answered with the result; any other use of the key is refused.
+model ActRequest {
+  key        String   @id @db.Uuid
+  caseFileId String   @db.Uuid
+  caseFile   CaseFile @relation(fields: [caseFileId], references: [id])
+  action     String
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id])
+  result     Json
+  createdAt  DateTime @db.Timestamptz(3)
+
+  @@index([caseFileId])
 }
 
 model HearingListing {

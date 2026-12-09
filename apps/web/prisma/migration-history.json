@@ -119,6 +119,10 @@
     {
       "name": "20261209190000_paper_certificate",
       "sha256": "f684ee91167d9ea63df5c5521faf75e43dfdfdb3a932378e5cea10e072b2d567"
+    },
+    {
+      "name": "20261209200000_electronic_deposit",
+      "sha256": "71c82c842305080fad1f64a8973d427a64a988b717fff9043057444ab9159caf"
     }
   ]
 }

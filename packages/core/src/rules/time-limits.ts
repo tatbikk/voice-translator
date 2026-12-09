@@ -123,6 +123,14 @@ export type TimeLimitUncertainty =
    * provisional until the judge confirms it in the file or the bulletin is recorded (decision 111)
    */
   | { readonly kind: 'OUTAGE'; readonly outageIds: readonly string[] }
+  /**
+   * the limit runs from a receipt notice issued in an account that is not a lawyer's professional account (the
+   * litigant's, art. 627; the institutional account, art. 626): art. 629 ties the receipt notice to the professional
+   * account alone (open question 2; lot 5د)
+   */
+  | { readonly kind: 'RECEIPT_NOTICE' }
+  /** the time to appear of a party whose place is unknown, taken as the longest (arts. 88 and 89; open question 88) */
+  | { readonly kind: 'APPEARANCE_PLACE' }
   /** days past the last day the holiday table covers were looked at (review P1-A-08) */
   | { readonly kind: 'BEYOND_CALENDAR'; readonly coversUntil: string | null; readonly days: readonly string[] };
 

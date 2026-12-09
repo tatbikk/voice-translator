@@ -26,9 +26,10 @@ export type UserSubject = Extract<Subject, { kind: 'user' }>;
 /**
  * Who may see a document of a file (schema enum DocumentVisibility): everyone
  * the file is open to; its depositor and the judges and staff of the file's
- * court (the application as uploaded in Word, decision 71); the panel; the judge.
+ * court (the application as uploaded in Word, decision 71); the party it is addressed to and the court (its
+ * summons, the service copy of its warning: Phase 3, lot 5د); the panel; the judge.
  */
-export type DocumentVisibility = 'CASE' | 'DEPOSITOR_AND_COURT' | 'PANEL' | 'JUDGE';
+export type DocumentVisibility = 'CASE' | 'DEPOSITOR_AND_COURT' | 'ADDRESSEE' | 'PANEL' | 'JUDGE';
 
 /** The resource an action applies to, as far as authorization needs to know it. */
 export type Resource =
@@ -67,6 +68,8 @@ export type Resource =
       readonly documentId: string;
       /** null for what the platform printed */
       readonly depositorUserId: string | null;
+      /** the party a document of visibility ADDRESSEE is addressed to (lot 5د) */
+      readonly addresseePartyId?: string | null;
     }
   /** a bailiff's envelope */
   | { readonly kind: 'envelope'; readonly snapshot: EnvelopeSnapshot }

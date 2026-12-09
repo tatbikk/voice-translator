@@ -1,13 +1,14 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { ACTIONS, addDays, moroccoDay, stripInvisible, type DeadlineCode, type LegalBasis } from '@mahkama/core';
+import { stripInvisible, type DeadlineCode, type LegalBasis } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
 import { inspectUpload, uploadTitle, type UploadType } from '../uploads/inspect';
+import { serviceStatements } from './deposit';
 import type { LimitStatements } from './effects';
 
 // «تسجيل شهادة تسليم ورقية» (Phase 3, lot «سجل الأعطال والشهادة الورقية»; art. 85; arts. 83, 84 and 86; RV-01; open
@@ -111,9 +112,6 @@ export async function preparePaperCertificate(
   };
 }
 
-/** The order whose service opens a limit, by the purpose of its envelope (transitions.ts «opensOnService»). */
-const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = { CURE_DEFECTS: 'case.order.cure-defects' };
-
 const ENVELOPE_STATUS = { served: 'SERVED', refused: 'REFUSED' } as const;
 
 export type RecordOutcome =
@@ -212,13 +210,12 @@ export async function recordPaperCertificate(
     outcome === 'refused' ? { DEEMED_SERVICE_AFTER_REFUSAL: [{ partyId: envelope.partyId, trigger: value.occurredAt, electronic: false }] } : {};
   let onService: readonly DeadlineCode[] = [];
   if (outcome === 'served') {
-    const order = ORDER_OF_PURPOSE[envelope.purpose];
-    onService = order ? (ACTIONS[order]?.procedure?.opensOnService ?? []) : [];
-    if (onService.length > 0) {
-      if (envelope.fixedDays === null) return refused('NO_FIXED_DAYS', 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
-      const fixedDate = addDays(moroccoDay(value.occurredAt), envelope.fixedDays);
-      for (const code of onService) (limits as Record<string, unknown>)[code] = [{ partyId: envelope.partyId, trigger: value.occurredAt, electronic: false, fixedDate }];
-    }
+    // What the service of the envelope opens, as its order declares it: the warning's limit by the days fixed
+    // (art. 77), the time to appear of a summons by the place of its party (arts. 88 and 89; lot 5د).
+    const statements = await serviceStatements(tx, envelope, value.occurredAt, { electronic: false });
+    if (!statements) return refused('NO_FIXED_DAYS', 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
+    onService = statements.codes;
+    Object.assign(limits, statements.limits);
   }
   return { ok: true, documentId: value.scan.documentId, partyId: envelope.partyId, factsParty, onService, limits };
 }

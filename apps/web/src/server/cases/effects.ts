@@ -19,6 +19,7 @@ import {
   type EffectViolation,
   type LegalBasis,
   type ProcedureAction,
+  type TimeLimitUncertainty,
   type UserSubject,
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
@@ -60,6 +61,11 @@ export interface LimitStatement {
   readonly electronic: boolean;
   /** the day the judge set, for a limit the judge fixes (arts. 6, 77, 124); not before the trigger's day */
   readonly fixedDate?: string;
+  /**
+   * what the limit relies on beyond its rule that is not settled, which the executor knows (a receipt notice in an
+   * account that is not a lawyer's, open question 2; an unknown place taken as the longest, open question 88: lot 5د)
+   */
+  readonly uncertainties?: readonly TimeLimitUncertainty[];
 }
 
 export type LimitStatements = Partial<Record<DeadlineCode, readonly LimitStatement[]>>;
@@ -126,6 +132,8 @@ export interface ApplyInput {
   readonly legalBasis?: LegalBasis;
   /** the party the act's party facts (setsParty) are for, as its executor names it; none: no party fact is set */
   readonly party?: string | null;
+  /** the parties they are for, when the act serves several at once («تنفيذ» depositing summonses: lot 5د) */
+  readonly parties?: readonly string[];
   /**
    * the limits the service of the envelope the act concerns opens, declared by the act that ordered it
    * (transitions.ts «opensOnService»: the warning's limit, art. 77): opened by this act as if it declared them
@@ -193,15 +201,16 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
     await appendEvent(tx, { action: 'case.facts.cleared', details: { caseFileId, action: code, facts: action.clears.join(':') }, caseFileId, actor, legalBasis });
   }
 
-  // 1b. The party facts (setsParty), for the party the executor names, each added once; none named, none set.
+  // 1b. The party facts (setsParty), for each party the executor names, each added once; none named, none set.
   const partySets = (action as Partial<ProcedureAction>).setsParty ?? [];
-  if (partySets.length > 0 && input.party) {
-    if (!parties.has(input.party)) throw new DeclaredEffectError(code, 'NOT_A_PARTY:setsParty');
-    const party = await tx.caseParty.findUniqueOrThrow({ where: { id: input.party }, select: { facts: true } });
+  const named = [...new Set([...(input.party ? [input.party] : []), ...(input.parties ?? [])])];
+  for (const partyId of partySets.length > 0 ? named : []) {
+    if (!parties.has(partyId)) throw new DeclaredEffectError(code, 'NOT_A_PARTY:setsParty');
+    const party = await tx.caseParty.findUniqueOrThrow({ where: { id: partyId }, select: { facts: true } });
     const addedToParty = partySets.filter((f) => !party.facts.includes(f));
     if (addedToParty.length > 0) {
-      await tx.caseParty.update({ where: { id: input.party }, data: { facts: { set: [...party.facts, ...addedToParty] } } });
-      await appendEvent(tx, { action: 'case.party-facts.set', details: { caseFileId, partyId: input.party, action: code, facts: addedToParty.join(':') }, caseFileId, actor, legalBasis });
+      await tx.caseParty.update({ where: { id: partyId }, data: { facts: { set: [...party.facts, ...addedToParty] } } });
+      await appendEvent(tx, { action: 'case.party-facts.set', details: { caseFileId, partyId, action: code, facts: addedToParty.join(':') }, caseFileId, actor, legalBasis });
     }
   }
 
@@ -294,7 +303,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
             ruleVersion: rules.version,
             calendarVersion: calendar.version,
             coversUntil: calendar.coversUntil,
-            uncertainties: result.uncertainties,
+            uncertainties: [...result.uncertainties, ...(statement.uncertainties ?? [])],
           }),
         },
       });
@@ -309,7 +318,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
           calendarVersion: calendar.version,
           partyId,
           lastDay: result.lastDay,
-          uncertain: result.uncertainties.length > 0,
+          uncertain: result.uncertainties.length + (statement.uncertainties ?? []).length > 0,
         },
         caseFileId,
         actor,
@@ -346,6 +355,8 @@ export interface ExecutorInput {
   readonly body: unknown;
   readonly bytes: Uint8Array | null;
   readonly query: Readonly<Record<string, string>>;
+  /** the key of the request the browser generated (L4D-C7; lot 5د): the same key is answered with the first result */
+  readonly requestKey?: string;
 }
 
 export interface Prepared<T> {
@@ -380,6 +391,8 @@ export interface ActResult {
   readonly legalBasis?: LegalBasis;
   /** the party the act's declared party facts are for (setsParty); none: no party fact is set */
   readonly party?: string | null;
+  /** the parties they are for, when the act serves several at once (lot 5د) */
+  readonly parties?: readonly string[];
   /** the limits the service of the act's envelope opens, declared by the act that ordered it (opensOnService) */
   readonly onService?: readonly DeadlineCode[];
 }
@@ -463,6 +476,7 @@ export function actExecutors(entries: Readonly<Record<string, ActExecutor<never>
         ...(result.limits ? { limits: result.limits } : {}),
         ...(result.legalBasis ? { legalBasis: result.legalBasis } : {}),
         ...(result.party !== undefined ? { party: result.party } : {}),
+        ...(result.parties !== undefined ? { parties: result.parties } : {}),
         ...(result.onService ? { onService: result.onService } : {}),
       });
       // The automatic transitions that follow the act on the file as it left it, each applied and

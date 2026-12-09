@@ -7,8 +7,8 @@ import { NOTIFY_TARGETS, PROCEDURE_ACTIONS } from '@mahkama/core';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from '@/server/cases/notify-targets';
 
 describe('the recipients of an act', () => {
-  it('resolves today the rapporteur, the president before him, the lawyers of the parties, the registry office, the former rapporteur (lot 3c) and the prosecution of the court (lot 4هـ)', () => {
-    expect([...RESOLVED_NOTIFY_TARGETS].sort()).toEqual(['COUNSEL', 'FORMER_RAPPORTEUR', 'PROSECUTION_OF_COURT', 'RAPPORTEUR', 'RAPPORTEUR_OR_PRESIDENT', 'REGISTRY']);
+  it('resolves today the rapporteur, the president before him, the lawyers of the parties, the registry office, the former rapporteur (lot 3c), the prosecution of the court (lot 4هـ) and the accounts of a deposit (lot 5د)', () => {
+    expect([...RESOLVED_NOTIFY_TARGETS].sort()).toEqual(['COUNSEL', 'FORMER_RAPPORTEUR', 'PROSECUTION_OF_COURT', 'RAPPORTEUR', 'RAPPORTEUR_OR_PRESIDENT', 'REGISTRY', 'SERVED_ACCOUNTS']);
   });
 
   it('finds nothing unresolved in the acts executed since Phase 2, nor in the three acts of station 3', () => {

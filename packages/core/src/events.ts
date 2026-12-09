@@ -461,6 +461,43 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopes: count, summonses: count }),
   },
+  // The deposit in the electronic account (art. 629; lot 5د): its receipt notice, once per envelope, provisional in an
+  // account that is not a lawyer's (open question 2); never an account, a name or a code.
+  'case.receipt-notice.issued': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, receiptNoticeId: id, provisional: z.boolean(), accounts: count }),
+  },
+  // The notice printed by the worker and joined to the file (art. 629).
+  'case.receipt-notice.printed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, receiptNoticeId: id, documentId: id }),
+  },
+  // A document of the court addressed to its party once deposited: its summons and its printed copy (lot 5د).
+  'case.document.addressed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, partyId: id }),
+  },
+  // The service copy of a warning for one of its addressees, printed by the worker (L4D-S2; lot 5د).
+  'case.cure-defects.copy-printed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, documentId: id, attestsDocumentId: id, envelopeId: id, partyId: id }),
+  },
+  // A warning's envelope ready for an account that no longer receives service, sent by the law's channel now (F3-04).
+  'case.envelope.redirected': {
+    outcome: 'DONE',
+    details: detailsOf({
+      caseFileId: id,
+      envelopeId: id,
+      partyId: id,
+      from: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']),
+      to: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']),
+    }),
+  },
+  // A request whose key was already used (L4D-C7): answered with the first result, or refused.
+  'case.action.replayed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, action: code }),
+  },
   // The summons signed by the clerk, printed by the worker (شطر 5أ).
   'case.summons.printed': {
     outcome: 'DONE',

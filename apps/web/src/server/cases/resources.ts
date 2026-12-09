@@ -13,9 +13,10 @@ export async function caseResource(caseFileId: string, now: Date): Promise<Resou
 }
 
 export async function documentResource(caseFileId: string, documentId: string, now: Date): Promise<Resource | null> {
-  const doc = await getDb().document.findFirst({ where: { id: documentId, caseFileId }, select: { visibility: true, depositedByUserId: true } });
+  const doc = await getDb().document.findFirst({ where: { id: documentId, caseFileId }, select: { visibility: true, depositedByUserId: true, addresseePartyId: true } });
   if (!doc) return null;
   const snapshot = await caseSnapshot(caseFileId, now);
-  // The depositor with the visibility: the application as uploaded in Word is his and the court's (decision 71).
-  return snapshot ? { kind: 'case-document', snapshot, visibility: doc.visibility, documentId, depositorUserId: doc.depositedByUserId } : null;
+  // The depositor with the visibility: the application as uploaded in Word is his and the court's (decision 71); and
+  // the party a summons or a warning's copy is addressed to (lot 5د).
+  return snapshot ? { kind: 'case-document', snapshot, visibility: doc.visibility, documentId, depositorUserId: doc.depositedByUserId, addresseePartyId: doc.addresseePartyId } : null;
 }

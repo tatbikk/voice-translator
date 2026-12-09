@@ -16,6 +16,8 @@ export const RESOLVED_NOTIFY_TARGETS: ReadonlySet<NotifyTarget> = new Set<Notify
   'FORMER_RAPPORTEUR',
   // Phase 3, lot 4هـ: the prosecution of the file's court, told of each hearing roll (art. 90).
   'PROSECUTION_OF_COURT',
+  // Phase 3, lot 5د: the accounts an envelope was deposited in, told by the deposit itself (art. 629).
+  'SERVED_ACCOUNTS',
 ]);
 
 /**
