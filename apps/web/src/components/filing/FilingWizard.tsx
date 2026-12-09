@@ -157,7 +157,9 @@ function CourtStep({ view, dict, t, busy, update }: StepProps) {
   const [courtFilter, setCourtFilter] = useState('');
   const suggestion = view.suggestion;
   const groups = courtGroups(view.courts, courtFilter, courtId);
-  const shownCourts = groups.reduce((n, g) => n + g.courts.length, 0);
+  // The count read out is that of the courts that match: the court chosen, kept whatever the filter, counts only
+  // if it matches too (F3-R-19).
+  const shownCourts = courtGroups(view.courts, courtFilter, '').reduce((n, g) => n + g.courts.length, 0);
 
   useEffect(() => {
     setCourtId(view.draft.courtId ?? '');
