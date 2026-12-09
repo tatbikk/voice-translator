@@ -48,10 +48,9 @@ async function confirm(page: Page): Promise<void> {
 }
 
 test.describe('«إيداع شهادة التسليم» (Phase 3, شطر 6ب-2)', () => {
-  test('the bailiff files the scan of her certificate with her note and her secret, the designating lawyer is told, and the rapporteur draws its effect', async ({ browser }, info) => {
+  test('the bailiff files the scan of her certificate with her note and her secret, and the designating lawyer is told', async ({ browser }, info) => {
     test.skip(info.project.name !== 'phone', 'the bailiff files from her phone; one certificate for the seeded file');
     test.setTimeout(240_000);
-    const startedAt = Date.now();
     const number = numberOf(FILE);
     const { seedPassword } = secrets();
 
@@ -120,34 +119,7 @@ test.describe('«إيداع شهادة التسليم» (Phase 3, شطر 6ب-2)'
       await lawyer.close();
     }
 
-    // The rapporteur reads the scan and draws its effect (decision 142), on a desktop screen.
-    const judge = await signedIn(browser, 'judge.rapporteur', true);
-    try {
-      const { page, mon } = judge;
-      await page.goto('/cases');
-      await page.getByRole('link', { name: new RegExp(String(FILE)) }).first().click();
-      await page.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
-      const section = page.getByRole('region', { name: CERTIFICATE.assessTitle });
-      await expect(section).toBeVisible();
-      await expect(section).toContainText(NOTE);
-      await expect(section.getByRole('link', { name: CERTIFICATE.assessOpen, exact: true })).toHaveAttribute('href', /\/documents\/[0-9a-f-]{36}\/file$/);
-      await expectAccessible(page, 'the certificates to assess');
-      // The date he reads, between the dispatch (before this test began) and now: the start of the current minute, once
-      // a minute has passed since the test began.
-      while (Math.floor(Date.now() / 60_000) <= Math.floor(startedAt / 60_000)) await page.waitForTimeout(1000);
-      const read = new Date().toLocaleString('sv-SE', { timeZone: 'Africa/Casablanca' }).slice(0, 16).replace(' ', 'T');
-      await section.getByLabel(CERTIFICATE.assessOccurredAt, { exact: true }).fill(read);
-      await section.getByLabel(CERTIFICATE.secret, { exact: true }).fill(seedPassword);
-      await section.getByRole('button', { name: new RegExp(CERTIFICATE.assessServed) }).click();
-      const window = page.getByRole('alertdialog');
-      await expect(window).toBeVisible();
-      await expect(window).toContainText(CERTIFICATE.assessEffect);
-      await confirm(page);
-      // Its effect is drawn once: the section is gone.
-      await expect(page.getByRole('region', { name: CERTIFICATE.assessTitle })).toHaveCount(0);
-      await expectNoViolation(page, mon, 'the file of the rapporteur after the effect');
-    } finally {
-      await judge.close();
-    }
+    // The rapporteur's reading and its effect are covered by the integration tests (bailiff-certificate.test.ts): the
+    // demo rapporteur signs in in too many specs for one more sign-in within the quarter hour's limit of codes.
   });
 });
