@@ -46,7 +46,7 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.rapporteur.confirm': 'confirm-assignment',
   'case.rapporteur.assign-other': 'named-judge',
   'case.rapporteur.change': 'named-judge',
-  // Station 4 (lot 4d): «إنذار بتدارك البيانات», its ready text, its days and its addressees.
+  // Station 4 (lot 4d): «إنذار بتصحيح المسطرة», its grounds, its ready text, its days and its addressees (decision 120).
   'case.order.cure-defects': 'cure-defects',
   // Station 4 (lot 4هـ): «تعيين الجلسة», one of «جدول جلسات الهيئة», the proposed one marked.
   'case.hearing.set': 'hearing-set',
@@ -214,7 +214,16 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       caseTypes={caseTypes}
                       currentCaseType={h.caseType}
                       {...judgeProps(a.code)}
-                      {...(a.code === 'case.order.cure-defects' && cure ? { readyText: cure.text, addressees: cure.addressees } : {})}
+                      {...(a.code === 'case.order.cure-defects' && cure
+                        ? {
+                            readyText: cure.text,
+                            addressees: cure.addressees,
+                            readyParts: cure.parts,
+                            defaultGrounds: cure.defaultGrounds,
+                            groundArticles: cure.groundArticles,
+                            priorArticles: cure.priorArticles,
+                          }
+                        : {})}
                       {...(a.code === 'case.hearing.set' ? hearingProps : {})}
                       lines={{
                         effectLabel: t('actions.confirm.effect'),

@@ -343,6 +343,8 @@ export interface ActResult {
   readonly data: Record<string, unknown>;
   /** how each limit the table declares the act opens runs */
   readonly limits?: LimitStatements;
+  /** the basis of the act when its input narrows the table's (the grounds of a warning, decision 120) */
+  readonly legalBasis?: LegalBasis;
 }
 
 /** The executor of an act: what is particular to it. What the table declares is the applier's. */
@@ -422,6 +424,7 @@ export function actExecutors(entries: Readonly<Record<string, ActExecutor<never>
         actor: context.actor,
         now: context.now,
         ...(result.limits ? { limits: result.limits } : {}),
+        ...(result.legalBasis ? { legalBasis: result.legalBasis } : {}),
       });
       // The automatic transitions that follow the act on the file as it left it, each applied and
       // verified as an act, with its own events and no actor (lot 4هـ).

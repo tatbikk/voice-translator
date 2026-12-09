@@ -404,7 +404,7 @@ const DELIBERATION_ACTS: ReadonlySet<string> = new Set(['case.deliberation.open'
  */
 const ASSIGNMENT_ACTS: ReadonlySet<string> = new Set(['case.rapporteur.confirm', 'case.rapporteur.assign-other', 'case.rapporteur.change']);
 /**
- * «إنذار بتدارك البيانات» and the envelopes it leaves ready are the court's until «تنفيذ» (memo row 40,
+ * «إنذار بتصحيح المسطرة» and the envelopes it leaves ready are the court's until «تنفيذ» (memo row 40,
  * lot 4d): its addressee learns of it by its service (lots 5 and 6), never from the timeline before.
  */
 const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([...ASSIGNMENT_ACTS, 'case.order.cure-defects']);

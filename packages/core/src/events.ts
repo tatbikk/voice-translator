@@ -3,6 +3,7 @@
 // identifiers, hashes, counts, enumerated codes, booleans and timestamps. No free
 // text, no e-mail, no name, no phone number, no code, no token.
 import { z } from 'zod';
+import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './procedure/cure-defects';
 import { NOTE_REASONS } from './procedure/notes';
 
 export type EventOutcome = 'DONE' | 'DENIED' | 'FAILED';
@@ -23,6 +24,12 @@ const roleCode = z.string().regex(/^[A-Z_]{2,40}$/);
 const factCodes = z.string().regex(/^[A-Z_]{2,40}(:[A-Z_]{2,40}){0,19}$/);
 
 const detailsOf = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape);
+/** Codes of one closed list of the core, each once, joined by «:» (decision 120). */
+const codesOf = (list: readonly string[]) =>
+  z.string().refine((value) => {
+    const codes = value.split(':');
+    return codes.every((c) => list.includes(c)) && new Set(codes).size === codes.length;
+  });
 
 /** The kinds of dated rule tables (rules/*.json). */
 export const RULE_KINDS = ['TIME_LIMITS', 'FEES', 'HOLIDAYS', 'INTEREST', 'CASE_TYPES', 'DISTRICTS', 'REFERRALS', 'JURISDICTION', 'DISTRIBUTION', 'INDICATIVE_DEADLINES'] as const;
@@ -298,12 +305,23 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, assignmentId: id, kind: z.enum(['CONFIRM', 'OTHER', 'CHANGE']), assignedUserId: id, delegationId: id.nullable(), ruleVersion: code }),
   },
   /**
-   * «إنذار بتدارك البيانات» (art. 77, lot 4d): its order, the days the judge fixed, how many envelopes it
-   * left ready, and whether the judge kept the ready text as generated. The text is in the order alone.
+   * «إنذار بتصحيح المسطرة» (arts. 11 and 77, lot 4d; decision 120): its order, the days the judge fixed,
+   * how many envelopes it left ready, whether the judge kept the ready text as generated, and its grounds,
+   * the conditions of art. 11 it names and its prior procedure, as codes of the core's lists. The text,
+   * the judge's own ground included, is in the order alone.
    */
   'case.cure-defects.ordered': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, documentId: id, days: count, envelopes: count, readyTextKept: z.boolean() }),
+    details: detailsOf({
+      caseFileId: id,
+      documentId: id,
+      days: count,
+      envelopes: count,
+      readyTextKept: z.boolean(),
+      grounds: codesOf(CURE_GROUNDS),
+      conditions: codesOf(CURE_ACTION_CONDITIONS).nullable(),
+      priorProcedure: z.enum(CURE_PRIOR_PROCEDURES).nullable(),
+    }),
   },
   /** an envelope left ready for the notification office by an order (lot 4d): to whom, why, by which channel */
   'case.envelope.prepared': {

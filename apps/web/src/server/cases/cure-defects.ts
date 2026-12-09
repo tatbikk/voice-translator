@@ -3,18 +3,29 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   authorize,
+  CURE_ACTION_CONDITIONS,
+  CURE_GROUNDS,
+  CURE_PRIOR_PROCEDURES,
+  cureChoiceValid,
+  cureDefaultGrounds,
   cureDefectChecks,
-  cureDefectsAddressees,
   cureDefectsDaysValid,
+  cureGroundArticles,
+  cureWarningAddressees,
+  cureWarningBasis,
   originalServiceChannel,
   SECURITY_POLICY,
   stripInvisible,
   type CaseSnapshot,
+  type CureActionCondition,
+  type CureGround,
+  type CurePriorProcedure,
   type FilingCheck,
   type LegalBasis,
   type OriginalServiceChannel,
   type UserSubject,
 } from '@mahkama/core';
+import { composeCureText, type CureTextParts } from '@/components/case/cure-text';
 import type { Prisma } from '@/generated/prisma/client';
 import { translator } from '@/i18n/translate';
 import { getEnv } from '../config/env';
@@ -26,9 +37,13 @@ import { enqueue } from '../jobs/queue';
 import { signAloneInTransaction } from '../signature/service';
 import { reviewChecksOf } from './review';
 
-// «إنذار بتدارك البيانات» (case.order.cure-defects, art. 77; Phase 3, lot 4d). The ready text is a
-// script (decision 95): one line per defect of «الفحص الأولي» that art. 77 lets the judge warn of,
-// from the templates of the message files and the file's data; the judge keeps it, edits it, or
+// «إنذار بتصحيح المسطرة» (case.order.cure-defects, arts. 11 and 77; Phase 3, lot 4d; named and given its
+// grounds by the owner's decision of 8 December 2026, decision 120; the code stays, so that the event
+// log keeps one name for the act). The warning carries one ground at least of the core's list, which the
+// judge ticks: the checklist pre-fills the statements and the signature (art. 77), never the conditions
+// of the action (art. 11). The ready text is a script (decision 95): one block per ground, the statements
+// with one line per defect of «الفحص الأولي» that art. 77 lets the judge warn of, from the templates of
+// the message files and the file's data (components/case/cure-text.ts); the judge keeps it, edits it, or
 // writes his own (the conception, line 349; row ت-187). The warning itself is his decision: signed
 // with his secret, it files a fixed order of the file for the court alone, signed by him alone in
 // the act's transaction, and leaves one envelope «جاهز» for each addressee, by the channel the law
@@ -49,32 +64,54 @@ const ADDRESSEES_MAX = 20;
 
 const t = translator('ar');
 
-/** The ready text of the warning, from the defects of the checklist (a script): no defect, the intro alone. */
-export function readyCureText(checks: readonly FilingCheck[], partyName: (id: string) => string | null): string {
-  const lines = cureDefectChecks(checks).map((c) => {
-    const name = c.partyKey ? partyName(c.partyKey) : null;
-    return t('case.cure.ready.bullet', { line: t(`case.cure.ready.line.${c.code}`, { party: name ?? '' }) });
-  });
-  return [t('case.cure.ready.intro'), ...new Set(lines)].join('\n');
+/** The pieces of the ready text, from the defects of the checklist and the message files (a script). */
+export function readyCureParts(checks: readonly FilingCheck[], partyName: (id: string) => string | null): CureTextParts {
+  const lines = cureDefectChecks(checks)
+    .filter((c) => c.code !== 'APPLICATION_NOT_SIGNED')
+    .map((c) => {
+      const name = c.partyKey ? partyName(c.partyKey) : null;
+      return t('case.cure.ready.bullet', { line: t(`case.cure.ready.line.${c.code}`, { party: name ?? '' }) });
+    });
+  return {
+    statements: [t('case.cure.ready.intro'), ...new Set(lines)].join('\n'),
+    unsigned: t('case.cure.ready.ground.UNSIGNED'),
+    conditions: t('case.cure.ready.ground.ACTION_CONDITIONS'),
+    conditionNames: Object.fromEntries(CURE_ACTION_CONDITIONS.map((c) => [c, t(`case.cure.condition.${c}`)])) as Record<CureActionCondition, string>,
+    separator: t('case.cure.ready.conditions.separator'),
+    lastSeparator: t('case.cure.ready.conditions.last'),
+    prior: Object.fromEntries(CURE_PRIOR_PROCEDURES.map((p) => [p, t(`case.cure.ready.prior.${p}`)])) as Record<CurePriorProcedure, string>,
+    other: t('case.cure.ready.ground.OTHER'),
+  };
 }
 
 export interface CureAddressee {
   readonly id: string;
   readonly name: string;
-  /** chosen by default (the claimants the checklist names) */
+  /** chosen by default for the grounds the checklist pre-fills */
   readonly chosen: boolean;
+  /** the grounds for which it is chosen by default (decision 117 as amended by decision 120) */
+  readonly grounds: readonly CureGround[];
 }
 
 export interface CureDraft {
+  /** the ready text of the grounds pre-filled */
   readonly text: string;
+  readonly parts: CureTextParts;
+  /** the grounds the checklist pre-fills: the statements and the signature, never art. 11 */
+  readonly defaultGrounds: readonly CureGround[];
+  /** the articles of each ground and of each prior procedure, in the file's degree */
+  readonly groundArticles: Readonly<Record<CureGround, readonly number[]>>;
+  readonly priorArticles: Readonly<Record<CurePriorProcedure, readonly number[]>>;
   readonly addressees: readonly CureAddressee[];
 }
 
 interface DraftParts {
-  readonly text: string;
-  readonly defaults: readonly string[];
+  readonly parts: CureTextParts;
+  readonly checks: readonly FilingCheck[];
   readonly parties: readonly { readonly id: string; readonly side: string; readonly displayName: string }[];
 }
+
+const sidesOf = (parties: DraftParts['parties']) => parties.map((p) => ({ key: p.id, side: p.side }));
 
 /**
  * The ready text, the default addressees and the parties, read through `db`: the act passes its
@@ -85,35 +122,59 @@ async function draftParts(db: Db, caseFileId: string, subject: UserSubject, snap
   const checks = (await reviewChecksOf(db, caseFileId, subject, snapshot, now)) ?? [];
   const parties = await db.caseParty.findMany({ where: { caseFileId }, orderBy: { position: 'asc' }, select: { id: true, side: true, displayName: true } });
   const names = new Map(parties.map((p) => [p.id, p.displayName]));
-  return {
-    text: readyCureText(checks, (id) => names.get(id) ?? null),
-    defaults: cureDefectsAddressees(checks, parties.map((p) => ({ key: p.id, side: p.side }))),
-    parties,
-  };
+  return { parts: readyCureParts(checks, (id) => names.get(id) ?? null), checks, parties };
 }
 
 /** The ready text and the addressees of the warning, for whoever may give it now; null for anyone else. */
 export async function cureDraftOf(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<CureDraft | null> {
   const env = getEnv();
   if (!authorize(subject, CURE_DEFECTS_ACT, { kind: 'case', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed) return null;
-  const parts = await draftParts(getDb(), caseFileId, subject, snapshot, now);
-  return { text: parts.text, addressees: parts.parties.map((p) => ({ id: p.id, name: p.displayName, chosen: parts.defaults.includes(p.id) })) };
+  const draft = await draftParts(getDb(), caseFileId, subject, snapshot, now);
+  const defaultGrounds = cureDefaultGrounds(draft.checks);
+  const defaults = cureWarningAddressees(defaultGrounds, draft.checks, sidesOf(draft.parties));
+  const byGround = new Map(CURE_GROUNDS.map((g) => [g, cureWarningAddressees([g], draft.checks, sidesOf(draft.parties))]));
+  return {
+    text: composeCureText(draft.parts, { grounds: defaultGrounds, conditions: [], priorProcedure: null, otherGround: '' }),
+    parts: draft.parts,
+    defaultGrounds,
+    groundArticles: Object.fromEntries(CURE_GROUNDS.map((g) => [g, cureGroundArticles(g, snapshot.kind)])) as Record<CureGround, readonly number[]>,
+    priorArticles: Object.fromEntries(CURE_PRIOR_PROCEDURES.map((p) => [p, cureGroundArticles('PRIOR_PROCEDURE', snapshot.kind, p)])) as Record<CurePriorProcedure, readonly number[]>,
+    addressees: draft.parties.map((p) => ({
+      id: p.id,
+      name: p.displayName,
+      chosen: defaults.includes(p.id),
+      grounds: CURE_GROUNDS.filter((g) => byGround.get(g)?.includes(p.id)),
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------
 // The act.
 
-export const CureBody = z.strictObject({
-  text: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(CURE_TEXT_MAX)),
-  days: z.number().refine(cureDefectsDaysValid),
-  partyIds: z
-    .array(z.uuid())
-    .min(1)
-    .max(ADDRESSEES_MAX)
-    .refine((ids) => new Set(ids).size === ids.length)
-    .optional(),
-  secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(),
-});
+/** The longest ground the judge writes himself (characters). */
+export const CURE_OTHER_MAX = 1000;
+
+const uniqueList = (values: readonly string[]) => new Set(values).size === values.length;
+
+export const CureBody = z
+  .strictObject({
+    grounds: z.array(z.enum(CURE_GROUNDS)).min(1).max(CURE_GROUNDS.length).refine(uniqueList),
+    conditions: z.array(z.enum(CURE_ACTION_CONDITIONS)).max(CURE_ACTION_CONDITIONS.length).refine(uniqueList).optional(),
+    priorProcedure: z.enum(CURE_PRIOR_PROCEDURES).optional(),
+    otherGround: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(CURE_OTHER_MAX)).optional(),
+    text: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(CURE_TEXT_MAX)),
+    days: z.number().refine(cureDefectsDaysValid),
+    partyIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(ADDRESSEES_MAX)
+      .refine((ids) => new Set(ids).size === ids.length)
+      .optional(),
+    secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(),
+  })
+  // The core's rule of a choice (decision 120), and the judge's own ground written with it alone.
+  .refine((b) => cureChoiceValid({ grounds: b.grounds, conditions: b.conditions ?? [], priorProcedure: b.priorProcedure ?? null }))
+  .refine((b) => b.grounds.includes('OTHER') === (b.otherGround !== undefined));
 export type CureInput = Omit<z.infer<typeof CureBody>, 'secret'>;
 
 export type CureRefusal = 'NO_ADDRESSEE' | 'NOT_A_PARTY';
@@ -125,11 +186,10 @@ export interface CureOrderInput {
   readonly actor: EventActor;
   readonly now: Date;
   readonly value: CureInput;
-  readonly legalBasis: LegalBasis;
 }
 
 export type CureOutcome =
-  | { readonly ok: true; readonly documentId: string; readonly envelopeIds: readonly string[] }
+  | { readonly ok: true; readonly documentId: string; readonly envelopeIds: readonly string[]; readonly legalBasis: LegalBasis }
   | { readonly ok: false; readonly refusal: CureRefusal };
 
 /** The envelope's channel for the original channel of the law. */
@@ -148,9 +208,12 @@ export function orderBytes(content: Readonly<Record<string, unknown>>): Uint8Arr
 
 /** Runs inside the act's transaction, after the file's lock; the snapshot is the one rebuilt there. */
 export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<CureOutcome> {
-  const { caseFileId, snapshot, subject, actor, now, value, legalBasis } = input;
-  const parts = await draftParts(tx, caseFileId, subject, snapshot, now);
-  const partyIds = value.partyIds ?? parts.defaults;
+  const { caseFileId, snapshot, subject, actor, now, value } = input;
+  const draft = await draftParts(tx, caseFileId, subject, snapshot, now);
+  const choice = { grounds: value.grounds, conditions: value.conditions ?? [], priorProcedure: value.priorProcedure ?? null };
+  // The act rests on the articles of the grounds chosen (decision 120).
+  const legalBasis: LegalBasis = cureWarningBasis(choice, snapshot.kind);
+  const partyIds = value.partyIds ?? cureWarningAddressees(value.grounds, draft.checks, sidesOf(draft.parties));
   if (partyIds.length === 0) return { ok: false, refusal: 'NO_ADDRESSEE' };
   // Each addressee a party of this very file, read under its lock (memo row 44).
   const byId = new Map(snapshot.parties.map((p) => [p.partyId, p]));
@@ -169,13 +232,18 @@ export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<C
     });
   });
   // The ready text compared as the body reads the judge's (review of lot 4d, C-3).
-  const readyTextKept = value.text === stripInvisible(parts.text).trim();
+  const ready = composeCureText(draft.parts, { ...choice, otherGround: value.otherGround ?? '' });
+  const readyTextKept = value.text === stripInvisible(ready).trim();
 
   // The order: a document of the file for the court alone, signed by the rapporteur alone.
   const documentId = randomUUID();
   const bytes = orderBytes({
     act: 'CURE_DEFECTS',
     caseFileId,
+    grounds: CURE_GROUNDS.filter((g) => choice.grounds.includes(g)),
+    conditions: CURE_ACTION_CONDITIONS.filter((c) => choice.conditions.includes(c)),
+    priorProcedure: choice.priorProcedure,
+    otherGround: value.otherGround ?? null,
     text: value.text,
     days: value.days,
     partyIds: [...partyIds],
@@ -235,12 +303,21 @@ export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<C
   }
   await appendEvent(tx, {
     action: 'case.cure-defects.ordered',
-    details: { caseFileId, documentId, days: value.days, envelopes: envelopeIds.length, readyTextKept },
+    details: {
+      caseFileId,
+      documentId,
+      days: value.days,
+      envelopes: envelopeIds.length,
+      readyTextKept,
+      grounds: CURE_GROUNDS.filter((g) => choice.grounds.includes(g)).join(':'),
+      conditions: choice.conditions.length > 0 ? CURE_ACTION_CONDITIONS.filter((c) => choice.conditions.includes(c)).join(':') : null,
+      priorProcedure: choice.priorProcedure,
+    },
     caseFileId,
     actor,
     legalBasis,
   });
   // The copy of the order is printed by the worker (decision 113, item 4).
   await enqueue(tx, 'case.order.print', { documentId, legalBasis });
-  return { ok: true, documentId, envelopeIds };
+  return { ok: true, documentId, envelopeIds, legalBasis };
 }

@@ -11,7 +11,7 @@ import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/
 import { log } from '../log';
 
 // The printed copy of a signed order of the file (decision 113, item 4; Phase 3, lot 4d): the order
-// of the assignment of station 3 and the orders of the rapporteur (today «إنذار بتدارك البيانات»).
+// of the assignment of station 3 and the orders of the rapporteur (today «إنذار بتصحيح المسطرة»).
 // The order itself is the fixed record its signer signed in the act's transaction (its bytes and
 // their hash never change); printing it means generating, in the worker, a PDF of the order from
 // that record, from a template whose every value is escaped, with the signature, the stamp, the

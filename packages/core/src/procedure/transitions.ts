@@ -203,11 +203,13 @@ at(3, 'case.rapporteur.change', {
 // ---------------------------------------------------------------------------
 // Station 4: hearing, summons and service
 
-// The limit the judge fixes runs from the service of the warning (art. 77; rules/time-limits.json,
-// startsFrom: service): the act keeps its length, the service of its envelope opens it (lot 4a). It
-// leaves an envelope ready for each addressee, which «تنفيذ» dispatches (lot 4d).
+// «إنذار بتصحيح المسطرة» (decision 120). The limit the judge fixes runs from the service of the warning
+// (art. 77; rules/time-limits.json, startsFrom: service): the act keeps its length, the service of its
+// envelope opens it (lot 4a). It leaves an envelope ready for each addressee, which «تنفيذ» dispatches
+// (lot 4d). The table declares the warning's own articles, 11 and 77 (art. 216 in appeal); each event
+// rests on the articles of the grounds the judge chose (cureWarningBasis), art. 313 or 45 among them.
 at(4, 'case.order.cure-defects', {
-  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [77],
+  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [11, 77], articlesFor: { APPEAL: [11, 216] },
   signature: true, opensOnService: ['CURE_DEFECTS'], sets: ['ENVELOPES_READY'], level: 'HUMAN_DECISION',
 });
 // A hearing set once in notification or preparation moves the file to the new hearing (IR-46);

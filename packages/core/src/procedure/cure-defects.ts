@@ -1,5 +1,13 @@
-// «إنذار بتدارك البيانات» (art. 77; Phase 3, lot 4d): what the core decides of the warning, a
+// «إنذار بتصحيح المسطرة» (arts. 11 and 77; Phase 3, lot 4d; renamed by the owner's decision of
+// 8 December 2026, decision 120, in the law's words): what the core decides of the warning, a
 // human decision of the rapporteur (decision 95) prepared by scripts:
+//   - its grounds (CURE_GROUNDS), a closed list the judge ticks, each with its article: the
+//     statements and the signature of art. 77 (art. 216 in appeal), which the checklist pre-fills;
+//     the conditions of the action of art. 11, which the court raises «تلقائيا» and the rules never
+//     pre-fill; the proof of a prior procedure where the law requires one (art. 313, the conciliation
+//     of the Labour Code; art. 45, the administrative grievance; or another law's, with no article of
+//     this law: open question 82); another ground the judge writes. The act rests on the articles of
+//     the grounds chosen;
 //   - the defects of the checklist it names (CURE_DEFECT_CODES): the statements art. 77 requires of
 //     the application «تحت طائلة عدم القبول», and its signature («ينذر الطرف أو الوكيل أو المحامي
 //     بتصحيح المسطرة»); the claims are read into its «موجزا لموضوع الدعوى» (decision 117). Not the
@@ -15,6 +23,8 @@
 //   - the original channel of each addressee, from the law, never from anyone's choice (plan of lot
 //     4, decision 5; memo row 45).
 import type { FilingCheck, CheckCode } from '../filing/checks';
+import { lawArticles, type LegalBasis } from '../legal-basis';
+import type { CaseKind } from './states';
 
 /** The defects of «الفحص الأولي» a warning to cure names (art. 77). */
 export const CURE_DEFECT_CODES: readonly CheckCode[] = [
@@ -37,6 +47,104 @@ export function cureDefectChecks(checks: readonly FilingCheck[]): FilingCheck[] 
   return checks.filter((c) => CURE_DEFECT_CODES.includes(c.code));
 }
 
+// ---------------------------------------------------------------------------
+// The grounds of the warning (decision 120).
+
+/**
+ * The grounds a warning carries, one at least:
+ * - STATEMENTS: «تدارك البيانات غير التامة أو التي تم إغفالها» (art. 77, para. 1; art. 216 in appeal);
+ * - UNSIGNED: «في حالة عدم توقيع المقال، ينذر ... بتصحيح المسطرة» (art. 77, para. 2; art. 216 in appeal);
+ * - ACTION_CONDITIONS: capacity, standing, interest or authorization to sue (art. 11);
+ * - PRIOR_PROCEDURE: the proof that a prior procedure the law requires was followed;
+ * - OTHER: another ground, written by the judge.
+ */
+export const CURE_GROUNDS = ['STATEMENTS', 'UNSIGNED', 'ACTION_CONDITIONS', 'PRIOR_PROCEDURE', 'OTHER'] as const;
+export type CureGround = (typeof CURE_GROUNDS)[number];
+
+/** The conditions of art. 11, in its order: «انعدام الأهلية أو الصفة أو المصلحة أو الإذن بالتقاضي إذا كان ضروريا». */
+export const CURE_ACTION_CONDITIONS = ['CAPACITY', 'STANDING', 'INTEREST', 'AUTHORIZATION'] as const;
+export type CureActionCondition = (typeof CURE_ACTION_CONDITIONS)[number];
+
+/**
+ * The prior procedures the text of the law names as a step before the action: no article of the law
+ * makes a prior procedure a general condition of the action (open question 82). Art. 313: the parties
+ * to a labour contract who began the preliminary conciliation of the Labour Code «لا يجوز لهما اللجوء
+ * إلى المحكمة إلا بعد انتهاء هذه المسطرة». Art. 45: an annulment appeal preceded by an administrative
+ * grievance carries the decision rejecting it or the proof of its filing. OTHER_LAW: a procedure another
+ * law requires, which the judge names in his text; it cites no article of this law.
+ */
+export const CURE_PRIOR_PROCEDURES = ['LABOUR_CONCILIATION', 'ADMINISTRATIVE_GRIEVANCE', 'OTHER_LAW'] as const;
+export type CurePriorProcedure = (typeof CURE_PRIOR_PROCEDURES)[number];
+
+const PRIOR_ARTICLES: Readonly<Record<CurePriorProcedure, readonly number[]>> = {
+  LABOUR_CONCILIATION: [313],
+  ADMINISTRATIVE_GRIEVANCE: [45],
+  OTHER_LAW: [],
+};
+
+/** The articles of a ground, by the degree of the file; none for the judge's own ground or another law's procedure. */
+export function cureGroundArticles(ground: CureGround, kind: CaseKind, priorProcedure: CurePriorProcedure | null = null): readonly number[] {
+  switch (ground) {
+    case 'STATEMENTS':
+    case 'UNSIGNED':
+      return kind === 'APPEAL' ? [216] : [77];
+    case 'ACTION_CONDITIONS':
+      return [11];
+    case 'PRIOR_PROCEDURE':
+      return priorProcedure ? PRIOR_ARTICLES[priorProcedure] : [];
+    case 'OTHER':
+      return [];
+  }
+}
+
+/** A ground whose article the text does not give, though the law would need one: «قيمة مؤقتة غير مؤكدة» (open question 82). */
+export function cureGroundProvisional(ground: CureGround, priorProcedure: CurePriorProcedure | null): boolean {
+  return ground === 'PRIOR_PROCEDURE' && (priorProcedure === null || PRIOR_ARTICLES[priorProcedure].length === 0);
+}
+
+/** The defects of the checklist under each ground the checklist pre-fills. */
+const UNSIGNED_CODES: readonly CheckCode[] = ['APPLICATION_NOT_SIGNED'];
+const groundOfDefect = (code: CheckCode): CureGround => (UNSIGNED_CODES.includes(code) ? 'UNSIGNED' : 'STATEMENTS');
+
+/** The grounds the checklist pre-fills: the statements and the signature it finds missing; never another (art. 11 is the judge's). */
+export function cureDefaultGrounds(checks: readonly FilingCheck[]): CureGround[] {
+  const found = new Set(cureDefectChecks(checks).map((c) => groundOfDefect(c.code)));
+  return CURE_GROUNDS.filter((g) => found.has(g));
+}
+
+export interface CureChoice {
+  readonly grounds: readonly CureGround[];
+  readonly conditions: readonly CureActionCondition[];
+  readonly priorProcedure: CurePriorProcedure | null;
+}
+
+const unique = (values: readonly string[]) => new Set(values).size === values.length;
+
+/**
+ * A choice the act accepts: one ground at least, each of the list and once; the conditions of art. 11
+ * named (one at least, each once) with their ground and never without it; the prior procedure named
+ * with its ground and never without it.
+ */
+export function cureChoiceValid(choice: CureChoice): boolean {
+  const { grounds, conditions, priorProcedure } = choice;
+  if (grounds.length === 0 || !unique(grounds) || !grounds.every((g) => (CURE_GROUNDS as readonly string[]).includes(g))) return false;
+  if (!unique(conditions) || !conditions.every((c) => (CURE_ACTION_CONDITIONS as readonly string[]).includes(c))) return false;
+  if (grounds.includes('ACTION_CONDITIONS') !== conditions.length > 0) return false;
+  if (priorProcedure !== null && !(CURE_PRIOR_PROCEDURES as readonly string[]).includes(priorProcedure)) return false;
+  return grounds.includes('PRIOR_PROCEDURE') === (priorProcedure !== null);
+}
+
+/**
+ * The legal basis of a warning: the articles of the grounds chosen, in order. A warning whose grounds
+ * give no article (the judge's own, or another law's procedure) rests on the warning's own power,
+ * art. 77 (art. 216 in appeal): «ينذر ... عند الاقتضاء كل طرف» (open question 82).
+ */
+export function cureWarningBasis(choice: Pick<CureChoice, 'grounds' | 'priorProcedure'>, kind: CaseKind): LegalBasis {
+  const articles = new Set(choice.grounds.flatMap((g) => cureGroundArticles(g, kind, choice.priorProcedure)));
+  if (articles.size === 0) return lawArticles(kind === 'APPEAL' ? 216 : 77);
+  return lawArticles(...[...articles].sort((a, b) => a - b));
+}
+
 /** The sides that file the application (an appellant is a claimant, lot 4c). */
 const CLAIMANT_SIDES: readonly string[] = ['PLAINTIFF', 'APPELLANT'];
 
@@ -51,6 +159,24 @@ export function cureDefectsAddressees(checks: readonly FilingCheck[], parties: r
   for (const c of cureDefectChecks(checks)) {
     if (c.partyKey !== null && claimants.includes(c.partyKey)) chosen.add(c.partyKey);
     else for (const key of claimants) chosen.add(key);
+  }
+  return parties.map((p) => p.key).filter((key) => chosen.has(key));
+}
+
+/**
+ * The parties a warning addresses by default for the grounds chosen (decision 117 as amended by
+ * decision 120): for the statements and the signature, as the checklist names their defects; for the
+ * conditions of the action, a prior procedure or another ground, the claimants, whose action they
+ * concern. In the order of the parties, each once. The judge chooses otherwise at will.
+ */
+export function cureWarningAddressees(
+  grounds: readonly CureGround[],
+  checks: readonly FilingCheck[],
+  parties: readonly { readonly key: string; readonly side: string }[],
+): string[] {
+  const chosen = new Set(cureDefectsAddressees(cureDefectChecks(checks).filter((c) => grounds.includes(groundOfDefect(c.code))), parties));
+  if (grounds.some((g) => g === 'ACTION_CONDITIONS' || g === 'PRIOR_PROCEDURE' || g === 'OTHER')) {
+    for (const p of parties) if (CLAIMANT_SIDES.includes(p.side)) chosen.add(p.key);
   }
   return parties.map((p) => p.key).filter((key) => chosen.has(key));
 }
