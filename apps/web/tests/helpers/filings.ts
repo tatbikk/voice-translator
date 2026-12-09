@@ -58,6 +58,8 @@ export interface DraftView {
   readonly checks: readonly CheckView[];
   readonly suggestion: { readonly courtId: string | null; readonly thresholdExceeded: boolean | null } | null;
   readonly bailiffs: readonly { readonly userId: string; readonly name: string }[];
+  /** the first-instance courts offered, each with its category (decision 121), grouped and sorted by the server */
+  readonly courts: readonly { readonly id: string; readonly name: string; readonly category: string }[];
   readonly caseTypes: readonly { readonly code: string; readonly specialty: string }[];
   /** who files, as the server reads him from the account (decision 120, lot 3) */
   readonly filer: { readonly kind: string; readonly [field: string]: unknown };

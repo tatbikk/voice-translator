@@ -6,7 +6,8 @@
 // are those of the fixture apps/web/src/cli/seed-data/accounts.ts.
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, ROLE_CODES, type CaseFact } from '@mahkama/core';
-import { DEMO_ACCOUNTS } from '@/cli/seed-data/accounts';
+import { DEMO_ACCOUNTS, DEMO_COURTS } from '@/cli/seed-data/accounts';
+import { ruleSourceFiles } from '@/server/rules/store';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { count, events, one, sql } from '../helpers/db';
@@ -96,8 +97,14 @@ describe('seed (memo row 21)', () => {
     expect(await count('SELECT count(*)::text AS n FROM "CaseFile"')).toBeGreaterThanOrEqual(6);
     expect(await count(`SELECT count(DISTINCT status)::text AS n FROM "CaseFile"`)).toBeGreaterThanOrEqual(5);
     expect(await count('SELECT count(*)::text AS n FROM "Hearing"')).toBeGreaterThan(0);
-    expect(await count(`SELECT count(*)::text AS n FROM "Court" WHERE degree = 'FIRST_INSTANCE'`)).toBeGreaterThanOrEqual(1);
-    expect(await count(`SELECT count(*)::text AS n FROM "Court" WHERE degree = 'APPEAL'`)).toBeGreaterThanOrEqual(1);
+    // Decision 121: every court of the judicial map in force, once, the model courts among them under their real names.
+    const maps = ruleSourceFiles().filter((f) => f.kind === 'JUDICIAL_MAP' && f.validTo === null);
+    expect(maps).toHaveLength(1);
+    const mapCourts = (maps[0]?.content as { courts: { code: string; name: string }[] }).courts;
+    const courts = await sql<{ code: string; name: string }>('SELECT code, name FROM "Court"');
+    expect(courts.map((c) => c.code).sort()).toEqual(mapCourts.map((c) => c.code).sort());
+    for (const court of Object.values(DEMO_COURTS)) expect(courts.find((c) => c.code === court.code)?.name, court.code).toBe(court.name);
+    expect((await events('court.created')).length).toBe(mapCourts.length);
     const withoutNotice = await count(
       `SELECT count(*)::text AS n FROM "User" u WHERE NOT EXISTS (SELECT 1 FROM "Notification" n WHERE n."userId" = u.id AND n.kind = 'INFORMATION')`,
     );
@@ -159,7 +166,7 @@ describe('seed (memo row 21)', () => {
   });
 
   it('station 3 (lot 3e): the demo court has rapporteurs in both panels, a file waiting for its rapporteur with a proposal, and the president\'s delegation in force', async () => {
-    const court = await one<{ id: string }>(`SELECT id FROM "Court" WHERE code = 'demo-fi-commercial'`);
+    const court = await one<{ id: string }>(`SELECT id FROM "Court" WHERE code = $1`, [DEMO_COURTS.firstInstance.code]);
     const candidates = await sql<{ email: string; panel: string | null }>(
       `SELECT u.email, p.name AS panel FROM "RoleAssignment" r JOIN "User" u ON u.id = r."userId" LEFT JOIN "Panel" p ON p.id = r."panelId"
         WHERE r."courtId" = $1 AND r.role IN ('JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE') AND r."revokedAt" IS NULL ORDER BY u.email`,
@@ -189,6 +196,8 @@ describe('seed (memo row 21)', () => {
       cases: await count('SELECT count(*)::text AS n FROM "CaseFile"'),
       notifications: await count('SELECT count(*)::text AS n FROM "Notification"'),
       delegations: await count('SELECT count(*)::text AS n FROM "CourtDelegation"'),
+      courts: await sql('SELECT id, code, name, degree::text, specialty::text, "appealCourtId" FROM "Court" ORDER BY code'),
+      courtEvents: await count(`SELECT count(*)::text AS n FROM "Event" WHERE action IN ('court.created', 'court.updated')`),
     };
     const result = await seed();
     expect(result.status, result.output.slice(-2000)).toBe(0);
@@ -198,6 +207,8 @@ describe('seed (memo row 21)', () => {
       cases: await count('SELECT count(*)::text AS n FROM "CaseFile"'),
       notifications: await count('SELECT count(*)::text AS n FROM "Notification"'),
       delegations: await count('SELECT count(*)::text AS n FROM "CourtDelegation"'),
+      courts: await sql('SELECT id, code, name, degree::text, specialty::text, "appealCourtId" FROM "Court" ORDER BY code'),
+      courtEvents: await count(`SELECT count(*)::text AS n FROM "Event" WHERE action IN ('court.created', 'court.updated')`),
     }).toEqual(before);
   }, 300_000);
 

@@ -15,7 +15,7 @@
 // The full path runs on the desktop project; the phone project walks the
 // same path for the lawyer (the study wants every interface usable on a phone).
 import { expect, test, type Page } from '@playwright/test';
-import { DEMO_ACCOUNTS, demoEmail } from '../../src/cli/seed-data/accounts';
+import { DEMO_ACCOUNTS, DEMO_COURTS, demoEmail } from '../../src/cli/seed-data/accounts';
 import { MODEL_CASE, MODEL_CASE_APPLICATION_TEXT } from '../acceptance/model-case-filing.fixture';
 import { expectAccessible, loginUi, monitor, expectNoViolation, passGateUi, secrets, useOwnAddress } from '../helpers/e2e';
 import { FILING, FORMS, LISTS, OFFICES, PAGE_TITLES } from '../helpers/labels';
@@ -75,9 +75,20 @@ async function fileModelCase(page: Page): Promise<string> {
   await page.getByLabel(FILING.defendantLocality).selectOption('casablanca');
   await page.getByRole('button', { name: FILING.save }).click();
   const suggested = page.getByRole('region', { name: FILING.suggestedCourt });
-  await expect(suggested).toContainText('المحكمة الابتدائية التجارية النموذجية');
+  await expect(suggested).toContainText(DEMO_COURTS.firstInstance.name);
   await expect(suggested).toContainText(/66/);
   await expect(page.getByLabel(FILING.court)).toHaveValue(/[0-9a-f-]{36}/);
+  // Decision 121: the courts of the judicial map, grouped by category; a filter narrows the list by name.
+  const courtSelect = page.getByLabel(FILING.court);
+  await expect(courtSelect.locator('optgroup')).toHaveCount(FILING.courtGroups.length);
+  for (const [i, label] of FILING.courtGroups.entries()) await expect(courtSelect.locator('optgroup').nth(i)).toHaveAttribute('label', label);
+  await expect(courtSelect.locator('optgroup').first().locator('option')).not.toHaveCount(0);
+  await page.getByLabel(FILING.courtFilter).fill('أكادير');
+  await expect(courtSelect.locator('option', { hasText: 'أكادير' })).not.toHaveCount(0);
+  await expect(courtSelect.locator('option', { hasText: 'طنجة' })).toHaveCount(0);
+  // the court chosen stays offered whatever the filter says
+  await expect(courtSelect.locator('option', { hasText: DEMO_COURTS.firstInstance.name })).toHaveCount(1);
+  await page.getByLabel(FILING.courtFilter).fill('');
   await next(page, 1);
 
   // 2. The application, pasted; the platform prepares its fixed copy. Pasting and a Word document come first, as the
@@ -321,7 +332,7 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await expect(allowed).toContainText('قضية متعلقة بالحالة المدنية');
     await expect(allowed).toContainText(/10[.\u202F\u00A0 ]?000/);
     await page.getByLabel(FILING.caseType).selectOption('1602');
-    await page.getByLabel(FILING.court).selectOption({ label: FILING.generalCourt });
+    await page.getByLabel(FILING.court).selectOption({ label: DEMO_COURTS.general.name });
     await page.getByRole('button', { name: FILING.save }).click();
     await expect(page.getByLabel(FILING.court)).toHaveValue(/[0-9a-f-]{36}/);
     await next(page, 1);
@@ -385,7 +396,7 @@ test.describe('the filing and the registration (Phase 2)', () => {
     await page.getByRole('button', { name: FILING.newCase }).click();
     await expect(page).toHaveURL(/\/filings\/[0-9a-f-]{36}/);
     await page.getByLabel(FILING.caseType).selectOption('1201');
-    await page.getByLabel(FILING.court).selectOption({ label: FILING.generalCourt });
+    await page.getByLabel(FILING.court).selectOption({ label: DEMO_COURTS.general.name });
     await page.getByRole('button', { name: FILING.save }).click();
     await expect(page.getByLabel(FILING.court)).toHaveValue(/[0-9a-f-]{36}/);
     await next(page, 1);

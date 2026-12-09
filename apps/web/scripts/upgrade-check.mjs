@@ -100,8 +100,16 @@ try {
   if ((await count(`SELECT count(*)::text AS n FROM pg_constraint WHERE conname = 'Document_application_source_visibility_check'`)) !== 1) fail('NO_VISIBILITY_GUARD');
   if ((await count(`SELECT count(*)::text AS n FROM "Document" WHERE "docType" = 'APPLICATION_SOURCE' AND visibility <> 'DEPOSITOR_AND_COURT'`)) !== 0) fail('WORD_ORIGINAL_VISIBLE');
   if ((await count(`SELECT count(*)::text AS n FROM "RuleSet" WHERE kind = 'DISTRIBUTION'`)) === 0) fail('NO_DISTRIBUTION_RULE');
+  // Decision 121: the judicial map loaded into the courts, the three model courts renamed in place, no twin.
+  if ((await count(`SELECT count(*)::text AS n FROM "RuleSet" WHERE kind = 'JUDICIAL_MAP'`)) === 0) fail('NO_JUDICIAL_MAP');
+  if ((await count(`SELECT count(*)::text AS n FROM (SELECT name FROM "Court" GROUP BY name HAVING count(*) > 1) t`)) !== 0) fail('COURT_NAME_TWICE');
+  if ((await count(`SELECT count(*)::text AS n FROM "Court" WHERE name LIKE '%النموذجية%'`)) !== 0) fail('MODEL_COURT_NOT_RENAMED');
+  for (const code of ['demo-fi-commercial', 'demo-ap-commercial', 'demo-fi-general']) {
+    if ((await count(`SELECT count(*)::text AS n FROM "Court" WHERE code = $1`, [code])) !== 1) fail('MODEL_COURT_MISSING', { code });
+  }
+  if ((await count(`SELECT count(*)::text AS n FROM "RoleAssignment" r JOIN "Court" c ON c.id = r."courtId" WHERE c.code = 'demo-fi-commercial'`)) === 0) fail('MODEL_COURT_LOST_ITS_STAFF');
   // What a release writes when it has something to do: a second release must write none of it.
-  const REPAIR_EVENTS = ['document.visibility.corrected', 'demo.parties.completed', 'demo.case.type.recoded', 'rules.loaded', 'rules.closed', 'court.delegation.granted', 'demo.data.seeded'];
+  const REPAIR_EVENTS = ['court.created', 'court.updated', 'document.visibility.corrected', 'demo.parties.completed', 'demo.case.type.recoded', 'rules.loaded', 'rules.closed', 'court.delegation.granted', 'demo.data.seeded'];
   const snapshot = async (client) => {
     const n = async (sql, params = []) => Number((await client.query(sql, params)).rows[0]?.n ?? 0);
     const events = {};
@@ -110,6 +118,7 @@ try {
       users: await n(`SELECT count(*)::text AS n FROM "User"`),
       files: await n(`SELECT count(*)::text AS n FROM "CaseFile"`),
       delegations: await n(`SELECT count(*)::text AS n FROM "CourtDelegation"`),
+      courts: await n(`SELECT count(*)::text AS n FROM "Court"`),
       events,
     };
   };
