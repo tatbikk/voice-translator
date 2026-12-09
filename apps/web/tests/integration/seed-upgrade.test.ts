@@ -42,7 +42,6 @@ describe('a Word original at the visibility of the file (review V-01)', () => {
   it('is moved to its depositor\'s and the court\'s at the next release, which records it; the database then refuses another', async () => {
     // The published database before this release: the guard not yet applied.
     await sql(`ALTER TABLE "Document" DROP CONSTRAINT "${CHECK}"`);
-    await sql(`DELETE FROM "_prisma_migrations" WHERE migration_name = $1`, [MIGRATION]);
     // The previous version wrote a Word original at the file's visibility in the window.
     const file = await one<{ id: string }>(`SELECT id FROM "CaseFile" WHERE "isDemo" AND number = 1188 LIMIT 1`);
     const documentId = randomUUID();
@@ -50,6 +49,13 @@ describe('a Word original at the visibility of the file (review V-01)', () => {
       `INSERT INTO "Document" (id, "caseFileId", "storageKey", sha256, "byteSize", "mediaType", "docType", channel, "depositedAt", visibility)
        VALUES ($1, $2, $3, $4, 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'APPLICATION_SOURCE', 'ELECTRONIC', now(), 'CASE')`,
       [documentId, file.id, `cases/${file.id}/${documentId}`, 'a'.repeat(64)],
+    );
+    // The release's migrate deploy then adds the check NOT VALID over that row, as MIGRATION does,
+    // and the repairs run on what it left. (The migration's row is kept: later migrations are
+    // applied in this database, so a missing earlier one would be refused by the migration guard,
+    // a state no deployed database can reach; apps/web/scripts/upgrade-check.mjs covers the deploy itself.)
+    await sql(
+      `ALTER TABLE "Document" ADD CONSTRAINT "${CHECK}" CHECK ("docType" <> 'APPLICATION_SOURCE' OR "visibility" = 'DEPOSITOR_AND_COURT') NOT VALID`,
     );
     const before = (await events('document.visibility.corrected')).length;
 
