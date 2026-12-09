@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DistributionRuleSet, DistrictRuleSet, JudicialMapRuleSet } from '@mahkama/core';
 import { DEMO_COURTS } from '@/cli/seed-data/accounts';
-import { JUDICIAL_MAP_VERSIONS, judicialMapFileProblems, judicialMapInForce } from '@/server/courts/judicial-map';
+import { JUDICIAL_MAP_VERSIONS, judicialMapFileProblems, judicialMapInForce, judicialMapSha256 } from '@/server/courts/judicial-map';
 import { ruleSourceFiles } from '@/server/rules/store';
 
 const files = ruleSourceFiles();
@@ -42,5 +42,20 @@ describe('the judicial map the release loads into the courts', () => {
 
   it('names no court of the demo by the model names any more (rule 11 lifted for court names, decision 134)', () => {
     for (const court of Object.values(DEMO_COURTS)) expect(court.name).not.toMatch(/النموذجية/);
+  });
+
+  // Review of the court list (F3-R-18), written before the fix: the hash the events record proves that two
+  // versions hold the same content, so the order of the keys in the file must not change it.
+  it('hashes the content of a version, whatever the order of its keys', () => {
+    expect(map).toBeTruthy();
+    if (!map) return;
+    const reversed = <T,>(value: T): T =>
+      Array.isArray(value)
+        ? (value.map(reversed) as T)
+        : value !== null && typeof value === 'object'
+          ? (Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, reversed(v)])) as T)
+          : value;
+    expect(judicialMapSha256(reversed(map))).toBe(judicialMapSha256(map));
+    expect(judicialMapSha256(map)).toMatch(/^[0-9a-f]{64}$/);
   });
 });
