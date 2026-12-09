@@ -887,8 +887,14 @@ class InputRefused extends Error {
  * signing secret is no part of it, so that a retry typed again is the same request and no hash of it is kept.
  */
 export function requestBodyHash(body: unknown): string {
-  const value = typeof body === 'object' && body !== null && !Array.isArray(body) ? Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'secret')) : (body ?? null);
-  return sha256Hex(new TextEncoder().encode(canonicalJson(value)));
+  return sha256Hex(new TextEncoder().encode(canonicalJson(withoutSecret(body ?? null))));
+}
+
+/** The body without its signing secret, at whatever depth it sits (the envelope's route nests it: 6B-R-1). */
+function withoutSecret(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSecret);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'secret').map(([k, v]) => [k, withoutSecret(v)]));
 }
 
 type Keyed = { reused: true } | { data: Record<string, unknown> } | null;
