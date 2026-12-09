@@ -6,7 +6,7 @@
 // no appeal court of the list, an appeal court of another specialty, or a court of
 // the first degree as its appeal court, and where an appeal court names one.
 import { describe, expect, it } from 'vitest';
-import { COURT_CATEGORIES, JudicialMapRuleSetSchema, courtCategory, groupCourtsByCategory, ruleInForce, type JudicialMapRuleSet } from '../../src/index';
+import { COURT_CATEGORIES, JudicialMapRuleSetSchema, courtCategory, groupCourtsByCategory, judicialMapProblems, ruleInForce, type JudicialMapRuleSet } from '../../src/index';
 import { readRules } from './md-tables';
 
 const versions = readRules<JudicialMapRuleSet[]>('judicial-map.json');
@@ -106,6 +106,13 @@ describe('the schema of the judicial map refuses', () => {
 
   it('an appeal court that names an appeal court', () => {
     expect(issuesOf(withCourts((courts) => courts.map((c) => (c.code === 'ap-kenitra' ? { ...c, appealCourtCode: 'ap-rabat' } : c))))).not.toEqual([]);
+  });
+
+  it('two versions of the map that overlap, or one named twice', () => {
+    expect(judicialMapProblems(versions)).toEqual([]);
+    expect(judicialMapProblems([map, { ...map, version: '2026-06-01.1', validFrom: '2026-06-01' }])).not.toEqual([]);
+    expect(judicialMapProblems([{ ...map, validTo: '2026-06-01' }, { ...map, validFrom: '2026-06-01' }])).not.toEqual([]);
+    expect(judicialMapProblems([{ ...map, validTo: '2026-06-01' }, { ...map, version: '2026-06-01.1', validFrom: '2026-06-01' }])).toEqual([]);
   });
 
   it('a code that is not plain ASCII', () => {

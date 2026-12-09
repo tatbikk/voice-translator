@@ -1,17 +1,23 @@
-// Demo data of Phase 0. Every person, body and court here is fictitious, named
-// in the study's lettered manner (rule 11 of the prompt). E-mail addresses use
-// the reserved .example domain; telephone numbers are visibly fictitious.
+// Demo data of Phase 0. Every person and body here is fictitious, named in the
+// study's lettered manner (rule 11 of the prompt). E-mail addresses use the
+// reserved .example domain; telephone numbers are visibly fictitious. The courts
+// are real (decision 121, which lifts rule 11 for court names only): three courts
+// of the judicial map (rules/judicial-map.json), loaded by the release under these
+// codes, which the demo staffs with its fictitious persons.
 import type { RoleCode } from '@mahkama/core';
 
 export const DEMO_EMAIL_DOMAIN = 'demo.mahkama.example';
 
+// The codes are those the model courts had (decision 121): the rows, the districts table and the
+// distribution rule keep naming them. The names, degrees and specialties are the map's, which the seed checks.
 export const DEMO_COURTS = {
-  firstInstance: { code: 'demo-fi-commercial', name: 'المحكمة الابتدائية التجارية النموذجية', degree: 'FIRST_INSTANCE', specialty: 'COMMERCIAL' },
-  appeal: { code: 'demo-ap-commercial', name: 'محكمة الاستئناف التجارية النموذجية', degree: 'APPEAL', specialty: 'COMMERCIAL' },
+  firstInstance: { code: 'demo-fi-commercial', name: 'المحكمة الابتدائية التجارية بالدار البيضاء', degree: 'FIRST_INSTANCE', specialty: 'COMMERCIAL' },
+  appeal: { code: 'demo-ap-commercial', name: 'محكمة الاستئناف التجارية بالدار البيضاء', degree: 'APPEAL', specialty: 'COMMERCIAL' },
   // Decision 120, lot 3: a general first-instance court, before which the cases of the oral procedure
   // and the claims of art. 30 are filed; the litigant without a lawyer files there. No staff is seeded
-  // for it: its files wait at a registry office the demo does not show (docs/decisions.md, decision 120).
-  general: { code: 'demo-fi-general', name: 'المحكمة الابتدائية النموذجية', degree: 'FIRST_INSTANCE', specialty: 'GENERAL' },
+  // for it, nor for any other court of the map: their files wait at a registry office the demo does not
+  // show (docs/decisions.md, decisions 120 and 121).
+  general: { code: 'demo-fi-general', name: 'المحكمة الابتدائية المدنية بالدار البيضاء', degree: 'FIRST_INSTANCE', specialty: 'GENERAL' },
 } as const;
 
 export type DemoCourtKey = keyof typeof DEMO_COURTS;
@@ -76,7 +82,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'panel.member', fullName: 'القاضية فاء', roles: [{ role: 'PANEL_MEMBER', court: 'firstInstance', panel: 'fiFirst' }] },
   { key: 'prosecution', fullName: 'السيد صاد', roles: [{ role: 'PUBLIC_PROSECUTOR', court: 'firstInstance' }] },
   // The royal commissioner sits before administrative courts (articles 101, 107 of
-  // Law 58.25); the demo has only commercial model courts, so the account is
+  // Law 58.25); the demo staffs no administrative court, so the account is
   // attached to no court (open question in docs/open-questions.md).
   { key: 'royal-commissioner', fullName: 'السيدة قاف', roles: [{ role: 'ROYAL_COMMISSIONER' }] },
   { key: 'bailiff.first', fullName: 'السيد راء', roles: [{ role: 'BAILIFF', court: 'firstInstance' }] },
@@ -85,7 +91,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'enforcement-judge', fullName: 'القاضي ثاء', roles: [{ role: 'ENFORCEMENT_JUDGE', court: 'firstInstance' }] },
   { key: 'litigant', fullName: 'السيد جيم', roles: [{ role: 'LITIGANT' }] },
   // Decision 120, lot 3: a litigant without a lawyer who files for himself, from «دعوى جديدة», before the
-  // general model court; a fictitious identity number, and a signing secret as the demo lawyers have.
+  // civil court of first instance of Casablanca (decision 121); a fictitious identity number, and a signing secret as the demo lawyers have.
   { key: 'litigant.self', fullName: 'السيدة هاء لام', roles: [{ role: 'LITIGANT' }], nationalIdNumber: 'DEMO-CIN-0001' },
   { key: 'administration.supervisor', fullName: 'السيدة خاء', roles: [{ role: 'PUBLIC_ADMIN_SUPERVISOR', organization: 'administration' }] },
   { key: 'administration.litigation', fullName: 'السيد ذال', roles: [{ role: 'PUBLIC_ADMIN_LITIGATION', organization: 'administration' }] },

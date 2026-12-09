@@ -16,9 +16,9 @@
 //     and registered there.
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { courtCategory, ruleInForce, type JudicialMapRuleSet } from '@mahkama/core';
+import { courtCategory } from '@mahkama/core';
 import { DEMO_REGISTER_ENTRIES } from '@/cli/seed-data/filings';
-import { ruleSourceFiles } from '@/server/rules/store';
+import { judicialMapInForce } from '@/server/courts/judicial-map';
 import { login } from '../helpers/auth';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { count, events, one, sql } from '../helpers/db';
@@ -29,12 +29,7 @@ import { loadRuleTables } from '../helpers/rules';
 
 useFreshDatabase();
 
-const map = ruleInForce(
-  ruleSourceFiles()
-    .filter((f) => f.kind === 'JUDICIAL_MAP')
-    .map((f) => f.content as JudicialMapRuleSet),
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca' }).format(new Date()),
-)!;
+const map = judicialMapInForce(new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca' }).format(new Date()))!;
 const entry = (code: string) => map.courts.find((c) => c.code === code)!;
 
 async function loadCourts(): Promise<ProcessResult> {
@@ -71,14 +66,6 @@ async function publishedModelCourts(): Promise<Record<string, { id: string; pane
 }
 
 describe('the release loads the judicial map into the courts (decision 121)', () => {
-  it('refuses without a map in force, and writes nothing', async () => {
-    await resetDatabase();
-    const result = await loadCourts();
-    expect(result.status, result.output.slice(-2000)).not.toBe(0);
-    expect(await count('SELECT count(*)::text AS n FROM "Court"')).toBe(0);
-    expect(await courtEvents()).toEqual([]);
-  }, 120_000);
-
   it('creates every court of the map once, each first-instance court pointing at its appeal court, one event per court', async () => {
     await resetDatabase();
     loadRuleTables();

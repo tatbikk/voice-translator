@@ -1,25 +1,24 @@
-// Decision 121 (written before the code): the judicial map is a rule table loaded
-// by the release (rules/judicial-map.json, kind JUDICIAL_MAP), and the demo's
+// Decision 121 (written before the code): the judicial map is dated reference data
+// the release loads into the courts (rules/judicial-map.json), and the demo's
 // three model courts are its real counterparts, kept under their codes: the demo
 // fixture, the districts table and the distribution rule name courts of the map.
 import { describe, expect, it } from 'vitest';
-import { ruleInForce, type DistributionRuleSet, type DistrictRuleSet, type JudicialMapRuleSet } from '@mahkama/core';
+import type { DistributionRuleSet, DistrictRuleSet, JudicialMapRuleSet } from '@mahkama/core';
 import { DEMO_COURTS } from '@/cli/seed-data/accounts';
+import { JUDICIAL_MAP_VERSIONS, judicialMapFileProblems, judicialMapInForce } from '@/server/courts/judicial-map';
 import { ruleSourceFiles } from '@/server/rules/store';
-import { ruleFileProblems } from '@/server/rules/validation';
 
 const files = ruleSourceFiles();
 const ON = '2026-12-09';
 const versionsOf = <T,>(kind: string) => files.filter((f) => f.kind === kind).map((f) => f.content as T & { version: string; validFrom: string; validTo: string | null });
 
-describe('the judicial map among the rule tables', () => {
-  const maps = versionsOf<JudicialMapRuleSet>('JUDICIAL_MAP');
-  const map = ruleInForce(maps, ON);
+describe('the judicial map the release loads into the courts', () => {
+  const map: JudicialMapRuleSet | null = judicialMapInForce(ON);
 
-  it('is loaded with the other rule tables, valid, with a version in force', () => {
-    expect(maps.length).toBeGreaterThan(0);
+  it('is valid, its versions apart, with a version in force', () => {
+    expect(JUDICIAL_MAP_VERSIONS.length).toBeGreaterThan(0);
+    expect(judicialMapFileProblems()).toEqual([]);
     expect(map).toBeTruthy();
-    expect(ruleFileProblems(files.filter((f) => f.kind === 'JUDICIAL_MAP'))).toEqual([]);
   });
 
   it('holds every court of the demo fixture under its code, with its name, degree and specialty', () => {

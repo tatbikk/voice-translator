@@ -8,6 +8,8 @@ import {
   SECURITY_POLICY,
   assessCourtFee,
   canonicalJson,
+  courtCategory,
+  groupCourtsByCategory,
   feeAssessmentUncertain,
   filesForHimself,
   feeClaims,
@@ -19,6 +21,7 @@ import {
   suggestCourt,
   type CardSection,
   type CaseTypeRule,
+  type CourtCategory,
   type CourtSuggestion,
   type FeeAssessment,
   type FilingCard,
@@ -235,10 +238,27 @@ export interface CourtOption {
   readonly degree: 'FIRST_INSTANCE' | 'APPEAL';
 }
 
+/**
+ * The first-instance courts, grouped by category (general, commercial, administrative: law 38.15, art. 1)
+ * and sorted by name within each (decision 121): the order the court select shows them in.
+ */
 export async function firstInstanceCourts(db: Db = getDb()): Promise<CourtOption[]> {
-  const rows = await db.court.findMany({ where: { degree: 'FIRST_INSTANCE' }, orderBy: { name: 'asc' }, select: { id: true, code: true, name: true, specialty: true, degree: true } });
-  return rows;
+  const rows = await db.court.findMany({ where: { degree: 'FIRST_INSTANCE' }, select: { id: true, code: true, name: true, specialty: true, degree: true } });
+  return groupCourtsByCategory(rows).flatMap((group) => group.courts);
 }
+
+/** A court as the court select offers it: its category names the group it is shown in (decision 121). */
+export interface CourtChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly category: CourtCategory;
+}
+
+const choiceOf = (court: { id: string; name: string; degree: 'FIRST_INSTANCE' | 'APPEAL'; specialty: Specialty }): CourtChoice => ({
+  id: court.id,
+  name: court.name,
+  category: courtCategory(court.degree, court.specialty),
+});
 
 export async function caseTypeOf(code: string | null, at: Date): Promise<CaseTypeRule | null> {
   if (!code) return null;
@@ -439,7 +459,8 @@ export interface DraftView {
   readonly checks: readonly FilingCheck[];
   readonly suggestion: (CourtSuggestion & { readonly courtName: string | null }) | null;
   readonly bailiffs: readonly { readonly userId: string; readonly name: string }[];
-  readonly courts: readonly { readonly id: string; readonly name: string }[];
+  /** the first-instance courts the select offers, grouped by category and sorted by name (decision 121) */
+  readonly courts: readonly CourtChoice[];
   /** each type with whether its procedure is oral (arts. 95 and 96), for the first screen of a litigant */
   readonly caseTypes: readonly { readonly code: string; readonly specialty: Specialty; readonly oral: boolean }[];
   /**
@@ -473,8 +494,10 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
     suggestionFor(draft, card, now),
     bailiffsOf(draft.courtId),
     draft.channel === 'PAPER' && subject.courtId
-      ? getDb().court.findMany({ where: { id: subject.courtId }, select: { id: true, name: true } })
-      : firstInstanceCourts().then((list) => list.map((c) => ({ id: c.id, name: c.name }))),
+      ? getDb()
+          .court.findMany({ where: { id: subject.courtId }, select: { id: true, name: true, degree: true, specialty: true } })
+          .then((list) => list.map(choiceOf))
+      : firstInstanceCourts().then((list) => list.map(choiceOf)),
     caseTypeRules(now),
     districtRules(now),
     draftFee(card, draft.courtId, now).catch(() => null),

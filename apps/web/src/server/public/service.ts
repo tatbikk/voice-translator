@@ -1,5 +1,5 @@
 import 'server-only';
-import { SECURITY_POLICY, moroccoCalendarDate, type CaseNumber, formatCaseNumber } from '@mahkama/core';
+import { SECURITY_POLICY, groupCourtsByCategory, moroccoCalendarDate, type CaseNumber, type CourtGroup, type Specialty, formatCaseNumber } from '@mahkama/core';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { consume } from '../security/rate-limit';
@@ -27,8 +27,9 @@ export type CaseStatusCode =
 
 export type LookupResult<T> = { kind: 'ok'; value: T } | { kind: 'not-found' } | { kind: 'throttled'; retryAfterSeconds: number };
 
-export async function publicCourts(): Promise<{ id: string; name: string }[]> {
-  return getDb().court.findMany({ orderBy: [{ degree: 'asc' }, { name: 'asc' }], select: { id: true, name: true } });
+/** Every court, grouped by category in the order of art. 1 of law 38.15 and sorted by name (decision 121). */
+export async function publicCourts(): Promise<CourtGroup<{ id: string; name: string; degree: 'FIRST_INSTANCE' | 'APPEAL'; specialty: Specialty }>[]> {
+  return groupCourtsByCategory(await getDb().court.findMany({ select: { id: true, name: true, degree: true, specialty: true } }));
 }
 
 export async function caseStatus(

@@ -330,6 +330,42 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ delegationId: id, courtId: id, deputyUserId: id, startsAt: iso, endsAt: iso }),
   },
+  /**
+   * decision 121: a court of the judicial map in force created by the release (load-courts), with the
+   * hash of its name (no free text enters the log) and the version of the map it comes from
+   */
+  'court.created': {
+    outcome: 'DONE',
+    details: detailsOf({
+      courtId: id,
+      code,
+      degree: z.enum(['FIRST_INSTANCE', 'APPEAL']),
+      specialty: z.enum(['GENERAL', 'COMMERCIAL', 'ADMINISTRATIVE']),
+      appealCourtId: id.nullable(),
+      nameSha256: hash,
+      mapVersion: code,
+      mapSha256: hash,
+    }),
+  },
+  /**
+   * decision 121: a court already there under a code of the map takes the map's name, specialty or appeal
+   * court, its row kept (the model courts of the demo renamed in place); only what changed is recorded
+   */
+  'court.updated': {
+    outcome: 'DONE',
+    details: detailsOf({
+      courtId: id,
+      code,
+      mapVersion: code,
+      mapSha256: hash,
+      fromNameSha256: hash.exactOptional(),
+      toNameSha256: hash.exactOptional(),
+      fromSpecialty: z.enum(['GENERAL', 'COMMERCIAL', 'ADMINISTRATIVE']).exactOptional(),
+      toSpecialty: z.enum(['GENERAL', 'COMMERCIAL', 'ADMINISTRATIVE']).exactOptional(),
+      fromAppealCourtId: id.nullable().exactOptional(),
+      toAppealCourtId: id.nullable().exactOptional(),
+    }),
+  },
   'court.delegation.ended': {
     outcome: 'DONE',
     details: detailsOf({ delegationId: id, courtId: id, deputyUserId: id }),

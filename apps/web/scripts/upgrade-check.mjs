@@ -101,7 +101,7 @@ try {
   if ((await count(`SELECT count(*)::text AS n FROM "Document" WHERE "docType" = 'APPLICATION_SOURCE' AND visibility <> 'DEPOSITOR_AND_COURT'`)) !== 0) fail('WORD_ORIGINAL_VISIBLE');
   if ((await count(`SELECT count(*)::text AS n FROM "RuleSet" WHERE kind = 'DISTRIBUTION'`)) === 0) fail('NO_DISTRIBUTION_RULE');
   // Decision 121: the judicial map loaded into the courts, the three model courts renamed in place, no twin.
-  if ((await count(`SELECT count(*)::text AS n FROM "RuleSet" WHERE kind = 'JUDICIAL_MAP'`)) === 0) fail('NO_JUDICIAL_MAP');
+  if ((await count(`SELECT count(*)::text AS n FROM "Court"`)) < 143) fail('JUDICIAL_MAP_NOT_LOADED');
   if ((await count(`SELECT count(*)::text AS n FROM (SELECT name FROM "Court" GROUP BY name HAVING count(*) > 1) t`)) !== 0) fail('COURT_NAME_TWICE');
   if ((await count(`SELECT count(*)::text AS n FROM "Court" WHERE name LIKE '%النموذجية%'`)) !== 0) fail('MODEL_COURT_NOT_RENAMED');
   for (const code of ['demo-fi-commercial', 'demo-ap-commercial', 'demo-fi-general']) {

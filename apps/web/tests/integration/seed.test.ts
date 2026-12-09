@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, ROLE_CODES, type CaseFact } from '@mahkama/core';
 import { DEMO_ACCOUNTS, DEMO_COURTS } from '@/cli/seed-data/accounts';
-import { ruleSourceFiles } from '@/server/rules/store';
+import { judicialMapInForce } from '@/server/courts/judicial-map';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { count, events, one, sql } from '../helpers/db';
@@ -98,9 +98,8 @@ describe('seed (memo row 21)', () => {
     expect(await count(`SELECT count(DISTINCT status)::text AS n FROM "CaseFile"`)).toBeGreaterThanOrEqual(5);
     expect(await count('SELECT count(*)::text AS n FROM "Hearing"')).toBeGreaterThan(0);
     // Decision 121: every court of the judicial map in force, once, the model courts among them under their real names.
-    const maps = ruleSourceFiles().filter((f) => f.kind === 'JUDICIAL_MAP' && f.validTo === null);
-    expect(maps).toHaveLength(1);
-    const mapCourts = (maps[0]?.content as { courts: { code: string; name: string }[] }).courts;
+    const mapCourts = judicialMapInForce(new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca' }).format(new Date()))?.courts ?? [];
+    expect(mapCourts.length).toBeGreaterThan(0);
     const courts = await sql<{ code: string; name: string }>('SELECT code, name FROM "Court"');
     expect(courts.map((c) => c.code).sort()).toEqual(mapCourts.map((c) => c.code).sort());
     for (const court of Object.values(DEMO_COURTS)) expect(courts.find((c) => c.code === court.code)?.name, court.code).toBe(court.name);

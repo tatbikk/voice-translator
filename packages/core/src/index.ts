@@ -27,6 +27,7 @@ export * from './rules/time-limits';
 export * from './rules/fees';
 export * from './rules/interest';
 export * from './rules/distribution';
+export * from './rules/judicial-map';
 export * from './filing/rules';
 export * from './filing/card';
 export * from './filing/checks';
