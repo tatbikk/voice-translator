@@ -8,7 +8,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ListCut, type ListCutLines } from '@/components/ui/ListCut';
 import { TABLE } from '@/components/ui/table-style';
 import { TableFrame } from '@/components/ui/TableFrame';
-import type { ReadyFile, TrackedEnvelope } from '@/server/offices/service';
+import type { ConfirmLines } from '@/components/ui/ConfirmDialog';
+import type { ReadyFile, ReturnRow, TrackedEnvelope } from '@/server/offices/service';
+import { PaperCertificateAct, type PaperCertificateLabels, type PaperOutcome } from './PaperCertificateAct';
 
 // «مكتب التبليغ» (study, «واجهة كتابة الضبط»; Phase 3, شطر 5أ): «طيات جاهزة», a card per file with its ready
 // envelopes and «تنفيذ», then «لوحة التتبع», a table of the envelopes on their way. Everything shown was read
@@ -111,6 +113,95 @@ export function TrackingBoard({ trackedEnvelopes, cut, t }: { trackedEnvelopes: 
                   <td className={TABLE.td}>{t(`case.services.status.${e.status}`)}</td>
                   <td className={TABLE.td}>{dateTime(t, e.dispatchedAt)}</td>
                   <td className={TABLE.td}>{e.days}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
+      )}
+      <ListCut lines={cut} />
+    </section>
+  );
+}
+
+/** What the paper certificate form needs from the server: each outcome's confirmation window, the labels and the error messages. */
+export interface PaperCertificateProps {
+  readonly lines: Readonly<Record<PaperOutcome, ConfirmLines>>;
+  readonly labels: PaperCertificateLabels;
+  readonly messages: Dict;
+}
+
+// «شهادات ورقية منتظرة» (lot «سجل الأعطال والشهادة الورقية»; art. 85): the paper envelopes dispatched whose certificate
+// has not come back, a card each, with «تسجيل شهادة تسليم ورقية» where the core grants it on the file.
+export function AwaitingCertificates({ rows, cut, t, paper }: { rows: readonly ReturnRow[]; cut: ListCutLines | null; t: Translator; paper: PaperCertificateProps }) {
+  const numberLabel = t('common.caseNumberLabel');
+  return (
+    <section aria-labelledby="awaiting-title" className="mt-12">
+      <h2 id="awaiting-title" className="mb-2 text-2xl">
+        {t('serviceOffice.awaiting')}
+      </h2>
+      <p className="mb-4 max-w-3xl text-text-muted">{t('serviceOffice.awaitingIntro')}</p>
+      {rows.length === 0 ? <EmptyState text={t('serviceOffice.awaitingEmpty')} /> : null}
+      <ul className="space-y-4">
+        {rows.map((e) => (
+          <li key={e.id} aria-labelledby={`awaiting-${e.id}`} className="card px-5 py-5">
+            <h3 id={`awaiting-${e.id}`} className="text-xl">
+              <a href={`/cases/${e.caseFileId}`}>
+                <CaseNumber value={e.number} labelTemplate={numberLabel} />
+              </a>
+            </h3>
+            <p className="mt-1">{t('serviceOffice.awaitingOf', { party: e.party, channel: t(`case.services.channel.${e.channel}`) })}</p>
+            <p className="mt-1 text-sm text-text-muted">{t('serviceOffice.awaitingSince', { at: dateTime(t, e.dispatchedAt), days: e.days })}</p>
+            {e.recordable ? (
+              <div className="mt-4">
+                <PaperCertificateAct caseFileId={e.caseFileId} envelopeId={e.id} lines={paper.lines} labels={paper.labels} messages={paper.messages} />
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <ListCut lines={cut} />
+    </section>
+  );
+}
+
+// «طيات مرجوعة بتعذر» (art. 86): the envelopes whose certificate says the service failed, with the ground and the day of the attempt.
+export function FailedReturns({ rows, cut, t }: { rows: readonly ReturnRow[]; cut: ListCutLines | null; t: Translator }) {
+  const numberLabel = t('common.caseNumberLabel');
+  const label = t('serviceOffice.failedTable');
+  return (
+    <section aria-labelledby="failed-title" className="mt-12">
+      <h2 id="failed-title" className="mb-2 text-2xl">
+        {t('serviceOffice.failed')}
+      </h2>
+      <p className="mb-4 max-w-3xl text-text-muted">{t('serviceOffice.failedIntro')}</p>
+      {rows.length === 0 ? (
+        <EmptyState text={t('serviceOffice.failedEmpty')} />
+      ) : (
+        <TableFrame label={label}>
+          <table className={TABLE.table}>
+            <caption className="sr-only">{label}</caption>
+            <thead>
+              <tr className={TABLE.headRow}>
+                <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.file')}</th>
+                <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.party')}</th>
+                <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.channel')}</th>
+                <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.ground')}</th>
+                <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.attempt')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((e) => (
+                <tr key={e.id} className={TABLE.row}>
+                  <th scope="row" className={TABLE.rowHeader}>
+                    <a href={`/cases/${e.caseFileId}`}>
+                      <CaseNumber value={e.number} labelTemplate={numberLabel} />
+                    </a>
+                  </th>
+                  <td className={TABLE.td}>{e.party}</td>
+                  <td className={TABLE.td}>{t(`case.services.channel.${e.channel}`)}</td>
+                  <td className={TABLE.td}>{t(`serviceOffice.grounds.${e.status}`)}</td>
+                  <td className={TABLE.td}>{e.occurredAt ? dateTime(t, e.occurredAt) : t('serviceOffice.notAgent')}</td>
                 </tr>
               ))}
             </tbody>
