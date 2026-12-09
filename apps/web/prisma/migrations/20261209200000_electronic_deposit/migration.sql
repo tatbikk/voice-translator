@@ -24,6 +24,13 @@ BEGIN
   IF NEW."visibility"::text = 'ADDRESSEE' AND NEW."addresseePartyId" IS NULL THEN
     RAISE EXCEPTION 'Document_addressee_guard: document % is addressed to no party', NEW."id" USING ERRCODE = 'check_violation';
   END IF;
+  -- A document addressed to its party stays so; a summons, which carries its code, never opens to the whole file.
+  IF TG_OP = 'UPDATE' AND OLD."visibility"::text = 'ADDRESSEE' AND NEW."visibility"::text <> 'ADDRESSEE' THEN
+    RAISE EXCEPTION 'Document_addressee_guard: document % stays addressed to its party', OLD."id" USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW."docType" IN ('SUMMONS', 'SUMMONS_COPY') AND NEW."visibility"::text = 'CASE' THEN
+    RAISE EXCEPTION 'Document_addressee_guard: summons % is never open to the whole file', NEW."id" USING ERRCODE = 'check_violation';
+  END IF;
   RETURN NEW;
 END;
 $$;

@@ -136,3 +136,18 @@ describe('a key used elsewhere', () => {
     expect(await written(f.id)).toMatchObject({ orders: 0, envelopes: 0 });
   });
 });
+
+describe('the same key on two files at the same instant (review of lot 5د, 5D-R-3)', () => {
+  it('one acts, the other is refused as a reused key; nothing else is called a reused key', async () => {
+    const f = await fileOf();
+    const g = await fileOf();
+    const key = randomUUID();
+    const [a, b] = await Promise.all([
+      post(scenario.users.rapporteur, f.id, CURE, warning(f.plaintiff), key),
+      post(scenario.users.rapporteur, g.id, CURE, warning(g.plaintiff), key),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect([a.code, b.code]).toContain('IDEMPOTENCY_KEY_REUSED');
+    expect((await written(f.id)).orders + (await written(g.id)).orders).toBe(1);
+  });
+});

@@ -22,7 +22,7 @@ import { clock } from '@/server/clock';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { capturingEvents, count, one, outboundTo, sql } from '../helpers/db';
-import { createCaseFile, createUser, disableUser, type TestUser } from '../helpers/factories';
+import { createCaseFile, createOrganization, createUser, disableUser, type TestUser } from '../helpers/factories';
 import { giveSigningSecret, runJobs } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
@@ -397,5 +397,53 @@ describe('the litigant’s account (art. 627, س2)', () => {
     const limit = (await limitsOf(f.id)).find((l) => l.partyId === f.defendant);
     expect(limit?.computation.uncertainties?.map((u) => u.kind)).toContain('RECEIPT_NOTICE');
     expect(await legalNotices(litigant.id, f.id)).toBe(1);
+  });
+});
+
+describe('the institutional account (art. 626; review of lot 5د)', () => {
+  /** A file whose plaintiff is an administration of the State linked to its organisation, unrepresented. */
+  async function institutionFile(organizationId: string): Promise<{ id: string; plaintiff: string }> {
+    const f = await fileOf({ defendantCounsel: [scenario.users.defenseLawyer] });
+    await sql(`UPDATE "CaseParty" SET "personKind" = 'PUBLIC', "organizationId" = $2, "publicEntityKind" = 'STATE' WHERE id = $1`, [f.plaintiff, organizationId]);
+    return f;
+  }
+
+  it('deposited in the account of the organisation: its staff told, the receipt notice provisional', async () => {
+    const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
+    const officer = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_LITIGATION', organizationId }], label: 'institution-officer' });
+    const f = await institutionFile(organizationId);
+    await order(f.id, CURE, { grounds: ['STATEMENTS'], text: 'بيان الموطن الكامل للمدعى عليه', days: 10, partyIds: [f.plaintiff] });
+    expect((await envelopesOf(f.id)).map((e) => e.channel)).toEqual(['ELECTRONIC']);
+    expect((await dispatch(f.id)).status).toBe(200);
+    expect((await receiptsOf(f.id)).map((r) => r.provisional)).toEqual([true]);
+    expect(await legalNotices(officer.id, f.id)).toBe(1);
+  });
+
+  it('5D-R-1: an organisation with no usable staff left is no account: its warning goes to the bailiff, and the rest is dispatched', async () => {
+    const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
+    const officer = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_LITIGATION', organizationId }], label: 'institution-officer-gone' });
+    const f = await institutionFile(organizationId);
+    await order(f.id, CURE, { grounds: ['STATEMENTS'], text: 'بيان الموطن الكامل للمدعى عليه', days: 10, partyIds: [f.plaintiff] });
+    await disableUser(officer.id);
+    const res = await dispatch(f.id);
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect((await envelopesOf(f.id)).map((e) => [e.channel, e.status])).toEqual([['BAILIFF', 'DISPATCHED']]);
+    expect(await receiptsOf(f.id)).toEqual([]);
+    expect(await legalNotices(officer.id, f.id)).toBe(0);
+  });
+});
+
+describe('the database keeps a summons to its party (review of lot 5د, 5D-R-6)', () => {
+  it('never opens a document addressed to its party, nor a summons to the whole file', async () => {
+    const f = await fileOf({ plaintiffCounsel: [scenario.users.plaintiffLawyer], defendantCounsel: [scenario.users.defenseLawyer] });
+    await order(f.id, SUMMONS);
+    const ready = await envelopesOf(f.id);
+    // Before the deposit too: a summons is never open to the whole file.
+    await expect(sql(`UPDATE "Document" SET visibility = 'CASE' WHERE id = $1`, [ready[0]?.documentId])).rejects.toThrow(/Document_addressee_guard/);
+    expect((await dispatch(f.id)).status).toBe(200);
+    const summons = (await envelopesOf(f.id)).find((e) => e.partyId === f.defendant)?.documentId;
+    for (const visibility of ['CASE', 'DEPOSITOR_AND_COURT']) {
+      await expect(sql(`UPDATE "Document" SET visibility = $2::"DocumentVisibility" WHERE id = $1`, [summons, visibility])).rejects.toThrow(/Document_addressee_guard/);
+    }
   });
 });

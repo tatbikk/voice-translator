@@ -674,6 +674,12 @@ export function executableActs(): readonly string[] {
   return EXECUTORS.codes();
 }
 
+/** A unique violation on the key of a request (ActRequest), whatever the driver reports of it. */
+function actRequestConflict(error: unknown): boolean {
+  const e = error as { code?: unknown; meta?: unknown } | null;
+  return e?.code === 'P2002' && /ActRequest/.test(JSON.stringify(e.meta ?? {}));
+}
+
 /** A refusal raised by an executor once inside its transaction: nothing it wrote stays. */
 class InputRefused extends Error {
   constructor(
@@ -725,7 +731,8 @@ export async function executeCaseAction(
     return { data };
   }).catch(async (error: unknown) => {
     // The same key used on another file at the same instant: its row was written first.
-    if (key !== null && (error as { code?: unknown } | null)?.code === 'P2002') return { reused: true as const };
+    // Only the key's own row: any other unique violation is a fault, never a reused key (review of lot 5د, 5D-R-3).
+    if (key !== null && actRequestConflict(error)) return { reused: true as const };
     // A refusal raised inside the transaction rolls back whatever the act had written.
     if (error instanceof InputRefused) return { invalid: error.reason, status: error.status, code: error.code };
     // A declared effect that cannot be carried out: nothing of the act stays, and the failure is

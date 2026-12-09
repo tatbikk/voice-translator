@@ -49,11 +49,16 @@ async function assignmentsOf(db: Db, userIds: readonly string[]): Promise<Map<st
  * disabled (decision 131). Such a party is served as one without that account (art. 83).
  */
 export async function withServiceableAccounts(db: Db, party: ServiceChannelParty): Promise<ServiceChannelParty> {
+  // The institutional account receives service only while its organisation has staff whose role stands and whose
+  // account is enabled (review of lot 5د, 5D-R-1): otherwise the party is served as one without it.
+  const organizationId =
+    party.organizationId !== null && (await db.roleAssignment.count({ where: { ...USABLE_ROLE, organizationId: party.organizationId } })) > 0 ? party.organizationId : null;
   const ids = [...party.counselUserIds, ...(party.litigantUserId ? [party.litigantUserId] : [])];
-  if (ids.length === 0) return party;
+  if (ids.length === 0) return { ...party, organizationId };
   const assignments = await assignmentsOf(db, ids);
   return {
     ...party,
+    organizationId,
     counselUserIds: party.counselUserIds.filter((u) => servedInAccount('COUNSEL', assignments.get(u) ?? [])),
     litigantUserId: party.litigantUserId !== null && servedInAccount('LITIGANT', assignments.get(party.litigantUserId) ?? []) ? party.litigantUserId : null,
   };
