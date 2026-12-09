@@ -207,7 +207,7 @@ const RUNS: Readonly<Record<string, ActRun>> = {
       return json('case.rapporteur.change', { judgeUserId: judges[1].id, reason: 'تعليل للاختبار', secret: signing })(client, caseFileId);
     },
   },
-  // Station 4 (lot 4d): «إنذار بتصحيح المسطرة» by the rapporteur, to the claimant the checklist names (decision 120).
+  // Station 4 (lot 4d): «إنذار بتصحيح المسطرة» by the rapporteur, to the claimant the checklist names (decision 124).
   'case.order.cure-defects': {
     file: async () => {
       const caseFileId = await waitingFile((await assigners()).judges[1]);

@@ -38,7 +38,7 @@ import { signAloneInTransaction } from '../signature/service';
 import { reviewChecksOf } from './review';
 
 // «إنذار بتصحيح المسطرة» (case.order.cure-defects, arts. 11 and 77; Phase 3, lot 4d; named and given its
-// grounds by the owner's decision of 8 December 2026, decision 120; the code stays, so that the event
+// grounds by the owner's decision of 8 December 2026, decision 124; the code stays, so that the event
 // log keeps one name for the act). The warning carries one ground at least of the core's list, which the
 // judge ticks: the checklist pre-fills the statements and the signature (art. 77), never the conditions
 // of the action (art. 11). The ready text is a script (decision 95): one block per ground, the statements
@@ -89,7 +89,7 @@ export interface CureAddressee {
   readonly name: string;
   /** chosen by default for the grounds the checklist pre-fills */
   readonly chosen: boolean;
-  /** the grounds for which it is chosen by default (decision 117 as amended by decision 120) */
+  /** the grounds for which it is chosen by default (decision 117 as amended by decision 124) */
   readonly grounds: readonly CureGround[];
 }
 
@@ -179,7 +179,7 @@ export const CureBody = z
       .optional(),
     secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(),
   })
-  // The core's rule of a choice (decision 120), and the judge's own ground written with it alone.
+  // The core's rule of a choice (decision 124), and the judge's own ground written with it alone.
   .refine((b) => cureChoiceValid({ grounds: b.grounds, conditions: b.conditions ?? [], priorProcedure: b.priorProcedure ?? null }))
   .refine((b) => b.grounds.includes('OTHER') === (b.otherGround !== undefined))
   .refine((b) => (b.priorProcedure === 'OTHER_LAW') === (b.priorLaw !== undefined));
@@ -219,7 +219,7 @@ export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<C
   const { caseFileId, snapshot, subject, actor, now, value } = input;
   const draft = await draftParts(tx, caseFileId, subject, snapshot, now);
   const choice = { grounds: value.grounds, conditions: value.conditions ?? [], priorProcedure: value.priorProcedure ?? null };
-  // The act rests on the articles of the grounds chosen (decision 120).
+  // The act rests on the articles of the grounds chosen (decision 124).
   const legalBasis: LegalBasis = cureWarningBasis(choice, snapshot.kind);
   const partyIds = value.partyIds ?? cureWarningAddressees(value.grounds, draft.checks, sidesOf(draft.parties));
   if (partyIds.length === 0) return { ok: false, refusal: 'NO_ADDRESSEE' };

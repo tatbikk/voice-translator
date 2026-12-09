@@ -1,6 +1,6 @@
 import type { CureActionCondition, CureGround, CurePriorProcedure } from '@mahkama/core';
 
-// The ready text of «إنذار بتصحيح المسطرة» (decision 120), composed from its grounds by a script: the
+// The ready text of «إنذار بتصحيح المسطرة» (decision 124), composed from its grounds by a script: the
 // server reads the pieces from the message files and the file's data, the window composes them as the
 // judge ticks the grounds, and the act composes them again to know whether the judge kept the text. One
 // function for the three, so that the text the window shows is the one the act compares.

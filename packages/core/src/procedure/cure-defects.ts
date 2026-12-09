@@ -1,5 +1,5 @@
 // «إنذار بتصحيح المسطرة» (art. 11, para. 4; art. 77, paras. 6 and 7; art. 216, paras. 7 and 8, in
-// appeal; Phase 3, lot 4d; renamed by the owner's decision of 8 December 2026, decision 120, in the
+// appeal; Phase 3, lot 4d; renamed by the owner's decision of 8 December 2026, decision 124, in the
 // law's words): what the core decides of the warning, a human decision of the rapporteur (decision 95)
 // prepared by scripts:
 //   - its grounds (CURE_GROUNDS), a closed list the judge ticks, each with its article: the
@@ -20,7 +20,7 @@
 //     claimant's statements addresses that claimant, and a defect of the application as a whole, or
 //     of the other side's statements in it, every claimant. The judge chooses otherwise at will;
 //   - the days the judge fixes: art. 77 sets no bound («داخل أجل يحدده»). The bound here guards the
-//     input only (a slip of the keyboard), «قيمة مؤقتة غير مؤكدة» (open question 78);
+//     input only (a slip of the keyboard), «قيمة مؤقتة غير مؤكدة» (open question 86);
 //   - the original channel of each addressee, from the law, never from anyone's choice (plan of lot
 //     4, decision 5; memo row 45).
 import type { FilingCheck, CheckCode } from '../filing/checks';
@@ -49,7 +49,7 @@ export function cureDefectChecks(checks: readonly FilingCheck[]): FilingCheck[] 
 }
 
 // ---------------------------------------------------------------------------
-// The grounds of the warning (decision 120).
+// The grounds of the warning (decision 124).
 
 /**
  * The grounds a warning carries, one at least:
@@ -186,7 +186,7 @@ export function cureDefectsAddressees(checks: readonly FilingCheck[], parties: r
 
 /**
  * The parties a warning addresses by default for the grounds chosen (decision 117 as amended by
- * decision 120): for the statements and the signature, as the checklist names their defects; for the
+ * decision 124): for the statements and the signature, as the checklist names their defects; for the
  * conditions of the action, a prior procedure or another ground, the claimants, whose action they
  * concern. In the order of the parties, each once. The judge chooses otherwise at will.
  */
@@ -202,7 +202,7 @@ export function cureWarningAddressees(
   return parties.map((p) => p.key).filter((key) => chosen.has(key));
 }
 
-/** The days the judge may fix: whole days, from one to the bound (open question 78). */
+/** The days the judge may fix: whole days, from one to the bound (open question 86). */
 export const CURE_DEFECTS_DAYS = { min: 1, max: 90 } as const;
 
 export function cureDefectsDaysValid(days: number): boolean {

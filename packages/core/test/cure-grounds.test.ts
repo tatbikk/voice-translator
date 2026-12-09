@@ -1,4 +1,4 @@
-// The owner's decision of 8 December 2026 (decision 120), written before the code: the act of lot 4d
+// The owner's decision of 8 December 2026 (decision 124), written before the code: the act of lot 4d
 // is «إنذار بتصحيح المسطرة», the law's own words (art. 11, para. 4; art. 77, para. 7, its last; art. 216,
 // para. 8, in appeal), and it carries one or more grounds the judge ticks from a closed list of the core,
 // each with its article:
@@ -136,7 +136,7 @@ describe('a valid choice of grounds', () => {
   });
 });
 
-describe('whom the warning addresses by default (decision 117 as amended by decision 120)', () => {
+describe('whom the warning addresses by default (decision 117 as amended by decision 124)', () => {
   it('for the statements and the signature, as the checklist names them', () => {
     expect(cureWarningAddressees(['STATEMENTS'], [check('PLAINTIFF_ID_MISSING', P2)], parties)).toEqual([P2]);
     expect(cureWarningAddressees(['UNSIGNED'], [check('APPLICATION_NOT_SIGNED')], parties)).toEqual([P1, P2]);

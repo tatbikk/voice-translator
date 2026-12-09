@@ -358,7 +358,7 @@ function assignment(kind: AssignmentKind): ActExecutor<{ judgeUserId: string; re
 }
 
 // ---------------------------------------------------------------------------
-// Station 4: «إنذار بتصحيح المسطرة» (arts. 11 and 77, lot 4d; decision 120). Signed with the rapporteur's secret, checked
+// Station 4: «إنذار بتصحيح المسطرة» (arts. 11 and 77, lot 4d; decision 124). Signed with the rapporteur's secret, checked
 // here before the transaction; what it writes is cure-defects.ts's. It opens no limit (memo row 41).
 
 const CURE_REFUSALS: Readonly<Record<CureRefusal, { status: number; code: ErrorCode }>> = {
@@ -378,7 +378,7 @@ const cureDefects: ActExecutor<CureInput> = {
   },
   async run(context) {
     const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
-    // Its basis is the articles of the grounds the judge chose (cureWarningBasis, decision 120).
+    // Its basis is the articles of the grounds the judge chose (cureWarningBasis, decision 124).
     const outcome = await orderCureDefects(tx, { caseFileId, snapshot, subject, actor, now, value });
     if (!outcome.ok) {
       const answer = CURE_REFUSALS[outcome.refusal];

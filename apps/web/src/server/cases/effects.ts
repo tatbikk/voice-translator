@@ -343,7 +343,7 @@ export interface ActResult {
   readonly data: Record<string, unknown>;
   /** how each limit the table declares the act opens runs */
   readonly limits?: LimitStatements;
-  /** the basis of the act when its input narrows the table's (the grounds of a warning, decision 120) */
+  /** the basis of the act when its input narrows the table's (the grounds of a warning, decision 124) */
   readonly legalBasis?: LegalBasis;
 }
 

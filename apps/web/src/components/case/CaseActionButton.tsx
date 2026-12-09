@@ -30,7 +30,7 @@ import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 // a PDF for written conclusions,
 // and for the acts of station 3 the judge named, the reason of a departure or a
 // change, and the signing secret (decision 113); for «إنذار بتصحيح المسطرة» its grounds, each with its
-// article (decision 120), its ready text composed from them, editable or replaced, the days and the
+// article (decision 124), its ready text composed from them, editable or replaced, the days and the
 // addressees (lot 4d); for «تعيين الجلسة» one of «جدول جلسات
 // الهيئة», the proposed one marked with its reason, and a warning when an earlier one is chosen (lot 4هـ,
 // decision 55); for «استدعاء الأطراف وتبليغ المقال الافتتاحي» the parties and the channel of each, for
@@ -123,7 +123,7 @@ export interface ActButtonProps {
   /** for «إنذار بتصحيح المسطرة»: the ready text of the grounds pre-filled, and the parties it may address */
   readonly readyText?: string;
   readonly addressees?: readonly AddresseeChoice[];
-  /** the pieces of its ready text, the grounds the checklist pre-fills, and the articles of each (decision 120) */
+  /** the pieces of its ready text, the grounds the checklist pre-fills, and the articles of each (decision 124) */
   readonly readyParts?: CureTextParts;
   readonly defaultGrounds?: readonly CureGround[];
   readonly groundArticles?: Readonly<Record<CureGround, readonly number[]>>;
@@ -257,7 +257,7 @@ export function CaseActionButton({
     kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects' || kind === 'summons' || kind === 'summons-reissue' || kind === 'order-channel' || kind === 'prosecution-refer';
 
   const act = async () => {
-    // An empty choice of grounds or addressees is said in the dialog, before any request (review of lot 4d, M-6; decision 120).
+    // An empty choice of grounds or addressees is said in the dialog, before any request (review of lot 4d, M-6; decision 124).
     if (kind === 'cure-defects') {
       const missing =
         grounds.length === 0
@@ -564,7 +564,7 @@ export function CaseActionButton({
               <label htmlFor={`${id}-days`} className="mb-1.5 block font-medium">
                 {t('case.act.days')}
               </label>
-              {/* The judge fixes the days (art. 77); the bound is the platform's guard of the input, not the law's: shown apart, provisional (open question 78). */}
+              {/* The judge fixes the days (art. 77); the bound is the platform's guard of the input, not the law's: shown apart, provisional (open question 86). */}
               <p id={`${id}-days-hint`} className="mb-2 text-sm text-text-muted">
                 {t('case.act.daysHint')} {t('case.act.daysBound', { min: CURE_DEFECTS_DAYS.min, max: CURE_DEFECTS_DAYS.max })}
                 <ProvisionalMark text={t('common.provisionalValue')} />

@@ -47,7 +47,7 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.rapporteur.confirm': 'confirm-assignment',
   'case.rapporteur.assign-other': 'named-judge',
   'case.rapporteur.change': 'named-judge',
-  // Station 4 (lot 4d): «إنذار بتصحيح المسطرة», its grounds, its ready text, its days and its addressees (decision 120).
+  // Station 4 (lot 4d): «إنذار بتصحيح المسطرة», its grounds, its ready text, its days and its addressees (decision 124).
   'case.order.cure-defects': 'cure-defects',
   // Station 4 (lot 4هـ): «تعيين الجلسة», one of «جدول جلسات الهيئة», the proposed one marked.
   'case.hearing.set': 'hearing-set',

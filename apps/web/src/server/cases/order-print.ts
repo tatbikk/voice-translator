@@ -73,7 +73,7 @@ function basisText(basis: LegalBasis | null, fallback: readonly number[]): strin
   return t(key, { articles: list });
 }
 
-/** What a printed warning states besides its text (decision 120; review of the grounds, C-1, C-4 and C-5). */
+/** What a printed warning states besides its text (decision 124; review of the grounds, C-1, C-4 and C-5). */
 export interface CureOrderTerms {
   /** the basis its job carries, or else the one its grounds and the file's degree give */
   readonly basis: LegalBasis;
@@ -85,7 +85,7 @@ export interface CureOrderTerms {
 
 /**
  * The basis, its provisional mark and the penalty of a warning, from the codes of its fixed record and
- * the file's degree. An order of before decision 120 has no grounds: it warned of the statements of
+ * the file's degree. An order of before decision 124 has no grounds: it warned of the statements of
  * art. 77 (art. 216 in appeal), and is printed as it was given.
  */
 export function cureOrderTerms(record: Readonly<Record<string, unknown>>, kind: CaseKind, basis: LegalBasis | null): CureOrderTerms {

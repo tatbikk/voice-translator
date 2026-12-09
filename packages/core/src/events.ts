@@ -26,7 +26,7 @@ const roleCode = z.string().regex(/^[A-Z_]{2,40}$/);
 const factCodes = z.string().regex(/^[A-Z_]{2,40}(:[A-Z_]{2,40}){0,19}$/);
 
 const detailsOf = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape);
-/** Codes of one closed list of the core, each once, joined by «:» (decision 120). */
+/** Codes of one closed list of the core, each once, joined by «:» (decision 124). */
 const codesOf = (list: readonly string[]) =>
   z.string().refine((value) => {
     const codes = value.split(':');
@@ -337,7 +337,7 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, assignmentId: id, kind: z.enum(['CONFIRM', 'OTHER', 'CHANGE']), assignedUserId: id, delegationId: id.nullable(), ruleVersion: code }),
   },
   /**
-   * «إنذار بتصحيح المسطرة» (arts. 11 and 77, lot 4d; decision 120): its order, the days the judge fixed,
+   * «إنذار بتصحيح المسطرة» (arts. 11 and 77, lot 4d; decision 124): its order, the days the judge fixed,
    * how many envelopes it left ready, whether the judge kept the ready text as generated, and its grounds,
    * the conditions of art. 11 it names and its prior procedure, as codes of the core's lists. The text,
    * the judge's own ground included, is in the order alone.

@@ -4,7 +4,7 @@
 //     the claims are read into «موجزا لموضوع الدعوى» (decision 117) and said so;
 //   - M-2 (medium): the judge fixes the days (art. 77) and the limit runs from the service of the
 //     warning (art. 602); the bound of the field is the platform's guard of the input, not a rule of
-//     the law, shown apart from the article and marked «قيمة مؤقتة غير مؤكدة» (open question 78);
+//     the law, shown apart from the article and marked «قيمة مؤقتة غير مؤكدة» (open question 86);
 //   - M-4 (low): the printed order addresses several parties in words that agree with them;
 //   - M-5 (low): the ready text and the hints fit a file of either degree: no «المدعي» nor «المقال
 //     الافتتاحي» where an appellant files «مقال الاستئناف»;
@@ -18,9 +18,9 @@ import { MESSAGES } from '@/i18n/messages';
 const ar = MESSAGES.ar;
 const PLACEHOLDER = /\{[A-Za-z]+\}/;
 
-// The owner's decision of 8 December 2026 (decision 120): the act is «إنذار بتصحيح المسطرة», the law's
+// The owner's decision of 8 December 2026 (decision 124): the act is «إنذار بتصحيح المسطرة», the law's
 // words (art. 11, para. 4; art. 77, para. 7; art. 216, para. 8), wherever a user reads its name; its grounds have words.
-describe('the name of the act (decision 120)', () => {
+describe('the name of the act (decision 124)', () => {
   const NAME = 'إنذار بتصحيح المسطرة';
 
   it('in the button and its window, the timeline, the services, the printed order and the limit', () => {
@@ -39,7 +39,7 @@ describe('the name of the act (decision 120)', () => {
   });
 });
 
-describe('the grounds of the warning (decision 120)', () => {
+describe('the grounds of the warning (decision 124)', () => {
   it('each ground, each condition of art. 11 and each prior procedure has its words', () => {
     for (const g of CURE_GROUNDS) expect(ar[`case.act.cureGround.${g}`], g).toBeTruthy();
     for (const c of CURE_ACTION_CONDITIONS) expect(ar[`case.cure.condition.${c}`], c).toBeTruthy();
@@ -114,7 +114,7 @@ describe('the addressees (review of lot 4d, M-4 and M-6)', () => {
   });
 });
 
-// Review of the grounds of the warning (decision 120), written before the fix.
+// Review of the grounds of the warning (decision 124), written before the fix.
 //   - C-1 (medium): the penalty of inadmissibility is the law's for the statements and the signature
 //     (art. 77, paras. 6 and 7; art. 216, paras. 7 and 8) and the conditions of the action (art. 11,
 //     para. 4) alone: arts. 313 and 45 carry none, nor does another law's procedure or the judge's own

@@ -1,6 +1,6 @@
 // Phase 3, lot 4d, written before the code: «إنذار بتصحيح المسطرة» (case.order.cure-defects, arts. 11
 // and 77; plan of lot 4, decisions 1, 2, 5 and 13; memo rows 10, 26, 28, 29, 40, 41, 44, 45 and 46;
-// renamed and given its grounds by the owner's decision of 8 December 2026, decision 120).
+// renamed and given its grounds by the owner's decision of 8 December 2026, decision 124).
 //   - the rapporteur of the file alone warns, in the statuses of the core's table, signed with his
 //     signing secret checked before anything is written;
 //   - the warning carries its text (the ready text generated from the checklist, edited or replaced by
@@ -50,7 +50,7 @@ const t = translator('ar');
 const ACT = 'case.order.cure-defects';
 const TEXT = 'بيان الموطن الكامل للمدعى عليه والإدلاء بنسختين من المقال الافتتاحي';
 const HOSTILE = '<script>alert(1)</script>{{judgeName}}';
-/** The act's name, the law's words (arts. 11 and 77; decision 120). */
+/** The act's name, the law's words (arts. 11 and 77; decision 124). */
 const NAME = 'إنذار بتصحيح المسطرة';
 /** The ground every request below names, unless it tests the grounds. */
 const GROUNDS = { grounds: ['STATEMENTS'] };
@@ -244,8 +244,8 @@ describe('the input of the warning', () => {
   });
 });
 
-// The owner's decision of 8 December 2026 (decision 120): one ground at least, from the core's list.
-describe('the grounds of the warning (decision 120)', () => {
+// The owner's decision of 8 December 2026 (decision 124): one ground at least, from the core's list.
+describe('the grounds of the warning (decision 124)', () => {
   it('are refused when missing, empty, unknown, repeated, or not a list, and nothing is written', async () => {
     const fileId = await freshFile();
     const before = await trace(fileId);
@@ -337,7 +337,7 @@ describe('the ready text (decision 13, conception rows ت-045 and ت-254)', () =
     expect(draft?.addressees.map((a) => a.id)).toEqual(expect.arrayContaining([scenario.plaintiffPartyId, scenario.defendantPartyId, unrepresented, electronic]));
   });
 
-  it('ticks the grounds the checklist shows, each with its article, never the conditions of the action (decision 120)', async () => {
+  it('ticks the grounds the checklist shows, each with its article, never the conditions of the action (decision 124)', async () => {
     const snapshot = await caseSnapshot(scenario.caseFileId, clock.now());
     const draft = await cureDraftOf(scenario.caseFileId, await subjectOf(scenario.users.rapporteur), snapshot!, clock.now());
     expect(draft?.defaultGrounds).toEqual(['STATEMENTS', 'UNSIGNED']);
@@ -387,7 +387,7 @@ describe('the ready text (decision 13, conception rows ت-045 and ت-254)', () =
     visit(outcome.tree);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ kind: 'cure-defects', label: NAME, defaultGrounds: ['STATEMENTS', 'UNSIGNED'] });
-    // The window bears the act's name in the law's words, with the articles of the grounds (decision 120).
+    // The window bears the act's name in the law's words, with the articles of the grounds (decision 124).
     expect((found[0]?.lines as { basis: string }).basis).toContain('11');
     expect(String(found[0]?.readyText)).toContain(t('case.cure.ready.line.APPLICATION_NOT_SIGNED'));
     expect((found[0]?.addressees as { id: string; chosen: boolean }[]).filter((a) => a.chosen).map((a) => a.id)).toEqual([scenario.plaintiffPartyId]);
@@ -435,7 +435,7 @@ describe('the warning given', () => {
     const bytes = new TextDecoder().decode((await documentStore().get(row.storageKey)) ?? new Uint8Array());
     const content = JSON.parse(bytes) as { act: string; text: string; days: number; partyIds: string[] };
     expect(content).toMatchObject({ act: 'CURE_DEFECTS', text: `${TEXT}\n${HOSTILE}`, days: 15 });
-    // Its grounds as codes of the core's list, the conditions of art. 11 named, the judge's own ground as he wrote it (decision 120).
+    // Its grounds as codes of the core's list, the conditions of art. 11 named, the judge's own ground as he wrote it (decision 124).
     expect(content).toMatchObject({ grounds: ['STATEMENTS', 'ACTION_CONDITIONS', 'OTHER'], conditions: ['STANDING', 'INTEREST'], priorProcedure: null, otherGround: OTHER_TEXT });
     expect(content.partyIds).toEqual([scenario.plaintiffPartyId, unrepresented, electronic]);
   });
@@ -462,7 +462,7 @@ describe('the warning given', () => {
     expect(ordered.map((e) => e.details)).toEqual([
       { caseFileId: scenario.caseFileId, documentId, days: 15, envelopes: 3, readyTextKept: false, grounds: 'STATEMENTS:ACTION_CONDITIONS:OTHER', conditions: 'STANDING:INTEREST', priorProcedure: null },
     ]);
-    // Its basis: the articles of the grounds chosen (decision 120).
+    // Its basis: the articles of the grounds chosen (decision 124).
     expect(ordered.map((e) => e.legalBasis)).toEqual([{ kind: 'LAW', law: '58.25', articles: [11, 77] }]);
     const prepared = (await events('case.envelope.prepared')).filter((e) => e.caseFileId === scenario.caseFileId);
     expect(prepared.map((e) => e.details)).toEqual(
@@ -511,7 +511,7 @@ describe('the warning given', () => {
     expect(copies[0]).toMatchObject({ visibility: 'DEPOSITOR_AND_COURT', generated: true, mediaType: 'application/pdf' });
     const pages = pdfPages((await documentStore().get(copies[0]!.storageKey)) ?? new Uint8Array());
     expect(containsRightToLeft(pages.flat(), 'الإدلاء بنسختين')).toBe(true);
-    // The printed order bears the act's name in the law's words (decision 120).
+    // The printed order bears the act's name in the law's words (decision 124).
     expect(containsRightToLeft(pages.flat(), NAME)).toBe(true);
     expect(containsRightToLeft(pages.flat(), 'تدارك البيانات')).toBe(false);
     // Its grounds (the statements, art. 11) carry the penalty of the law (review of the grounds, C-1).
@@ -671,7 +671,7 @@ describe('the days of an envelope of the warning, in the database (review of lot
   });
 });
 
-// Review of the grounds of the warning (decision 120), written before the fix.
+// Review of the grounds of the warning (decision 124), written before the fix.
 const LAW = (...articles: number[]) => ({ kind: 'LAW', law: '58.25', articles });
 const PRIOR_LAW = 'مسطرة التحكيم الإلزامي المنصوص عليها في النظام الأساسي للمهنة';
 
@@ -767,7 +767,7 @@ describe('the basis of the act, carried by its effects and its print (review of 
     expect(cureOrderTerms({ act: 'CURE_DEFECTS', grounds: ['OTHER'], priorProcedure: null }, 'APPEAL', null)).toEqual({ basis: LAW(216), provisional: true, penalty: false });
     // The basis the job carries is the one printed; the provisional mark and the penalty follow the grounds.
     expect(cureOrderTerms({ act: 'CURE_DEFECTS', grounds: ['OTHER'], priorProcedure: null }, 'FIRST_INSTANCE', LAW(77) as never)).toEqual({ basis: LAW(77), provisional: true, penalty: false });
-    // An order of before decision 120, with no grounds: the statements of art. 77, as it was given.
+    // An order of before decision 124, with no grounds: the statements of art. 77, as it was given.
     expect(cureOrderTerms({ act: 'CURE_DEFECTS' }, 'FIRST_INSTANCE', null)).toEqual({ basis: LAW(77), provisional: false, penalty: true });
     expect(cureOrderTerms({ act: 'CURE_DEFECTS' }, 'APPEAL', null)).toEqual({ basis: LAW(216), provisional: false, penalty: true });
   });

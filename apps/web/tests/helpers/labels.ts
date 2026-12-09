@@ -165,8 +165,8 @@ export const RAPPORTEUR_PATH = {
   notOpened: 'لم يفتح بعد', // the conception, line 345
   open: 'فتح الملف', // lot 4b
   review: 'الفحص الأولي', // the conception, «الفحص الأولي»
-  cure: 'إنذار بتصحيح المسطرة', // the owner's decision of 8 December 2026 (decision 120; arts. 11 and 77)
-  conditionsGround: 'إثبات توفر شروط الدعوى', // decision 120, the ground of art. 11
+  cure: 'إنذار بتصحيح المسطرة', // the owner's decision of 8 December 2026 (decision 124; arts. 11 and 77)
+  conditionsGround: 'إثبات توفر شروط الدعوى', // decision 124, the ground of art. 11
   capacity: 'الصفة', // art. 11
   days: 'الأجل بالأيام',
   hearingSet: 'تعيين الجلسة', // study

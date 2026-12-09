@@ -196,7 +196,7 @@ describe('seed (memo row 21)', () => {
     expect(delegations.map((d) => d.email)).toEqual(['panel.president@demo.mahkama.example']);
   });
 
-  // Lot 4ز: the demo data of station 4 (plan of lot 4; decisions 119 and 121).
+  // Lot 4ز: the demo data of station 4 (plan of lot 4; decisions 123 and 121).
   it('lot 4ز: schedules the hearings of each demo panel several weeks ahead, each on a working day with its room and time, one event each', async () => {
     const panels = await sql<{ id: string; name: string }>(`SELECT id, name FROM "Panel" ORDER BY name`);
     expect(panels.length).toBe(Object.keys(DEMO_PANELS).length);
