@@ -16,6 +16,8 @@ export const POST = defineEndpoint({
   body: z.strictObject({}),
   handler: async ({ params, session, subject }) => {
     if (!session || subject.kind !== 'user') return fail(401, 'SESSION_REQUIRED');
-    return ok(await openCaseFile({ subject, actor: session.actor, caseFileId: params.caseId }));
+    const opened = await openCaseFile({ subject, actor: session.actor, caseFileId: params.caseId });
+    // Decided again under the lock: one no longer the file's rapporteur gets the refusal's 404.
+    return opened ? ok(opened) : fail(404, 'NOT_FOUND');
   },
 });

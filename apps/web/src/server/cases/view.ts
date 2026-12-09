@@ -443,6 +443,9 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.transition.automatic',
   'case.hearing.roll.recorded',
   'case.prosecution.referred',
+  // The rapporteur opening a file from «ملفات جديدة» (lot 4a): the court's own work, which would
+  // date the assignment kept from the parties (decision 113; review of lot 4, L4-R-01).
+  'case.file.opened',
 ]);
 
 export function timelineVisible(action: string, details: unknown, visibleDocumentIds: ReadonlySet<string>, panelSide: boolean, courtSide: boolean): boolean {
