@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { judicialMapProblems, ruleInForce, type JudicialMapRuleSet } from '@mahkama/core';
+import { canonicalJson, judicialMapProblems, ruleInForce, type JudicialMapRuleSet } from '@mahkama/core';
 import judicialMapData from '../../../../../rules/judicial-map.json';
 
 // The judicial map (decision 134): dated, sourced versions in rules/judicial-map.json,
@@ -13,8 +13,8 @@ import judicialMapData from '../../../../../rules/judicial-map.json';
 /** The versions of the file, as read; check them with judicialMapProblems before use. */
 export const JUDICIAL_MAP_VERSIONS: readonly unknown[] = judicialMapData;
 
-/** The hash of a version's canonical content, recorded with each court the release writes. */
-export const judicialMapSha256 = (set: JudicialMapRuleSet): string => createHash('sha256').update(JSON.stringify(set)).digest('hex');
+/** The hash of a version's canonical content (sorted keys, F3-R-18), recorded with each court the release writes. */
+export const judicialMapSha256 = (set: JudicialMapRuleSet): string => createHash('sha256').update(canonicalJson(set)).digest('hex');
 
 /** The problems of the file's versions (schema, overlap), or nothing. */
 export const judicialMapFileProblems = (): string[] => judicialMapProblems(JUDICIAL_MAP_VERSIONS);
