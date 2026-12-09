@@ -130,7 +130,7 @@ export interface DemoCase {
   readonly room: string;
 }
 
-// Six case files at different stages (the model case itself is not created:
+// Case files at different stages (the model case itself is not created:
 // Phase 2 files it from the first screen). The code inside each number is the
 // code of the file's case type in rules/case-types.json (decision 53; review of
 // IR-40): 8201 for a commercial payment, 8202 for the damages claim of 1067, and
@@ -143,4 +143,9 @@ export const DEMO_CASES: readonly DemoCase[] = [
   { court: 'firstInstance', number: 1067, code: 8202, year: 2026, status: 'IN_DELIBERATION', hearingInDays: 7, hearingTime: '11:00', panel: 'fiSecond', room: 'القاعة 3' },
   { court: 'firstInstance', number: 980, code: 8201, year: 2026, status: 'JUDGMENT_ISSUED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'appeal', number: 312, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 12, hearingTime: '10:00', panel: 'apFirst', room: 'القاعة 1' },
+  // Phase 3, lot 4ز: two files registered, then assigned to the demo rapporteur by an act of station 3 and not
+  // opened yet («ملفات جديدة»; seed-lot4.ts, DEMO_NEW_FILES in seed-data/cases.ts). Each acceptance project
+  // of the browser acts on one of them.
+  { court: 'firstInstance', number: 1214, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1215, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
 ];

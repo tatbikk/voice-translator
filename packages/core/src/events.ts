@@ -4,6 +4,7 @@
 // text, no e-mail, no name, no phone number, no code, no token.
 import { z } from 'zod';
 import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './procedure/cure-defects';
+import { COURT_REFERRAL_GROUNDS } from './filing/referrals';
 import { NOTE_REASONS } from './procedure/notes';
 import { ORDERED_CHANNELS } from './procedure/summons';
 
@@ -147,6 +148,8 @@ export const EVENT_TYPES = {
    * and addresses were filled, and how many parties of the file the fixture does not know
    */
   'demo.parties.completed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, parties: count, addresses: count, unmatched: count }) },
+  /** A hearing of a demo panel's schedule («جدول جلسات الهيئة», Phase 3, lot 4ز), which the court programs in Phase 9. */
+  'demo.hearing.scheduled': { outcome: 'DONE', details: detailsOf({ hearingId: id, courtId: id, panelId: id, startsAt: iso }) },
   'demo.data.reset': {
     outcome: 'DONE',
     details: detailsOf({ previousHeadSeq: count.nullable(), previousHeadHash: hash.nullable() }),
@@ -355,6 +358,14 @@ export const EVENT_TYPES = {
   'case.service.channel-ordered': {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, documentId: id, orderId: id, partyId: id, channel: z.enum(ORDERED_CHANNELS) }),
+  },
+  /**
+   * «إحالة على النيابة العامة» (art. 19, item 4; IR-13, lot 4ز): the referral recorded, its signed order,
+   * the referral table it rests on and its ground; never the reason, which is in the order alone
+   */
+  'case.prosecution.referred': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, referralId: id, documentId: id, ruleVersion: code, ground: z.enum(COURT_REFERRAL_GROUNDS), article: count, item: count }),
   },
   /** the printed copy of a signed order of the file, attesting it (decision 113, item 4; lot 4d) */
   'case.order.printed': {

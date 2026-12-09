@@ -36,6 +36,7 @@ import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 // decision 55); for «استدعاء الأطراف وتبليغ المقال الافتتاحي» the parties and the channel of each, for
 // «إعادة الاستدعاء» the parties summoned again, and for «الأمر بالتبليغ بطريقة أخرى» the parties, the channel
 // and the reason, each signed (lot 4و); the last two also beside each party, for that party alone. The
+// «إحالة على النيابة العامة» the ground, from the referral table in force, and the reason, signed (lot 4ز). The
 // server checks everything again under the file's lock.
 
 export type ActKind =
@@ -49,7 +50,8 @@ export type ActKind =
   | 'hearing-set'
   | 'summons'
   | 'summons-reissue'
-  | 'order-channel';
+  | 'order-channel'
+  | 'prosecution-refer';
 
 /** A party a summons calls, with the channel of its next summons as shown (lot 4و). */
 export interface SummonsPartyChoice {
@@ -87,6 +89,15 @@ export interface AddresseeChoice {
   readonly name: string;
   readonly chosen: boolean;
   readonly grounds?: readonly CureGround[];
+}
+
+/** A ground of the referral table in force «إحالة على النيابة العامة» may rest on, as the window shows it (lot 4ز). */
+export interface ReferralGroundChoice {
+  readonly ground: string;
+  readonly item: number;
+  readonly label: string;
+  /** the file already has a referral on this ground: shown, not offered */
+  readonly recorded: boolean;
 }
 
 /** A judge an act of station 3 may name, with his load as the distribution rule counted it. */
@@ -132,6 +143,8 @@ export interface ActButtonProps {
   readonly fixedPartyIds?: readonly string[];
   /** for «الأمر بالتبليغ بطريقة أخرى»: the channels offered */
   readonly channels?: readonly OrderedChannel[];
+  /** for «إحالة على النيابة العامة»: the grounds of the referral table in force */
+  readonly referralGrounds?: readonly ReferralGroundChoice[];
 }
 
 /** The text of a warning the server accepts (server/cases/cure-defects.ts, CURE_TEXT_MAX, CURE_OTHER_MAX). */
@@ -139,6 +152,8 @@ const CURE_TEXT_MAX = 6000;
 const CURE_OTHER_MAX = 1000;
 /** The reason of an order of another channel the server accepts (server/cases/summons.ts, CHANNEL_REASON_MAX). */
 const CHANNEL_REASON_MAX = 2000;
+/** The reason of a referral the server accepts (server/cases/referral.ts, REFERRAL_REASON_MAX). */
+const REFERRAL_REASON_MAX = 2000;
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 
@@ -167,6 +182,7 @@ export function CaseActionButton({
   summonsParties = [],
   fixedPartyIds,
   channels = ORDERED_CHANNELS,
+  referralGrounds = [],
 }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
@@ -207,6 +223,9 @@ export function CaseActionButton({
   const earlier = picked !== undefined && proposal !== undefined && picked.day < proposal.earliestDay;
   const [pickedParties, setPickedParties] = useState<readonly string[]>([]);
   const [channel, setChannel] = useState<OrderedChannel | ''>('');
+  // The ground of the referral, as «GROUND:item» (lot 4ز).
+  const [referral, setReferral] = useState('');
+  const referralChoice = referralGrounds.find((g) => `${g.ground}:${String(g.item)}` === referral && !g.recorded);
   const partyIds = fixedPartyIds ?? pickedParties;
   // The channels offered for the parties ticked: the electronic account only when each has one (plan decision 5;
   // review of lot 4و, finding 3). A button beside a party was given its own already.
@@ -239,9 +258,11 @@ export function CaseActionButton({
     if (kind === 'summons') return { secret };
     if (kind === 'summons-reissue') return { partyIds, secret };
     if (kind === 'order-channel') return { partyIds, channel, reason: text, secret };
+    if (kind === 'prosecution-refer') return { ground: referralChoice?.ground, item: referralChoice?.item, reason: text, secret };
     return {};
   };
-  const signed = kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects' || kind === 'summons' || kind === 'summons-reissue' || kind === 'order-channel';
+  const signed =
+    kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects' || kind === 'summons' || kind === 'summons-reissue' || kind === 'order-channel' || kind === 'prosecution-refer';
 
   const act = async () => {
     // An empty choice of grounds or addressees is said in the dialog, before any request (review of lot 4d, M-6; decision 120).
@@ -273,6 +294,13 @@ export function CaseActionButton({
     if (kind === 'summons-reissue' || kind === 'order-channel') {
       const missing =
         partyIds.length === 0 ? 'case.act.noParty' : kind === 'order-channel' && channel === '' ? 'case.act.noChannel' : kind === 'order-channel' && text.trim() === '' ? 'case.act.noReason' : null;
+      if (missing) {
+        setError(t(missing));
+        return;
+      }
+    }
+    if (kind === 'prosecution-refer') {
+      const missing = !referralChoice ? 'case.act.noReferralGround' : text.trim() === '' ? 'case.act.noReason' : null;
       if (missing) {
         setError(t(missing));
         return;
@@ -313,7 +341,8 @@ export function CaseActionButton({
           setHearingId(proposal?.hearingId ?? '');
           setPickedParties([]);
           setChannel('');
-          if (kind === 'order-channel') setText('');
+          if (kind === 'order-channel' || kind === 'prosecution-refer') setText('');
+          setReferral('');
           setOpen(true);
         }}
       >
@@ -711,6 +740,60 @@ export function CaseActionButton({
                 maxLength={CHANNEL_REASON_MAX}
                 required
                 aria-describedby={`${id}-reason-hint`}
+                className={CONTROL}
+                value={text}
+                onChange={(e) => { setText(e.target.value); }}
+              />
+            </div>
+          </div>
+        ) : null}
+        {kind === 'prosecution-refer' ? (
+          <div className="space-y-4">
+            <fieldset aria-describedby={`${id}-referral-hint`}>
+              <legend className="mb-1.5 block font-medium">{t('case.act.referralGround')}</legend>
+              <p id={`${id}-referral-hint`} className="mb-2 text-sm text-text-muted">
+                {t('case.act.referralGroundHint')}
+                {referralGrounds.every((g) => g.recorded) ? ` ${t('case.act.referralNone')}` : ''}
+              </p>
+              <ul className="space-y-2">
+                {referralGrounds.map((g) => {
+                  const key = `${g.ground}:${String(g.item)}`;
+                  return (
+                    <li key={key} className="flex min-h-11 items-center gap-2">
+                      <input
+                        id={`${id}-referral-${key.replace(':', '-')}`}
+                        type="radio"
+                        name={`${id}-referral`}
+                        className="h-5 w-5"
+                        disabled={g.recorded}
+                        checked={referral === key}
+                        {...(g.recorded ? { 'aria-describedby': `${id}-referral-${key.replace(':', '-')}-recorded` } : {})}
+                        onChange={() => { setReferral(key); }}
+                      />
+                      <label htmlFor={`${id}-referral-${key.replace(':', '-')}`}>
+                        {g.label}
+                        {g.recorded ? (
+                          <span id={`${id}-referral-${key.replace(':', '-')}-recorded`} className="ms-2 text-sm text-text-muted">
+                            {t('case.act.referralRecorded')}
+                          </span>
+                        ) : null}
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </fieldset>
+            <div>
+              <label htmlFor={`${id}-referral-reason`} className="mb-1.5 block font-medium">
+                {t('case.act.referralReason')}
+              </label>
+              <p id={`${id}-referral-reason-hint`} className="mb-2 text-sm text-text-muted">{t('case.act.referralReasonHint')}</p>
+              <textarea
+                id={`${id}-referral-reason`}
+                rows={4}
+                maxLength={REFERRAL_REASON_MAX}
+                required
+                aria-describedby={`${id}-referral-reason-hint`}
                 className={CONTROL}
                 value={text}
                 onChange={(e) => { setText(e.target.value); }}

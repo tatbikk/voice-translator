@@ -414,6 +414,8 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   'case.summons.order',
   'case.summons.reissue',
   'case.service.order-channel',
+  // «إحالة على النيابة العامة» (lot 4ز): its order and reason are the court's; the prosecution is told by a notice.
+  'case.prosecution.refer',
 ]);
 /**
  * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
@@ -430,6 +432,7 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.hearing.set',
   'case.transition.automatic',
   'case.hearing.roll.recorded',
+  'case.prosecution.referred',
 ]);
 
 export function timelineVisible(action: string, details: unknown, visibleDocumentIds: ReadonlySet<string>, panelSide: boolean, courtSide: boolean): boolean {

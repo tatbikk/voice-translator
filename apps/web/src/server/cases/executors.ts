@@ -44,6 +44,7 @@ import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
 import { CureBody, orderCureDefects, type CureInput, type CureRefusal } from './cure-defects';
+import { REFERRAL_ACT, ReferralBody, referToProsecution, type ReferralInput, type ReferralRefusal } from './referral';
 import {
   ChannelBody,
   issueSummons,
@@ -591,6 +592,38 @@ const serviceChannel: ActExecutor<ChannelInput> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Station 4 (lot 4ز): «إحالة على النيابة العامة» (art. 19, item 4; IR-13). Signed with the rapporteur's
+// secret, checked here before the transaction; what it writes is referral.ts's. The applier makes the file
+// referred to the prosecution; the prosecution of the court is told, as information (decision 61).
+
+const REFERRAL_REFUSALS: Readonly<Record<ReferralRefusal, { status: number; code: ErrorCode }>> = {
+  UNKNOWN_GROUND: { status: 422, code: 'UNKNOWN_REFERRAL_GROUND' },
+  ALREADY_RECORDED: { status: 409, code: 'REFERRAL_ALREADY_RECORDED' },
+};
+
+const prosecutionReferral: ActExecutor<ReferralInput> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ReferralBody.safeParse(input.body);
+    if (!parsed.success) return invalid('BODY');
+    const refused = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refused) return refused;
+    const { secret: _secret, ...value } = parsed.data;
+    return { ok: true, value };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const outcome = await referToProsecution(tx, { caseFileId, snapshot, subject, actor, now, value });
+    if (!outcome.ok) {
+      const answer = REFERRAL_REFUSALS[outcome.refusal];
+      throw new InputRefused(outcome.refusal, answer.status, answer.code);
+    }
+    await inform(tx, context, REFERRAL_ACT, 'notifications.case.prosecution-referred', { article: outcome.article, item: outcome.item });
+    return { data: { referralId: outcome.referralId, documentId: outcome.documentId }, legalBasis: outcome.legalBasis };
+  },
+};
+
 // auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
 // told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
 // «جدول الجلسة», not at a file it may not open.
@@ -631,6 +664,7 @@ const EXECUTORS = actExecutors({
   'case.summons.order': summonsOrder as ActExecutor<never>,
   'case.summons.reissue': summonsReissue as ActExecutor<never>,
   'case.service.order-channel': serviceChannel as ActExecutor<never>,
+  'case.prosecution.refer': prosecutionReferral as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });

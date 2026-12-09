@@ -27,6 +27,7 @@ import { reviewOf } from '@/server/cases/review';
 import { cureDraftOf } from '@/server/cases/cure-defects';
 import { hearingChoicesOf } from '@/server/cases/hearing';
 import { summonsPartiesOf } from '@/server/cases/summons';
+import { referralChoicesOf } from '@/server/cases/referral';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
@@ -55,6 +56,8 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.summons.order': 'summons',
   'case.summons.reissue': 'summons-reissue',
   'case.service.order-channel': 'order-channel',
+  // Station 4 (lot 4ز): «إحالة على النيابة العامة», a ground of the referral table in force and a reason, signed.
+  'case.prosecution.refer': 'prosecution-refer',
 };
 
 /** The acts of lot 4و offered beside each party too, for that party alone (plan decision 7). */
@@ -153,6 +156,15 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     summonsParties && (code === 'case.summons.order' || code === 'case.summons.reissue' || code === 'case.service.order-channel')
       ? { summonsParties, ...(code === 'case.service.order-channel' ? { channels: [...ORDERED_CHANNELS] } : {}) }
       : {};
+  // The grounds of the referral table in force, read only when the subject may refer the file (lot 4ز).
+  const referralGrounds = has('case.prosecution.refer')
+    ? ((await referralChoicesOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now())) ?? []).map((g) => {
+        const itemKey = `case.act.referralItem.${String(g.article)}.${String(g.item)}`;
+        const item = t(itemKey);
+        const ground = t(`case.act.referralGround.${g.ground}`, { article: g.article, item: g.item });
+        return { ground: g.ground, item: g.item, recorded: g.recorded, label: item === itemKey ? ground : `${ground}: ${item}` };
+      })
+    : [];
   const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
     effectLabel: t('actions.confirm.effect'),
     effect: a.effect,
@@ -280,6 +292,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                         : {})}
                       {...(a.code === 'case.hearing.set' ? hearingProps : {})}
                       {...summonsProps(a.code)}
+                      {...(a.code === 'case.prosecution.refer' ? { referralGrounds } : {})}
                       lines={linesOf(a)}
                     />
                   ) : (

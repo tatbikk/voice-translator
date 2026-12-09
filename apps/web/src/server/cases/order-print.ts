@@ -26,7 +26,7 @@ import { log } from '../log';
 
 // The printed copy of a signed order of the file (decision 113, item 4; Phase 3, lot 4d): the order
 // of the assignment of station 3 and the orders of the rapporteur («إنذار بتصحيح المسطرة», lot 4d; the
-// summons, its reissue and another channel, lot 4و).
+// summons, its reissue and another channel, lot 4و; «إحالة على النيابة العامة», lot 4ز).
 // The order itself is the fixed record its signer signed in the act's transaction (its bytes and
 // their hash never change); printing it means generating, in the worker, a PDF of the order from
 // that record, from a template whose every value is escaped, with the signature, the stamp, the
@@ -43,8 +43,8 @@ export interface PrintContext {
 }
 
 const ASSIGNMENT_ACTS = ['CONFIRM', 'OTHER', 'CHANGE'] as const;
-/** The orders of the rapporteur (lots 4d and 4و). */
-const RAPPORTEUR_ACTS = ['CURE_DEFECTS', 'SUMMONS', 'SUMMONS_REISSUE', 'SERVICE_CHANNEL'] as const;
+/** The orders of the rapporteur (lots 4d, 4و and 4ز). */
+const RAPPORTEUR_ACTS = ['CURE_DEFECTS', 'SUMMONS', 'SUMMONS_REISSUE', 'SERVICE_CHANNEL', 'PROSECUTION_REFERRAL'] as const;
 type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | (typeof RAPPORTEUR_ACTS)[number];
 
 interface OrderRecord {
@@ -155,8 +155,27 @@ function summonsBody(record: OrderRecord, signer: string, signerRole: string, ba
   };
 }
 
+/** «إحالة على النيابة العامة» (art. 19, item 4, and the article of its ground; lot 4ز): its ground and its reason. */
+function referralBody(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Body {
+  const article = typeof record.article === 'number' ? record.article : 0;
+  const item = typeof record.item === 'number' ? record.item : 0;
+  const ground = text(record.ground) === 'COMMUNICATION' ? 'COMMUNICATION' : 'PRINCIPAL_PARTY';
+  return {
+    title: t('documents.title.order-copy.PROSECUTION_REFERRAL'),
+    intro: t('documents.orderCopy.referral.intro', {
+      judge: signer,
+      role: signerRole,
+      basis: basisText(basis, article > 0 ? [...new Set([19, article])].sort((a, b) => a - b) : [19]),
+      ground: t(`documents.orderCopy.referral.ground.${ground}`, { article, item }),
+    }),
+    paragraphs: [t('documents.orderCopy.referral.reason', { reason: text(record.reason) })],
+    closing: t('documents.orderCopy.referral.closing'),
+  };
+}
+
 async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind): Promise<Body> {
   if (record.act === 'SUMMONS' || record.act === 'SUMMONS_REISSUE' || record.act === 'SERVICE_CHANNEL') return summonsBody(record, signer, signerRole, basis);
+  if (record.act === 'PROSECUTION_REFERRAL') return referralBody(record, signer, signerRole, basis);
   if (record.act === 'CURE_DEFECTS') {
     const days = typeof record.days === 'number' ? record.days : 0;
     const names = texts(record.partyNames);

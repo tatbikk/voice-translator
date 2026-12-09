@@ -24,6 +24,7 @@ import { enforceBuild } from '@/server/boot/build-info';
 import { migrationsMayDeploy } from './migration-guard';
 import { seedCaseContent } from './seed-cases';
 import { seedReferredFiling } from './seed-filings';
+import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './seed-lot4';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
 import {
@@ -61,30 +62,6 @@ function run(args: string[]): void {
 function prismaCli(): string {
   const require = createRequire(import.meta.url);
   return join(dirname(require.resolve('prisma/package.json')), 'build', 'index.js');
-}
-
-/** A wall-clock time in Morocco on a calendar day, as an instant (any offset, Ramadan included). */
-function moroccoInstant(day: string, time: string): Date {
-  const [h, m] = time.split(':').map(Number) as [number, number];
-  const [y, mo, d] = day.split('-').map(Number) as [number, number, number];
-  let guess = Date.UTC(y, mo - 1, d, h, m);
-  for (let i = 0; i < 2; i += 1) {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Africa/Casablanca',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(new Date(guess));
-    const lh = Number(parts.find((p) => p.type === 'hour')?.value ?? h);
-    const lm = Number(parts.find((p) => p.type === 'minute')?.value ?? m);
-    guess -= (lh * 60 + lm - (h * 60 + m)) * 60_000;
-  }
-  return new Date(guess);
-}
-
-function addDays(day: string, days: number): string {
-  const [y, mo, d] = day.split('-').map(Number) as [number, number, number];
-  return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);
 }
 
 /** Who signs the acts of station 3 in the demo: the presidents and the judge delegated (lot 3e). */
@@ -338,6 +315,11 @@ async function main(): Promise<void> {
   }
   const delegated = await seedDemoDelegation(courtIds.firstInstance, now);
 
+  // Phase 3, lot 4ز: «جدول جلسات الهيئة» several weeks ahead, and the new files of the demo rapporteur,
+  // assigned by the acts of station 3 themselves and not opened (seed-lot4.ts).
+  const hearingsScheduled = await seedHearingSchedule(courtIds, panelIds);
+  const newFiles = await seedNewFiles(courtIds, env.SEED_DEMO_PASSWORD);
+
   // The demo files named in a hearing are listed in it, as the release repairs a database of an
   // earlier version (review of lot 4هـ, C-2): one source for the next hearing.
   const listingsRestored = (await eventTransaction((tx) => restoreOpenListings(tx, clock.now()))).restored;
@@ -345,7 +327,7 @@ async function main(): Promise<void> {
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, listingsRestored }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored }));
   await closeDb();
 }
 

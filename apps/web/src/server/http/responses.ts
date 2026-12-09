@@ -60,7 +60,9 @@ export type ErrorCode =
   | 'HEARING_NOT_AVAILABLE'
   | 'SAME_HEARING'
   | 'HEARING_PASSED'
-  | 'NO_SERVICE_ACCOUNT';
+  | 'NO_SERVICE_ACCOUNT'
+  | 'UNKNOWN_REFERRAL_GROUND'
+  | 'REFERRAL_ALREADY_RECORDED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

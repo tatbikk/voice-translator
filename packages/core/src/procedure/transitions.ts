@@ -235,6 +235,15 @@ at(4, 'case.service.order-channel', {
   kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [83], signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
 });
+// «إحالة على النيابة العامة» (IR-13; plan of lot 4, decision 12; lot 4ز): the rapporteur refers the file
+// of his own motion (art. 19, item 4) on a ground of the referral table in force, the prosecution as a
+// principal party (art. 18) or the file communicated to it (art. 20). Signed and reasoned; it records the
+// referral as registration does and makes the file referred to the prosecution of the court, which is
+// told (decision 61: information). The server refuses a ground the table does not know or already recorded.
+at(4, 'case.prosecution.refer', {
+  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [18, 19, 20],
+  signature: true, reasonRequired: true, sets: ['REFERRED_TO_PROSECUTION'], notifies: ['PROSECUTION_OF_COURT'], level: 'HUMAN_DECISION',
+});
 // A party the bailiff could not serve, unknown at the address or moved from it (art. 86): the ground
 // is the party's, set by the failed certificate (review R1).
 at(4, 'case.address.lookup', {

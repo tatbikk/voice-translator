@@ -229,7 +229,7 @@ export type SummonsOutcome =
   | { readonly ok: true; readonly documentId: string; readonly envelopeIds: readonly string[]; readonly summonsDocumentIds: readonly string[] }
   | { readonly ok: false; readonly refusal: SummonsRefusal };
 
-interface Order {
+export interface Order {
   readonly tx: Tx;
   readonly caseFileId: string;
   readonly subject: UserSubject;
@@ -275,7 +275,7 @@ async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS'
 }
 
 /** Files the order and signs it by the rapporteur alone, in the act's transaction; its copy is printed by the worker. */
-async function fileSignedOrder(order: Order, content: Readonly<Record<string, unknown>>): Promise<string> {
+export async function fileSignedOrder(order: Order, content: Readonly<Record<string, unknown>>): Promise<string> {
   const documentId = randomUUID();
   const sha256 = await fileRecord(order, documentId, 'ORDER', content);
   const { tx, caseFileId, subject, actor, legalBasis } = order;
