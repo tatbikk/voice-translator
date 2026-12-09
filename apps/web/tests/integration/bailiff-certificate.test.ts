@@ -427,3 +427,17 @@ describe('the database keeps the designation of the envelope (F3-26)', () => {
     ).rejects.toThrow(/Envelope_agent_guard/);
   });
 });
+
+describe('review of lot 6ب: the secret is never part of the request kept (6B-R-1)', () => {
+  it('the hash kept with the key of a certificate is the same whatever the secret, so it holds nothing of it', async () => {
+    const f = await inProgress();
+    const key = randomUUID();
+    const sent = body('failed');
+    const res = await (await as(bailiff)).post(envelopePath(f.envelopeId, `${CERTIFICATE}.failed`), sent, { headers: { 'Idempotency-Key': key } });
+    expect(res.status, describeResponse(res)).toBe(200);
+    const kept = await one<{ bodyHash: string }>(`SELECT "bodyHash" FROM "ActRequest" WHERE key = $1`, [key]);
+    const { requestBodyHash } = await import('@/server/cases/executors');
+    const withoutSecret = Object.fromEntries(Object.entries(sent).filter(([k]) => k !== 'secret'));
+    expect(kept.bodyHash).toBe(requestBodyHash({ envelopeId: f.envelopeId, body: withoutSecret }));
+  });
+});
