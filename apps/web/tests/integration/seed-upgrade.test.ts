@@ -172,4 +172,43 @@ describe('a demo summons envelope ready without its summons, its hearing past (r
     await seed();
     expect(await counts()).toEqual(before);
   }, 900_000);
+
+  // The cause of the CI failure of f74fb68, written before the fix: the V-03 test above leaves one demo party, drawn
+  // by its random id, unknown to the fixture and without a place. When it falls in file 1188, the time to appear is
+  // taken as the longest (three months, art. 89; س42, س48), past the six weeks of «جدول جلسات الهيئة»: no hearing
+  // to propose, and the seed left the envelope ready, so «تنفيذ» would refuse the file at every try. The panel's
+  // schedule must give a hearing on or after the earliest day, then the summons is reissued.
+  it('is summoned again even when a party of the file has no known place, a hearing scheduled past the earliest day', async () => {
+    const file = await one<{ id: string; hearing: string }>(`SELECT id, "nextHearingId" AS hearing FROM "CaseFile" WHERE "isDemo" AND number = 1188`);
+    const parties = await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 AND side <> 'PLAINTIFF' ORDER BY position`, [file.id]);
+    const party = parties[0];
+    if (!party) throw new Error('no defendant in file 1188');
+    // A party the fixture does not know (so the seed does not restore its place), with no place at all.
+    await sql(`UPDATE "CaseParty" SET "displayName" = 'طرف لا تعرفه التهيئة' WHERE id = $1`, [party.id]);
+    await sql(`UPDATE "PartyAddress" SET value = 'عنوان لا تعرفه التهيئة', locality = NULL, country = NULL, "withinCourtDistrict" = NULL WHERE "partyId" = $1`, [party.id]);
+    await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'READY', now() - interval '20 days')`, [
+      randomUUID(),
+      file.id,
+      party.id,
+    ]);
+    await sql(`UPDATE "Hearing" SET "startsAt" = now() - interval '3 days' WHERE id = $1`, [file.hearing]);
+    expect(await legacy()).toBe(1);
+
+    await seed();
+    expect(await legacy(), 'no summons envelope ready without its summons').toBe(0);
+    const after = await one<{ hearing: string; startsAt: Date }>(`SELECT f."nextHearingId" AS hearing, h."startsAt" FROM "CaseFile" f JOIN "Hearing" h ON h.id = f."nextHearingId" WHERE f.id = $1`, [file.id]);
+    expect(after.hearing).not.toBe(file.hearing);
+    expect(after.startsAt.getTime(), 'past the six weeks of the schedule: the longest time to appear').toBeGreaterThan(Date.now() + 42 * 24 * 3600_000);
+    const set = (await events('case.hearing.set')).filter((e) => e.details.caseFileId === file.id).at(-1);
+    expect(set?.details.hearingId).toBe(after.hearing);
+    expect(set?.details.earlierThanProposal, 'the hearing set is the proposed one, not an earlier one').toBe(false);
+    const counts = async () => ({
+      envelopes: await count(`SELECT count(*)::text AS n FROM "Envelope"`),
+      hearings: await count(`SELECT count(*)::text AS n FROM "Hearing"`),
+      events: await count(`SELECT count(*)::text AS n FROM "Event" WHERE "caseFileId" = $1`, [file.id]),
+    });
+    const before = await counts();
+    await seed();
+    expect(await counts()).toEqual(before);
+  }, 900_000);
 });
