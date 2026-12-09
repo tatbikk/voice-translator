@@ -47,6 +47,8 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'court.files', path: '/court/files', guard: 'page', action: 'court.files.list', file: '(app)/court/files/page.tsx' },
   // Phase 3, lot 4هـ: «جدول الجلسة», for the court's side of the court and its prosecution (art. 90).
   { id: 'hearing-roll', path: '/court/hearing-roll', guard: 'page', action: 'court.hearing-roll.view', file: '(app)/court/hearing-roll/page.tsx' },
+  // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع», for the notification office of its court.
+  { id: 'service-office', path: '/service-office', guard: 'page', action: 'court.service-office.view', file: '(app)/service-office/page.tsx' },
   { id: 'admin.accounts', path: '/admin/accounts', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/page.tsx' },
   {
     id: 'admin.accounts.new',

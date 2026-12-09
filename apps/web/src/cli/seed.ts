@@ -25,6 +25,7 @@ import { migrationsMayDeploy } from './migration-guard';
 import { seedCaseContent } from './seed-cases';
 import { seedReferredFiling } from './seed-filings';
 import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './seed-lot4';
+import { resummonLegacyEnvelopes, seedSummonedFiles } from './seed-lot5';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
 import {
@@ -328,10 +329,15 @@ async function main(): Promise<void> {
   // earlier version (review of lot 4هـ, C-2): one source for the next hearing.
   const listingsRestored = (await eventTransaction((tx) => restoreOpenListings(tx, clock.now()))).restored;
 
+  // Phase 3, شطر 5أ: a file summoned by the demo rapporteur, its envelopes ready at the notification office; and
+  // the summons envelopes of the Phase 1 files summoned again with their summons, by the acts themselves (seed-lot5.ts).
+  const summonedFiles = await seedSummonedFiles(courtIds, env.SEED_DEMO_PASSWORD);
+  const resummoned = await resummonLegacyEnvelopes(env.SEED_DEMO_PASSWORD);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned }));
   await closeDb();
 }
 

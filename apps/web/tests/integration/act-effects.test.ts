@@ -262,8 +262,25 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     run: async (client, caseFileId) =>
       json('case.prosecution.refer', { ground: 'PRINCIPAL_PARTY', item: 4, reason: 'تعليل للاختبار', secret: await giveSigningSecret((await referringJudge()).id, 'Referral-secret-2026') })(client, caseFileId),
   },
+  // Station 4 at the notification office (شطر 5أ): «تنفيذ» of a file summoned, signed by the clerk of the court.
+  'case.envelopes.dispatch': {
+    file: async () => {
+      // A rapporteur of its own: the second factor caps the codes issued to one account in a window.
+      const caseFileId = await summonedFile('RAPPORTEUR_ASSIGNED');
+      const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'dispatch-judge' });
+      await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [caseFileId, judge.id]);
+      const res = await (await login(judge)).post(`/api/v1/cases/${caseFileId}/actions/case.summons.order`, { secret: await giveSigningSecret(judge.id, 'Dispatch-judge-2026') });
+      if (res.status !== 200) throw new Error(`summons refused: ${String(res.status)}`);
+      return caseFileId;
+    },
+    as: async () => login(await notificationClerk()),
+    run: async (client, caseFileId) => json('case.envelopes.dispatch', { secret: await giveSigningSecret((await notificationClerk()).id, 'Dispatch-secret-2026') })(client, caseFileId),
+  },
 };
 
+let clerkOfNotification: Promise<TestUser> | undefined;
+/** The notification clerk of the court (شطر 5أ). */
+const notificationClerk = () => (clerkOfNotification ??= (async () => createUser({ roles: [{ role: 'CLERK_NOTIFICATION', courtId: (await theCourt()).id }], label: 'dispatch-clerk' }))());
 let referring: Promise<TestUser> | undefined;
 /** The rapporteur of the referral's file (lot 4ز). */
 const referringJudge = () => (referring ??= (async () => createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'referring-judge' }))());
@@ -584,7 +601,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
       [envelope, scenario.caseFileId, scenario.defendantPartyId],
     );
     expect(await facts()).toContain('ENVELOPES_READY');
-    await sql(`UPDATE "Envelope" SET status = 'DISPATCHED' WHERE id = $1`, [envelope]);
+    await sql(`UPDATE "Envelope" SET status = 'DISPATCHED', "dispatchedAt" = now() WHERE id = $1`, [envelope]);
     expect(await facts()).not.toContain('ENVELOPES_READY');
   });
 

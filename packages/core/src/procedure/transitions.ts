@@ -250,8 +250,9 @@ at(4, 'case.address.lookup', {
   articles: [86, 610], awaited: true, setsParty: ['ADDRESS_LOOKED_UP'], notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
 });
 // The clerk signs the summons before they are distributed (art. 84, decision 86); the script distributes them.
+// The warning's envelopes are dispatched once ready, the file still «معين مقرره» (شطر 5أ, decision 127).
 at(4, 'case.envelopes.dispatch', {
-  statuses: between('IN_NOTIFICATION', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')], when: [{ fact: 'ENVELOPES_READY' }],
+  statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')], when: [{ fact: 'ENVELOPES_READY' }],
   articles: [83, 84, 629], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(4, 'case.certificate.record-paper', {

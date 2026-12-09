@@ -44,6 +44,9 @@ export const JOB_TYPES = {
   // Phase 3, lot 4d (decision 113, item 4).
   /** the printed copy of a signed order of the rapporteur or of the assignment, attesting it */
   'case.order.print': z.strictObject({ documentId: z.uuid(), legalBasis: actBasis }),
+  // Phase 3, شطر 5أ (art. 84).
+  /** the printed summons, once the clerk signed it at «تنفيذ» */
+  'case.summons.print': z.strictObject({ documentId: z.uuid(), legalBasis: actBasis }),
 } as const;
 
 /** Technical values of the queue (real time), not legal rules. */
@@ -67,6 +70,7 @@ export const JOB_POLICY = {
     'filing.receipt': 90_000,
     'filing.signature-certificate': 90_000,
     'case.order.print': 90_000,
+    'case.summons.print': 90_000,
   },
 } as const;
 

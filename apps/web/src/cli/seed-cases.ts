@@ -728,7 +728,8 @@ async function completeDemoParties(ctx: SeedCaseContext): Promise<number> {
 /** Fills every demo case file not yet filled; returns how many were filled. */
 export async function seedCaseContent(ctx: SeedCaseContext): Promise<number> {
   // The demo signing secret is the demo password (decision recorded in docs/decisions.md).
-  for (const key of ['judge.rapporteur', 'panel.president', 'clerk.hearing', 'counsellor.rapporteur', 'judge.in-charge']) {
+  // The notification clerk signs the summons at «تنفيذ» (art. 84; Phase 3, شطر 5أ).
+  for (const key of ['judge.rapporteur', 'panel.president', 'clerk.hearing', 'counsellor.rapporteur', 'judge.in-charge', 'clerk.notification']) {
     const id = await userId(key);
     const existing = await getDb().signingCredential.findUnique({ where: { userId: id }, select: { id: true } });
     if (!existing) await setSigningSecret(id, ctx.signingSecret);

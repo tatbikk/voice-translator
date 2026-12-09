@@ -207,7 +207,9 @@ describe('seed (memo row 21)', () => {
       `SELECT h.id, h."panelId", h.room, h."startsAt",
               to_char(h."startsAt" AT TIME ZONE 'Africa/Casablanca', 'YYYY-MM-DD') AS day,
               extract(isodow FROM h."startsAt" AT TIME ZONE 'Africa/Casablanca')::int AS dow
-         FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id)`,
+         FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id AND NOT f.number = ANY($1::int[]))`,
+      // The file summoned by the seed (شطر 5أ) takes a hearing of the schedule, the proposed one.
+      [[...DEMO_SUMMONED_FILES.numbers]],
     );
     const now = Date.now();
     for (const panel of panels) {

@@ -28,6 +28,7 @@ import { cureDraftOf } from '@/server/cases/cure-defects';
 import { hearingChoicesOf } from '@/server/cases/hearing';
 import { summonsPartiesOf } from '@/server/cases/summons';
 import { referralChoicesOf } from '@/server/cases/referral';
+import { readyEnvelopesOf } from '@/server/cases/dispatch';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { requirePage } from '@/server/permissions/guard';
 import { screenMetadata } from '@/server/page-metadata';
@@ -57,6 +58,8 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.service.order-channel': 'order-channel',
   // Station 4 (lot 4ز): «إحالة على النيابة العامة», a ground of the referral table in force and a reason, signed.
   'case.prosecution.refer': 'prosecution-refer',
+  // Station 4 at the notification office (شطر 5أ): «تنفيذ», the ready envelopes it dispatches listed, signed.
+  'case.envelopes.dispatch': 'dispatch',
 };
 
 /** The acts of lot 4و offered beside each party too, for that party alone (plan decision 7). */
@@ -160,6 +163,13 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
         const ground = t(`case.act.referralGround.${g.ground}`, { article: g.article, item: g.item });
         return { ground: g.ground, item: g.item, recorded: g.recorded, label: item === itemKey ? ground : `${ground}: ${item}` };
       })
+    : [];
+  // The envelopes «تنفيذ» dispatches, read only when the subject may execute (شطر 5أ).
+  const dispatchEnvelopes = has('case.envelopes.dispatch')
+    ? ((await readyEnvelopesOf([resource.snapshot.caseFileId])).get(resource.snapshot.caseFileId) ?? []).map((e) => ({
+        id: e.id,
+        label: t('serviceOffice.envelopeLabel', { party: e.party, purpose: t(`case.services.purpose.${e.purpose}`), channel: t(`case.services.channel.${e.channel}`) }),
+      }))
     : [];
   const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
     effectLabel: t('actions.confirm.effect'),
@@ -302,6 +312,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       {...(a.code === 'case.hearing.set' ? hearingProps : {})}
                       {...summonsProps(a.code)}
                       {...(a.code === 'case.prosecution.refer' ? { referralGrounds } : {})}
+                      {...(a.code === 'case.envelopes.dispatch' ? { dispatchEnvelopes } : {})}
                       lines={linesOf(a)}
                     />
                   ) : (

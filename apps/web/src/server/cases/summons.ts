@@ -486,8 +486,16 @@ const GROUP_LABELS: Readonly<Record<SummonsGroup, readonly [string, string, stri
 };
 const groupLabel = ([one, two, many]: readonly [string, string, string], n: number) => t(n <= 1 ? one : n === 2 ? two : many);
 
-/** What the worker prints a summons from: the template `summons` and the record's values. */
-export function summonsPrintInput(record: SummonsRecord): GenerateInput {
+/** The clerk's signature a summons is printed with, once he signed it at «تنفيذ» (art. 84; شطر 5أ). */
+export interface ClerkSignatureBox {
+  readonly name: string;
+  readonly role: string;
+  readonly stamp: string;
+  readonly when: string;
+}
+
+/** What the worker prints a summons from: the template `summons`, the record's values and, once signed, the clerk's signature. */
+export function summonsPrintInput(record: SummonsRecord, clerk: ClerkSignatureBox | null = null): GenerateInput {
   const startsAt = new Date(record.hearing.startsAt);
   return {
     template: 'summons',
@@ -538,8 +546,12 @@ export function summonsPrintInput(record: SummonsRecord): GenerateInput {
       code: record.code,
       codeHint: t('documents.summons.codeHint'),
     },
-    // Art. 84: «مذيلا بتوقيع كاتب الضبط», signed at «تنفيذ» (decisions 86 and 104).
-    signatures: [{ role: t('documents.summons.clerk'), name: '', stamp: null, when: null, pendingText: t('documents.summons.clerkPending') }],
+    // Art. 84: «مذيلا بتوقيع كاتب الضبط», signed at «تنفيذ» (decisions 86 and 104; شطر 5أ).
+    signatures: [
+      clerk
+        ? { role: clerk.role, name: clerk.name, stamp: clerk.stamp, when: clerk.when, pendingText: '' }
+        : { role: t('documents.summons.clerk'), name: '', stamp: null, when: null, pendingText: t('documents.summons.clerkPending') },
+    ],
     environmentLine: t('documents.environmentLine'),
     pageLabel: t('documents.pageLabel'),
   };

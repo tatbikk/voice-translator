@@ -287,15 +287,17 @@ describe('refusals, each writing nothing (memo of شطر 5أ)', () => {
     expect(await trace(f.id)).toEqual(before);
   });
 
-  it('by a clerk of another court: the file does not exist for him; by the rapporteur, counsel or another clerk of the court: refused', async () => {
+  it('by a clerk of another court or a lawyer of no party: the file does not exist for them; by the rapporteur or another clerk of the court: refused', async () => {
     const f = await summoned();
     const before = await trace(f.id);
     const other = await (await as(otherClerk)).post(path(f.id, DISPATCH), { secret: 'Other-clerk-secret-2026' });
     expect(other.status).toBe(404);
-    for (const user of [scenario.users.rapporteur, scenario.users.plaintiffLawyer, scenario.users.registrationClerk, scenario.users.hearingClerk]) {
+    for (const user of [scenario.users.rapporteur, scenario.users.registrationClerk, scenario.users.hearingClerk]) {
       const res = await (await as(user)).post(path(f.id, DISPATCH), { secret: rapporteurSecret });
       expect(res.status, user.email).toBe(403);
     }
+    // A lawyer who represents nobody in the file does not know it.
+    expect((await (await as(scenario.users.plaintiffLawyer)).post(path(f.id, DISPATCH), { secret: rapporteurSecret })).status).toBe(404);
     expect(await trace(f.id)).toEqual(before);
   });
 

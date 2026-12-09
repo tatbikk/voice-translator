@@ -48,7 +48,7 @@ test.describe('«مكتب التبليغ» (Phase 3, شطر 5أ)', () => {
     const desktop = info.project.name === 'desktop';
     const number = numberOf(DEMO_NEW_FILES.numbers[desktop ? 0 : 1]);
     const { seedPassword } = secrets();
-    let caseUrl: string | null = null;
+    let caseUrl: string | null;
 
     const clerk = await signedIn(browser, 'clerk.notification');
     try {
@@ -59,7 +59,7 @@ test.describe('«مكتب التبليغ» (Phase 3, شطر 5أ)', () => {
       const entry = ready.getByRole('listitem').filter({ hasText: number });
       await expect(entry).toBeVisible();
       if (desktop) await expect(ready.getByRole('listitem').filter({ hasText: numberOf(DEMO_SUMMONED_FILES.numbers[0]) })).toBeVisible();
-      caseUrl = await entry.getByRole('link', { name: new RegExp(number.replaceAll('/', '\\/')) }).getAttribute('href');
+      caseUrl = await entry.getByRole('link').first().getAttribute('href');
       await expectAccessible(page, 'the notification office');
 
       await entry.getByRole('button', { name: SERVICE_OFFICE.dispatch, exact: true }).click();

@@ -36,7 +36,8 @@ import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 // decision 55); for «استدعاء الأطراف وتبليغ المقال الافتتاحي» the parties and the channel of each, for
 // «إعادة الاستدعاء» the parties summoned again, and for «الأمر بالتبليغ بطريقة أخرى» the parties, the channel
 // and the reason, each signed (lot 4و); the last two also beside each party, for that party alone. The
-// «إحالة على النيابة العامة» the ground, from the referral table in force, and the reason, signed (lot 4ز). The
+// «إحالة على النيابة العامة» the ground, from the referral table in force, and the reason, signed (lot 4ز).
+// «تنفيذ» at the notification office lists the envelopes it dispatches, signed (شطر 5أ). The
 // server checks everything again under the file's lock.
 
 export type ActKind =
@@ -50,7 +51,8 @@ export type ActKind =
   | 'summons'
   | 'summons-reissue'
   | 'order-channel'
-  | 'prosecution-refer';
+  | 'prosecution-refer'
+  | 'dispatch';
 
 /** A party a summons calls, with the channel of its next summons as shown (lot 4و). */
 export interface SummonsPartyChoice {
@@ -99,6 +101,12 @@ export interface ReferralGroundChoice {
   readonly recorded: boolean;
 }
 
+/** An envelope «تنفيذ» dispatches, as the window lists it (شطر 5أ): its party, purpose and channel in words. */
+export interface DispatchEnvelopeChoice {
+  readonly id: string;
+  readonly label: string;
+}
+
 /** A judge an act of station 3 may name, with his load as the distribution rule counted it. */
 export interface JudgeChoice {
   readonly id: string;
@@ -141,6 +149,8 @@ export interface ActButtonProps {
   readonly channels?: readonly OrderedChannel[];
   /** for «إحالة على النيابة العامة»: the grounds of the referral table in force */
   readonly referralGrounds?: readonly ReferralGroundChoice[];
+  /** for «تنفيذ»: the ready envelopes of the file it dispatches (شطر 5أ) */
+  readonly dispatchEnvelopes?: readonly DispatchEnvelopeChoice[];
 }
 
 /** The text of a warning the server accepts (server/cases/cure-defects.ts, CURE_TEXT_MAX, CURE_OTHER_MAX). */
@@ -177,6 +187,7 @@ export function CaseActionButton({
   fixedPartyIds,
   channels = ORDERED_CHANNELS,
   referralGrounds = [],
+  dispatchEnvelopes = [],
 }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
@@ -251,10 +262,11 @@ export function CaseActionButton({
     if (kind === 'summons-reissue') return { partyIds, secret };
     if (kind === 'order-channel') return { partyIds, channel, reason: text, secret };
     if (kind === 'prosecution-refer') return { ground: referralChoice?.ground, item: referralChoice?.item, reason: text, secret };
+    if (kind === 'dispatch') return { secret };
     return {};
   };
   const signed =
-    kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects' || kind === 'summons' || kind === 'summons-reissue' || kind === 'order-channel' || kind === 'prosecution-refer';
+    kind === 'confirm-assignment' || kind === 'named-judge' || kind === 'cure-defects' || kind === 'summons' || kind === 'summons-reissue' || kind === 'order-channel' || kind === 'prosecution-refer' || kind === 'dispatch';
 
   const act = async () => {
     // An empty choice of grounds or addressees is said in the dialog, before any request (review of lot 4d, M-6; decision 124).
@@ -653,6 +665,17 @@ export function CaseActionButton({
             <ul className="list-disc space-y-1 ps-5">
               {summonsParties.map((p) => (
                 <li key={p.id}>{t('case.act.summonsParty', { name: p.name, channel: p.channelLabel })}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {kind === 'dispatch' ? (
+          <div id={`${id}-envelopes`}>
+            <p className="mb-1.5 font-medium">{t('case.act.dispatchEnvelopes')}</p>
+            <p className="mb-2 text-sm text-text-muted">{t('case.act.dispatchHint')}</p>
+            <ul className="list-disc space-y-1 ps-5">
+              {dispatchEnvelopes.map((e) => (
+                <li key={e.id}>{e.label}</li>
               ))}
             </ul>
           </div>

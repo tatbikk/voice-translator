@@ -46,6 +46,7 @@ function handlers(overrides: Partial<JobHandlers> = {}): JobHandlers & { readonl
     'filing.receipt': record('filing.receipt'),
     'filing.signature-certificate': record('filing.signature-certificate'),
     'case.order.print': record('case.order.print'),
+    'case.summons.print': record('case.summons.print'),
     ...overrides,
   };
 }

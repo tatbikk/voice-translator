@@ -157,4 +157,7 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // of the browser acts on one of them.
   { court: 'firstInstance', number: 1214, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1215, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 3, شطر 5أ: a file registered, then stamped, assigned, its hearing set and its parties summoned by the acts
+  // themselves (seed-lot5.ts, DEMO_SUMMONED_FILES), so that «طيات جاهزة» of the notification office is not empty.
+  { court: 'firstInstance', number: 1216, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
 ];

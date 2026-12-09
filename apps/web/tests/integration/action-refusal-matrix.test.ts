@@ -259,7 +259,7 @@ for (const status of WITH_READY) {
     beforeAll(async () => {
       cast = await castOf(status);
       const party = (await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 AND side = 'DEFENDANT'`, [cast.caseFileId]))[0];
-      await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "createdAt") VALUES ($1, $2, $3, 'CURE_DEFECTS', 'BAILIFF', 'READY', now())`, [
+      await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "fixedDays", "createdAt") VALUES ($1, $2, $3, 'CURE_DEFECTS', 'BAILIFF', 'READY', 10, now())`, [
         randomUUID(),
         cast.caseFileId,
         party?.id,

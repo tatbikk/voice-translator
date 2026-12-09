@@ -203,6 +203,24 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'LEGAL_INTEREST', dirhams: null },
     ],
   },
+  // Phase 3, شطر 5أ: the file summoned by the demo rapporteur, its envelopes ready at the notification office
+  // (DEMO_SUMMONED_FILES): the plaintiff through its lawyer's account, the defendant, without a lawyer, by a bailiff.
+  {
+    number: 1216,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن معدات تبريد',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة لام سين للتبريد', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 31', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد فاء عين', quality: 'مدعى عليه', address: 'الدار البيضاء، حي النموذج، رقم 47', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 38_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
   {
     number: 312,
     kind: 'APPEAL',
@@ -247,6 +265,17 @@ export const DEMO_HEARING_SCHEDULE: { readonly weeks: number; readonly panels: r
  */
 export const DEMO_NEW_FILES = {
   numbers: [1214, 1215],
+  judge: 'judge.rapporteur',
+  reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
+} as const;
+
+/**
+ * The file of شطر 5أ the demo rapporteur summons through the acts of stations 2 to 4 (stamped, assigned, its
+ * hearing set to the proposed one, its parties summoned), so that the notification office finds its envelopes
+ * ready (seed-lot5.ts). The reason is the president's when the rule proposes another judge (decision 113).
+ */
+export const DEMO_SUMMONED_FILES = {
+  numbers: [1216],
   judge: 'judge.rapporteur',
   reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
 } as const;

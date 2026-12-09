@@ -426,6 +426,9 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   'case.service.order-channel',
   // «إحالة على النيابة العامة» (lot 4ز): its order and reason are the court's; the prosecution is told by a notice.
   'case.prosecution.refer',
+  // «تنفيذ» (شطر 5أ): the office's work; the parties read each envelope dispatched in «التبليغات», and learn of
+  // their summons by its deposit or its delivery (شطر 5د, lot 6).
+  'case.envelopes.dispatch',
 ]);
 /**
  * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
@@ -443,6 +446,10 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.transition.automatic',
   'case.hearing.roll.recorded',
   'case.prosecution.referred',
+  // «تنفيذ» and the summons it prints (شطر 5أ): the clerk's signature and the print are the court's until delivery.
+  'case.envelope.dispatched',
+  'case.envelopes.dispatched',
+  'case.summons.printed',
   // The rapporteur opening a file from «ملفات جديدة» (lot 4a): the court's own work, which would
   // date the assignment kept from the parties (decision 113; review of lot 4, L4-R-01).
   'case.file.opened',

@@ -55,6 +55,8 @@ export const ACTION_CODES = [
   'case.file.open',
   // Phase 3, lot 4هـ: «جدول الجلسة» (art. 90).
   'court.hearing-roll.view',
+  // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع» (arts. 83 to 85).
+  'court.service-office.view',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -506,6 +508,18 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: false,
     button: false,
     holders: [...JUDGES, 'PANEL_PRESIDENT', 'PANEL_MEMBER', 'COURT_PRESIDENT', ...CLERKS, 'PUBLIC_PROSECUTOR'],
+    requires: ['COURT_OF_SUBJECT'],
+    resourceKind: 'court',
+  }),
+  // «مكتب التبليغ» (study, «واجهة كتابة الضبط»: «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي
+  // بتبليغه، وينفذه بزر «تنفيذ»… وتبين لوحة التتبع موقع كل طي»): the notification office of the court, in its own
+  // court (Phase 3, شطر 5أ).
+  'court.service-office.view': rule('court.service-office.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(83, 84, 85),
+    confirm: false,
+    button: false,
+    holders: ['CLERK_NOTIFICATION'],
     requires: ['COURT_OF_SUBJECT'],
     resourceKind: 'court',
   }),

@@ -24,6 +24,8 @@ const SPACE_LINKS = [
   { href: '/court/files', action: 'court.files.list', labelKey: 'shell.nav.courtFiles', onCourt: true },
   // Phase 3, lot 4هـ: «جدول الجلسة», for the court's side of the user's court and its prosecution (art. 90).
   { href: '/court/hearing-roll', action: 'court.hearing-roll.view', labelKey: 'shell.nav.hearingRoll', onCourt: true },
+  // Phase 3, شطر 5أ: «مكتب التبليغ», for the notification office of the user's court.
+  { href: '/service-office', action: 'court.service-office.view', labelKey: 'shell.nav.serviceOffice', onCourt: true },
 ] as const satisfies readonly { href: string; action: string; labelKey: string; onCourt?: true }[];
 
 function readingPreferences(req: Request): { size: number; contrast: number } {

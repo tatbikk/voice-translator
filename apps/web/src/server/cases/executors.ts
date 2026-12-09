@@ -35,6 +35,7 @@ import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
 import { CureBody, orderCureDefects, type CureInput, type CureRefusal } from './cure-defects';
+import { DISPATCH_ACT, DispatchBody, dispatchEnvelopes, type DispatchRefusal } from './dispatch';
 import { REFERRAL_ACT, ReferralBody, referToProsecution, type ReferralInput, type ReferralRefusal } from './referral';
 import {
   ChannelBody,
@@ -517,6 +518,35 @@ const prosecutionReferral: ActExecutor<ReferralInput> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Station 4 at the notification office (شطر 5أ): «تنفيذ», the clerk's decision signed with his secret, checked
+// here before the transaction (art. 84, decisions 104 and 127); what it writes is dispatch.ts's.
+
+const DISPATCH_REFUSALS: Readonly<Record<DispatchRefusal, { status: number; code: ErrorCode }>> = {
+  // A summons of a hearing held, passed or no longer the file's: the rapporteur summons again.
+  SUMMONS_STALE: { status: 409, code: 'SUMMONS_STALE' },
+  // A ready envelope without its document, or of a kind the office does not dispatch.
+  SUMMONS_UNSIGNABLE: { status: 409, code: 'SUMMONS_UNSIGNABLE' },
+};
+
+const envelopesDispatch: ActExecutor<null> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = DispatchBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    return (await signingRefusal(subject.userId, parsed.data.secret)) ?? { ok: true, value: null };
+  },
+  async run(context) {
+    const { tx, caseFileId, subject, actor, now } = context;
+    const outcome = await dispatchEnvelopes(tx, { caseFileId, subject, actor, now, legalBasis: basisOfAct(DISPATCH_ACT, context) });
+    if (!outcome.ok) {
+      const answer = DISPATCH_REFUSALS[outcome.refusal];
+      throw new InputRefused(outcome.refusal, answer.status, answer.code);
+    }
+    return { data: { envelopeIds: outcome.envelopeIds, summonses: outcome.summonses } };
+  },
+};
+
 // auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
 // told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
 // «جدول الجلسة», not at a file it may not open.
@@ -557,6 +587,7 @@ const EXECUTORS = actExecutors({
   'case.summons.reissue': summonsReissue as ActExecutor<never>,
   'case.service.order-channel': serviceChannel as ActExecutor<never>,
   'case.prosecution.refer': prosecutionReferral as ActExecutor<never>,
+  'case.envelopes.dispatch': envelopesDispatch as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });

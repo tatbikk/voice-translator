@@ -103,6 +103,10 @@
     {
       "name": "20261209120000_summons_guard",
       "sha256": "6450dc213fb7f5b1acddde9e10f86a382f6666a527b9baad194e3387e5c7bc19"
+    },
+    {
+      "name": "20261209140000_envelope_dispatch_guard",
+      "sha256": "c49d73328c182b0128bb39a6e5784e04d8ab67fd201e76f9773ad0f07d68747d"
     }
   ]
 }
