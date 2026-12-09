@@ -127,6 +127,19 @@ describe('a key used elsewhere', () => {
     expect(await written(h.id)).toMatchObject({ orders: 0 });
   });
 
+  it('the same key with another body: refused 409, nothing written (F3-22)', async () => {
+    const f = await fileOf();
+    const key = randomUUID();
+    expect((await post(scenario.users.rapporteur, f.id, CURE, warning(f.plaintiff), key)).status).toBe(200);
+    const changed = await post(scenario.users.rapporteur, f.id, CURE, { ...warning(f.plaintiff), days: 20 }, key);
+    expect(changed.status, describeResponse(changed)).toBe(409);
+    expect(changed.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect(await written(f.id)).toMatchObject({ orders: 1, envelopes: 1 });
+    // The signing secret is not the body: a retry typed again is the same request.
+    const retyped = await post(scenario.users.rapporteur, f.id, CURE, { ...warning(f.plaintiff), secret: `${secret}` }, key);
+    expect(retyped.status, describeResponse(retyped)).toBe(200);
+  });
+
   it('a key that is not one: refused 400, nothing written', async () => {
     const f = await fileOf();
     for (const key of ['not-a-key', 'x'.repeat(200), '']) {
