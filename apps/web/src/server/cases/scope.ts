@@ -92,6 +92,16 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     const where: Where = { envelopes: { some: { status: 'READY' } } };
     return { holds: where, not: { NOT: where } };
   },
+  // «شهادة ورقية منتظرة» (RV-01): an envelope dispatched by a paper channel whose certificate has not come back.
+  PAPER_CERTIFICATE_PENDING: () => {
+    const where: Where = { envelopes: { some: { status: 'DISPATCHED', channel: { in: ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] } } } };
+    return { holds: where, not: { NOT: where } };
+  },
+  // A limit extended by recorded outages, still provisional (decision 111): its computation keeps the mark.
+  OUTAGE_EXTENSION_PROVISIONAL: () => {
+    const where: Where = { timeLimits: { some: { NOT: { outageIds: { isEmpty: true } }, computation: { path: ['uncertainties'], array_contains: [{ kind: 'OUTAGE' }] } } } };
+    return { holds: where, not: { NOT: where } };
+  },
   ...Object.fromEntries(Object.entries(INVESTIGATION_FACT_COLUMNS).map(([fact, column]) => [fact, investigationFact(column)])),
   HEARING_SET: () => ({ holds: { nextHearingId: { not: null } }, not: { nextHearingId: null } }),
   HEARING_HELD: hearingFact(() => ({ heldAt: { not: null } })),

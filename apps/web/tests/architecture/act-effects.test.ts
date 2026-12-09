@@ -163,12 +163,28 @@ function opaqueSpreads(data: string): string[] {
   return out;
 }
 
+/**
+ * The one writer of a limit beside the applier (lot «سجل الأعطال والشهادة الورقية», decision 138): the outage register
+ * extends a limit by art. 639, which no act declares, and the judge's «تأكيد التمديد» settles it. They may only update
+ * the columns of the extension, written out where they are called, and move a limit elapsed back to «سار».
+ */
+const OUTAGE_WRITERS = ['server/outages/register.ts', 'server/outages/confirm.ts'];
+const OUTAGE_COLUMNS = new Set(['where', 'id', 'data', 'lastDay', 'endsAt', 'baseLastDay', 'baseEndsAt', 'outageIds', 'status', 'computation', 'extensionConfirmedAt', 'extensionConfirmedByUserId']);
+function isOutageWrite(file: SourceFile, w: { method: string; data: string | null; dataWithStrings: string | null }): boolean {
+  if (!OUTAGE_WRITERS.includes(file.rel) || w.method !== 'update' || w.data === null) return false;
+  const keys = [...w.data.matchAll(/\b([A-Za-z_]\w*)\s*:/g)].map((m) => m[1]!);
+  if (!keys.every((k) => OUTAGE_COLUMNS.has(k))) return false;
+  const statuses = [...(w.dataWithStrings ?? '').matchAll(/\bstatus\s*:\s*'([A-Z]+)'/g)].map((m) => m[1]);
+  return statuses.every((x) => x === 'RUNNING');
+}
+
 /** Every write a module outside the applier must not make (V-08). */
 function forbiddenWrites(file: SourceFile): string[] {
   const hits: string[] = [];
   for (const delegate of DELEGATES) {
     for (const w of delegateWrites(file, delegate)) {
       if (delegate === 'timeLimit') {
+        if (isOutageWrite(file, w)) continue;
         hits.push(`${w.at}: ${delegate}.${w.method}`);
         continue;
       }
@@ -251,14 +267,29 @@ describe('the declarations of the procedure are applied in one place (independen
     expect(hits).toEqual([]);
   });
 
-  it('leaves to the applier alone the time limits of a file', () => {
+  it('leaves to the applier alone the time limits of a file, save the outage register\'s extension (decision 138)', () => {
     const hits = server
       .filter((f) => f.rel !== APPLIER)
       .flatMap((f) => [
-        ...findAll(f, 'bare', /\btimeLimit\s*\.\s*(?:create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(/g),
+        ...(OUTAGE_WRITERS.includes(f.rel) ? [] : findAll(f, 'bare', /\btimeLimit\s*\.\s*(?:create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(/g)),
         ...findAll(f, 'code', /(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"TimeLimit"/g),
       ]);
     expect(hits).toEqual([]);
+    // The outage modules: every write of a limit is an update of the extension's columns (forbiddenWrites, below).
+    for (const rel of OUTAGE_WRITERS) {
+      const file = server.find((f) => f.rel === rel);
+      expect(file, rel).toBeDefined();
+      expect(delegateWrites(file!, 'timeLimit').filter((w) => !isOutageWrite(file!, w)).map((w) => w.at)).toEqual([]);
+    }
+  });
+
+  it('lets the outage modules write nothing but the extension of a limit (the detector itself)', () => {
+    const at = (bare: string) => forbiddenWrites({ path: 'x', rel: 'server/outages/register.ts', text: bare, code: bare, bare });
+    expect(at("await tx.timeLimit.update({ where: { id }, data: { lastDay: d, endsAt: e, status: 'RUNNING' } });")).toEqual([]);
+    expect(at("await tx.timeLimit.update({ where: { id }, data: { status: 'MET' } });")).not.toEqual([]);
+    expect(at('await tx.timeLimit.update({ where: { id }, data: { ruleCode: c } });')).not.toEqual([]);
+    expect(at('await tx.timeLimit.create({ data: { id } });')).not.toEqual([]);
+    expect(forbiddenWrites({ path: 'x', rel: 'server/x.ts', text: '', code: '', bare: 'await tx.timeLimit.update({ where: { id }, data: { lastDay: d } });' })).not.toEqual([]);
   });
 
   it('detects a write it forbids (the detector itself)', () => {

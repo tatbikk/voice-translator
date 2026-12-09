@@ -48,6 +48,9 @@ export const PAGE_TITLES = {
   hearingRoll: 'جدول الجلسة',
   // Phase 3, شطر 5أ: study, «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي بتبليغه»
   serviceOffice: 'مكتب التبليغ',
+  // Phase 3, lot «سجل الأعطال والشهادة الورقية»: conception, line 291 («ليتحقق منها القاضي وفق المادة 639»)
+  adminOutages: 'سجل الأعطال',
+  outageFiles: 'ملفات صادف يومها الأخير عطبا',
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */

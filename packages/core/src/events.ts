@@ -438,6 +438,25 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']), channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']), documentId: id }),
   },
+  // The paper certificate the notification office recorded (art. 85; lot «سجل الأعطال والشهادة الورقية»): its envelope,
+  // outcome and scan; never the name or identity number of whoever received or refused it.
+  'case.certificate.recorded': {
+    outcome: 'DONE',
+    details: detailsOf({
+      caseFileId: id,
+      envelopeId: id,
+      partyId: id,
+      purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']),
+      channel: z.enum(['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']),
+      outcome: z.enum(['SERVED', 'REFUSED', 'FAILED_UNKNOWN', 'FAILED_MOVED']),
+      documentId: id,
+    }),
+  },
+  /** the facts an act established for the party its executor named (transitions.ts «setsParty») */
+  'case.party-facts.set': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, partyId: id, action: code, facts: factCodes }),
+  },
   'case.envelopes.dispatched': {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopes: count, summonses: count }),

@@ -115,7 +115,7 @@ async function candidates(tx: Tx, outageId: string, fromDay: string, toDay: stri
     },
     select: LIMIT_SELECT,
     orderBy: { id: 'asc' },
-  })) as LimitRow[];
+  }));
 }
 
 async function extendFor(tx: Tx, outageId: string, from: Date, to: Date | null, now: Date, actor: EventActor): Promise<number> {

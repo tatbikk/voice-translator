@@ -124,3 +124,97 @@ export async function trackedEnvelopes(subject: UserSubject, courtId: string, co
     }),
   );
 }
+
+// «شهادات ورقية منتظرة» and «طيات مرجوعة بتعذر» (lot «سجل الأعطال والشهادة الورقية»; art. 85 and 86; RV-01). The
+// notification office of the court alone, on the page authorized first; each list reads that court only.
+//   - «شهادات ورقية منتظرة»: the envelopes dispatched by the clerk, the administrative way or registered mail whose
+//     certificate has not come back, the one dispatched longest ago first; each says whether the core grants the
+//     clerk «تسجيل شهادة تسليم ورقية» on its file now;
+//   - «طيات مرجوعة بتعذر»: the envelopes whose certificate, the bailiff's or on paper, says the service failed,
+//     the latest first, with the ground and the day of the attempt.
+
+export interface ReturnRow {
+  readonly id: string;
+  readonly caseFileId: string;
+  readonly number: { readonly number: number; readonly code: number; readonly year: number };
+  readonly party: string;
+  readonly purpose: string;
+  readonly channel: string;
+  readonly status: string;
+  readonly dispatchedAt: Date;
+  /** the days elapsed since the dispatch, by the days of Morocco */
+  readonly days: number;
+  /** the day of the attempt the certificate records; null while none came back */
+  readonly occurredAt: Date | null;
+  /** «تسجيل شهادة تسليم ورقية» is granted on its file now */
+  readonly recordable: boolean;
+}
+
+const PAPER_CHANNELS = ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] as const;
+const FAILED = ['FAILED_UNKNOWN', 'FAILED_MOVED'] as const;
+const PAPER_ACT = 'case.certificate.record-paper.served';
+
+/** The notification office of that court, as the core grants its page (court.service-office.view). */
+const ofOffice = (subject: UserSubject, courtId: string, context: AuthorizationContext) =>
+  context.now !== undefined && subject.courtId === courtId && authorize(subject, 'court.service-office.view', { kind: 'court', courtId, presidentDeputyUserIds: [] }, context).allowed;
+
+async function returnsPage(subject: UserSubject, courtId: string, context: AuthorizationContext, where: Prisma.EnvelopeWhereInput, latestFirst: boolean, page: number): Promise<Page<ReturnRow>> {
+  const now = context.now ?? new Date(0);
+  const db = getDb();
+  const scoped: Prisma.EnvelopeWhereInput = { AND: [where, { caseFile: { courtId } }] };
+  const read = await readPage(PAGE_SIZE.returns, page, () => db.envelope.count({ where: scoped }), (window) =>
+    db.envelope.findMany({
+      where: scoped,
+      orderBy: latestFirst ? [{ dispatchedAt: 'desc' }, { id: 'asc' }] : [{ dispatchedAt: 'asc' }, { id: 'asc' }],
+      ...window,
+      select: {
+        id: true,
+        purpose: true,
+        channel: true,
+        status: true,
+        dispatchedAt: true,
+        party: { select: { displayName: true } },
+        caseFile: { select: { id: true, number: true, code: true, year: true } },
+        certificate: { select: { occurredAt: true } },
+      },
+    }),
+  );
+  const today = moroccoDay(now);
+  const granted = new Map<string, boolean>();
+  const rows: ReturnRow[] = [];
+  for (const r of read.rows) {
+    let recordable = false;
+    if (r.status === 'DISPATCHED') {
+      if (!granted.has(r.caseFile.id)) {
+        const snapshot = await caseSnapshot(r.caseFile.id, now);
+        granted.set(r.caseFile.id, snapshot !== null && authorize(subject, PAPER_ACT, { kind: 'case', snapshot }, context).allowed);
+      }
+      recordable = granted.get(r.caseFile.id) ?? false;
+    }
+    const dispatchedAt = r.dispatchedAt ?? now;
+    rows.push({
+      id: r.id,
+      caseFileId: r.caseFile.id,
+      number: { number: r.caseFile.number, code: r.caseFile.code, year: r.caseFile.year },
+      party: r.party.displayName,
+      purpose: r.purpose,
+      channel: r.channel,
+      status: r.status,
+      dispatchedAt,
+      days: Math.max(0, daysBetween(moroccoDay(dispatchedAt), today) + 1),
+      occurredAt: r.certificate?.occurredAt ?? null,
+      recordable,
+    });
+  }
+  return withRows(read, rows);
+}
+
+export async function awaitingCertificates(subject: UserSubject, courtId: string, context: AuthorizationContext, page = 1): Promise<Page<ReturnRow>> {
+  if (!ofOffice(subject, courtId, context)) return emptyPage(PAGE_SIZE.returns);
+  return returnsPage(subject, courtId, context, { status: 'DISPATCHED', dispatchedAt: { not: null }, channel: { in: [...PAPER_CHANNELS] } }, false, page);
+}
+
+export async function failedReturns(subject: UserSubject, courtId: string, context: AuthorizationContext, page = 1): Promise<Page<ReturnRow>> {
+  if (!ofOffice(subject, courtId, context)) return emptyPage(PAGE_SIZE.returns);
+  return returnsPage(subject, courtId, context, { status: { in: [...FAILED] } }, true, page);
+}

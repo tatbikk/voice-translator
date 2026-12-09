@@ -34,6 +34,8 @@ export const PAGE_SIZE = {
   readyFiles: 10,
   /** «لوحة التتبع» of the notification office, in envelopes */
   tracking: 25,
+  /** «شهادات ورقية منتظرة» and «طيات مرجوعة بتعذر» of the notification office, in envelopes (lot «سجل الأعطال والشهادة الورقية») */
+  returns: 25,
 } as const;
 
 const LAST_PAGE_ASKED = 10_000;

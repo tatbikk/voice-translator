@@ -53,9 +53,6 @@
   "actions.case.envelopes.dispatch.label": "تنفيذ",
   "actions.case.envelopes.dispatch.effect": "يوقع كاتب الضبط بالرمز السري للتوقيع كل استدعاء جاهز في الملف (المادة 84)، ثم توزع كل طيات الملف الجاهزة على قنواتها كما أعدت: الحساب الإلكتروني، أو المفوض القضائي، أو القناة التي أمر بها القاضي المقرر. ويطبع كل استدعاء موقعا في الملف. ولا يفتح أجل عند التنفيذ.",
   "actions.case.envelopes.dispatch.notified": "لا يخبر أحد عند التنفيذ: تنتظر طية الحساب الإلكتروني إيداعها فيه بالإشعار بالتوصل، وطية المفوض القضائي من يعينه المدعي.",
-  "actions.case.certificate.record-paper.label": "تسجيل شهادة تسليم ورقية",
-  "actions.case.certificate.record-paper.effect": "تسجل بيانات شهادة التسليم الواردة على الورق، فيثبت التبليغ من تاريخ التسليم المضمن فيها، أو يثبت تعذره.",
-  "actions.case.certificate.record-paper.notified": "القاضي المقرر ومحامو الأطراف.",
   "actions.case.bailiff.designate.label": "تعيين المفوض القضائي",
   "actions.case.bailiff.designate.effect": "يسند الطي الذي ينتظر مفوضا إلى المفوض القضائي الذي تختارونه من دليل المفوضين القضائيين، فيصل إلى حسابه المهني، وتتابعون مآله إلى عودة شهادة التسليم.",
   "actions.case.bailiff.designate.notified": "المفوض القضائي المعين، ومكتب التبليغ.",
@@ -336,5 +333,14 @@
   "actions.litigant.change-contact.notified": "كتابة الضبط في ملفاتكم الجارية.",
   "actions.case.time-limit.confirm-extension.label": "تأكيد التمديد",
   "actions.case.time-limit.confirm-extension.effect": "يؤكد تمديد الأجل الذي مرره سجل الأعطال لأن يومه الأخير صادف تعذر الولوج إلى المنصة (المادة 639)، فيصير نهائيا في هذا الملف. ويوقع برمزكم السري.",
-  "actions.case.time-limit.confirm-extension.notified": "لا أحد."
+  "actions.case.time-limit.confirm-extension.notified": "لا أحد.",
+  "actions.case.certificate.record-paper.served.label": "تسجيل شهادة تسليم ورقية: سلم",
+  "actions.case.certificate.record-paper.served.effect": "تسجل بيانات شهادة التسليم الراجعة على الورق كما تفرضها المادة 85، وتضم صورتها إلى الملف، فيثبت تبليغ الطرف من تاريخ التسليم المضمن فيها، ويفتح ما يفتحه تبليغ الطي من أجل. ولا تسجل للطي شهادة ثانية.",
+  "actions.case.certificate.record-paper.served.notified": "القاضي المقرر.",
+  "actions.case.certificate.record-paper.refused.label": "تسجيل شهادة تسليم ورقية: رفض التسلم",
+  "actions.case.certificate.record-paper.refused.effect": "تسجل بيانات الشهادة بهوية من رفض التسلم، أو برفضه التعريف بهويته، وتضم صورتها إلى الملف، ويحتسب اليوم العاشر الموالي لتاريخ الرفض الذي يعتبر فيه الاستدعاء مسلما (المادة 85).",
+  "actions.case.certificate.record-paper.refused.notified": "القاضي المقرر.",
+  "actions.case.certificate.record-paper.failed.label": "تسجيل شهادة تسليم ورقية: تعذر التبليغ",
+  "actions.case.certificate.record-paper.failed.effect": "تسجل الشهادة بسبب التعذر، مجهول بالعنوان أو انتقل منه (المادة 86)، وتضم صورتها إلى الملف، ويظهر الطي في «طيات مرجوعة بتعذر»، فيمكن القاضي المقرر من الاستعلام عن العنوان.",
+  "actions.case.certificate.record-paper.failed.notified": "القاضي المقرر."
 }

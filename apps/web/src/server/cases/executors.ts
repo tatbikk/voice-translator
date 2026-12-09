@@ -29,6 +29,7 @@ import { createNotification } from '../notifications/service';
 import { checkSigningSecret } from '../signature/service';
 import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '../assignment/assign';
 import { confirmExtension } from '../outages/confirm';
+import { preparePaperCertificate, recordPaperCertificate, type PaperCertificateInput, type PaperOutcome } from './paper-certificate';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid, type TransitionExecutor } from './effects';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
@@ -573,6 +574,32 @@ const extensionConfirm: ActExecutor<{ timeLimitId: string }> = {
   },
 };
 
+// «تسجيل شهادة تسليم ورقية» (art. 85; lot «سجل الأعطال والشهادة الورقية»): one executor per outcome, each the
+// notification clerk's; the scan is stored in prepare, the rest is paper-certificate.ts's. The rapporteur is told.
+
+function paperCertificate(outcome: PaperOutcome): ActExecutor<PaperCertificateInput> {
+  const code = `case.certificate.record-paper.${outcome}`;
+  return {
+    input: 'upload',
+    async prepare(input, caseFileId) {
+      const prepared = await preparePaperCertificate(outcome, input.query, input.bytes, caseFileId);
+      return prepared.ok ? prepared : invalid(prepared.reason, prepared.status, prepared.code);
+    },
+    async run(context) {
+      const { tx, caseFileId, subject, actor, now, value } = context;
+      const outcomeOf = await recordPaperCertificate(tx, { caseFileId, outcome, value, userId: subject.userId, actor, now, legalBasis: basisOfAct(code, context) });
+      if (!outcomeOf.ok) throw new InputRefused(outcomeOf.reason, outcomeOf.status, outcomeOf.code);
+      await inform(tx, context, code, 'notifications.case.certificate-recorded', { outcomeKey: `case.certificate.outcome.${outcome}` });
+      return {
+        data: { documentId: outcomeOf.documentId },
+        party: outcomeOf.factsParty,
+        ...(Object.keys(outcomeOf.limits).length > 0 ? { limits: outcomeOf.limits } : {}),
+        ...(outcomeOf.onService.length > 0 ? { onService: outcomeOf.onService } : {}),
+      };
+    },
+  };
+}
+
 // auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
 // told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
 // «جدول الجلسة», not at a file it may not open.
@@ -615,6 +642,9 @@ const EXECUTORS = actExecutors({
   'case.prosecution.refer': prosecutionReferral as ActExecutor<never>,
   'case.envelopes.dispatch': envelopesDispatch as ActExecutor<never>,
   'case.time-limit.confirm-extension': extensionConfirm as ActExecutor<never>,
+  'case.certificate.record-paper.served': paperCertificate('served') as ActExecutor<never>,
+  'case.certificate.record-paper.refused': paperCertificate('refused') as ActExecutor<never>,
+  'case.certificate.record-paper.failed': paperCertificate('failed') as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });

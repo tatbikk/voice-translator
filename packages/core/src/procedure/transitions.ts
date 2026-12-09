@@ -255,10 +255,6 @@ at(4, 'case.envelopes.dispatch', {
   statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')], when: [{ fact: 'ENVELOPES_READY' }],
   articles: [83, 84, 629], signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
-at(4, 'case.certificate.record-paper', {
-  statuses: between('IN_NOTIFICATION', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')],
-  when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], articles: [83, 85], awaited: true, files: 'DELIVERY_CERTIFICATE', level: 'HUMAN_DECISION',
-});
 // Art. 86: the minutes of the procedures done, signed by the clerk; then, service still impossible
 // «after the procedures above were exhausted», the minutes among them, the rapporteur establishes
 // it, and the court rules (IR-48; conception, «محضر تعذر التبليغ»).
@@ -324,6 +320,20 @@ for (const outcome of ['served', 'refused', 'failed'] as const) {
     envelopeWhen: [{ purpose: 'SERVICE' }, { envelopeStatus: 'IN_PROGRESS' }], articles: [...articles],
     level: 'HUMAN_DECISION', awaited: true, signature: true, files: 'DELIVERY_CERTIFICATE', envelopeNext: 'DONE',
     notifies: ['REGISTRY', 'RAPPORTEUR'], ...effects,
+  });
+}
+
+// The paper certificate of an envelope dispatched by the clerk, the administrative way or registered mail, recorded
+// by the notification office when it comes back signed (art. 85: «يجب أن يرجع المكلف بالتبليغ شهادة التسليم إلى
+// كتابة الضبط بعد توقيعه عليها وتضم إلى الملف»; arts. 83 and 86; RV-01; lot «سجل الأعطال والشهادة الورقية»): the same
+// three outcomes as the bailiff's, with the same effects, for the party the executor names. A warning is dispatched
+// while the file is still «معين مقرره» (decision 127), so its certificate may come back then too.
+for (const outcome of ['served', 'refused', 'failed'] as const) {
+  const { articles, ...effects } = OUTCOME_EFFECTS[outcome];
+  at(4, `case.certificate.record-paper.${outcome}`, {
+    statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'), holders: [staff('CLERK_NOTIFICATION')],
+    when: [{ fact: 'PAPER_CERTIFICATE_PENDING' }], articles: [...articles], awaited: true, files: 'DELIVERY_CERTIFICATE',
+    level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'], ...effects,
   });
 }
 
@@ -836,7 +846,7 @@ export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
   // service was established exhausted (art. 86, para. 4).
   automatic('auto.service.complete', 4, {
     statuses: ['IN_NOTIFICATION'],
-    after: ['envelope.certificate.served', 'case.certificate.record-paper', 'case.service.exhausted', 'case.envelopes.dispatch'],
+    after: ['envelope.certificate.served', 'case.certificate.record-paper.served', 'case.service.exhausted', 'case.envelopes.dispatch'],
     when: [{ everyParty: { sides: SUMMONED_SIDES, anyOf: [{ facts: ['SERVED'] }, { facts: ['DEEMED_SERVED'] }, { facts: ['SERVICE_EXHAUSTED'] }] } }],
     articles: [85, 86, 101],
     nextStatus: 'IN_PREPARATION',

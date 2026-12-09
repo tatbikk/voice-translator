@@ -59,6 +59,8 @@ async function as(user: TestUser): Promise<Client> {
 /** A fresh file of the scenario's court, in notification, with one defendant. */
 async function freshFile(status = 'IN_NOTIFICATION'): Promise<{ id: string; defendant: string; plaintiff: string }> {
   const s = await caseScenario({ status });
+  // Registered before its envelopes were dispatched (two days ago), as a real file is.
+  await sql(`UPDATE "CaseFile" SET "registeredAt" = now() - interval '10 days', "createdAt" = now() - interval '10 days' WHERE id = $1`, [s.caseFileId]);
   return { id: s.caseFileId, defendant: s.defendantPartyId, plaintiff: s.plaintiffPartyId };
 }
 
@@ -184,8 +186,9 @@ describe('who records a paper certificate, and for which envelope', () => {
     const ready = await envelope(f.id, f.defendant, { status: 'READY' });
     const foreign = await envelope(g.id, g.defendant);
     const client = await as(clerk);
-    for (const e of [electronic, bailiff, ready, foreign, randomUUID()]) {
-      expectStatusCode(await record(client, f.id, 'served', fields('served', e)), 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
+    for (const [label, e] of Object.entries({ electronic, bailiff, ready, foreign, unknown: randomUUID() })) {
+      const res = await record(client, f.id, 'served', fields('served', e));
+      expect({ label, status: res.status, code: res.code }, describeResponse(res)).toEqual({ label, status: 409, code: 'ENVELOPE_NOT_AWAITING_CERTIFICATE' });
     }
     expect(await count(`SELECT count(*) FROM "DeliveryCertificate" WHERE "envelopeId" = ANY($1::uuid[])`, [[electronic, bailiff, ready, foreign]])).toBe(0);
   });
@@ -276,7 +279,8 @@ describe('the three outcomes (art. 85 and 86; decision 105)', () => {
     const results = await Promise.all([record(client, f.id, 'served', fields('served', e)), record(client, f.id, 'failed', fields('failed', e))]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(await count(`SELECT count(*) FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [e])).toBe(1);
-    expectStatusCode(await record(client, f.id, 'served', fields('served', e)), 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
+    // The file awaits no paper certificate any more: the act itself is no longer granted.
+    expectStatusCode(await record(client, f.id, 'served', fields('served', e)), 403, 'FORBIDDEN');
   });
 
   it('«رفض التسلم»: opens the tenth day after the refusal (art. 85), the party not yet served', async () => {

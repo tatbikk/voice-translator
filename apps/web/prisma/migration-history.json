@@ -111,6 +111,14 @@
     {
       "name": "20261209160000_account_lifecycle",
       "sha256": "15164ed3d3921331ff849447919cde16d81440e41d4e9df739df937c2f95b143"
+    },
+    {
+      "name": "20261209180000_platform_outage",
+      "sha256": "bd55dc2f0b92dbac159c231e129096f319f6f6990b6040272fe678e731d289cd"
+    },
+    {
+      "name": "20261209190000_paper_certificate",
+      "sha256": "f684ee91167d9ea63df5c5521faf75e43dfdfdb3a932378e5cea10e072b2d567"
     }
   ]
 }

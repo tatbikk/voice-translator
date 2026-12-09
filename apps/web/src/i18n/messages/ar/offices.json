@@ -325,5 +325,9 @@
   "case.act.referralNone": "لا سبب في جدول الإحالات الساري لم تدون به إحالة.",
   "case.act.referralReason": "تعليل الإحالة",
   "case.act.referralReasonHint": "يحفظ التعليل في الأمر الموقع وحده، ولا يدخل سجل الأحداث، ولا يطلع عليه الأطراف.",
-  "case.act.noReferralGround": "اختر سبب الإحالة."
+  "case.act.noReferralGround": "اختر سبب الإحالة.",
+  "notifications.case.certificate-recorded": "سجلت في الملف رقم {number} شهادة تسليم ورقية بنتيجة: {outcome}.",
+  "case.certificate.outcome.served": "سلم",
+  "case.certificate.outcome.refused": "رفض التسلم",
+  "case.certificate.outcome.failed": "تعذر التبليغ"
 }

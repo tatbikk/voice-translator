@@ -1,4 +1,4 @@
-import { authorize, formatMoroccoDate, formatMoroccoTime, roleLabelKey } from '@mahkama/core';
+import { ROLES, authorize, formatMoroccoDate, formatMoroccoTime, roleLabelKey, type SpaceCode } from '@mahkama/core';
 import { dictionary } from '@/i18n/dictionary';
 import { NewFilingButton } from '@/components/filing/NewFilingButton';
 import { prosecutionReferrals, type ReferredFile } from '@/server/offices/prosecution';
@@ -23,9 +23,13 @@ import { buttonClass } from '@/components/ui/Button';
 import { ListCut, type ListCutLines } from '@/components/ui/ListCut';
 import { emptyKeyOf, listCutLines } from '@/components/shell/list-cut-lines';
 import { screenMetadata } from '@/server/page-metadata';
+import { recentOutages } from '@/server/outages/notice';
 import { pageHref, pagesFrom, type Page } from '@/server/lists/paging';
 
 export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens.dashboard');
+
+/** The spaces told of an outage on the start page: the judges, the clerks and the lawyers (conception, line 291). */
+const OUTAGE_NOTICE_SPACES: readonly SpaceCode[] = ['judge_rapporteur', 'panel', 'enforcement_judge', 'court_president', 'clerk', 'lawyer'];
 
 /** The lists of the start page, each with its page in the address (independent review IR-11). */
 const LISTS = ['newFiles', 'awaiting', 'deadlines', 'principal', 'communication'] as const;
@@ -40,10 +44,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const { subject, session } = context;
   const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() };
   const asked = pagesFrom(await searchParams, LISTS);
-  const [data, referrals, newFiles] = await Promise.all([
+  const [data, referrals, newFiles, outages] = await Promise.all([
     dashboardFor(subject, session.session.previousLoginAt, authContext, asked),
     prosecutionReferrals(subject, authContext, asked),
     newFilesOf(subject, authContext, asked.newFiles),
+    // The platform's outage, told to the judges, the clerks and the lawyers (conception, line 291).
+    OUTAGE_NOTICE_SPACES.includes(ROLES[subject.role].space) ? recentOutages(authContext.now) : Promise.resolve([]),
   ]);
   // The pages shown, so that a link to another page of one list keeps the others where they are.
   const shown: Record<(typeof LISTS)[number], number> = {
@@ -74,6 +80,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       {canFile ? (
         <div className="mb-6">
           <NewFilingButton path="/api/v1/filings" label={t('filing.newCase')} dict={dictionary(context.locale, ['errors.'])} />
+        </div>
+      ) : null}
+      {outages.length > 0 ? (
+        <div className="mb-6 space-y-3" data-testid="outage-notice">
+          {outages.map((o) => (
+            <Notice key={o.id} tone="warning">
+              {o.endedAt
+                ? t('outages.notice.ended', { from: dateTime(o.startedAt), to: dateTime(o.endedAt) })
+                : t('outages.notice.ongoing', { from: dateTime(o.startedAt) })}
+            </Notice>
+          ))}
         </div>
       ) : null}
       {data.chainStatus === 'BROKEN' ? (

@@ -35,6 +35,7 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'ELECTRONIC_DOCUMENT',
   'ENVELOPES_READY',
   'OUTAGE_EXTENSION_PROVISIONAL',
+  'PAPER_CERTIFICATE_PENDING',
   'DEPOSIT_MADE',
   'MISSION_ACCEPTED',
   'MISSION_DECLINED',
@@ -137,6 +138,9 @@ export async function caseSnapshot(
   if (file.referredToCommissionerAt) facts.add('REFERRED_TO_COMMISSIONER');
   if (file.documents.length > 0) facts.add('ELECTRONIC_DOCUMENT');
   if (file.envelopes.length > 0) facts.add('ENVELOPES_READY');
+  // «شهادة ورقية منتظرة» (RV-01): an envelope dispatched by a paper channel whose certificate has not come back.
+  const paperPending = await db.envelope.findFirst({ where: { caseFileId, status: 'DISPATCHED', channel: { in: ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] } }, select: { id: true } });
+  if (paperPending) facts.add('PAPER_CERTIFICATE_PENDING');
   // A limit an outage extended whose extension is still «قيمة مؤقتة غير مؤكدة» (decision 111): the register keeps
   // the mark in its computation until the judge confirms it or the bulletin is recorded.
   if (file.timeLimits.some((t) => t.outageIds.length > 0 && provisionalExtension(t.computation))) facts.add('OUTAGE_EXTENSION_PROVISIONAL');

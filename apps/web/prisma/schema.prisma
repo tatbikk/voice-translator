@@ -812,6 +812,7 @@ model Document {
 
   circles          SignatureCircle[]
   paragraphs       DocumentParagraph[]
+  certificateOf    DeliveryCertificate?   @relation("DeliveryCertificateScan")
   attestations     Document[]             @relation("DocumentAttestation")
   assignmentOrders RapporteurAssignment[]
   channelOrders    ServiceChannelOrder[]
@@ -951,18 +952,24 @@ model ServiceChannelOrder {
 }
 
 model DeliveryCertificate {
-  id                String   @id @default(uuid()) @db.Uuid
-  envelopeId        String   @unique @db.Uuid
-  envelope          Envelope @relation(fields: [envelopeId], references: [id])
+  id                String    @id @default(uuid()) @db.Uuid
+  envelopeId        String    @unique @db.Uuid
+  envelope          Envelope  @relation(fields: [envelopeId], references: [id])
   recipientName     String?
   recipientIdNumber String?
   recipientCapacity String?
   /// when the act was done, not when it was sent (prompt, «عمل المفوض القضائي في الميدان»)
-  occurredAt        DateTime @db.Timestamptz(3)
+  occurredAt        DateTime  @db.Timestamptz(3)
   signature         String
   outcome           String
-  recordedByUserId  String   @db.Uuid
+  recordedByUserId  String    @db.Uuid
   source            String
+  /// the scan of the paper certificate it transcribes (art. 85: «وتضم إلى الملف»; lot «سجل الأعطال والشهادة الورقية»)
+  documentId        String?   @unique @db.Uuid
+  document          Document? @relation("DeliveryCertificateScan", fields: [documentId], references: [id])
+  recordedAt        DateTime? @db.Timestamptz(3)
+  /// the person refused to state his identity (art. 85, fourth paragraph)
+  identityRefused   Boolean   @default(false)
 }
 
 model ReceiptNotice {

@@ -124,6 +124,13 @@ export interface ApplyInput {
   readonly limits?: LimitStatements;
   /** the legal basis its events carry; the act's, from the core's table, when not given */
   readonly legalBasis?: LegalBasis;
+  /** the party the act's party facts (setsParty) are for, as its executor names it; none: no party fact is set */
+  readonly party?: string | null;
+  /**
+   * the limits the service of the envelope the act concerns opens, declared by the act that ordered it
+   * (transitions.ts «opensOnService»: the warning's limit, art. 77): opened by this act as if it declared them
+   */
+  readonly onService?: readonly DeadlineCode[];
 }
 
 export interface AppliedEffects {
@@ -133,7 +140,9 @@ export interface AppliedEffects {
 }
 
 export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<AppliedEffects> {
-  const { caseFileId, action, before, actor, now } = input;
+  const { caseFileId, before, actor, now } = input;
+  // What the service of an envelope opens is the ordering act's declaration, carried by the act of service.
+  const action: Declaration = input.onService && input.onService.length > 0 ? { ...input.action, opens: [...new Set([...input.action.opens, ...input.onService])] } : input.action;
   const code = action.code;
   const legalBasis = input.legalBasis ?? basisOf(code, now, { kind: 'case', snapshot: before });
   const statements = input.limits ?? {};
@@ -182,6 +191,18 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   }
   if (action.clears.length > 0) {
     await appendEvent(tx, { action: 'case.facts.cleared', details: { caseFileId, action: code, facts: action.clears.join(':') }, caseFileId, actor, legalBasis });
+  }
+
+  // 1b. The party facts (setsParty), for the party the executor names, each added once; none named, none set.
+  const partySets = (action as Partial<ProcedureAction>).setsParty ?? [];
+  if (partySets.length > 0 && input.party) {
+    if (!parties.has(input.party)) throw new DeclaredEffectError(code, 'NOT_A_PARTY:setsParty');
+    const party = await tx.caseParty.findUniqueOrThrow({ where: { id: input.party }, select: { facts: true } });
+    const addedToParty = partySets.filter((f) => !party.facts.includes(f));
+    if (addedToParty.length > 0) {
+      await tx.caseParty.update({ where: { id: input.party }, data: { facts: { set: [...party.facts, ...addedToParty] } } });
+      await appendEvent(tx, { action: 'case.party-facts.set', details: { caseFileId, partyId: input.party, action: code, facts: addedToParty.join(':') }, caseFileId, actor, legalBasis });
+    }
   }
 
   // 2. The limits it meets (the act they awaited, done within them: MET) and those it ends
@@ -357,6 +378,10 @@ export interface ActResult {
   readonly limits?: LimitStatements;
   /** the basis of the act when its input narrows the table's (the grounds of a warning, decision 124) */
   readonly legalBasis?: LegalBasis;
+  /** the party the act's declared party facts are for (setsParty); none: no party fact is set */
+  readonly party?: string | null;
+  /** the limits the service of the act's envelope opens, declared by the act that ordered it (opensOnService) */
+  readonly onService?: readonly DeadlineCode[];
 }
 
 /** The executor of an act: what is particular to it. What the table declares is the applier's. */
@@ -437,6 +462,8 @@ export function actExecutors(entries: Readonly<Record<string, ActExecutor<never>
         now: context.now,
         ...(result.limits ? { limits: result.limits } : {}),
         ...(result.legalBasis ? { legalBasis: result.legalBasis } : {}),
+        ...(result.party !== undefined ? { party: result.party } : {}),
+        ...(result.onService ? { onService: result.onService } : {}),
       });
       // The automatic transitions that follow the act on the file as it left it, each applied and
       // verified as an act, with its own events and no actor (lot 4هـ).

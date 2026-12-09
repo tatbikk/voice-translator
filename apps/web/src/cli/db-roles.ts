@@ -122,6 +122,8 @@ async function main(): Promise<void> {
     // Phase 3, lot «سجل الأعطال والشهادة الورقية»: an outage of the register is never erased; its start is written
     // once, its end and its bulletin each once (trigger PlatformOutage_guard; decision 111).
     await client.query(`REVOKE DELETE, TRUNCATE ON "PlatformOutage" FROM ${ident}`);
+    // A delivery certificate is written once (art. 85; trigger DeliveryCertificate_guard).
+    await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "DeliveryCertificate" FROM ${ident}`);
     await client.query(`REVOKE ALL ON "_prisma_migrations" FROM ${ident}`);
     // Read only: the boot check compares the applied migrations with the code.
     await client.query(`GRANT SELECT ON "_prisma_migrations" TO ${ident}`);

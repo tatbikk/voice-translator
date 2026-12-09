@@ -82,6 +82,16 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
     session: 'active',
     adminOnly: true,
   },
+  // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the outage register (administrator) and the judge's files an outage met.
+  {
+    path: '/admin/outages',
+    guards: ['page'],
+    actions: ['admin.outages.list'],
+    title: PAGE_TITLES.adminOutages,
+    session: 'active',
+    adminOnly: true,
+  },
+  { path: '/outage-files', guards: ['page'], actions: ['court.outage-files.list'], title: PAGE_TITLES.outageFiles, session: 'active' },
   {
     path: '/demo/outbox',
     guards: ['demo'],

@@ -73,7 +73,8 @@ export type ErrorCode =
   | 'REFERRAL_ALREADY_RECORDED'
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»
   | 'OUTAGE_OVERLAP'
-  | 'OUTAGE_NOT_ENDED';
+  | 'OUTAGE_NOT_ENDED'
+  | 'ENVELOPE_NOT_AWAITING_CERTIFICATE';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];
