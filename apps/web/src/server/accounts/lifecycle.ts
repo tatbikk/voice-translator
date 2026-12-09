@@ -1,5 +1,6 @@
 import 'server-only';
 import {
+  hasServiceAccount,
   holdsRapporteurRole,
   servedInAccount,
   type BarStanding,
@@ -15,7 +16,7 @@ import { clock } from '../clock';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import { createNotification } from '../notifications/service';
-import { roleInUse, USABLE_ROLE } from './usable';
+import { roleInUse, USABLE_ROLE, withServiceableAccounts } from './usable';
 
 // The account's lifecycle (Phase 3, شطر 5ب; decisions 130 and 131): «تعطيل الحساب», «إعادة تفعيل الحساب», «سحب الصفة»
 // and «تغيير وضعية المحامي». The administrator's decision, authorized by the core on the resource read here,
@@ -41,15 +42,50 @@ export interface LifecycleInput<A extends LifecycleAct> {
   readonly requestReference: string;
 }
 
-export type LifecycleOutcome = { readonly ok: true; readonly sessionsEnded: number } | { readonly ok: false; readonly refusal: 'NO_CHANGE' };
+export type LifecycleRefusal = 'NO_CHANGE' | 'LAST_ADMINISTRATOR';
+export type LifecycleOutcome = { readonly ok: true; readonly sessionsEnded: number } | { readonly ok: false; readonly refusal: LifecycleRefusal };
 
 const NO_CHANGE = { ok: false, refusal: 'NO_CHANGE' } as const;
 
+/** Rolls back an act that would leave the platform without a usable administrator (review of شطر 5ب, F3-R-06). */
+class LastAdministrator extends Error {}
+
+/**
+ * Throws when no usable administrator would remain, counted under a lock on the administrators' role assignments.
+ * The acting administrator's own session, account and role were read again under a lock at the transaction's start
+ * (request-session.ts), so two administrators acting on each other at once never both succeed.
+ */
+async function keepAnAdministrator(tx: Tx): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "RoleAssignment" WHERE role = 'SYSTEM_ADMIN' FOR SHARE`;
+  if ((await tx.roleAssignment.count({ where: { role: 'SYSTEM_ADMIN', ...USABLE_ROLE } })) === 0) throw new LastAdministrator();
+}
+
+async function act(fn: () => Promise<LifecycleOutcome>): Promise<LifecycleOutcome> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof LastAdministrator) return { ok: false, refusal: 'LAST_ADMINISTRATOR' };
+    throw error;
+  }
+}
+
 /** The authorization resource of a role assignment; null for an unknown one. */
 export async function roleAssignmentResource(roleAssignmentId: string): Promise<Resource | null> {
-  const row = await getDb().roleAssignment.findUnique({ where: { id: roleAssignmentId }, select: { id: true, userId: true, role: true, revokedAt: true, barStanding: true } });
+  const row = await getDb().roleAssignment.findUnique({
+    where: { id: roleAssignmentId },
+    select: { id: true, userId: true, role: true, revokedAt: true, barStanding: true, user: { select: { isDemo: true, lifecycleDemo: true } } },
+  });
   if (!row) return null;
-  return { kind: 'role-assignment', roleAssignmentId: row.id, userId: row.userId, role: row.role, revoked: row.revokedAt !== null, barStanding: row.barStanding };
+  return {
+    kind: 'role-assignment',
+    roleAssignmentId: row.id,
+    userId: row.userId,
+    role: row.role,
+    revoked: row.revokedAt !== null,
+    barStanding: row.barStanding,
+    isDemo: row.user.isDemo,
+    lifecycleDemo: row.user.lifecycleDemo,
+  };
 }
 
 /** Ends the live sessions given, each logged with its cause; returns how many it ended. */
@@ -90,22 +126,47 @@ async function tellPresidents(tx: Tx, userId: string): Promise<void> {
   }
 }
 
-/** Tells the rapporteur of each running file where the lawyer represents a party that he is no longer served in his account. */
+/**
+ * Tells the rapporteur of each running file where the lawyer represents a party that the party is left without an
+ * account to be served in: not when another counsel, its own account or its institution still serves it, and once
+ * per party (review of شطر 5ب, F3-R-09).
+ */
 async function tellRapporteurs(tx: Tx, userId: string): Promise<void> {
   const assignments = await tx.roleAssignment.findMany({ where: { userId }, select: { role: true, revokedAt: true, barStanding: true, user: { select: { disabledAt: true } } } });
   if (servedInAccount('COUNSEL', assignments.map((a) => roleInUse(a, a.user)))) return;
-  const files = await tx.caseFile.findMany({
-    where: { status: { not: 'CLOSED' }, rapporteurUserId: { not: null }, parties: { some: { representations: { some: { lawyerUserId: userId, endedAt: null } } } } },
-    select: { id: true, number: true, code: true, year: true, rapporteurUserId: true },
+  const parties = await tx.caseParty.findMany({
+    where: { representations: { some: { lawyerUserId: userId, endedAt: null } }, caseFile: { status: { not: 'CLOSED' }, rapporteurUserId: { not: null } } },
+    select: {
+      id: true,
+      litigantUserId: true,
+      eServiceAcceptedAt: true,
+      organizationId: true,
+      publicEntityKind: true,
+      representations: { where: { endedAt: null }, select: { lawyerUserId: true } },
+      caseFile: { select: { id: true, number: true, code: true, year: true, rapporteurUserId: true } },
+    },
     take: 500,
   });
-  for (const file of files) {
+  for (const party of parties) {
+    const file = party.caseFile;
     if (!file.rapporteurUserId) continue;
+    const served = await withServiceableAccounts(tx, {
+      counselUserIds: party.representations.map((r) => r.lawyerUserId),
+      litigantUserId: party.litigantUserId,
+      eServiceAccepted: party.eServiceAcceptedAt !== null,
+      organizationId: party.organizationId,
+      publicEntityKind: party.publicEntityKind,
+    });
+    if (hasServiceAccount(served)) continue;
+    const told = await tx.notification.count({
+      where: { userId: file.rapporteurUserId, caseFileId: file.id, templateKey: 'notifications.counselUnavailable', params: { path: ['partyId'], equals: party.id } },
+    });
+    if (told > 0) continue;
     await createNotification(tx, {
       userId: file.rapporteurUserId,
       kind: 'INFORMATION',
       templateKey: 'notifications.counselUnavailable',
-      params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}` },
+      params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}`, partyId: party.id },
       targetPath: `/cases/${file.id}`,
       caseFileId: file.id,
     });
@@ -117,10 +178,11 @@ async function tellRapporteurs(tx: Tx, userId: string): Promise<void> {
 
 /** «تعطيل الحساب». */
 export async function disableAccount(userId: string, input: LifecycleInput<'disable'>, admin: Administrator): Promise<LifecycleOutcome> {
-  return eventTransaction(async (tx) => {
+  return act(() => eventTransaction(async (tx) => {
     const now = clock.now();
     const changed = await tx.user.updateMany({ where: { id: userId, disabledAt: null }, data: { disabledAt: now, disabledReason: input.reason } });
     if (changed.count !== 1) return NO_CHANGE;
+    await keepAnAdministrator(tx);
     const sessionsEnded = await endSessions(tx, { userId }, 'USER_DISABLED');
     await tx.activationToken.updateMany({ where: { userId, usedAt: null, voidedAt: null }, data: { voidedAt: now } });
     await appendEvent(tx, {
@@ -132,7 +194,7 @@ export async function disableAccount(userId: string, input: LifecycleInput<'disa
     await tellPresidents(tx, userId);
     await tellRapporteurs(tx, userId);
     return { ok: true, sessionsEnded };
-  });
+  }));
 }
 
 /** «إعادة تفعيل الحساب»: the capacities withdrawn stay withdrawn (open question 93). */
@@ -152,10 +214,11 @@ export async function enableAccount(userId: string, input: LifecycleInput<'enabl
 
 /** «سحب الصفة». */
 export async function revokeRole(roleAssignmentId: string, input: LifecycleInput<'revoke'>, admin: Administrator): Promise<LifecycleOutcome> {
-  return eventTransaction(async (tx) => {
+  return act(() => eventTransaction(async (tx) => {
     const row = await tx.roleAssignment.findUniqueOrThrow({ where: { id: roleAssignmentId }, select: { userId: true, role: true } });
     const changed = await tx.roleAssignment.updateMany({ where: { id: roleAssignmentId, revokedAt: null }, data: { revokedAt: clock.now(), revokedReason: input.reason } });
     if (changed.count !== 1) return NO_CHANGE;
+    await keepAnAdministrator(tx);
     const sessionsEnded = await endSessions(tx, { roleAssignmentId }, 'ROLE_REVOKED');
     await appendEvent(tx, {
       action: 'admin.role.revoked',
@@ -166,7 +229,7 @@ export async function revokeRole(roleAssignmentId: string, input: LifecycleInput
     await tellPresidents(tx, row.userId);
     await tellRapporteurs(tx, row.userId);
     return { ok: true, sessionsEnded };
-  });
+  }));
 }
 
 /** «تغيير وضعية المحامي»: a lawyer who does not practise uses his role no more (open question 91). */
@@ -201,6 +264,7 @@ export interface AccountDetail {
   readonly fullName: string;
   readonly email: string;
   readonly isDemo: boolean;
+  readonly lifecycleDemo: boolean;
   readonly activated: boolean;
   readonly disabled: boolean;
   readonly disabledReason: string | null;
@@ -234,6 +298,7 @@ export async function accountDetail(userId: string): Promise<AccountDetail | nul
     fullName: user.fullName,
     email: user.email,
     isDemo: user.isDemo,
+    lifecycleDemo: user.lifecycleDemo,
     activated: user.passwordHash !== null,
     disabled: user.disabledAt !== null,
     disabledReason: user.disabledReason,

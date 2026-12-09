@@ -176,6 +176,8 @@ export const EVENT_TYPES = {
    * get them from the fixture, where the party and its address are the fixture's own; how many parties
    * and addresses were filled, and how many parties of the file the fixture does not know
    */
+  /** a demo account the seed owns, put back as the seed made it: enabled, its capacities restored, its lawyer practising (review of شطر 5ب, F3-R-07) */
+  'demo.account.restored': { outcome: 'DONE', details: detailsOf({ userId: id, enabled: z.boolean(), roles: count, standings: count }) },
   'demo.parties.completed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, parties: count, addresses: count, unmatched: count }) },
   /** A hearing of a demo panel's schedule («جدول جلسات الهيئة», Phase 3, lot 4ز), which the court programs in Phase 9. */
   'demo.hearing.scheduled': { outcome: 'DONE', details: detailsOf({ hearingId: id, courtId: id, panelId: id, startsAt: iso }) },

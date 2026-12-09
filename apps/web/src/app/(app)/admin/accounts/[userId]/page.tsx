@@ -65,6 +65,7 @@ export default async function AccountPage({ params }: { params: Promise<{ userId
     activated: account.activated,
     disabled: account.disabled,
     role: account.roles.find((r) => !r.revoked)?.role ?? null,
+    lifecycleDemo: account.lifecycleDemo,
   };
   const allowed = (code: LifecycleCode, resource: Resource) => authorize(subject, code, resource, auth).allowed;
   const self = `/admin/accounts/${account.id}`;
@@ -113,7 +114,7 @@ export default async function AccountPage({ params }: { params: Promise<{ userId
         <h2 id="account-roles" className="mb-3 text-lg font-semibold">{t('admin.accounts.columns.roles')}</h2>
         <ul className="grid gap-4">
           {account.roles.map((r) => {
-            const resource: Resource = { kind: 'role-assignment', roleAssignmentId: r.id, userId: account.id, role: r.role, revoked: r.revoked, barStanding: r.barStanding };
+            const resource: Resource = { kind: 'role-assignment', roleAssignmentId: r.id, userId: account.id, role: r.role, revoked: r.revoked, barStanding: r.barStanding, isDemo: account.isDemo, lifecycleDemo: account.lifecycleDemo };
             const name = r.courtName ? t('admin.accounts.roleWithCourt', { role: t(roleLabelKey(r.role, r.courtDegree)), court: r.courtName }) : t(roleLabelKey(r.role, r.courtDegree));
             const canStanding = allowed('admin.lawyers.standing', resource);
             return (

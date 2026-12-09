@@ -15,6 +15,7 @@ import { hasAccess } from '../auth/access-gate';
 import { HashingBusyError } from '../auth/passwords';
 import { clientIdHash as computeClientIdHash } from '../auth/client-id';
 import { bindingIdFromRequest, csrfTokenValid } from '../auth/csrf';
+import { SessionNoLongerUsableError, withRequestSession } from '../auth/request-session';
 import { recentlyReauthenticated, resolveSession, type SessionContext, type SessionState } from '../auth/sessions';
 import { log, errorFields } from '../log';
 import { recordRefusal, type RefusalStep } from '../security/refusals';
@@ -363,8 +364,11 @@ export function defineEndpoint<P = Record<string, never>, B = Record<string, nev
       }
 
       // 11. Handler.
-      return await definition.handler({ req, params, body, session, subject, clientIdHash, resource, action, bytes });
+      const run = () => definition.handler({ req, params, body, session, subject, clientIdHash, resource, action, bytes });
+      // Every transaction of an active session's request reads the session again (review of شطر 5ب, F3-R-05).
+      return await (session?.subject ? withRequestSession({ sessionId: session.session.id }, run) : run());
     } catch (error) {
+      if (error instanceof SessionNoLongerUsableError) return await refuse('SESSION', 401, 'SESSION_REQUIRED');
       if (error instanceof HashingBusyError) {
         // Too many password checks waiting (review S-03): a temporary refusal, not a fault.
         log.warn('endpoint busy', { endpoint: definition.id, cause: 'HASHING_QUEUE_FULL' });

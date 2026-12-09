@@ -14,6 +14,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { CURRENT_CHAIN_KEY_VERSION, chainKey } from './keyring';
+import { assertRequestSessionUsable } from '../auth/request-session';
 import { createTurnQueue } from './turn';
 
 export { EventLogBusyError } from './turn';
@@ -80,6 +81,8 @@ export function eventTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     getDb().$transaction(
       async (tx) => {
         await lockEventLog(tx);
+        // The request's session may still act, read again under a lock (review of شطر 5ب, F3-R-05).
+        await assertRequestSessionUsable(tx);
         return fn(tx);
       },
       { timeout: 10_000 },

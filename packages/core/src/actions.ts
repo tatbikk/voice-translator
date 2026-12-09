@@ -255,7 +255,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: accountCreationBasis,
     confirm: true,
     holders: ['SYSTEM_ADMIN'],
-    requires: ['TARGET_NOT_SELF', 'TARGET_NOT_DISABLED'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'TARGET_NOT_DISABLED'],
     resourceKind: 'account',
   }),
   'admin.accounts.enable': rule('admin.accounts.enable', {
@@ -263,7 +263,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: accountCreationBasis,
     confirm: true,
     holders: ['SYSTEM_ADMIN'],
-    requires: ['TARGET_NOT_SELF', 'TARGET_DISABLED'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'TARGET_DISABLED'],
     resourceKind: 'account',
   }),
   'admin.roles.revoke': rule('admin.roles.revoke', {
@@ -271,7 +271,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: accountCreationBasis,
     confirm: true,
     holders: ['SYSTEM_ADMIN'],
-    requires: ['TARGET_NOT_SELF', 'ROLE_NOT_REVOKED'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'ROLE_NOT_REVOKED'],
     resourceKind: 'role-assignment',
   }),
   'admin.lawyers.standing': rule('admin.lawyers.standing', {
@@ -279,7 +279,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: accountCreationBasis,
     confirm: true,
     holders: ['SYSTEM_ADMIN'],
-    requires: ['TARGET_NOT_SELF', 'ROLE_NOT_REVOKED', 'ROLE_HOLDS_BAR_STANDING'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'ROLE_NOT_REVOKED', 'ROLE_HOLDS_BAR_STANDING'],
     resourceKind: 'role-assignment',
   }),
   'case.view': rule('case.view', {

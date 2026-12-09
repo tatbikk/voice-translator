@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { z } from 'zod';
-import { SECURITY_POLICY, moroccoCalendarDate, roleLabelKey } from '@mahkama/core';
+import { SECURITY_POLICY, moroccoCalendarDate, roleLabelKey, type RoleCode } from '@mahkama/core';
 import { clock } from '@/server/clock';
 import { closeDb, getDb } from '@/server/db';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '@/server/events/append';
@@ -205,13 +205,17 @@ async function main(): Promise<void> {
     let user = await db.user.findUnique({ where: { email } });
     if (!user) {
       user = await db.user.create({
-        data: { email, fullName: demo.fullName, phone: demoPhone(index), passwordHash, isDemo: true, createdAt: now, nationalIdNumber: demo.nationalIdNumber ?? null },
+        data: { email, fullName: demo.fullName, phone: demoPhone(index), passwordHash, isDemo: true, createdAt: now, nationalIdNumber: demo.nationalIdNumber ?? null, lifecycleDemo: demo.lifecycle ?? false },
       });
       createdUsers += 1;
     } else if (demo.nationalIdNumber && !user.nationalIdNumber) {
       // A demo account seeded before decision 120 receives its fictitious identity number.
       user = await db.user.update({ where: { id: user.id }, data: { nationalIdNumber: demo.nationalIdNumber } });
     }
+    // Review of شطر 5ب (F3-R-07): the demo accounts open to the lifecycle acts are marked; a demo account the seed
+    // owns that was disabled, lost a capacity or had its lawyer suspended is put back, one event per account.
+    if ((demo.lifecycle ?? false) !== user.lifecycleDemo) user = await db.user.update({ where: { id: user.id }, data: { lifecycleDemo: demo.lifecycle ?? false } });
+    await restoreDemoAccount(user.id, demo.roles.map((r) => ({ role: r.role, courtId: r.court ? courtIds[r.court] : null, panelId: r.panel ? panelIds[r.panel] : null })));
     for (const r of demo.roles) {
       const courtId = r.court ? courtIds[r.court] : null;
       const panelId = r.panel ? panelIds[r.panel] : null;
@@ -342,3 +346,22 @@ async function main(): Promise<void> {
 }
 
 await main();
+
+/**
+ * Puts a demo account the seed owns back as the seed made it, in one transaction with its event (review of شطر 5ب,
+ * F3-R-07): enabled, the capacities of its demo roles held again, its lawyer practising. Nothing when it is so.
+ */
+async function restoreDemoAccount(userId: string, roles: readonly { role: RoleCode; courtId: string | null; panelId: string | null }[]): Promise<void> {
+  const db = getDb();
+  const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { disabledAt: true } });
+  const owned = await db.roleAssignment.findMany({ where: { userId, OR: roles.map((r) => ({ role: r.role, courtId: r.courtId, panelId: r.panelId })) }, select: { id: true, revokedAt: true, barStanding: true } });
+  const revoked = owned.filter((r) => r.revokedAt !== null).map((r) => r.id);
+  const suspended = owned.filter((r) => r.barStanding !== 'PRACTISING').map((r) => r.id);
+  if (!user.disabledAt && revoked.length === 0 && suspended.length === 0) return;
+  await eventTransaction(async (tx) => {
+    if (user.disabledAt) await tx.user.update({ where: { id: userId }, data: { disabledAt: null, disabledReason: null } });
+    if (revoked.length > 0) await tx.roleAssignment.updateMany({ where: { id: { in: revoked } }, data: { revokedAt: null, revokedReason: null } });
+    if (suspended.length > 0) await tx.roleAssignment.updateMany({ where: { id: { in: suspended } }, data: { barStanding: 'PRACTISING', barStandingSince: clock.now() } });
+    await appendEvent(tx, { action: 'demo.account.restored', details: { userId, enabled: user.disabledAt !== null, roles: revoked.length, standings: suspended.length } });
+  });
+}

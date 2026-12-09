@@ -85,12 +85,12 @@ const passingResource: Partial<Record<string, Resource>> = {
     isDemo: false,
     activated: false,
     disabled: false,
-    role: 'LAWYER',
+    role: 'LAWYER', lifecycleDemo: false
   },
-  'admin.accounts.disable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER' },
-  'admin.accounts.enable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: true, role: 'LAWYER' },
-  'admin.roles.revoke': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING' },
-  'admin.lawyers.standing': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'LAWYER', revoked: false, barStanding: 'PRACTISING' },
+  'admin.accounts.disable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER', lifecycleDemo: false },
+  'admin.accounts.enable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: true, role: 'LAWYER', lifecycleDemo: false },
+  'admin.roles.revoke': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false },
+  'admin.lawyers.standing': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'LAWYER', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false },
   'case.view': counselledCase,
   'case.actions.list': counselledCase,
   'case.document.read': { ...counselledCase, kind: 'case-document', visibility: 'CASE', documentId: OTHER_ID, depositorUserId: null },
@@ -345,7 +345,7 @@ describe('resource conditions', () => {
     const decision = authorize(
       userSubject('SYSTEM_ADMIN'),
       'admin.accounts.reissue-activation',
-      { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER' },
+      { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER', lifecycleDemo: false },
       demo,
     );
     expect(decision).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
@@ -355,7 +355,7 @@ describe('resource conditions', () => {
     const decision = authorize(
       userSubject('SYSTEM_ADMIN'),
       'admin.accounts.reissue-activation',
-      { kind: 'account', userId: OTHER_ID, isDemo: false, activated: false, disabled: true, role: 'LAWYER' },
+      { kind: 'account', userId: OTHER_ID, isDemo: false, activated: false, disabled: true, role: 'LAWYER', lifecycleDemo: false },
       demo,
     );
     expect(decision).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
@@ -364,15 +364,15 @@ describe('resource conditions', () => {
   // Phase 3, شطر 5ب (decision 130).
   it('never disables the administrator\'s own account, nor withdraws his own capacity', () => {
     const self = userSubject('SYSTEM_ADMIN');
-    const own = { kind: 'account', userId: self.kind === 'user' ? self.userId : '', isDemo: false, activated: true, disabled: false, role: 'SYSTEM_ADMIN' } as const;
+    const own = { kind: 'account', userId: self.kind === 'user' ? self.userId : '', isDemo: false, activated: true, disabled: false, role: 'SYSTEM_ADMIN', lifecycleDemo: false } as const;
     expect(authorize(self, 'admin.accounts.disable', own, demo)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
-    const ownRole = { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: own.userId, role: 'SYSTEM_ADMIN', revoked: false, barStanding: 'PRACTISING' } as const;
+    const ownRole = { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: own.userId, role: 'SYSTEM_ADMIN', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false } as const;
     expect(authorize(self, 'admin.roles.revoke', ownRole, demo)).toEqual({ allowed: false, reason: 'CONDITION_NOT_MET' });
   });
 
   it('records a standing for a lawyer\'s capacity alone, still held', () => {
     const admin = userSubject('SYSTEM_ADMIN');
-    const judge = { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING' } as const;
+    const judge = { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false } as const;
     expect(authorize(admin, 'admin.lawyers.standing', judge, demo).allowed).toBe(false);
     expect(authorize(admin, 'admin.lawyers.standing', { ...judge, role: 'LAWYER', revoked: true }, demo).allowed).toBe(false);
     expect(authorize(admin, 'admin.lawyers.standing', { ...judge, role: 'LAWYER' }, demo).allowed).toBe(true);
@@ -380,7 +380,7 @@ describe('resource conditions', () => {
 
   it('enables an account only when it is disabled, and disables it only when it is not', () => {
     const admin = userSubject('SYSTEM_ADMIN');
-    const account = { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER' } as const;
+    const account = { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER', lifecycleDemo: false } as const;
     expect(authorize(admin, 'admin.accounts.enable', account, demo).allowed).toBe(false);
     expect(authorize(admin, 'admin.accounts.disable', { ...account, disabled: true }, demo).allowed).toBe(false);
   });
@@ -523,5 +523,18 @@ describe('holdsActionRole (lot 4b)', () => {
     }
     expect(holdsActionRole(userSubject('JUDGE_RAPPORTEUR'), 'no.such.action')).toBe(false);
     expect(holdsActionRole({ kind: 'anonymous' }, 'case.file.open')).toBe(false);
+  });
+});
+
+// Review of شطر 5ب, F3-R-07: in the demo environment, the lifecycle acts touch only the demo accounts open to them.
+describe('the lifecycle acts on demo accounts (F3-R-07)', () => {
+  const admin = { kind: 'user', userId: '99999999-9999-4999-8999-999999999999', role: 'SYSTEM_ADMIN', roleAssignmentId: '99999999-9999-4999-8999-999999999998', courtId: null, panelId: null, organizationId: null, isDemoAccount: true, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' } as const;
+  const role = { kind: 'role-assignment', roleAssignmentId: '88888888-8888-4888-8888-888888888888', userId: '77777777-7777-4777-8777-777777777777', role: 'CLERK_HEARING', revoked: false, barStanding: 'PRACTISING', isDemo: true, lifecycleDemo: false } as const;
+  const context = { mode: 'demo', demoToolsEnabled: true } as const;
+  it('refuses a demo account not open to them, in the demo environment alone', () => {
+    expect(authorize(admin, 'admin.roles.revoke', role, context).allowed).toBe(false);
+    expect(authorize(admin, 'admin.roles.revoke', { ...role, lifecycleDemo: true }, context).allowed).toBe(true);
+    expect(authorize(admin, 'admin.roles.revoke', { ...role, isDemo: false }, context).allowed).toBe(true);
+    expect(authorize(admin, 'admin.roles.revoke', role, { mode: 'production', demoToolsEnabled: false }).allowed).toBe(true);
   });
 });

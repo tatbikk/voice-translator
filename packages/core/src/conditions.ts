@@ -16,6 +16,7 @@ export type ConditionCode =
   | 'TARGET_NOT_SELF'
   | 'ROLE_NOT_REVOKED'
   | 'ROLE_HOLDS_BAR_STANDING'
+  | 'DEMO_TARGET_OPEN_TO_LIFECYCLE'
   | 'DEMO_MODE'
   | 'DRAFT_OWNED_BY_SUBJECT'
   | 'DRAFT_OPEN'
@@ -81,6 +82,13 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
   ROLE_HOLDS_BAR_STANDING: {
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'role-assignment' && holdsBarStanding(resource.role),
+  },
+  DEMO_TARGET_OPEN_TO_LIFECYCLE: {
+    // In the demo environment every visitor may act as the demo administrator: of the demo accounts, only those
+    // set apart for it are disabled, changed or lose a capacity, so the demo never loses its staff (F3-R-07).
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource, context) =>
+      (resource?.kind === 'account' || resource?.kind === 'role-assignment') && (context.mode !== 'demo' || !resource.isDemo || resource.lifecycleDemo),
   },
   DEMO_MODE: {
     // The page «مكونات بيئة العرض» exists in the demo environment only.

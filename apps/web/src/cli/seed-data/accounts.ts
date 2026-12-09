@@ -46,6 +46,8 @@ export interface DemoUser {
   readonly roles: readonly DemoRole[];
   /** a fictitious national identity number, for the litigant who files for himself (decision 120) */
   readonly nationalIdNumber?: string;
+  /** open to the lifecycle acts in the demo environment (review of شطر 5ب, F3-R-07) */
+  readonly lifecycle?: true;
 }
 
 export const DEMO_USERS: readonly DemoUser[] = [
@@ -110,8 +112,8 @@ export const DEMO_USERS: readonly DemoUser[] = [
   // Phase 3, شطر 5ب: two lawyers who represent nobody, whose account, capacity and standing the administrator may
   // change from «الحساب» without touching another path; and a second administrator, so that each browser project of
   // the acceptance path signs in with its own account (the cap on the codes of one account).
-  { key: 'lawyer.lifecycle', fullName: 'الأستاذ صاد عين', roles: [{ role: 'LAWYER' }] },
-  { key: 'lawyer.lifecycle.second', fullName: 'الأستاذة غين راء', roles: [{ role: 'LAWYER' }] },
+  { key: 'lawyer.lifecycle', fullName: 'الأستاذ صاد عين', roles: [{ role: 'LAWYER' }], lifecycle: true },
+  { key: 'lawyer.lifecycle.second', fullName: 'الأستاذة غين راء', roles: [{ role: 'LAWYER' }], lifecycle: true },
   { key: 'system-admin.second', fullName: 'السيدة غين نون', roles: [{ role: 'SYSTEM_ADMIN' }] },
 ];
 

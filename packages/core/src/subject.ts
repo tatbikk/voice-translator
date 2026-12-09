@@ -40,6 +40,8 @@ export type Resource =
       readonly activated: boolean;
       readonly disabled: boolean;
       readonly role: RoleCode | null;
+      /** a demo account open to the lifecycle acts in the demo environment (review of شطر 5ب, F3-R-07) */
+      readonly lifecycleDemo: boolean;
     }
   /** a role assignment of an account, for «سحب الصفة» and «تغيير وضعية المحامي» (Phase 3, شطر 5ب; decision 130) */
   | {
@@ -49,6 +51,8 @@ export type Resource =
       readonly role: RoleCode;
       readonly revoked: boolean;
       readonly barStanding: BarStanding;
+      readonly isDemo: boolean;
+      readonly lifecycleDemo: boolean;
     }
   /** the role is null when the request names no known role (the body is validated after authorization) */
   | { readonly kind: 'account-draft'; readonly role: RoleCode | null }

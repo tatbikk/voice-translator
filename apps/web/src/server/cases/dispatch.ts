@@ -159,6 +159,13 @@ async function stillServedElectronically(tx: Tx, caseFileId: string, partyIds: r
     },
   });
   if (parties.length !== partyIds.length) return false;
+  // The accounts are read under a shared lock: a disabling or a withdrawal at the same instant waits for «تنفيذ», or
+  // «تنفيذ» reads it once written (review of شطر 5ب, F3-R-08).
+  const userIds = [...new Set(parties.flatMap((p) => [...p.representations.map((r) => r.lawyerUserId), ...(p.litigantUserId ? [p.litigantUserId] : [])]))];
+  if (userIds.length > 0) {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ANY(${userIds}::uuid[]) FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM "RoleAssignment" WHERE "userId" = ANY(${userIds}::uuid[]) FOR SHARE`;
+  }
   for (const p of parties) {
     const party = await withServiceableAccounts(tx, {
       counselUserIds: p.representations.map((r) => r.lawyerUserId),

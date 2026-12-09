@@ -142,6 +142,8 @@ model User {
   disabledAt         DateTime? @db.Timestamptz(3)
   /// شطر 5ب (decision 130): the code of the reason of «تعطيل الحساب», from the core's closed list; null while enabled
   disabledReason     String?
+  /// Review of شطر 5ب (F3-R-07): a demo account the demo administrator may disable, change or withdraw a capacity of
+  lifecycleDemo      Boolean   @default(false)
   lastLoginAt        DateTime? @db.Timestamptz(3)
   createdByUserId    String?   @db.Uuid
   /// The administrator's session that created the account: the only one that

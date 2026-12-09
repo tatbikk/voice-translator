@@ -20,6 +20,6 @@ export const POST = defineEndpoint({
   handler: async ({ params, body, session, clientIdHash }) => {
     if (!session) return fail(401, 'SESSION_REQUIRED');
     const outcome = await enableAccount(params.id, body, { actor: session.actor, clientIdHash });
-    return outcome.ok ? ok({}) : fail(409, 'NO_CHANGE');
+    return outcome.ok ? ok({}) : fail(409, outcome.refusal);
   },
 });

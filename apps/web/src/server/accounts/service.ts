@@ -37,6 +37,7 @@ export interface AccountListItem {
   readonly isDemo: boolean;
   readonly activated: boolean;
   readonly disabled: boolean;
+  readonly lifecycleDemo: boolean;
   readonly roles: readonly { readonly role: RoleCode; readonly courtName: string | null; readonly courtDegree: 'FIRST_INSTANCE' | 'APPEAL' | null; readonly barStanding: BarStanding }[];
 }
 
@@ -53,6 +54,7 @@ export async function listAccounts(): Promise<AccountListItem[]> {
     isDemo: u.isDemo,
     activated: u.passwordHash !== null,
     disabled: u.disabledAt !== null,
+    lifecycleDemo: u.lifecycleDemo,
     roles: u.roles.map((r) => ({
       role: r.role,
       courtName: r.court?.name ?? null,
@@ -250,6 +252,7 @@ export async function accountResource(userId: string) {
     activated: user.passwordHash !== null,
     disabled: user.disabledAt !== null,
     role: (user.roles[0]?.role) ?? null,
+    lifecycleDemo: user.lifecycleDemo,
   };
 }
 

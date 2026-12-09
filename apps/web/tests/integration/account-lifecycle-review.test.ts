@@ -39,7 +39,7 @@ const disable = (client: Client, userId: string) => client.post(`/api/v1/admin/a
 const revoke = (client: Client, roleAssignmentId: string) => client.post(`/api/v1/admin/roles/${roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: reference() });
 const standing = (client: Client, roleAssignmentId: string, to: string) =>
   client.post(`/api/v1/admin/roles/${roleAssignmentId}/standing`, { standing: to, reason: 'BAR_DECISION', requestReference: reference() });
-const expectOk = (res: ApiResponse) => expect(res.status, describeResponse(res)).toBe(200);
+const expectOk = (res: ApiResponse) => { expect(res.status, describeResponse(res)).toBe(200); };
 const path = (fileId: string, code: string) => `/api/v1/cases/${fileId}/actions/${code}`;
 
 const sessions = new Map<string, Client>();
@@ -80,7 +80,7 @@ async function fileOf(lawyers: readonly TestUser[]): Promise<{ id: string; plain
   for (const lawyer of lawyers) await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), plaintiff, lawyer.id]);
   return { id: f.id, plaintiff };
 }
-const summon = async (fileId: string) => expectOk(await (await as(scenario.users.rapporteur)).post(path(fileId, 'case.summons.order'), { secret: rapporteurSecret }));
+const summon = async (fileId: string) => { expectOk(await (await as(scenario.users.rapporteur)).post(path(fileId, 'case.summons.order'), { secret: rapporteurSecret })); };
 const readyIds = async (fileId: string) => (await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND status = 'READY' ORDER BY id`, [fileId])).map((e) => e.id);
 
 beforeAll(async () => {

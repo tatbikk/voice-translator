@@ -54,6 +54,7 @@ export default async function AccountsPage() {
                   isDemo: a.isDemo,
                   activated: a.activated,
                   disabled: a.disabled,
+                  lifecycleDemo: a.lifecycleDemo,
                   role: a.roles[0]?.role ?? null,
                 };
                 const basis = legalBasisText(t, resolveLegalBasis(rule, resource));
