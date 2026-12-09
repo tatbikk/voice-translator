@@ -348,7 +348,7 @@ async function paperFile(): Promise<string> {
   const doc = randomUUID();
   await sql(
     `INSERT INTO "Document" (id, "caseFileId", "docType", title, "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt")
-     VALUES ($1, $2, 'SUMMONS', 'استدعاء', 'application/pdf', 10, repeat('a', 64), $3, 'CASE', 'ELECTRONIC', true, now())`,
+     VALUES ($1, $2, 'SUMMONS', 'استدعاء', 'application/pdf', 10, repeat('a', 64), $3, 'DEPOSITOR_AND_COURT', 'ELECTRONIC', true, now())`,
     [doc, caseFileId, `test/${doc}`],
   );
   await sql(

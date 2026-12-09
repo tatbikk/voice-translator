@@ -35,7 +35,8 @@ const SUMMONS = 'case.summons.order';
 const CURE = 'case.order.cure-defects';
 /** the event of the warning on the timeline */
 const CURE_ORDERED = 'case.cure-defects.ordered';
-const CODE = /[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}/;
+/** A summons code standing alone: never a run of digits inside an identifier, which may look like one by chance. */
+const CODE = /(?<![0-9A-Za-z-])[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}(?![0-9A-Za-z-])/;
 
 let scenario: CaseScenario;
 let rapporteurSecret: string;

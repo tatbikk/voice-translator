@@ -75,7 +75,8 @@ async function envelope(
     bytes: pdfBytes(`summons ${randomUUID()}`),
     mediaType: 'application/pdf',
     docType: 'SUMMONS',
-    visibility: 'CASE',
+    // As a summons is filed: the court's alone (a summons is never open to the whole file: Document_addressee_guard).
+    visibility: 'DEPOSITOR_AND_COURT',
     channel: 'ELECTRONIC',
     declaredNature: null,
     generated: true,
