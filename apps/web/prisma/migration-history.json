@@ -65,28 +65,28 @@
       "sha256": "08606e0819f8e621910e95891696d6b1e0de5b252e23fd4f0c115264cd2d9746"
     },
     {
-      "name": "20261208140000_case_opening_indicative_deadlines",
-      "sha256": "3f51daf71cd228d361e8327fbc37810fde6def2f1f70320ee647e61d6f85d0a5"
-    },
-    {
       "name": "20261208140000_filing_signature",
       "sha256": "4aff2905f803b0aa64454757f973c422130607517686121df6e4404fdc48e79e"
-    },
-    {
-      "name": "20261208160000_envelope_fixed_days",
-      "sha256": "b4523c03948e8f14402514c4f07ccc07d847dfd00531fa536a02a6cd674d42f4"
     },
     {
       "name": "20261208160000_litigant_self_filing",
       "sha256": "9f94be3270b9263c85561b172de68da056ee56e362f0fc8047b3a59272aa896f"
     },
     {
-      "name": "20261208180000_envelope_cure_days_required",
-      "sha256": "458d8153090731d6e3dc5baffe3f0c522cb48178505792a29d88420aa681f532"
-    },
-    {
       "name": "20261208180000_review_115_fixes",
       "sha256": "9acd1e719b9e784f86c9e955eb24d917fc9dc5d6aa27940299afdd5eb3e272c7"
+    },
+    {
+      "name": "20261208190000_case_opening_indicative_deadlines",
+      "sha256": "3f51daf71cd228d361e8327fbc37810fde6def2f1f70320ee647e61d6f85d0a5"
+    },
+    {
+      "name": "20261208191000_envelope_fixed_days",
+      "sha256": "b4523c03948e8f14402514c4f07ccc07d847dfd00531fa536a02a6cd674d42f4"
+    },
+    {
+      "name": "20261208192000_envelope_cure_days_required",
+      "sha256": "458d8153090731d6e3dc5baffe3f0c522cb48178505792a29d88420aa681f532"
     },
     {
       "name": "20261208200000_hearing_roll",
