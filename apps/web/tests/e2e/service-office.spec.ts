@@ -50,7 +50,8 @@ test.describe('«مكتب التبليغ» (Phase 3, شطر 5أ)', () => {
     const { seedPassword } = secrets();
     let caseUrl: string | null;
 
-    const clerk = await signedIn(browser, 'clerk.notification');
+    // Each project its own clerk of the office: the cap of five codes per account and quarter of an hour.
+    const clerk = await signedIn(browser, desktop ? 'clerk.notification' : 'clerk.notification.second');
     try {
       const { page, mon } = clerk;
       await navTo(page, SERVICE_OFFICE.office);

@@ -221,7 +221,10 @@ export function roleLoopAccount(accounts: readonly DemoAccount[], role: string):
 /** Accounts the case-page spec logs in with, by e-mail (Phase 1). */
 export const CASE_PAGE_ACCOUNTS: readonly string[] = ['clerk.notification', 'bank', 'lawyer.defendants'].map((key) => `${key}@demo.mahkama.example`);
 
+/** Accounts the acceptance paths of Phase 3 log in with besides the per-role ones (شطر 5أ: the phone's clerk of the office). */
+export const PATH_ACCOUNTS: readonly string[] = ['clerk.notification.second'].map((key) => `${key}@demo.mahkama.example`);
+
 export function untouchedAccount(accounts: readonly DemoAccount[], roles: readonly string[]): DemoAccount | undefined {
-  const used = new Set([...roles.map((role) => roleLoopAccount(accounts, role)?.email), ...CASE_PAGE_ACCOUNTS]);
+  const used = new Set([...roles.map((role) => roleLoopAccount(accounts, role)?.email), ...CASE_PAGE_ACCOUNTS, ...PATH_ACCOUNTS]);
   return accounts.find((a) => !used.has(a.email) && a.roleAssignmentCount === 1 && a.role !== 'SYSTEM_ADMIN');
 }

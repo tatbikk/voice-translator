@@ -55,6 +55,9 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'clerk.registration', fullName: 'السيد زاي', roles: [{ role: 'CLERK_REGISTRATION', court: 'firstInstance' }] },
   { key: 'clerk.cashier', fullName: 'السيدة حاء', roles: [{ role: 'CLERK_CASHIER', court: 'firstInstance' }] },
   { key: 'clerk.notification', fullName: 'السيد طاء', roles: [{ role: 'CLERK_NOTIFICATION', court: 'firstInstance' }] },
+  // Phase 3, شطر 5أ: a second clerk of the notification office of the court, so that each browser project of the
+  // acceptance path signs in with its own account (the cap on the codes of one account, SECURITY_POLICY.secondFactor).
+  { key: 'clerk.notification.second', fullName: 'السيدة طاء نون', roles: [{ role: 'CLERK_NOTIFICATION', court: 'firstInstance' }] },
   { key: 'clerk.hearing', fullName: 'السيدة ياء', roles: [{ role: 'CLERK_HEARING', court: 'firstInstance' }] },
   { key: 'clerk.copies', fullName: 'السيد كاف', roles: [{ role: 'CLERK_COPIES_ENFORCEMENT', court: 'firstInstance' }] },
   { key: 'clerk.chief', fullName: 'السيدة لام', roles: [{ role: 'CHIEF_CLERK', court: 'firstInstance' }] },
