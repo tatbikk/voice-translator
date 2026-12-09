@@ -1,8 +1,8 @@
 // Phase 3, شطر 5د acceptance, in the browser (desktop alone: the cap of five codes per account and quarter of an
 // hour): the notification office executes the seeded file 1218 (DEMO_SUMMONED_FILES) with the clerk's secret, and
-// «تنفيذ» deposits its electronic envelopes in the lawyers' accounts (art. 629). The defendant's lawyer then finds
-// a legal notification for the file, his summons copy among the documents, the receipt notice in «التبليغات» and the
-// time to appear running; the plaintiff's lawyer reads his own summons copy and not the defendant's. Independent of
+// «تنفيذ» deposits its electronic envelopes in the lawyers' accounts (art. 629). The plaintiff's lawyer then finds
+// a legal notification for the file, his own summons and its copy among the documents and not the defendant's, the
+// receipt notice in «التبليغات» and the time to appear running. Independent of
 // service-office.spec.ts (it executes its own seeded file).
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { DEMO_ACCOUNTS, DEMO_CASES, demoEmail } from '../../src/cli/seed-data/accounts';
@@ -69,10 +69,13 @@ test.describe('the electronic deposit and the receipt notice (Phase 3, شطر 5�
     }
     if (!caseUrl) throw new Error('no link to the file on the board');
 
-    // The defendant's lawyer: the legal notification, his summons copy, the receipt notice, the running limit.
-    const defendants = await signedIn(browser, 'lawyer.defendants');
+    // The plaintiff's lawyer (counsel of a summoned party, as the defendant's; the defendant's lawyer is not signed in
+    // here, his codes being spent by the other specs within the quarter hour): the legal notification, his summons and
+    // its copy and never the other party's (art. 81: the summons carries its party's code), the receipt notice, the
+    // running time to appear.
+    const plaintiff = await signedIn(browser, 'lawyer.plaintiff');
     try {
-      const { page, mon } = defendants;
+      const { page, mon } = plaintiff;
       expect((await page.goto(caseUrl))?.status()).toBe(200);
       const documents = page.getByRole('tabpanel');
       await page.getByRole('tab', { name: DEPOSIT.documentsTab, exact: true }).click();
@@ -86,20 +89,8 @@ test.describe('the electronic deposit and the receipt notice (Phase 3, شطر 5�
       // A lawyer's professional account: the receipt notice is no provisional value (open question 2).
       expect(services).not.toContain(DEPOSIT.provisional);
       expect(await tabText(page, DEPOSIT.deadlinesTab)).toContain(DEPOSIT.appearanceLimit);
-      await expectAccessible(page, 'the defendant’s counsel, the services');
-      await expectNoViolation(page, mon, 'the defendant’s counsel after the deposit');
-    } finally {
-      await defendants.close();
-    }
-
-    // The plaintiff's lawyer: his own summons copy, and not the defendant's (art. 81: the summons carries its party's code).
-    const plaintiff = await signedIn(browser, 'lawyer.plaintiff');
-    try {
-      const { page, mon } = plaintiff;
-      expect((await page.goto(caseUrl))?.status()).toBe(200);
-      await page.getByRole('tab', { name: DEPOSIT.documentsTab, exact: true }).click();
-      await expect(page.getByRole('tabpanel').getByRole('rowheader').filter({ hasText: DEPOSIT.summons })).toHaveCount(2);
-      await expectNoViolation(page, mon, 'the plaintiff’s counsel after the deposit');
+      await expectAccessible(page, 'counsel of a party served, the services');
+      await expectNoViolation(page, mon, 'counsel of a party served after the deposit');
     } finally {
       await plaintiff.close();
     }
