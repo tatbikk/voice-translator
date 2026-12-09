@@ -236,7 +236,43 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     as: async () => login((await assigners()).judges[1]),
     run: (client, caseFileId) => json('case.hearing.set', { hearingId: hearingOf.get(caseFileId) })(client, caseFileId),
   },
+  // Station 4 (lot 4و): «استدعاء الأطراف وتبليغ المقال الافتتاحي», signed, once the hearing is set.
+  'case.summons.order': {
+    file: () => summonedFile('RAPPORTEUR_ASSIGNED'),
+    as: async () => login((await assigners()).judges[1]),
+    run: async (client, caseFileId) => json('case.summons.order', { secret: await rapporteurSecret() })(client, caseFileId),
+  },
+  // «إعادة الاستدعاء» for one party, in notification.
+  'case.summons.reissue': {
+    file: () => summonedFile('IN_NOTIFICATION'),
+    as: async () => login((await assigners()).judges[1]),
+    run: async (client, caseFileId) => json('case.summons.reissue', { partyIds: [partyOf.get(caseFileId)], secret: await rapporteurSecret() })(client, caseFileId),
+  },
+  // «الأمر بالتبليغ بطريقة أخرى»: the clerk, signed and reasoned (art. 83, decision 86).
+  'case.service.order-channel': {
+    file: () => summonedFile('RAPPORTEUR_ASSIGNED'),
+    as: async () => login((await assigners()).judges[1]),
+    run: async (client, caseFileId) =>
+      json('case.service.order-channel', { partyIds: [partyOf.get(caseFileId)], channel: 'CLERK', reason: 'تعليل للاختبار', secret: await rapporteurSecret() })(client, caseFileId),
+  },
 };
+
+/** The party of each file of lot 4و. */
+const partyOf = new Map<string, string>();
+const rapporteurSecret = async () => giveSigningSecret((await assigners()).judges[1].id, 'Summons-secret-2026');
+/** A file of the rapporteur in the given status, a hearing of its panel set, and one defendant (lot 4و). */
+async function summonedFile(status: string): Promise<string> {
+  const caseFileId = await waitingFile((await assigners()).judges[1]);
+  const court = await theCourt();
+  const panelId = await createPanel(court.id);
+  const hearingId = randomUUID();
+  await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt") VALUES ($1, $2, $3, 'القاعة 1', now() + interval '40 days')`, [hearingId, court.id, panelId]);
+  await sql(`UPDATE "CaseFile" SET "panelId" = $2, "nextHearingId" = $3, status = $4::"CaseStatus" WHERE id = $1`, [caseFileId, panelId, hearingId, status]);
+  const partyId = randomUUID();
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'LEGAL', 'شركة للاختبار', 1)`, [partyId, caseFileId]);
+  partyOf.set(caseFileId, partyId);
+  return caseFileId;
+}
 
 describe('every act that has an executor does what its declaration says (independent review IR-10)', () => {
   it('has a run for every executable act, and every executable act is a procedural act of the core', () => {
