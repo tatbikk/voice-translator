@@ -336,7 +336,7 @@ async function main(): Promise<void> {
   // Phase 3, شطر 5أ: a file summoned by the demo rapporteur, its envelopes ready at the notification office; and
   // the summons envelopes of the Phase 1 files summoned again with their summons, by the acts themselves (seed-lot5.ts).
   const summonedFiles = await seedSummonedFiles(courtIds, env.SEED_DEMO_PASSWORD);
-  const resummoned = await resummonLegacyEnvelopes(env.SEED_DEMO_PASSWORD);
+  const resummoned = await resummonLegacyEnvelopes(env.SEED_DEMO_PASSWORD, panelIds);
 
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });

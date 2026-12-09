@@ -6,7 +6,9 @@
 //   - the summons envelopes of the Phase 1 demo files still ready without their summons (they were written
 //     before summons existed, lot 4و): summoned again by the file's rapporteur («إعادة الاستدعاء»), which
 //     supersedes them, so that «تنفيذ» finds a summons to sign for each (art. 84); a new hearing set first by the
-//     rapporteur when the file's has passed (review of شطر 5أ, F3-R-01).
+//     rapporteur when the file's has passed, scheduled on the panel's schedule when the time to appear runs past
+//     the weeks scheduled ahead; and the seed stops rather than leave such an envelope ready (review of شطر 5أ,
+//     F3-R-01).
 // Idempotent: each step is taken only when the file has not reached it, and a file the office executed is left
 // as it is; a second run adds nothing.
 import type { UserSubject } from '@mahkama/core';
@@ -18,7 +20,8 @@ import { clock } from '@/server/clock';
 import { getDb } from '@/server/db';
 import type { EventActor } from '@/server/events/append';
 import { DEMO_SUMMONED_FILES } from './seed-data/cases';
-import { demoEmail, type DemoCourtKey } from './seed-data/accounts';
+import { demoEmail, type DemoCourtKey, type DemoPanelKey } from './seed-data/accounts';
+import { demoHearingFrom } from './seed-lot4';
 
 type Acting = { subject: UserSubject; actor: EventActor };
 
@@ -96,7 +99,7 @@ export async function seedSummonedFiles(courtIds: Record<DemoCourtKey, string>, 
  * Summons again, by the act of the file's rapporteur, the parties of the demo files whose summons envelope is
  * still ready without its summons; returns how many files it summoned again.
  */
-export async function resummonLegacyEnvelopes(signingSecret: string): Promise<number> {
+export async function resummonLegacyEnvelopes(signingSecret: string, panelIds: Record<DemoPanelKey, string>): Promise<number> {
   const db = getDb();
   const legacy = await db.envelope.findMany({
     where: { status: 'READY', purpose: 'SUMMONS', documentId: null, caseFile: { isDemo: true } },
@@ -109,27 +112,39 @@ export async function resummonLegacyEnvelopes(signingSecret: string): Promise<nu
     entry.partyIds.add(e.partyId);
     byFile.set(e.caseFile.id, entry);
   }
+  // An envelope left ready without its summons is refused by «تنفيذ» at every try (SUMMONS_STALE): the seed
+  // stops, and says why, rather than publish such a file (review of شطر 5أ, F3-R-01).
+  const stuck = (caseFileId: string, reason: string): never => {
+    throw new Error(`seed-lot5: a demo summons envelope would stay ready without its summons (${reason}, file ${caseFileId})`);
+  };
   let files = 0;
   for (const [caseFileId, entry] of byFile) {
-    if (!entry.rapporteurUserId) continue;
-    const user = await db.user.findUniqueOrThrow({ where: { id: entry.rapporteurUserId }, select: { isDemo: true } });
-    const role = (await db.roleAssignment.findFirst({ where: { userId: entry.rapporteurUserId, revokedAt: null, role: { in: ['JUDGE_RAPPORTEUR', 'COUNSELLOR_RAPPORTEUR', 'JUDGE_IN_CHARGE'] } }, select: { role: true } }))?.role;
-    if (!role) continue;
-    const rapporteur = await actingAsUser(entry.rapporteurUserId, user.isDemo, role);
+    const rapporteurUserId = entry.rapporteurUserId;
+    if (!rapporteurUserId) return stuck(caseFileId, 'NO_RAPPORTEUR');
+    const user = await db.user.findUniqueOrThrow({ where: { id: rapporteurUserId }, select: { isDemo: true } });
+    const role = (await db.roleAssignment.findFirst({ where: { userId: rapporteurUserId, revokedAt: null, role: { in: ['JUDGE_RAPPORTEUR', 'COUNSELLOR_RAPPORTEUR', 'JUDGE_IN_CHARGE'] } }, select: { role: true } }))?.role;
+    if (!role) return stuck(caseFileId, 'NO_RAPPORTEUR_ROLE');
+    const rapporteur = await actingAsUser(rapporteurUserId, user.isDemo, role);
     // A summons calls to a hearing still to come (memo row 20): a demo file seeded days ago may have its hearing
     // past, so its rapporteur first sets the proposed hearing of «جدول جلسات الهيئة», by the act itself (review
-    // of شطر 5أ, F3-R-01). With no hearing to propose, the file is left as it is and said, never stopping the seed.
-    const file = await db.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { nextHearing: { select: { startsAt: true, heldAt: true } } } });
+    // of شطر 5أ, F3-R-01). When the time to appear runs past the weeks scheduled ahead (a party of unknown place
+    // is given the longest, three months, art. 89), the panel's schedule gives its first hearing on or after the
+    // earliest day, as seed-lot4 schedules the others, and that is the hearing proposed.
+    const file = await db.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { panelId: true, nextHearing: { select: { startsAt: true, heldAt: true } } } });
     const now = clock.now();
     if (!file.nextHearing || file.nextHearing.heldAt !== null || file.nextHearing.startsAt.getTime() <= now.getTime()) {
-      const snapshot = await caseSnapshot(caseFileId, now);
-      const choices = snapshot ? await hearingChoicesOf(caseFileId, rapporteur.subject, snapshot, now) : null;
-      const hearingId = choices?.proposal?.hearingId ?? null;
-      if (!hearingId) {
-        console.log(JSON.stringify({ level: 'warn', msg: 'demo summons envelope left ready without its summons: no hearing to propose', caseFileId }));
-        continue;
+      const choicesNow = async () => {
+        const snapshot = await caseSnapshot(caseFileId, now);
+        return snapshot ? hearingChoicesOf(caseFileId, rapporteur.subject, snapshot, now) : null;
+      };
+      let proposal = (await choicesNow())?.proposal ?? null;
+      if (!proposal) return stuck(caseFileId, 'NO_PROPOSAL');
+      if (!proposal.hearingId) {
+        if (!file.panelId || !(await demoHearingFrom(panelIds, file.panelId, proposal.earliestDay))) return stuck(caseFileId, 'NO_DEMO_SCHEDULE');
+        proposal = (await choicesNow())?.proposal ?? null;
       }
-      await act('case.hearing.set', caseFileId, rapporteur, { hearingId });
+      if (!proposal?.hearingId) return stuck(caseFileId, 'NO_HEARING_TO_PROPOSE');
+      await act('case.hearing.set', caseFileId, rapporteur, { hearingId: proposal.hearingId });
     }
     await act('case.summons.reissue', caseFileId, rapporteur, { partyIds: [...entry.partyIds], secret: signingSecret });
     files += 1;
