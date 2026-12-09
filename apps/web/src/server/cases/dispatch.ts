@@ -46,9 +46,23 @@ const DISPATCHED_PURPOSES = [SUMMONS_PURPOSE, CURE_PURPOSE] as const;
 type DispatchedPurpose = (typeof DISPATCHED_PURPOSES)[number];
 const isDispatchedPurpose = (purpose: string): purpose is DispatchedPurpose => (DISPATCHED_PURPOSES as readonly string[]).includes(purpose);
 
-export const DispatchBody = z.strictObject({ secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() });
+/** The most envelopes one «تنفيذ» names (a file's parties are at most a few dozen). */
+const DISPATCH_ENVELOPES_MAX = 200;
 
-export type DispatchRefusal = 'SUMMONS_STALE' | 'SUMMONS_UNSIGNABLE';
+/**
+ * The envelopes the window listed and the secret: the clerk signs what he was shown, never an envelope made ready
+ * after he opened the list (review of شطر 5أ, F3-R-02).
+ */
+export const DispatchBody = z.strictObject({
+  envelopeIds: z
+    .array(z.uuid())
+    .min(1)
+    .max(DISPATCH_ENVELOPES_MAX)
+    .refine((ids) => new Set(ids).size === ids.length),
+  secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(),
+});
+
+export type DispatchRefusal = 'SUMMONS_STALE' | 'SUMMONS_UNSIGNABLE' | 'ENVELOPES_CHANGED';
 
 export interface DispatchInput {
   readonly caseFileId: string;
@@ -56,6 +70,8 @@ export interface DispatchInput {
   readonly actor: EventActor;
   readonly now: Date;
   readonly legalBasis: LegalBasis;
+  /** the envelopes the window listed, which the clerk signs (F3-R-02) */
+  readonly envelopeIds: readonly string[];
 }
 
 export type DispatchOutcome =
@@ -74,6 +90,9 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, partyId: true, purpose: true, channel: true, documentId: true, hearingId: true },
   });
+  // The envelopes ready now are exactly those the window listed, or nothing is signed (F3-R-02).
+  const listed = new Set(input.envelopeIds);
+  if (ready.length !== listed.size || !ready.every((e) => listed.has(e.id))) return { ok: false, refusal: 'ENVELOPES_CHANGED' };
   const documentIds = ready.map((e) => e.documentId).filter((d): d is string => d !== null);
   const documents = new Map(
     (await tx.document.findMany({ where: { id: { in: documentIds }, caseFileId }, select: { id: true, docType: true, sha256: true } })).map((d) => [d.id, d]),

@@ -374,7 +374,6 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, documentId: id, hearingId: id, envelopes: count, superseded: count }),
   },
-  /** an envelope still ready, superseded by a new summons of its party (lot 4و): never dispatched */
   // «تنفيذ» (شطر 5أ): each envelope dispatched on its channel, then the act; never a code, a name or an address.
   'case.envelope.dispatched': {
     outcome: 'DONE',
@@ -389,6 +388,7 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, documentId: id, attestsDocumentId: id }),
   },
+  /** an envelope still ready, superseded by a new summons of its party (lot 4و): never dispatched */
   'case.envelope.superseded': {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id }),

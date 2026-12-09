@@ -262,7 +262,8 @@ export function CaseActionButton({
     if (kind === 'summons-reissue') return { partyIds, secret };
     if (kind === 'order-channel') return { partyIds, channel, reason: text, secret };
     if (kind === 'prosecution-refer') return { ground: referralChoice?.ground, item: referralChoice?.item, reason: text, secret };
-    if (kind === 'dispatch') return { secret };
+    // The envelopes the window lists: the server refuses if those ready differ (review of شطر 5أ, F3-R-02).
+    if (kind === 'dispatch') return { envelopeIds: dispatchEnvelopes.map((e) => e.id), secret };
     return {};
   };
   const signed =

@@ -5,7 +5,8 @@
 //     envelopes wait «جاهز» in «طيات جاهزة», where the notification office executes them;
 //   - the summons envelopes of the Phase 1 demo files still ready without their summons (they were written
 //     before summons existed, lot 4و): summoned again by the file's rapporteur («إعادة الاستدعاء»), which
-//     supersedes them, so that «تنفيذ» finds a summons to sign for each (art. 84).
+//     supersedes them, so that «تنفيذ» finds a summons to sign for each (art. 84); a new hearing set first by the
+//     rapporteur when the file's has passed (review of شطر 5أ, F3-R-01).
 // Idempotent: each step is taken only when the file has not reached it, and a file the office executed is left
 // as it is; a second run adds nothing.
 import type { UserSubject } from '@mahkama/core';
@@ -114,7 +115,23 @@ export async function resummonLegacyEnvelopes(signingSecret: string): Promise<nu
     const user = await db.user.findUniqueOrThrow({ where: { id: entry.rapporteurUserId }, select: { isDemo: true } });
     const role = (await db.roleAssignment.findFirst({ where: { userId: entry.rapporteurUserId, revokedAt: null, role: { in: ['JUDGE_RAPPORTEUR', 'COUNSELLOR_RAPPORTEUR', 'JUDGE_IN_CHARGE'] } }, select: { role: true } }))?.role;
     if (!role) continue;
-    await act('case.summons.reissue', caseFileId, await actingAsUser(entry.rapporteurUserId, user.isDemo, role), { partyIds: [...entry.partyIds], secret: signingSecret });
+    const rapporteur = await actingAsUser(entry.rapporteurUserId, user.isDemo, role);
+    // A summons calls to a hearing still to come (memo row 20): a demo file seeded days ago may have its hearing
+    // past, so its rapporteur first sets the proposed hearing of «جدول جلسات الهيئة», by the act itself (review
+    // of شطر 5أ, F3-R-01). With no hearing to propose, the file is left as it is and said, never stopping the seed.
+    const file = await db.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { nextHearing: { select: { startsAt: true, heldAt: true } } } });
+    const now = clock.now();
+    if (!file.nextHearing || file.nextHearing.heldAt !== null || file.nextHearing.startsAt.getTime() <= now.getTime()) {
+      const snapshot = await caseSnapshot(caseFileId, now);
+      const choices = snapshot ? await hearingChoicesOf(caseFileId, rapporteur.subject, snapshot, now) : null;
+      const hearingId = choices?.proposal?.hearingId ?? null;
+      if (!hearingId) {
+        console.log(JSON.stringify({ level: 'warn', msg: 'demo summons envelope left ready without its summons: no hearing to propose', caseFileId }));
+        continue;
+      }
+      await act('case.hearing.set', caseFileId, rapporteur, { hearingId });
+    }
+    await act('case.summons.reissue', caseFileId, rapporteur, { partyIds: [...entry.partyIds], secret: signingSecret });
     files += 1;
   }
   return files;

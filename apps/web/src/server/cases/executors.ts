@@ -527,18 +527,20 @@ const DISPATCH_REFUSALS: Readonly<Record<DispatchRefusal, { status: number; code
   SUMMONS_STALE: { status: 409, code: 'SUMMONS_STALE' },
   // A ready envelope without its document, or of a kind the office does not dispatch.
   SUMMONS_UNSIGNABLE: { status: 409, code: 'SUMMONS_UNSIGNABLE' },
+  // The envelopes ready are no longer those the clerk was shown (review of شطر 5أ, F3-R-02).
+  ENVELOPES_CHANGED: { status: 409, code: 'ENVELOPES_CHANGED' },
 };
 
-const envelopesDispatch: ActExecutor<null> = {
+const envelopesDispatch: ActExecutor<{ envelopeIds: readonly string[] }> = {
   input: 'json',
   async prepare(input, _caseFileId, _now, subject) {
     const parsed = DispatchBody.safeParse(input.body ?? {});
     if (!parsed.success) return invalid('BODY');
-    return (await signingRefusal(subject.userId, parsed.data.secret)) ?? { ok: true, value: null };
+    return (await signingRefusal(subject.userId, parsed.data.secret)) ?? { ok: true, value: { envelopeIds: parsed.data.envelopeIds } };
   },
   async run(context) {
-    const { tx, caseFileId, subject, actor, now } = context;
-    const outcome = await dispatchEnvelopes(tx, { caseFileId, subject, actor, now, legalBasis: basisOfAct(DISPATCH_ACT, context) });
+    const { tx, caseFileId, subject, actor, now, value } = context;
+    const outcome = await dispatchEnvelopes(tx, { caseFileId, subject, actor, now, legalBasis: basisOfAct(DISPATCH_ACT, context), envelopeIds: value.envelopeIds });
     if (!outcome.ok) {
       const answer = DISPATCH_REFUSALS[outcome.refusal];
       throw new InputRefused(outcome.refusal, answer.status, answer.code);
