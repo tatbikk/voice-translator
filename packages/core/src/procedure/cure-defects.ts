@@ -1,6 +1,7 @@
-// «إنذار بتصحيح المسطرة» (arts. 11 and 77; Phase 3, lot 4d; renamed by the owner's decision of
-// 8 December 2026, decision 120, in the law's words): what the core decides of the warning, a
-// human decision of the rapporteur (decision 95) prepared by scripts:
+// «إنذار بتصحيح المسطرة» (art. 11, para. 4; art. 77, paras. 6 and 7; art. 216, paras. 7 and 8, in
+// appeal; Phase 3, lot 4d; renamed by the owner's decision of 8 December 2026, decision 120, in the
+// law's words): what the core decides of the warning, a human decision of the rapporteur (decision 95)
+// prepared by scripts:
 //   - its grounds (CURE_GROUNDS), a closed list the judge ticks, each with its article: the
 //     statements and the signature of art. 77 (art. 216 in appeal), which the checklist pre-fills;
 //     the conditions of the action of art. 11, which the court raises «تلقائيا» and the rules never
@@ -52,8 +53,8 @@ export function cureDefectChecks(checks: readonly FilingCheck[]): FilingCheck[] 
 
 /**
  * The grounds a warning carries, one at least:
- * - STATEMENTS: «تدارك البيانات غير التامة أو التي تم إغفالها» (art. 77, para. 1; art. 216 in appeal);
- * - UNSIGNED: «في حالة عدم توقيع المقال، ينذر ... بتصحيح المسطرة» (art. 77, para. 2; art. 216 in appeal);
+ * - STATEMENTS: «تدارك البيانات غير التامة أو التي تم إغفالها» (art. 77, para. 6; art. 216, para. 7, in appeal);
+ * - UNSIGNED: «في حالة عدم توقيع المقال، ينذر ... بتصحيح المسطرة» (art. 77, para. 7, its last; art. 216, para. 8, in appeal);
  * - ACTION_CONDITIONS: capacity, standing, interest or authorization to sue (art. 11);
  * - PRIOR_PROCEDURE: the proof that a prior procedure the law requires was followed;
  * - OTHER: another ground, written by the judge.
@@ -143,6 +144,26 @@ export function cureWarningBasis(choice: Pick<CureChoice, 'grounds' | 'priorProc
   const articles = new Set(choice.grounds.flatMap((g) => cureGroundArticles(g, kind, choice.priorProcedure)));
   if (articles.size === 0) return lawArticles(kind === 'APPEAL' ? 216 : 77);
   return lawArticles(...[...articles].sort((a, b) => a - b));
+}
+
+/**
+ * Whether the basis of a warning is the fallback of `cureWarningBasis`: no ground chosen gives an
+ * article, and the warning rests on the power of art. 77 (art. 216 in appeal), «قيمة مؤقتة غير مؤكدة»
+ * (open question 82; review of the grounds, C-4).
+ */
+export function cureWarningBasisProvisional(choice: Pick<CureChoice, 'grounds' | 'priorProcedure'>, kind: CaseKind): boolean {
+  return choice.grounds.every((g) => cureGroundArticles(g, kind, choice.priorProcedure).length === 0);
+}
+
+/**
+ * Whether the order warns of inadmissibility (review of the grounds, C-1): the law attaches it to the
+ * statements and the signature («تحت طائلة الحكم بعدم القبول», art. 77, paras. 6 and 7; art. 216, para.
+ * 8; «تحت طائلة عدم القبول», art. 216, para. 7) and to the conditions of the action (art. 11, para. 4: no inadmissibility «إلا إذا أنذرت
+ * الطرف المعني بتصحيح المسطرة»). Arts. 313 and 45 attach no penalty to the warning, nor does a ground
+ * the judge writes: the order then states the limit alone.
+ */
+export function cureWarningPenalty(grounds: readonly CureGround[]): boolean {
+  return grounds.some((g) => g === 'STATEMENTS' || g === 'UNSIGNED' || g === 'ACTION_CONDITIONS');
 }
 
 /** The sides that file the application (an appellant is a claimant, lot 4c). */

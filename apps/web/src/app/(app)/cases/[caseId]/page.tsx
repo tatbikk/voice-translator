@@ -273,6 +273,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                             defaultGrounds: cure.defaultGrounds,
                             groundArticles: cure.groundArticles,
                             priorArticles: cure.priorArticles,
+                            fallbackArticles: cure.fallbackArticles,
                           }
                         : {})}
                       {...(a.code === 'case.hearing.set' ? hearingProps : {})}

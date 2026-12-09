@@ -5,6 +5,7 @@ import {
   CURE_DEFECTS_DAYS,
   CURE_GROUNDS,
   CURE_PRIOR_PROCEDURES,
+  cureWarningPenalty,
   NOTE_REASONS,
   ORDERED_CHANNELS,
   SECURITY_POLICY,
@@ -119,6 +120,8 @@ export interface ActButtonProps {
   readonly defaultGrounds?: readonly CureGround[];
   readonly groundArticles?: Readonly<Record<CureGround, readonly number[]>>;
   readonly priorArticles?: Readonly<Record<CurePriorProcedure, readonly number[]>>;
+  /** the article the warning rests on when no ground chosen gives one, provisional (review of the grounds, C-4) */
+  readonly fallbackArticles?: readonly number[];
   /** for «تعيين الجلسة»: the panel's scheduled hearings and the proposal */
   readonly hearings?: readonly HearingChoice[];
   readonly proposal?: HearingProposalView;
@@ -157,6 +160,7 @@ export function CaseActionButton({
   defaultGrounds = [],
   groundArticles,
   priorArticles,
+  fallbackArticles = [],
   hearings = [],
   proposal,
   summonsParties = [],
@@ -177,18 +181,23 @@ export function CaseActionButton({
   const [conditions, setConditions] = useState<readonly CureActionCondition[]>([]);
   const [prior, setPrior] = useState<CurePriorProcedure | null>(null);
   const [otherGround, setOtherGround] = useState('');
+  // The procedure another law requires, named by the judge (review of the grounds, C-2).
+  const [priorLaw, setPriorLaw] = useState('');
   // The text the judge wrote, once he edits it; until then, the ready text of the grounds ticked.
   const [editedText, setEditedText] = useState<string | null>(null);
   const [days, setDays] = useState('');
   // The addressees the judge chose, once he changes them; until then, the defaults of the grounds ticked.
   const [pickedAddressees, setPickedAddressees] = useState<readonly string[] | null>(null);
-  const choice = { grounds, conditions: grounds.includes('ACTION_CONDITIONS') ? conditions : [], priorProcedure: grounds.includes('PRIOR_PROCEDURE') ? prior : null, otherGround };
+  const choice = { grounds, conditions: grounds.includes('ACTION_CONDITIONS') ? conditions : [], priorProcedure: grounds.includes('PRIOR_PROCEDURE') ? prior : null, priorLaw, otherGround };
   const ready = readyParts ? composeCureText(readyParts, choice) : readyText;
   const cureText = editedText ?? ready;
   const defaultsOf = (ticked: readonly CureGround[]) =>
     addressees.filter((a) => (a.grounds ? a.grounds.some((g) => ticked.includes(g)) : a.chosen)).map((a) => a.id);
   const chosen = pickedAddressees ?? defaultsOf(grounds);
   const toggle = <T extends string>(list: readonly T[], value: T, on: boolean): T[] => (on ? [...list.filter((v) => v !== value), value] : list.filter((v) => v !== value));
+  const articlesOfGround = (g: CureGround) => (g === 'PRIOR_PROCEDURE' ? (choice.priorProcedure ? (priorArticles?.[choice.priorProcedure] ?? []) : []) : (groundArticles?.[g] ?? []));
+  // No ground chosen gives an article: the warning rests on art. 77 (art. 216 in appeal), provisional.
+  const fallbackBasis = grounds.length > 0 && groundArticles !== undefined && grounds.every((g) => articlesOfGround(g).length === 0);
   const articleText = (articles: readonly number[] | undefined) => (articles && articles.length > 0 ? ` ${t('case.act.cureArticle', { article: articles.join(t('case.act.cureArticleSeparator')) })}` : '');
   const [hearingId, setHearingId] = useState(proposal?.hearingId ?? '');
   const [notice, setNotice] = useState<string | null>(null);
@@ -212,6 +221,7 @@ export function CaseActionButton({
         grounds: CURE_GROUNDS.filter((g) => grounds.includes(g)),
         ...(choice.conditions.length > 0 ? { conditions: CURE_ACTION_CONDITIONS.filter((c) => choice.conditions.includes(c)) } : {}),
         ...(choice.priorProcedure ? { priorProcedure: choice.priorProcedure } : {}),
+        ...(choice.priorProcedure === 'OTHER_LAW' ? { priorLaw } : {}),
         ...(grounds.includes('OTHER') ? { otherGround } : {}),
         text: cureText,
         days: Number(days),
@@ -237,6 +247,8 @@ export function CaseActionButton({
             ? 'case.act.noCondition'
             : grounds.includes('PRIOR_PROCEDURE') && prior === null
               ? 'case.act.noPrior'
+              : choice.priorProcedure === 'OTHER_LAW' && priorLaw.trim() === ''
+                ? 'case.act.noPriorLaw'
               : grounds.includes('OTHER') && otherGround.trim() === ''
                 ? 'case.act.noOther'
                 : chosen.length === 0
@@ -404,6 +416,8 @@ export function CaseActionButton({
                         type="checkbox"
                         className="h-5 w-5"
                         checked={grounds.includes(g)}
+                        // The grounds with choices of their own show them below when ticked (review of the grounds, C-6).
+                        {...(g === 'STATEMENTS' || g === 'UNSIGNED' ? {} : { 'aria-expanded': grounds.includes(g), 'aria-controls': `${id}-ground-${g}-more` })}
                         onChange={(e) => { setGrounds(toggle(grounds, g, e.target.checked)); }}
                       />
                       <label htmlFor={`${id}-ground-${g}`}>
@@ -411,8 +425,8 @@ export function CaseActionButton({
                         {articleText(groundArticles?.[g])}
                       </label>
                     </div>
-                    {g === 'ACTION_CONDITIONS' && grounds.includes(g) ? (
-                      <fieldset className="ms-7 mt-1">
+                    {g === 'ACTION_CONDITIONS' ? (
+                      <fieldset id={`${id}-ground-${g}-more`} hidden={!grounds.includes(g)} className="ms-7 mt-1">
                         <legend className="mb-1 text-sm font-medium">
                           {t('case.act.cureConditions')}
                           {articleText(groundArticles?.ACTION_CONDITIONS)}
@@ -433,8 +447,8 @@ export function CaseActionButton({
                         </ul>
                       </fieldset>
                     ) : null}
-                    {g === 'PRIOR_PROCEDURE' && grounds.includes(g) ? (
-                      <fieldset className="ms-7 mt-1">
+                    {g === 'PRIOR_PROCEDURE' ? (
+                      <fieldset id={`${id}-ground-${g}-more`} hidden={!grounds.includes(g)} className="ms-7 mt-1">
                         <legend className="mb-1 text-sm font-medium">{t('case.act.curePriorLegend')}</legend>
                         <ul className="space-y-1">
                           {CURE_PRIOR_PROCEDURES.map((p) => (
@@ -461,10 +475,28 @@ export function CaseActionButton({
                             </li>
                           ))}
                         </ul>
+                        {prior === 'OTHER_LAW' ? (
+                          <div className="ms-7 mt-1">
+                            <label htmlFor={`${id}-prior-law`} className="mb-1 block text-sm font-medium">
+                              {t('case.act.curePriorLaw')}
+                            </label>
+                            <p id={`${id}-prior-law-hint`} className="mb-1 text-sm text-text-muted">{t('case.act.curePriorLawHint')}</p>
+                            <textarea
+                              id={`${id}-prior-law`}
+                              rows={2}
+                              maxLength={CURE_OTHER_MAX}
+                              required
+                              aria-describedby={`${id}-prior-law-hint`}
+                              className={CONTROL}
+                              value={priorLaw}
+                              onChange={(e) => { setPriorLaw(e.target.value); }}
+                            />
+                          </div>
+                        ) : null}
                       </fieldset>
                     ) : null}
-                    {g === 'OTHER' && grounds.includes(g) ? (
-                      <div className="ms-7 mt-1">
+                    {g === 'OTHER' ? (
+                      <div id={`${id}-ground-${g}-more`} hidden={!grounds.includes(g)} className="ms-7 mt-1">
                         <label htmlFor={`${id}-other`} className="mb-1 block text-sm font-medium">
                           {t('case.act.cureOther')}
                         </label>
@@ -472,7 +504,7 @@ export function CaseActionButton({
                           id={`${id}-other`}
                           rows={2}
                           maxLength={CURE_OTHER_MAX}
-                          required
+                          required={grounds.includes(g)}
                           className={CONTROL}
                           value={otherGround}
                           onChange={(e) => { setOtherGround(e.target.value); }}
@@ -482,6 +514,16 @@ export function CaseActionButton({
                   </li>
                 ))}
               </ul>
+              {fallbackBasis ? (
+                <p className="mt-2 text-sm">
+                  {t('case.act.cureBasisFallback', { article: fallbackArticles.join(t('case.act.cureArticleSeparator')) })}
+                  {/* No ground chosen gives an article (open question 82; review of the grounds, C-4). */}
+                  <ProvisionalMark text={t('common.provisionalValue')} />
+                </p>
+              ) : null}
+              {grounds.length > 0 ? (
+                <p className="mt-2 text-sm text-text-muted">{t(cureWarningPenalty(grounds) ? 'case.act.curePenalty' : 'case.act.cureNoPenalty')}</p>
+              ) : null}
             </fieldset>
             <div>
               <label htmlFor={`${id}-text`} className="mb-1.5 block font-medium">
@@ -498,8 +540,12 @@ export function CaseActionButton({
                 value={cureText}
                 onChange={(e) => { setEditedText(e.target.value); }}
               />
+              {/* Once edited, the text no longer follows the grounds ticked: said, with the way back (review of the grounds, C-6). */}
+              <p aria-live="polite" className="mt-2 text-sm">
+                {editedText !== null && editedText !== ready ? t('case.act.cureEditedNotice') : null}
+              </p>
               {editedText !== null && editedText !== ready ? (
-                <button type="button" className="mt-2 text-sm underline" onClick={() => { setEditedText(null); }}>
+                <button type="button" className="mt-1 text-sm underline" onClick={() => { setEditedText(null); }}>
                   {t('case.act.cureRestore')}
                 </button>
               ) : null}

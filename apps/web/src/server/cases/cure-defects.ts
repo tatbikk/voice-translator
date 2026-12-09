@@ -102,6 +102,8 @@ export interface CureDraft {
   /** the articles of each ground and of each prior procedure, in the file's degree */
   readonly groundArticles: Readonly<Record<CureGround, readonly number[]>>;
   readonly priorArticles: Readonly<Record<CurePriorProcedure, readonly number[]>>;
+  /** the article a warning rests on when no ground chosen gives one, provisional (review of the grounds, C-4) */
+  readonly fallbackArticles: readonly number[];
   readonly addressees: readonly CureAddressee[];
 }
 
@@ -110,6 +112,8 @@ interface DraftParts {
   readonly checks: readonly FilingCheck[];
   readonly parties: readonly { readonly id: string; readonly side: string; readonly displayName: string }[];
 }
+
+const articlesOf = (basis: LegalBasis): readonly number[] => (basis.kind === 'LAW' ? basis.articles : []);
 
 const sidesOf = (parties: DraftParts['parties']) => parties.map((p) => ({ key: p.id, side: p.side }));
 
@@ -134,11 +138,12 @@ export async function cureDraftOf(caseFileId: string, subject: UserSubject, snap
   const defaults = cureWarningAddressees(defaultGrounds, draft.checks, sidesOf(draft.parties));
   const byGround = new Map(CURE_GROUNDS.map((g) => [g, cureWarningAddressees([g], draft.checks, sidesOf(draft.parties))]));
   return {
-    text: composeCureText(draft.parts, { grounds: defaultGrounds, conditions: [], priorProcedure: null, otherGround: '' }),
+    text: composeCureText(draft.parts, { grounds: defaultGrounds, conditions: [], priorProcedure: null, priorLaw: '', otherGround: '' }),
     parts: draft.parts,
     defaultGrounds,
     groundArticles: Object.fromEntries(CURE_GROUNDS.map((g) => [g, cureGroundArticles(g, snapshot.kind)])) as Record<CureGround, readonly number[]>,
     priorArticles: Object.fromEntries(CURE_PRIOR_PROCEDURES.map((p) => [p, cureGroundArticles('PRIOR_PROCEDURE', snapshot.kind, p)])) as Record<CurePriorProcedure, readonly number[]>,
+    fallbackArticles: articlesOf(cureWarningBasis({ grounds: ['OTHER'], priorProcedure: null }, snapshot.kind)),
     addressees: draft.parties.map((p) => ({
       id: p.id,
       name: p.displayName,
@@ -162,6 +167,8 @@ export const CureBody = z
     conditions: z.array(z.enum(CURE_ACTION_CONDITIONS)).max(CURE_ACTION_CONDITIONS.length).refine(uniqueList).optional(),
     priorProcedure: z.enum(CURE_PRIOR_PROCEDURES).optional(),
     otherGround: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(CURE_OTHER_MAX)).optional(),
+    // The procedure another law requires, named by the judge: the order names it (review of the grounds, C-2).
+    priorLaw: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(CURE_OTHER_MAX)).optional(),
     text: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(CURE_TEXT_MAX)),
     days: z.number().refine(cureDefectsDaysValid),
     partyIds: z
@@ -174,7 +181,8 @@ export const CureBody = z
   })
   // The core's rule of a choice (decision 120), and the judge's own ground written with it alone.
   .refine((b) => cureChoiceValid({ grounds: b.grounds, conditions: b.conditions ?? [], priorProcedure: b.priorProcedure ?? null }))
-  .refine((b) => b.grounds.includes('OTHER') === (b.otherGround !== undefined));
+  .refine((b) => b.grounds.includes('OTHER') === (b.otherGround !== undefined))
+  .refine((b) => (b.priorProcedure === 'OTHER_LAW') === (b.priorLaw !== undefined));
 export type CureInput = Omit<z.infer<typeof CureBody>, 'secret'>;
 
 export type CureRefusal = 'NO_ADDRESSEE' | 'NOT_A_PARTY';
@@ -232,7 +240,7 @@ export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<C
     });
   });
   // The ready text compared as the body reads the judge's (review of lot 4d, C-3).
-  const ready = composeCureText(draft.parts, { ...choice, otherGround: value.otherGround ?? '' });
+  const ready = composeCureText(draft.parts, { ...choice, priorLaw: value.priorLaw ?? '', otherGround: value.otherGround ?? '' });
   const readyTextKept = value.text === stripInvisible(ready).trim();
 
   // The order: a document of the file for the court alone, signed by the rapporteur alone.
@@ -243,6 +251,7 @@ export async function orderCureDefects(tx: Tx, input: CureOrderInput): Promise<C
     grounds: CURE_GROUNDS.filter((g) => choice.grounds.includes(g)),
     conditions: CURE_ACTION_CONDITIONS.filter((c) => choice.conditions.includes(c)),
     priorProcedure: choice.priorProcedure,
+    priorLaw: value.priorLaw ?? null,
     otherGround: value.otherGround ?? null,
     text: value.text,
     days: value.days,

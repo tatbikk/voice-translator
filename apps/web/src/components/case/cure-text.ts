@@ -17,7 +17,7 @@ export interface CureTextParts {
   /** between two conditions, and before the last one */
   readonly separator: string;
   readonly lastSeparator: string;
-  /** ground PRIOR_PROCEDURE, by procedure */
+  /** ground PRIOR_PROCEDURE, by procedure; OTHER_LAW with {text} where the procedure the judge names goes */
   readonly prior: Readonly<Record<CurePriorProcedure, string>>;
   /** ground OTHER, with {text} where the judge's ground goes */
   readonly other: string;
@@ -27,6 +27,8 @@ export interface CureTextChoice {
   readonly grounds: readonly CureGround[];
   readonly conditions: readonly CureActionCondition[];
   readonly priorProcedure: CurePriorProcedure | null;
+  /** the procedure another law requires, as the judge names it (review of the grounds, C-2) */
+  readonly priorLaw: string;
   readonly otherGround: string;
 }
 
@@ -48,7 +50,7 @@ export function composeCureText(parts: CureTextParts, choice: CureTextChoice): s
     else if (ground === 'UNSIGNED') blocks.push(parts.unsigned);
     else if (ground === 'ACTION_CONDITIONS') blocks.push(parts.conditions.replace('{conditions}', () => joined(parts, choice.conditions)));
     else if (ground === 'PRIOR_PROCEDURE') {
-      if (choice.priorProcedure) blocks.push(parts.prior[choice.priorProcedure]);
+      if (choice.priorProcedure) blocks.push(parts.prior[choice.priorProcedure].replace('{text}', () => choice.priorLaw.trim()));
     } else blocks.push(parts.other.replace('{text}', () => choice.otherGround.trim()));
   }
   return blocks.join('\n');

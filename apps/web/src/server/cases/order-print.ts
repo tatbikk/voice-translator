@@ -1,6 +1,20 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { formatMoroccoDate, formatMoroccoTime, roleLabelKey, type LegalBasis, type RoleCode } from '@mahkama/core';
+import {
+  CURE_GROUNDS,
+  CURE_PRIOR_PROCEDURES,
+  cureWarningBasis,
+  cureWarningBasisProvisional,
+  cureWarningPenalty,
+  formatMoroccoDate,
+  formatMoroccoTime,
+  roleLabelKey,
+  type CaseKind,
+  type CureGround,
+  type CurePriorProcedure,
+  type LegalBasis,
+  type RoleCode,
+} from '@mahkama/core';
 import { translator } from '@/i18n/translate';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -59,6 +73,33 @@ function basisText(basis: LegalBasis | null, fallback: readonly number[]): strin
   return t(key, { articles: list });
 }
 
+/** What a printed warning states besides its text (decision 120; review of the grounds, C-1, C-4 and C-5). */
+export interface CureOrderTerms {
+  /** the basis its job carries, or else the one its grounds and the file's degree give */
+  readonly basis: LegalBasis;
+  /** no ground chosen gives an article: the basis is the warning's power, «قيمة مؤقتة غير مؤكدة» */
+  readonly provisional: boolean;
+  /** the law attaches inadmissibility to one of its grounds (arts. 11, 77 and 216) */
+  readonly penalty: boolean;
+}
+
+/**
+ * The basis, its provisional mark and the penalty of a warning, from the codes of its fixed record and
+ * the file's degree. An order of before decision 120 has no grounds: it warned of the statements of
+ * art. 77 (art. 216 in appeal), and is printed as it was given.
+ */
+export function cureOrderTerms(record: Readonly<Record<string, unknown>>, kind: CaseKind, basis: LegalBasis | null): CureOrderTerms {
+  const recorded = Array.isArray(record.grounds) ? record.grounds : null;
+  const grounds: CureGround[] = recorded === null ? ['STATEMENTS'] : CURE_GROUNDS.filter((g) => recorded.includes(g));
+  const prior = (CURE_PRIOR_PROCEDURES as readonly unknown[]).includes(record.priorProcedure) ? (record.priorProcedure as CurePriorProcedure) : null;
+  const choice = { grounds, priorProcedure: prior };
+  return {
+    basis: basis ?? cureWarningBasis(choice, kind),
+    provisional: grounds.length > 0 && cureWarningBasisProvisional(choice, kind),
+    penalty: cureWarningPenalty(grounds),
+  };
+}
+
 /** «يوم واحد», «يومين», «{n} أيام», «{n} يوما»: the days of a limit in the order's words. */
 function daysText(days: number): string {
   if (days === 1) return t('case.cure.days.one');
@@ -114,22 +155,25 @@ function summonsBody(record: OrderRecord, signer: string, signerRole: string, ba
   };
 }
 
-async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Promise<Body> {
+async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind): Promise<Body> {
   if (record.act === 'SUMMONS' || record.act === 'SUMMONS_REISSUE' || record.act === 'SERVICE_CHANNEL') return summonsBody(record, signer, signerRole, basis);
   if (record.act === 'CURE_DEFECTS') {
     const days = typeof record.days === 'number' ? record.days : 0;
     const names = texts(record.partyNames);
+    const terms = cureOrderTerms(record, kind, basis);
+    const basisLine = basisText(terms.basis, []);
     // One addressee or several, in words that agree with them (art. 77: «كل طرف أو وكيله أو محاميه»).
     return {
       title: t('documents.title.order-copy.CURE_DEFECTS'),
       intro: t(names.length > 1 ? 'documents.orderCopy.cure.introMany' : 'documents.orderCopy.cure.intro', {
         judge: signer,
         role: signerRole,
-        basis: basisText(basis, [77]),
+        basis: terms.provisional ? t('documents.orderCopy.cure.provisionalBasis', { basis: basisLine, mark: t('common.provisionalValue') }) : basisLine,
         addressees: names.join(t('documents.orderCopy.separator')),
       }),
       paragraphs: [text(record.text)],
-      closing: t('documents.orderCopy.cure.limit', { days: daysText(days) }),
+      // The penalty only where the law attaches it to a ground chosen (review of the grounds, C-1).
+      closing: t(terms.penalty ? 'documents.orderCopy.cure.limit' : 'documents.orderCopy.cure.limitNoPenalty', { days: daysText(days) }),
     };
   }
   const judge = await userName(text(record.assignedUserId) || null);
@@ -163,7 +207,7 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
       storageKey: true,
       visibility: true,
       depositedAt: true,
-      caseFile: { select: { number: true, code: true, year: true, nationalRef: true, court: { select: { name: true, degree: true } } } },
+      caseFile: { select: { number: true, code: true, year: true, nationalRef: true, kind: true, court: { select: { name: true, degree: true } } } },
       circles: {
         where: { status: 'COMPLETED', purpose: 'RAPPORTEUR_ORDER' },
         orderBy: { openedAt: 'asc' },
@@ -191,7 +235,7 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
     })),
   );
   const first = signers[0] ?? { name: '', role: '', when: '', stamp: '' };
-  const body = await bodyOf(record, first.name, first.role, legalBasis);
+  const body = await bodyOf(record, first.name, first.role, legalBasis, file.kind);
   const generate: GenerateInput = {
     template: 'order-copy',
     header: {
