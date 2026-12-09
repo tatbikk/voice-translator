@@ -27,7 +27,9 @@ export default async function HearingsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const groups = await publicCourts();
   const courts = groups.flatMap((g) => g.courts);
-  const courtId = one(params.courtId) || (courts[0]?.id ?? '');
+  // No court by default (decision 134, F3-R-13): the first of some hundred courts has no hearings; the page
+  // asks for a court, as «تتبع الملف» does, and spends no lookup until one is chosen.
+  const courtId = one(params.courtId);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(one(params.date)) ? one(params.date) : moroccoCalendarDate(clock.now());
 
   let rows: HearingRow[] | null = null;
@@ -46,7 +48,10 @@ export default async function HearingsPage({ searchParams }: { searchParams: Pro
       <form method="get" action="/hearings" className="card flex max-w-3xl flex-wrap items-end gap-x-4 px-5 pt-6 pb-1 sm:px-7">
         <div className="min-w-64 flex-1">
           <Field id="courtId" label={t('terms.court')}>
-            <SelectInput id="courtId" defaultValue={courtId}>
+            <SelectInput id="courtId" defaultValue={courtId} required>
+              <option value="" disabled>
+                {t('terms.court')}
+              </option>
               <CourtOptions groups={groups.map((g) => ({ label: t(`courts.category.${g.category}`), courts: g.courts }))} />
             </SelectInput>
           </Field>
