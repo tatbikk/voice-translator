@@ -12,7 +12,8 @@
 //   map keeps, are renamed in place by the next release. A second run finds
 //   nothing to change and records nothing.
 // - A court whose degree differs from the map's stops the release: a court of
-//   appeal does not become a court of first instance under its files.
+//   appeal does not become a court of first instance under its files. So does a
+//   name of the map held by a row under another code (COURT_NAME_TAKEN).
 // - Everything is written in ONE transaction that takes the event log's lock
 //   first: every change with its event, or none.
 // - A court whose code the map does not hold is left as it is.
@@ -61,6 +62,12 @@ async function load(ownerUrl: string): Promise<{ version: string; created: numbe
           const row = byCode.get(court.code);
           if (row && row.degree !== court.degree) throw new Refused('COURT_DEGREE_CHANGED', { courtCode: court.code });
         }
+        // A name of the map held by a row under another code (a twin): stop, rather than leave two courts of the
+        // same name in the selects (review F3-R-11). The refusal names the codes, never the court's name.
+        const codeOfName = new Map(map.courts.map((c) => [c.name, c.code]));
+        const holders = await tx.court.findMany({ where: { name: { in: [...codeOfName.keys()] } }, select: { code: true, name: true } });
+        const twin = holders.find((h) => codeOfName.get(h.name) !== h.code);
+        if (twin) throw new Refused('COURT_NAME_TAKEN', { courtCode: codeOfName.get(twin.name), heldBy: twin.code });
 
         // The courts of appeal first: a first-instance court then finds the row of its appeal court.
         const ordered: JudicialMapCourt[] = [...map.courts.filter((c) => c.degree === 'APPEAL'), ...map.courts.filter((c) => c.degree !== 'APPEAL')];
