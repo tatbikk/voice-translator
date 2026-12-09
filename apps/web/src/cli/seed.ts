@@ -169,21 +169,22 @@ async function main(): Promise<void> {
     });
   }
   run([join(webRoot, 'dist-server', 'load-rules.mjs')]);
+  // The courts of the judicial map, as the production release loads them (decision 134): the demo's
+  // model courts are the map's own, renamed in place under their codes.
+  run([join(webRoot, 'dist-server', 'load-courts.mjs')]);
   // What this release repairs after its migrations (review V-01), as the production release does.
   run([join(webRoot, 'dist-server', 'release-repairs.mjs')]);
   const db = getDb();
   const now = clock.now();
 
+  // The demo's courts are courts of the judicial map, written by load-courts with their names and appeal
+  // courts; the fixture names them by code, and must agree with the map (tests/unit/judicial-map.test.ts).
   const courtIds = {} as Record<DemoCourtKey, string>;
   for (const [key, court] of Object.entries(DEMO_COURTS) as [DemoCourtKey, (typeof DEMO_COURTS)[DemoCourtKey]][]) {
-    const row = await db.court.upsert({
-      where: { code: court.code },
-      create: { code: court.code, name: court.name, degree: court.degree, specialty: court.specialty, createdAt: now },
-      update: { specialty: court.specialty },
-    });
+    const row = await db.court.findUnique({ where: { code: court.code }, select: { id: true, name: true, degree: true, specialty: true } });
+    if (!row || row.name !== court.name || row.degree !== court.degree || row.specialty !== court.specialty) fail(`DEMO_COURT_NOT_IN_MAP:${court.code}`);
     courtIds[key] = row.id;
   }
-  await db.court.update({ where: { id: courtIds.firstInstance }, data: { appealCourtId: courtIds.appeal } });
 
   const panelIds = {} as Record<DemoPanelKey, string>;
   for (const [key, panel] of Object.entries(DEMO_PANELS) as [DemoPanelKey, (typeof DEMO_PANELS)[DemoPanelKey]][]) {

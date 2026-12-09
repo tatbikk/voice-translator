@@ -9,12 +9,12 @@ const districts = ruleInForce(readRules<DistrictRuleSet[]>('districts.json'), ON
 const jurisdiction = ruleInForce(readRules<JurisdictionRuleSet[]>('jurisdiction.json'), ON)!;
 const caseTypes = ruleInForce(readRules<CaseTypeRuleSet[]>('case-types.json'), ON)!;
 
-/** The two model courts of the demo (src/cli/seed-data/accounts.ts). */
+/** The two commercial courts of the demo that the districts table names (src/cli/seed-data/accounts.ts, decision 134). */
 const COURTS: readonly CourtRef[] = [
   { id: 'fi', code: 'demo-fi-commercial', specialty: 'COMMERCIAL', degree: 'FIRST_INSTANCE' },
   { id: 'ap', code: 'demo-ap-commercial', specialty: 'COMMERCIAL', degree: 'APPEAL' },
 ];
-const COURT_NAMES: Record<string, string> = { fi: 'المحكمة الابتدائية التجارية النموذجية' };
+const COURT_NAMES: Record<string, string> = { fi: 'المحكمة الابتدائية التجارية بالدار البيضاء' };
 const LOCALITIES: Record<string, string> = {
   'الدار البيضاء': 'casablanca',
   المحمدية: 'mohammedia',

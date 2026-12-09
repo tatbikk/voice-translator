@@ -1,5 +1,5 @@
 import 'server-only';
-import { ROLES, accountCreationBasis, type BarStanding, canCombineRoles, filesForHimself, isRoleCode, roleLabelKey, type CourtDegree, type RoleCode } from '@mahkama/core';
+import { ROLES, accountCreationBasis, type BarStanding, canCombineRoles, filesForHimself, groupCourtsByCategory, isRoleCode, roleLabelKey, type CourtDegree, type CourtGroup, type RoleCode, type Specialty } from '@mahkama/core';
 import type { OrganizationKind } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -64,8 +64,9 @@ export async function listAccounts(): Promise<AccountListItem[]> {
   }));
 }
 
-export async function listCourts(): Promise<{ id: string; name: string; degree: 'FIRST_INSTANCE' | 'APPEAL' }[]> {
-  return getDb().court.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, degree: true } });
+/** Every court for the account form, grouped by category and sorted by name (decision 134). */
+export async function listCourts(): Promise<CourtGroup<{ id: string; name: string; degree: 'FIRST_INSTANCE' | 'APPEAL'; specialty: Specialty }>[]> {
+  return groupCourtsByCategory(await getDb().court.findMany({ select: { id: true, name: true, degree: true, specialty: true } }));
 }
 
 export interface CreateAccountInput {
