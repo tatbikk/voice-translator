@@ -333,5 +333,8 @@
   "actions.litigant.accept-e-service.notified": "كتابة الضبط في ملفاتكم الجارية.",
   "actions.litigant.change-contact.label": "تغيير العنوان أو الهاتف",
   "actions.litigant.change-contact.effect": "يحين عنوانكم أو هاتفكم، ولا يعتد بالتغيير إلا إذا تم على المنصة.",
-  "actions.litigant.change-contact.notified": "كتابة الضبط في ملفاتكم الجارية."
+  "actions.litigant.change-contact.notified": "كتابة الضبط في ملفاتكم الجارية.",
+  "actions.case.time-limit.confirm-extension.label": "تأكيد التمديد",
+  "actions.case.time-limit.confirm-extension.effect": "يؤكد تمديد الأجل الذي مرره سجل الأعطال لأن يومه الأخير صادف تعذر الولوج إلى المنصة (المادة 639)، فيصير نهائيا في هذا الملف. ويوقع برمزكم السري.",
+  "actions.case.time-limit.confirm-extension.notified": "لا أحد."
 }

@@ -210,6 +210,13 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // «مكتب التبليغ» (study, «واجهة كتابة الضبط»; شطر 5أ): «طيات جاهزة» and «لوحة التتبع», the notification
   // office's alone, in its own court.
   'court.service-office.view': ['CLERK_NOTIFICATION'],
+  // «سجل الأعطال» (lot «سجل الأعطال والشهادة الورقية»; decision 111): the system administrator's alone; and the
+  // judge's list of his files whose last day an outage met.
+  'admin.outages.list': ['SYSTEM_ADMIN'],
+  'admin.outages.record': ['SYSTEM_ADMIN'],
+  'admin.outages.end': ['SYSTEM_ADMIN'],
+  'admin.outages.bulletin': ['SYSTEM_ADMIN'],
+  'court.outage-files.list': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
 };
 
 describe('authorization matrix: every role against every action', () => {

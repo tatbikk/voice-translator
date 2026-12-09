@@ -274,6 +274,14 @@ at(4, 'case.service.exhausted', {
   articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_EXHAUSTED'], notifies: ['REGISTRY', 'COUNSEL'], level: 'HUMAN_DECISION',
 });
 
+// «تأكيد التمديد» (decision 111; art. 639): a limit of the file extended by a recorded outage stays provisional,
+// «قيمة مؤقتة غير مؤكدة», until the judge rapporteur confirms it in the file, signed, or the official bulletin of
+// the outage is recorded. He confirms, he does not refuse (open question 95). In every status a limit runs in.
+at(4, 'case.time-limit.confirm-extension', {
+  statuses: between('REGISTERED', 'IN_ENFORCEMENT'), holders: [rapporteur], when: [{ fact: 'OUTAGE_EXTENSION_PROVISIONAL' }],
+  articles: [639], signature: true, awaited: true, level: 'HUMAN_DECISION',
+});
+
 // The plaintiff, his agent or his lawyer designates the bailiff (art. 87), never the notification
 // office: an envelope that needs one waits for him (conception, «تعيين المفوض القضائي»; decision 101).
 at(4, 'case.bailiff.designate', {

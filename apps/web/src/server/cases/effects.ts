@@ -4,10 +4,12 @@ import {
   ACTIONS,
   AUTOMATIC_TRANSITIONS,
   automaticTransitionsAfter,
+  addDays,
   computeTimeLimit,
   effectViolations,
   lawArticles,
   moroccoDay,
+  startOfMoroccoDay,
   type AutomaticRecord,
   type CaseEffects,
   type CaseFact,
@@ -24,6 +26,7 @@ import { appendEvent, type EventActor } from '../events/append';
 import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { asJson } from '../json';
+import { registeredOutages } from '../outages/register';
 import { holidayCalendar, NoRuleInForceError, ruleSetId, timeLimitRules } from '../rules/store';
 import { staleRolls } from './hearing-roll';
 import { caseSnapshot, DERIVED_CASE_FACTS } from './snapshot';
@@ -207,6 +210,9 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   // complete, decision 73), and kept with what the computation relied on.
   const registered = file.registeredAt ?? file.createdAt;
   let calendar: Awaited<ReturnType<typeof holidayCalendar>> | null = null;
+  // The outage register (art. 639; decision 111): read in the event log's transaction, which serializes every
+  // write of the register, so that a limit opened now sees every outage recorded before it.
+  let outages: Awaited<ReturnType<typeof registeredOutages>> | null = null;
   const opened: { id: string; code: DeadlineCode; partyId: string | null }[] = [];
   for (const limit of action.opens) {
     for (const statement of statements[limit] ?? []) {
@@ -230,12 +236,14 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
       if (!rule) throw new DeclaredEffectError(code, `NO_RULE:${limit}`);
       if ((rule.fixedByJudge === true) !== (statement.fixedDate !== undefined)) throw new DeclaredEffectError(code, `FIXED_DATE:${limit}`);
       calendar ??= await holidayCalendar(now);
+      outages ??= await registeredOutages(tx, now);
       const result = computeTimeLimit({
         rule,
         settings: rules.settings,
         trigger,
         electronic: statement.electronic,
         calendar,
+        outages,
         ...(statement.fixedDate !== undefined ? { fixedDate: statement.fixedDate } : {}),
       });
       const id = randomUUID();
@@ -249,6 +257,10 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
           startsAt: result.startsAt,
           endsAt: result.endsAt,
           lastDay: result.lastDay,
+          // The last day before any outage, from which the register computes it again (decision 111).
+          baseLastDay: result.baseLastDay,
+          baseEndsAt: result.outageIds.length > 0 ? startOfMoroccoDay(addDays(result.baseLastDay, 1)) : result.endsAt,
+          outageIds: [...result.outageIds],
           electronic: statement.electronic,
           status: result.endsAt.getTime() > now.getTime() ? 'RUNNING' : 'ELAPSED',
           // As the seeded limits (review P1-A-09), with the act and the trigger it was computed from.

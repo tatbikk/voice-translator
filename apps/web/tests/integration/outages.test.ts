@@ -53,7 +53,7 @@ const at = (day: string, hour: number) => new Date(startOfMoroccoDay(day).getTim
 
 /** A limit of the scenario's file whose last day is `lastDay`, as the applier writes it (with its base day). */
 async function limitEnding(lastDay: string, status: 'RUNNING' | 'MET' | 'CLOSED' = 'RUNNING'): Promise<string> {
-  const ruleSet = await one<{ id: string }>(`SELECT id FROM "RuleSet" WHERE kind = 'TIME_LIMITS' ORDER BY "createdAt" LIMIT 1`);
+  const ruleSet = await one<{ id: string }>(`SELECT id FROM "RuleSet" WHERE kind = 'TIME_LIMITS' ORDER BY id LIMIT 1`);
   const endsAt = startOfMoroccoDay(addDays(lastDay, 1));
   const rows = await sql<{ id: string }>(
     `INSERT INTO "TimeLimit" (id, "caseFileId", "ruleCode", "ruleSetId", "partyId", "startsAt", "endsAt", "lastDay", "baseEndsAt", "baseLastDay", electronic, status, computation)
@@ -126,10 +126,10 @@ describe('what an outage may be', () => {
     const future = new Date(clock.now().getTime() + 3_600_000);
     const day = addDays(today(), -42);
     const before = await outageCount();
-    expectStatusCode(await record(primary.client, { startedAt: future.toISOString() }), 400, 'INVALID_INPUT');
-    expectStatusCode(await record(primary.client, { startedAt: at(day, 9).toISOString(), endedAt: future.toISOString() }), 400, 'INVALID_INPUT');
-    expectStatusCode(await record(primary.client, { startedAt: at(day, 9).toISOString(), endedAt: at(day, 8).toISOString() }), 400, 'INVALID_INPUT');
-    expectStatusCode(await record(primary.client, { startedAt: 'yesterday' }), 400, 'INVALID_INPUT');
+    expectStatusCode(await record(primary.client, { startedAt: future.toISOString() }), 422, 'INVALID_INPUT');
+    expectStatusCode(await record(primary.client, { startedAt: at(day, 9).toISOString(), endedAt: future.toISOString() }), 422, 'INVALID_INPUT');
+    expectStatusCode(await record(primary.client, { startedAt: at(day, 9).toISOString(), endedAt: at(day, 8).toISOString() }), 422, 'INVALID_INPUT');
+    expectStatusCode(await record(primary.client, { startedAt: 'yesterday' }), 422, 'INVALID_INPUT');
     expect(await outageCount()).toBe(before);
   });
 
@@ -138,18 +138,21 @@ describe('what an outage may be', () => {
     expectOk(await record(primary.client, { startedAt: at(day, 9).toISOString(), endedAt: at(day, 12).toISOString() }));
     const before = await outageCount();
     expectStatusCode(await record(primary.client, { startedAt: at(day, 11).toISOString(), endedAt: at(day, 13).toISOString() }), 409, 'OUTAGE_OVERLAP');
-    expectStatusCode(await record(primary.client, { startedAt: at(day, 8).toISOString(), endedAt: at(day, 9).toISOString() }), 409, 'OUTAGE_OVERLAP');
-    expect(await outageCount()).toBe(before);
+    expectStatusCode(await record(primary.client, { startedAt: at(day, 8).toISOString(), endedAt: at(day, 10).toISOString() }), 409, 'OUTAGE_OVERLAP');
+    // An outage that ends when another starts does not overlap it.
+    expectOk(await record(primary.client, { startedAt: at(day, 7).toISOString(), endedAt: at(day, 9).toISOString() }));
+    expect(await outageCount()).toBe(before + 1);
   });
 
   it('is ended once, not before its start nor in the future; its bulletin is recorded once, after its end', async () => {
-    const day = addDays(today(), -46);
+    // Ongoing, it runs to infinity: it must start after every outage recorded before it.
+    const day = addDays(today(), -10);
     const created = await record(primary.client, { startedAt: at(day, 9).toISOString() });
     expectOk(created);
     const id = (created.data as { outageId: string }).outageId;
     expectStatusCode(await bulletin(primary.client, id, 'BLG-early'), 409, 'OUTAGE_NOT_ENDED');
-    expectStatusCode(await end(primary.client, id, at(day, 8)), 400, 'INVALID_INPUT');
-    expectStatusCode(await end(primary.client, id, new Date(clock.now().getTime() + 3_600_000)), 400, 'INVALID_INPUT');
+    expectStatusCode(await end(primary.client, id, at(day, 8)), 422, 'INVALID_INPUT');
+    expectStatusCode(await end(primary.client, id, new Date(clock.now().getTime() + 3_600_000)), 422, 'INVALID_INPUT');
     expectOk(await end(primary.client, id, at(day, 10)));
     expectStatusCode(await end(primary.client, id, at(day, 11)), 409, 'NO_CHANGE');
     const reference = `BLG-${randomBytes(4).toString('hex')}`;
@@ -157,7 +160,7 @@ describe('what an outage may be', () => {
     expectOk(await bulletin(primary.client, id, reference));
     expectStatusCode(await bulletin(primary.client, id, 'BLG-again'), 409, 'NO_CHANGE');
     expectStatusCode(await bulletin(primary.client, randomUUID(), 'BLG-none'), 404, 'NOT_FOUND');
-    expectStatusCode(await bulletin(primary.client, id, ''), 400, 'INVALID_INPUT');
+    expectStatusCode(await bulletin(primary.client, id, ''), 422, 'INVALID_INPUT');
   });
 
   it('the database refuses to erase an outage or to rewrite what was written', async () => {
@@ -193,17 +196,8 @@ describe('the extension (art. 639)', () => {
     expect(events.filter((e) => e.action === 'platform.outage.recorded')).toHaveLength(1);
   });
 
-  it('reopens a limit that elapsed on a day the outage met: the act stays possible until the extended day', async () => {
-    const yesterday = addDays(today(), -1);
-    const id = await limitEnding(yesterday);
-    expectOk(await record(primary.client, { startedAt: at(yesterday, 20).toISOString(), endedAt: at(yesterday, 21).toISOString() }));
-    const row = await limitRow(id);
-    expect(row.lastDay).toBe(today());
-    expect(row.endsAt.getTime()).toBeGreaterThan(clock.now().getTime());
-  });
-
   it('an ongoing outage counts until now, and its end computes the extension again', async () => {
-    const day = addDays(today(), -20);
+    const day = addDays(today(), -5);
     const id = await limitEnding(day);
     const created = await record(primary.client, { startedAt: at(day, 22).toISOString() });
     expectOk(created);
@@ -212,6 +206,15 @@ describe('the extension (art. 639)', () => {
     expect((await limitRow(id)).lastDay > today()).toBe(true);
     expectOk(await end(primary.client, outageId, at(addDays(day, 1), 3)));
     expect((await limitRow(id)).lastDay).toBe(addDays(day, 2));
+  });
+
+  it('reopens a limit that elapsed on a day the outage met: the act stays possible until the extended day', async () => {
+    const yesterday = addDays(today(), -1);
+    const id = await limitEnding(yesterday);
+    expectOk(await record(primary.client, { startedAt: at(yesterday, 20).toISOString(), endedAt: at(yesterday, 21).toISOString() }));
+    const row = await limitRow(id);
+    expect(row.lastDay).toBe(today());
+    expect(row.endsAt.getTime()).toBeGreaterThan(clock.now().getTime());
   });
 
   it('two records at once extend once', async () => {
@@ -260,7 +263,7 @@ describe('the judge confirms the extension in the file (decision 111)', () => {
       const res = await (await as(user)).post(path, { timeLimitId: limitId, secret: rapporteurSecret });
       expect([403, 404], describeResponse(res)).toContain(res.status);
     }
-    expectStatusCode(await (await as(scenario.users.rapporteur)).post(path, { timeLimitId: limitId, secret: 'wrong-secret-2026' }), 403, 'SIGNING_SECRET_INVALID');
+    expectStatusCode(await (await as(scenario.users.rapporteur)).post(path, { timeLimitId: limitId, secret: 'wrong-secret-2026' }), 422, 'SIGNING_SECRET_INVALID');
     expect((await limitRow(limitId)).provisional).toBe(true);
   });
 

@@ -34,6 +34,7 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'REFERRED_TO_COMMISSIONER',
   'ELECTRONIC_DOCUMENT',
   'ENVELOPES_READY',
+  'OUTAGE_EXTENSION_PROVISIONAL',
   'DEPOSIT_MADE',
   'MISSION_ACCEPTED',
   'MISSION_DECLINED',
@@ -72,6 +73,12 @@ export const INVESTIGATION_FACT_COLUMNS = {
 /** The decisions whose fields and signature circle make the judgment's facts. */
 export const JUDGMENT_DECISION_KINDS: readonly string[] = ['JUDGMENT', 'APPELLATE_DECISION'];
 
+/** Whether a limit's computation keeps the mark of a provisional extension by outages (outages/register.ts). */
+export function provisionalExtension(computation: unknown): boolean {
+  const list = (computation as { uncertainties?: unknown } | null)?.uncertainties;
+  return Array.isArray(list) && list.some((u) => (u as { kind?: unknown }).kind === 'OUTAGE');
+}
+
 const CASE_FACT_SET: ReadonlySet<string> = new Set(CASE_FACTS.filter((f) => !DERIVED_CASE_FACTS.has(f)));
 const PARTY_FACT_SET: ReadonlySet<string> = new Set(PARTY_FACTS);
 const DEADLINE_SET: ReadonlySet<string> = new Set(DEADLINE_CODES);
@@ -98,7 +105,7 @@ export async function caseSnapshot(
         include: { representations: { where: { endedAt: null }, select: { lawyerUserId: true } } },
       },
       // Every limit with its stored status: one recorded ELAPSED must not read as absent (review P1-S-02).
-      timeLimits: { select: { ruleCode: true, partyId: true, endsAt: true, status: true } },
+      timeLimits: { select: { ruleCode: true, partyId: true, endsAt: true, status: true, outageIds: true, computation: true } },
       // The latest investigation, as the database marks it (decision 76): its expert, and the facts
       // its columns record (review of the IR-10 fix).
       investigations: {
@@ -130,6 +137,9 @@ export async function caseSnapshot(
   if (file.referredToCommissionerAt) facts.add('REFERRED_TO_COMMISSIONER');
   if (file.documents.length > 0) facts.add('ELECTRONIC_DOCUMENT');
   if (file.envelopes.length > 0) facts.add('ENVELOPES_READY');
+  // A limit an outage extended whose extension is still «قيمة مؤقتة غير مؤكدة» (decision 111): the register keeps
+  // the mark in its computation until the judge confirms it or the bulletin is recorded.
+  if (file.timeLimits.some((t) => t.outageIds.length > 0 && provisionalExtension(t.computation))) facts.add('OUTAGE_EXTENSION_PROVISIONAL');
   const investigation = file.investigations[0];
   if (investigation) {
     for (const [fact, column] of Object.entries(INVESTIGATION_FACT_COLUMNS) as [CaseFact, keyof typeof investigation][]) {

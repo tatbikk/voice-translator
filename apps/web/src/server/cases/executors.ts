@@ -28,6 +28,7 @@ import type { ErrorCode } from '../http/responses';
 import { createNotification } from '../notifications/service';
 import { checkSigningSecret } from '../signature/service';
 import { assignRapporteur, type AssignmentKind, type AssignmentRefusal } from '../assignment/assign';
+import { confirmExtension } from '../outages/confirm';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import { actExecutors, DeclaredEffectError, type ActContext, type ActExecutor, type ExecutorInput, type Invalid, type TransitionExecutor } from './effects';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
@@ -551,6 +552,27 @@ const envelopesDispatch: ActExecutor<{ envelopeIds: readonly string[] }> = {
   },
 };
 
+// «تأكيد التمديد» (decision 111; lot «سجل الأعطال والشهادة الورقية»): the rapporteur confirms the extension of a limit of
+// the file by recorded outages, signed with his secret, checked here before the transaction; what it writes is
+// outages/confirm.ts's.
+
+const ConfirmExtensionBody = z.strictObject({ timeLimitId: z.uuid(), secret: signingSecret });
+
+const extensionConfirm: ActExecutor<{ timeLimitId: string }> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ConfirmExtensionBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    return (await signingRefusal(subject.userId, parsed.data.secret)) ?? { ok: true, value: { timeLimitId: parsed.data.timeLimitId } };
+  },
+  async run(context) {
+    const { tx, caseFileId, actor, now, value } = context;
+    const outcome = await confirmExtension(tx, { caseFileId, timeLimitId: value.timeLimitId, actor, now, legalBasis: basisOfAct('case.time-limit.confirm-extension', context) });
+    if (!outcome.ok) throw new InputRefused(outcome.refusal, 409, 'NO_CHANGE');
+    return { data: { timeLimitId: value.timeLimitId, lastDay: outcome.lastDay } };
+  },
+};
+
 // auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
 // told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
 // «جدول الجلسة», not at a file it may not open.
@@ -592,6 +614,7 @@ const EXECUTORS = actExecutors({
   'case.service.order-channel': serviceChannel as ActExecutor<never>,
   'case.prosecution.refer': prosecutionReferral as ActExecutor<never>,
   'case.envelopes.dispatch': envelopesDispatch as ActExecutor<never>,
+  'case.time-limit.confirm-extension': extensionConfirm as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });

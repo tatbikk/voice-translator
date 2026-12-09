@@ -119,6 +119,9 @@ async function main(): Promise<void> {
     // Phase 3, lot 4و: «الأمر بالتبليغ بطريقة أخرى» is written once per party, never changed nor deleted;
     // the latest of a party governs its next summons (art. 83, decision 86).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "ServiceChannelOrder" FROM ${ident}`);
+    // Phase 3, lot «سجل الأعطال والشهادة الورقية»: an outage of the register is never erased; its start is written
+    // once, its end and its bulletin each once (trigger PlatformOutage_guard; decision 111).
+    await client.query(`REVOKE DELETE, TRUNCATE ON "PlatformOutage" FROM ${ident}`);
     await client.query(`REVOKE ALL ON "_prisma_migrations" FROM ${ident}`);
     // Read only: the boot check compares the applied migrations with the code.
     await client.query(`GRANT SELECT ON "_prisma_migrations" TO ${ident}`);

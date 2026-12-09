@@ -132,6 +132,20 @@ export const EVENT_TYPES = {
   'admin.account.activation-reissued': { outcome: 'DONE', details: detailsOf({ userId: id }) },
   // The account's lifecycle (Phase 3, شطر 5ب; decision 130): the reason as its code, the documented reference as its
   // hash, and the number of sessions the act ended; never a name, a file or free text.
+  // The outage register (Phase 3, lot «سجل الأعطال والشهادة الورقية»; decision 111; art. 639): instants and
+  // identifiers only; the bulletin's reference as its hash; how many limits each write extended.
+  'platform.outage.recorded': {
+    outcome: 'DONE',
+    details: detailsOf({ outageId: id, startedAt: iso, endedAt: iso.nullable(), limitsExtended: count }),
+  },
+  'platform.outage.ended': {
+    outcome: 'DONE',
+    details: detailsOf({ outageId: id, endedAt: iso, limitsExtended: count }),
+  },
+  'platform.outage.bulletin-recorded': {
+    outcome: 'DONE',
+    details: detailsOf({ outageId: id, bulletinReferenceHash: hash, limitsSettled: count }),
+  },
   'admin.account.disabled': {
     outcome: 'DONE',
     details: detailsOf({ userId: id, reason: z.enum(LIFECYCLE_REASONS.disable), requestReferenceHash: hash, sessionsEnded: count }),
@@ -348,6 +362,20 @@ export const EVENT_TYPES = {
       lastDay: z.iso.date(),
       uncertain: z.boolean(),
     }),
+  },
+  /**
+   * A limit extended again by the outage register (art. 639; decision 111): on the record, the end or the bulletin of
+   * an outage (outageId), or on the judge's confirmation (outageId null). Its last day after, and whether the
+   * extension is still provisional.
+   */
+  'case.time-limit.extended': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, timeLimitId: id, outageId: id.nullable(), lastDay: z.iso.date(), provisional: z.boolean() }),
+  },
+  /** «تأكيد التمديد»: the judge rapporteur confirmed in the file the extension of a limit by recorded outages (decision 111) */
+  'case.time-limit.extension-confirmed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, timeLimitId: id, lastDay: z.iso.date(), outages: count }),
   },
   /** a running time limit an act meets: the act it awaited, done within it (transitions.ts «meets») */
   'case.time-limit.met': {

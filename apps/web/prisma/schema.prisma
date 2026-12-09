@@ -156,23 +156,27 @@ model User {
   /// litigant files as. Personal data: never in an event or a log.
   nationalIdNumber   String?   @unique
 
-  roles              RoleAssignment[]
-  sessions           Session[]
-  challenges         SecondFactorChallenge[]
-  activationTokens   ActivationToken[]
-  knownDevices       KnownDevice[]
-  notifications      Notification[]
-  rapporteurOf       CaseFile[]              @relation("CaseRapporteur")
-  deputyOf           CourtDelegation[]       @relation("DelegationDeputy")
-  delegationsGranted CourtDelegation[]       @relation("DelegationGrantorUser")
-  delegationsEnded   CourtDelegation[]       @relation("DelegationEnder")
-  assignedAs         RapporteurAssignment[]  @relation("AssignmentAssigned")
-  representations    Representation[]
-  signingCredential  SigningCredential?
-  drafts             FilingDraft[]
-  caseOpenings       CaseOpening[]
-  hearingListings    HearingListing[]        @relation("HearingListingBy")
-  draftSignatures    FilingSignature[]
+  roles               RoleAssignment[]
+  sessions            Session[]
+  challenges          SecondFactorChallenge[]
+  activationTokens    ActivationToken[]
+  knownDevices        KnownDevice[]
+  notifications       Notification[]
+  rapporteurOf        CaseFile[]              @relation("CaseRapporteur")
+  deputyOf            CourtDelegation[]       @relation("DelegationDeputy")
+  delegationsGranted  CourtDelegation[]       @relation("DelegationGrantorUser")
+  delegationsEnded    CourtDelegation[]       @relation("DelegationEnder")
+  assignedAs          RapporteurAssignment[]  @relation("AssignmentAssigned")
+  representations     Representation[]
+  signingCredential   SigningCredential?
+  drafts              FilingDraft[]
+  caseOpenings        CaseOpening[]
+  hearingListings     HearingListing[]        @relation("HearingListingBy")
+  draftSignatures     FilingSignature[]
+  outagesRecorded     PlatformOutage[]        @relation("PlatformOutageRecordedBy")
+  outagesEnded        PlatformOutage[]        @relation("PlatformOutageEndedBy")
+  outageBulletins     PlatformOutage[]        @relation("PlatformOutageBulletinBy")
+  extensionsConfirmed TimeLimit[]             @relation("TimeLimitExtensionConfirmedBy")
 }
 
 model RoleAssignment {
@@ -824,23 +828,55 @@ enum TimeLimitStatus {
 }
 
 model TimeLimit {
-  id          String          @id @default(uuid()) @db.Uuid
-  caseFileId  String          @db.Uuid
-  caseFile    CaseFile        @relation(fields: [caseFileId], references: [id])
-  ruleCode    String
-  ruleSetId   String          @db.Uuid
-  partyId     String?         @db.Uuid
-  party       CaseParty?      @relation(fields: [partyId], references: [id])
-  startsAt    DateTime        @db.Timestamptz(3)
-  endsAt      DateTime        @db.Timestamptz(3)
-  lastDay     String
-  electronic  Boolean         @default(false)
-  status      TimeLimitStatus @default(RUNNING)
-  closedAt    DateTime?       @db.Timestamptz(3)
-  computation Json
+  id                         String          @id @default(uuid()) @db.Uuid
+  caseFileId                 String          @db.Uuid
+  caseFile                   CaseFile        @relation(fields: [caseFileId], references: [id])
+  ruleCode                   String
+  ruleSetId                  String          @db.Uuid
+  partyId                    String?         @db.Uuid
+  party                      CaseParty?      @relation(fields: [partyId], references: [id])
+  startsAt                   DateTime        @db.Timestamptz(3)
+  endsAt                     DateTime        @db.Timestamptz(3)
+  lastDay                    String
+  electronic                 Boolean         @default(false)
+  status                     TimeLimitStatus @default(RUNNING)
+  closedAt                   DateTime?       @db.Timestamptz(3)
+  computation                Json
+  /// the end and the last day before any outage extended them (art. 639); null: those of the columns above
+  baseEndsAt                 DateTime?       @db.Timestamptz(3)
+  baseLastDay                String?
+  /// the outages of the register that extended it (lot «سجل الأعطال والشهادة الورقية»; decision 111)
+  outageIds                  String[]        @default([]) @db.Uuid
+  /// the judge rapporteur confirmed the extension in the file (decision 111)
+  extensionConfirmedAt       DateTime?       @db.Timestamptz(3)
+  extensionConfirmedByUserId String?         @db.Uuid
+  extensionConfirmedBy       User?           @relation("TimeLimitExtensionConfirmedBy", fields: [extensionConfirmedByUserId], references: [id])
 
   @@index([caseFileId])
   @@index([status, endsAt])
+  @@index([status, lastDay])
+}
+
+/// An outage of the platform (art. 639; decisions 110 and 111): recorded by the system administrator, never
+/// erased; its start written once, its end and its official bulletin each written once (trigger
+/// PlatformOutage_guard); two never overlap (constraint PlatformOutage_no_overlap, in the migration).
+model PlatformOutage {
+  id                 String    @id @db.Uuid
+  startedAt          DateTime  @db.Timestamptz(3)
+  endedAt            DateTime? @db.Timestamptz(3)
+  recordedByUserId   String    @db.Uuid
+  recordedBy         User      @relation("PlatformOutageRecordedBy", fields: [recordedByUserId], references: [id])
+  recordedAt         DateTime  @db.Timestamptz(3)
+  endedByUserId      String?   @db.Uuid
+  endedBy            User?     @relation("PlatformOutageEndedBy", fields: [endedByUserId], references: [id])
+  endRecordedAt      DateTime? @db.Timestamptz(3)
+  /// the reference of the official bulletin (art. 639, third paragraph); in the events as its hash only
+  bulletinReference  String?
+  bulletinByUserId   String?   @db.Uuid
+  bulletinBy         User?     @relation("PlatformOutageBulletinBy", fields: [bulletinByUserId], references: [id])
+  bulletinRecordedAt DateTime? @db.Timestamptz(3)
+
+  @@index([startedAt])
 }
 
 enum EnvelopeChannel {

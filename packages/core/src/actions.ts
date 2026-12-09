@@ -62,6 +62,12 @@ export const ACTION_CODES = [
   'court.hearing-roll.view',
   // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع» (arts. 83 to 85).
   'court.service-office.view',
+  // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the outage register (art. 639; decisions 110, 111 and 137).
+  'admin.outages.list',
+  'admin.outages.record',
+  'admin.outages.end',
+  'admin.outages.bulletin',
+  'court.outage-files.list',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -554,6 +560,53 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
   // «مكتب التبليغ» (study, «واجهة كتابة الضبط»: «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي
   // بتبليغه، وينفذه بزر «تنفيذ»… وتبين لوحة التتبع موقع كل طي»): the notification office of the court, in its own
   // court (Phase 3, شطر 5أ).
+  // «سجل الأعطال» (Phase 3, lot «سجل الأعطال والشهادة الورقية»; decision 111): the system administrator records an
+  // outage, ends it and records its official bulletin, after re-authentication, in the demo and in production
+  // alike; never a demo tool. The extension it passes to the time-limit engine is provisional (art. 639).
+  'admin.outages.list': rule('admin.outages.list', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(639),
+    confirm: false,
+    button: false,
+    holders: ['SYSTEM_ADMIN'],
+    requires: [],
+    resourceKind: null,
+  }),
+  'admin.outages.record': rule('admin.outages.record', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(639),
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: [],
+    resourceKind: null,
+  }),
+  'admin.outages.end': rule('admin.outages.end', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(639),
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: [],
+    resourceKind: null,
+  }),
+  'admin.outages.bulletin': rule('admin.outages.bulletin', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(639),
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: [],
+    resourceKind: null,
+  }),
+  // The judge's list of his files whose last day an outage met, «ليتحقق منها القاضي وفق المادة 639» (conception,
+  // line 291): his own files only, read by relation in the server.
+  'court.outage-files.list': rule('court.outage-files.list', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(639),
+    confirm: false,
+    button: false,
+    holders: ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
+    requires: [],
+    resourceKind: null,
+  }),
   'court.service-office.view': rule('court.service-office.view', {
     level: 'SCRIPT',
     legalBasis: lawArticles(83, 84, 85),

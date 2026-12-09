@@ -70,9 +70,26 @@ export interface TimeLimitRuleSet extends Dated {
   readonly rules: readonly TimeLimitRule[];
 }
 
+/**
+ * An outage of the platform the register recorded (art. 639; decisions 110 and 111). An ongoing one is
+ * given with `to` at the platform time of the computation.
+ */
 export interface Outage {
+  /** the register's row; absent in the rule tests */
+  readonly id?: string;
   readonly from: Date;
   readonly to: Date;
+  /** the official bulletin of the outage is recorded (art. 639, third paragraph): its extension is settled */
+  readonly settled?: boolean;
+}
+
+export interface OutageExtension {
+  readonly lastDay: string;
+  readonly steps: readonly TimeLimitStep[];
+  /** the outages the extension relied on, in the order they extended it */
+  readonly outageIds: readonly string[];
+  /** an outage it relied on has no recorded bulletin: «قيمة مؤقتة غير مؤكدة» until the judge confirms it */
+  readonly provisional: boolean;
 }
 
 export type TimeLimitStep =
@@ -101,6 +118,11 @@ export type TimeLimitUncertainty =
   | { readonly kind: 'WEEKEND'; readonly days: readonly string[] }
   /** an estimated religious holiday (س33), or the day before or after one, was looked at */
   | { readonly kind: 'ESTIMATED_HOLIDAY'; readonly days: readonly string[] }
+  /**
+   * an outage the register recorded extended the last day (art. 639) and its bulletin is not recorded:
+   * provisional until the judge confirms it in the file or the bulletin is recorded (decision 111)
+   */
+  | { readonly kind: 'OUTAGE'; readonly outageIds: readonly string[] }
   /** days past the last day the holiday table covers were looked at (review P1-A-08) */
   | { readonly kind: 'BEYOND_CALENDAR'; readonly coversUntil: string | null; readonly days: readonly string[] };
 
@@ -110,6 +132,10 @@ export interface TimeLimitResult {
   readonly endsAt: Date;
   /** the last day on which the act is possible (Morocco) */
   readonly lastDay: string;
+  /** the last day before any outage extended it (art. 639): the register's outages apply on top of it */
+  readonly baseLastDay: string;
+  /** the outages that extended it */
+  readonly outageIds: readonly string[];
   readonly steps: readonly TimeLimitStep[];
   readonly articles: readonly number[];
   /** empty when the result relies on nothing unsettled */
@@ -210,7 +236,8 @@ export function computeTimeLimit(input: TimeLimitInput): TimeLimitResult {
     const endsAt = hoursLimit(input, calendar, steps);
     const local = moroccoLocal(endsAt);
     const lastDay = local.hour === 0 && local.minute === 0 && local.second === 0 ? addDays(moroccoDay(endsAt), -1) : moroccoDay(endsAt);
-    return { startsAt: trigger, endsAt, lastDay, steps, articles: rule.articles, uncertainties: calendar.uncertainties(input, false) };
+    // A limit in hours ends at an hour, not with a day (art. 639 extends a last day): no outage applies to it.
+    return { startsAt: trigger, endsAt, lastDay, baseLastDay: lastDay, outageIds: [], steps, articles: rule.articles, uncertainties: calendar.uncertainties(input, false) };
   }
 
   let lastDay: string;
@@ -243,26 +270,54 @@ export function computeTimeLimit(input: TimeLimitInput): TimeLimitResult {
     }
   }
 
-  for (const outage of input.outages ?? []) {
-    const dayStart = startOfMoroccoDay(lastDay).getTime();
-    const dayEnd = startOfMoroccoDay(addDays(lastDay, 1)).getTime();
-    if (outage.from.getTime() < dayEnd && outage.to.getTime() > dayStart) {
-      const resumed = addDays(moroccoDay(outage.to), 1);
-      if (resumed > lastDay) {
-        steps.push({ kind: 'OUTAGE_EXTENSION', from: lastDay, to: resumed });
-        lastDay = resumed;
-      }
-    }
-  }
+  const baseLastDay = lastDay;
+  const extension = extendForOutages(baseLastDay, input.outages ?? []);
+  steps.push(...extension.steps);
+  lastDay = extension.lastDay;
+  const uncertainties = calendar.uncertainties(input, electronicCountingUsed);
 
   return {
     startsAt: trigger,
     endsAt: startOfMoroccoDay(addDays(lastDay, 1)),
     lastDay,
+    baseLastDay,
+    outageIds: extension.outageIds,
     steps,
     articles: rule.articles,
-    uncertainties: calendar.uncertainties(input, electronicCountingUsed),
+    uncertainties: extension.provisional ? [...uncertainties, { kind: 'OUTAGE', outageIds: extension.outageIds }] : uncertainties,
   };
+}
+
+/**
+ * Art. 639, second paragraph: «في حالة تعذر الولوج إلى المنصة الإلكترونية في اليوم الأخير من الأجل القانوني،
+ * يمدد هذا الأجل إلى أول يوم يلي استئناف المنصة تقديم خدماتها بكيفية عادية». An outage that met the last day
+ * extends it to the day after the platform resumed; one that meets the extended day extends it again, whatever
+ * the order the outages are given in. Never shortens. The extension is provisional while an outage it relied on
+ * has no recorded bulletin (decision 111): the later day governs meanwhile, as IR-05, so that no act closes on
+ * the original day.
+ */
+export function extendForOutages(baseLastDay: string, outages: readonly Outage[]): OutageExtension {
+  const sorted = [...outages].sort((a, b) => a.from.getTime() - b.from.getTime());
+  const steps: TimeLimitStep[] = [];
+  const outageIds: string[] = [];
+  let lastDay = baseLastDay;
+  let provisional = false;
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const outage of sorted) {
+      const dayStart = startOfMoroccoDay(lastDay).getTime();
+      const dayEnd = startOfMoroccoDay(addDays(lastDay, 1)).getTime();
+      if (outage.from.getTime() >= dayEnd || outage.to.getTime() <= dayStart) continue;
+      const resumed = addDays(moroccoDay(outage.to), 1);
+      if (resumed <= lastDay) continue;
+      steps.push({ kind: 'OUTAGE_EXTENSION', from: lastDay, to: resumed });
+      if (outage.id !== undefined && !outageIds.includes(outage.id)) outageIds.push(outage.id);
+      if (outage.settled !== true) provisional = true;
+      lastDay = resumed;
+      changed = true;
+    }
+  }
+  return { lastDay, steps, outageIds, provisional };
 }
 
 /**

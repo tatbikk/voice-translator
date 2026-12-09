@@ -70,7 +70,10 @@ export type ErrorCode =
   | 'LAST_ADMINISTRATOR'
   | 'NO_SERVICE_ACCOUNT'
   | 'UNKNOWN_REFERRAL_GROUND'
-  | 'REFERRAL_ALREADY_RECORDED';
+  | 'REFERRAL_ALREADY_RECORDED'
+  // Phase 3, lot «سجل الأعطال والشهادة الورقية»
+  | 'OUTAGE_OVERLAP'
+  | 'OUTAGE_NOT_ENDED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

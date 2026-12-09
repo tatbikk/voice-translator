@@ -123,6 +123,22 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     access: { kind: 'action', action: 'admin.lawyers.standing' },
     module: '@/app/api/v1/admin/roles/[id]/standing/route',
   },
+  // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the outage register (decision 111).
+  { id: 'admin.outages.record', method: 'POST', path: '/api/v1/admin/outages', access: { kind: 'action', action: 'admin.outages.record' }, module: '@/app/api/v1/admin/outages/route' },
+  {
+    id: 'admin.outages.end',
+    method: 'POST',
+    path: '/api/v1/admin/outages/:id/end',
+    access: { kind: 'action', action: 'admin.outages.end' },
+    module: '@/app/api/v1/admin/outages/[id]/end/route',
+  },
+  {
+    id: 'admin.outages.bulletin',
+    method: 'POST',
+    path: '/api/v1/admin/outages/:id/bulletin',
+    access: { kind: 'action', action: 'admin.outages.bulletin' },
+    module: '@/app/api/v1/admin/outages/[id]/bulletin/route',
+  },
   {
     id: 'public.case-status',
     method: 'GET',
