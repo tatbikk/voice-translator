@@ -105,12 +105,16 @@ function fields(outcome: Outcome, envelopeId: string, overrides: Record<string, 
   return Object.fromEntries(Object.entries(all).filter((e): e is [string, string] => e[1] !== undefined));
 }
 
-const record = (client: Client, fileId: string, outcome: Outcome, query: Record<string, string>, bytes: Uint8Array = pdfBytes('paper certificate')) =>
-  client.post(`/api/v1/cases/${fileId}/uploads/${PAPER}.${outcome}`, undefined, {
-    query,
+/** The certificate's fields travel in one header, never in the URL (review M-3); the file's name stays in the query. */
+const certificateHeader = (fields: Record<string, string>) => Buffer.from(JSON.stringify(fields), 'utf8').toString('base64url');
+const record = (client: Client, fileId: string, outcome: Outcome, query: Record<string, string>, bytes: Uint8Array = pdfBytes('paper certificate')) => {
+  const { name, ...fields } = query;
+  return client.post(`/api/v1/cases/${fileId}/uploads/${PAPER}.${outcome}`, undefined, {
+    query: name === undefined ? {} : { name },
     rawBody: Buffer.from(bytes),
-    headers: { 'content-type': 'application/octet-stream' },
+    headers: { 'content-type': 'application/octet-stream', 'x-certificate': certificateHeader(fields) },
   });
+};
 
 /** What a certificate writes, to check that a refusal wrote none of it. */
 async function trace(fileId: string, envelopeId: string): Promise<unknown> {
@@ -218,6 +222,19 @@ describe('who records a paper certificate, and for which envelope', () => {
       const res = await record(client, f.id, outcome, fields(outcome, e, overrides));
       expect({ outcome, overrides, status: res.status, code: res.code }, describeResponse(res)).toMatchObject({ status: 422, code: 'INVALID_INPUT' });
     }
+    expect(await trace(f.id, e)).toEqual(before);
+  });
+
+  it('takes no personal data from the URL: a name or an identity number in the query is refused, and nothing is written (review M-3)', async () => {
+    const f = await freshFile();
+    const e = await envelope(f.id, f.defendant);
+    const before = await trace(f.id, e);
+    const res = await (await as(clerk)).post(`/api/v1/cases/${f.id}/uploads/${PAPER}.served`, undefined, {
+      query: fields('served', e),
+      rawBody: Buffer.from(pdfBytes('paper certificate')),
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+    expect(res.status, describeResponse(res)).not.toBe(200);
     expect(await trace(f.id, e)).toEqual(before);
   });
 

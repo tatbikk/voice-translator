@@ -42,6 +42,8 @@ export async function apiPostBytes<T = Record<string, unknown>>(
   path: string,
   query: Readonly<Record<string, string | number | undefined>>,
   bytes: Blob,
+  /** extra headers: data that must not travel in the URL (a paper certificate's fields, review M-3) */
+  extraHeaders: Readonly<Record<string, string>> = {},
 ): Promise<ApiResult<T>> {
   const token = await csrfToken();
   const params = new URLSearchParams();
@@ -51,7 +53,7 @@ export async function apiPostBytes<T = Record<string, unknown>>(
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': token ?? '' },
+      headers: { ...extraHeaders, 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': token ?? '' },
       body: bytes,
     });
     return (await res.json()) as ApiResult<T>;

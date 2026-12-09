@@ -316,16 +316,22 @@ const RUNS: Readonly<Record<string, ActRun>> = {
         as: async () => login(await notificationClerk()),
         run: async (client: Client, caseFileId: string) =>
           client.post(`/api/v1/cases/${caseFileId}/uploads/case.certificate.record-paper.${outcome}`, undefined, {
-            query: {
-              name: 'certificate.pdf',
-              envelopeId: (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1`, [caseFileId])).id,
-              occurredAt: new Date(clock.now().getTime() - 3_600_000).toISOString(),
-              agentSigned: 'true',
-              ...(outcome === 'failed' ? { ground: 'MOVED' } : { recipientName: 'متسلم الاختبار', recipientIdNumber: 'T000000' }),
-              ...(outcome === 'served' ? { recipientCapacity: 'SELF', recipientSignature: 'SIGNED' } : {}),
-            },
+            query: { name: 'certificate.pdf' },
             rawBody: Buffer.from(pdfBytes(`paper ${outcome}`)),
-            headers: { 'content-type': 'application/octet-stream' },
+            headers: {
+              'content-type': 'application/octet-stream',
+              // The certificate's fields travel in one header, never in the URL (review M-3).
+              'x-certificate': Buffer.from(
+                JSON.stringify({
+                  envelopeId: (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1`, [caseFileId])).id,
+                  occurredAt: new Date(clock.now().getTime() - 3_600_000).toISOString(),
+                  agentSigned: 'true',
+                  ...(outcome === 'failed' ? { ground: 'MOVED' } : { recipientName: 'متسلم الاختبار', recipientIdNumber: 'T000000' }),
+                  ...(outcome === 'served' ? { recipientCapacity: 'SELF', recipientSignature: 'SIGNED' } : {}),
+                }),
+                'utf8',
+              ).toString('base64url'),
+            },
           }),
       } satisfies ActRun,
     ]),

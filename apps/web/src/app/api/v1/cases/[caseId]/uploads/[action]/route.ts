@@ -6,18 +6,26 @@ import { clock } from '@/server/clock';
 import { defineEndpoint } from '@/server/http/endpoint';
 import { fail, ok } from '@/server/http/responses';
 
-const field = (max: number) => z.string().max(max).optional();
-const CERTIFICATE_FIELDS = {
-  envelopeId: field(64),
-  occurredAt: field(64),
-  agentSigned: field(8),
-  recipientName: field(200),
-  recipientIdNumber: field(40),
-  identityRefused: field(8),
-  recipientCapacity: field(40),
-  recipientSignature: field(40),
-  ground: field(40),
-} as const;
+/**
+ * The fields of a paper certificate (art. 85; lot «سجل الأعطال والشهادة الورقية»): the name and identity number of
+ * whoever received the summons are personal data, never in a URL that a proxy or a browser history keeps (review
+ * M-3). They come in one header, base64url-encoded JSON of strings, read and validated by the act's executor.
+ */
+const CERTIFICATE_HEADER = 'x-certificate';
+const CERTIFICATE_FIELDS = ['envelopeId', 'occurredAt', 'agentSigned', 'recipientName', 'recipientIdNumber', 'identityRefused', 'recipientCapacity', 'recipientSignature', 'ground'] as const;
+const CertificateHeader = z.partialRecord(z.enum(CERTIFICATE_FIELDS), z.string().max(200));
+
+function certificateFields(req: Request): Record<string, string> | null {
+  const raw = req.headers.get(CERTIFICATE_HEADER);
+  if (raw === null) return {};
+  if (raw.length > 4096 || !/^[A-Za-z0-9_-]*$/.test(raw)) return null;
+  try {
+    const parsed = CertificateHeader.safeParse(JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 // The acts that file a document on a case (written conclusions of the
 // prosecution, opinion of the royal commissioner): the same chain of checks as
@@ -33,22 +41,18 @@ export const POST = defineEndpoint({
     action: z.string().regex(/^[a-z][a-z0-9.-]{2,80}$/),
     name: z.string().min(1).max(255),
     title: z.string().trim().max(SECURITY_POLICY.uploads.titleMaxChars).optional(),
-    // The paper certificate (art. 85; lot «سجل الأعطال والشهادة الورقية»): read and validated by its executor.
-    ...CERTIFICATE_FIELDS,
   }),
   // Only an act that files a document is named here; any other is unknown on this route.
   actionFrom: (params) => (ACTIONS[params.action]?.procedure?.files ? params.action : 'unknown'),
   resource: (params) => caseResource(params.caseId, clock.now()),
   rateLimit: (_client, session) => ({ key: `uploads:session:${session?.session.id ?? 'none'}`, rule: SECURITY_POLICY.uploads.perSession }),
   binary: { absoluteMaxBytes: SECURITY_POLICY.uploads.conclusionsMaxBytes, maxBytes: () => SECURITY_POLICY.uploads.conclusionsMaxBytes },
-  handler: async ({ params, session, subject, action, bytes }) => {
+  handler: async ({ req, params, session, subject, action, bytes }) => {
     const code = action ?? params.action;
     if (executorKind(code) !== 'upload' || subject.kind !== 'user' || !session) return fail(409, 'ACTION_NOT_EXECUTABLE_HERE');
-    const query: Record<string, string> = { name: params.name, ...(params.title ? { title: params.title } : {}) };
-    for (const field of Object.keys(CERTIFICATE_FIELDS) as (keyof typeof CERTIFICATE_FIELDS)[]) {
-      const value = params[field];
-      if (value !== undefined) query[field] = value;
-    }
+    const certificate = certificateFields(req);
+    if (certificate === null) return fail(422, 'INVALID_INPUT');
+    const query: Record<string, string> = { ...certificate, name: params.name, ...(params.title ? { title: params.title } : {}) };
     const result = await executeCaseAction(code, params.caseId, subject, session.actor, { body: null, bytes, query });
     return result.ok ? ok(result.data) : fail(result.status, result.code);
   },
