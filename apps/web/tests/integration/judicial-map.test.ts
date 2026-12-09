@@ -146,6 +146,20 @@ describe('the release loads the judicial map into the courts (decision 134)', ()
     expect(await count('SELECT count(*)::text AS n FROM "Court"')).toBe(1);
     expect(await courtEvents()).toEqual([]);
   }, 120_000);
+
+  // Review of the court list (F3-R-11), written before the fix: a name of the map held by a row under another
+  // code would leave two courts of the same name in the selects; the release stops and writes nothing.
+  it('refuses a name of the map already held under another code, and writes nothing', async () => {
+    await resetDatabase();
+    loadRuleTables();
+    await sql(`INSERT INTO "Court" (id, code, name, degree) VALUES ($1, 'fi-rabat-old', $2, 'FIRST_INSTANCE')`, [randomUUID(), entry('fi-rabat').name]);
+    const result = await loadCourts();
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain('COURT_NAME_TAKEN');
+    expect(result.output, 'no court name in the refusal').not.toContain(entry('fi-rabat').name);
+    expect(await count('SELECT count(*)::text AS n FROM "Court"')).toBe(1);
+    expect(await courtEvents()).toEqual([]);
+  }, 120_000);
 });
 
 describe('the filing screen and the courts of the map (decision 134)', () => {
