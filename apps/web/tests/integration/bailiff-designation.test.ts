@@ -381,3 +381,23 @@ describe('the database keeps what the acts wrote (migration 20261209220000_baili
     await expect(sql(`UPDATE "Envelope" SET "agentUserId" = $2, "designationId" = $3 WHERE id = $1`, [electronic.id, bailiff.id, designation?.id])).rejects.toThrow(/Envelope_agent_guard/);
   });
 });
+
+describe('the envelope under the bailiff’s role of the file’s court only (review of lot 6أ, 6A-R-1)', () => {
+  it('a bailiff of two courts whose role in the file’s court is withdrawn sees and does nothing on it under the other', async () => {
+    const otherCourt = await createCourt();
+    const twoCourts = await createUser({ roles: [{ role: 'BAILIFF', courtId: scenario.courtId }, { role: 'BAILIFF', courtId: otherCourt.id }], label: 'bailiff-two-courts' });
+    const f = await fileOf({ filingBailiff: twoCourts });
+    await summonAndDispatch(f.id);
+    const envelope = await bailiffEnvelope(f.id);
+    expect(envelope.agentUserId).toBe(twoCourts.id);
+    await sql(`UPDATE "RoleAssignment" SET "revokedAt" = now() WHERE id = $1`, [twoCourts.roles[0]?.id]);
+    // Signed in under his other court's role.
+    await sql(`UPDATE "RoleAssignment" SET "revokedAt" = NULL WHERE id = $1`, [twoCourts.roles[1]?.id]);
+    const client = await login(twoCourts);
+    const roleSet = await client.post('/api/v1/auth/role', { roleAssignmentId: twoCourts.roles[1]?.id });
+    expect([200, 403]).toContain(roleSet.status);
+    expect((await client.post(envelopePath(envelope.id, 'envelope.accept'), {})).status).toBe(404);
+    expect((await client.get(`/api/v1/envelopes/${envelope.id}/document`)).status).toBe(404);
+    expect((await bailiffEnvelope(f.id)).acceptedAt).toBeNull();
+  });
+});
