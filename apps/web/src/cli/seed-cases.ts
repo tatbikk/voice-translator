@@ -296,6 +296,7 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
         caseFileId: file.id,
         side: p.side,
         personKind: p.personKind,
+        publicEntityKind: p.publicEntityKind ?? null,
         displayName: p.name,
         quality: p.quality,
         legalForm: p.legalForm ?? null,
@@ -307,7 +308,7 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
     await db.partyAddress.create({
       data: {
         partyId: id,
-        kind: p.personKind === 'LEGAL' ? 'REGISTERED_OFFICE' : 'DOMICILE',
+        kind: p.personKind === 'NATURAL' ? 'DOMICILE' : 'REGISTERED_OFFICE',
         value: p.address,
         source: p.addressSource,
         locality: p.locality,

@@ -3,7 +3,8 @@
 // set to the proposed one and their parties summoned, then dispatched by the notification clerk. The plaintiff stands for
 // the lawyer «الأستاذ ثاء ميم», the defendant has no account, so its summons goes by a bailiff:
 //   - 1219: no bailiff designated, so its envelope waits and the lawyer finds «تعيين المفوض القضائي» in «ينتظر إجراء مني»;
-//   - 1220: the bailiff «السيدة شين» was designated when the file was filed, so «تنفيذ» gives her the envelope.
+//   - 1220: the bailiff «السيدة شين» was designated when the file was filed, so «تنفيذ» gives her the envelope;
+//   - 1221 (lot 6ب): like 1220, its defendant a territorial collectivity (art. 84).
 // Idempotent: each step is taken only when the file has not reached it; a file dispatched is left as it is.
 import { DEMO_BAILIFF_FILES } from './seed-data/cases';
 import { demoEmail, type DemoCourtKey } from './seed-data/accounts';
@@ -19,7 +20,11 @@ export async function seedBailiffFiles(courtIds: Record<DemoCourtKey, string>, s
   const config = DEMO_BAILIFF_FILES;
   const judge = await db.user.findUniqueOrThrow({ where: { email: demoEmail(config.judge) }, select: { id: true } });
   let dispatched = 0;
-  for (const number of [config.undesignated, config.designatedAtFiling.number]) {
+  const designated = new Map<number, { bailiff: string; filedBy: string }>([
+    [config.designatedAtFiling.number, config.designatedAtFiling],
+    [config.localAuthority.number, config.localAuthority],
+  ]);
+  for (const number of [config.undesignated, ...designated.keys()]) {
     const find = () =>
       db.caseFile.findFirst({
         where: { courtId: courtIds.firstInstance, number, isDemo: true },
@@ -49,9 +54,10 @@ export async function seedBailiffFiles(courtIds: Record<DemoCourtKey, string>, s
     // «تنفيذ»: only a file none of whose envelopes has left «جاهز» (a file the office executed is left as it is).
     if (envelopes.length === 0 || envelopes.some((e) => e.status !== 'READY')) continue;
     // The bailiff designated when the file was filed, as the filing records him on the file (decision 140).
-    if (number === config.designatedAtFiling.number && !current.designatedBailiffUserId) {
-      const bailiff = await db.user.findUniqueOrThrow({ where: { email: demoEmail(config.designatedAtFiling.bailiff) }, select: { id: true } });
-      const filer = await db.user.findUniqueOrThrow({ where: { email: demoEmail(config.designatedAtFiling.filedBy) }, select: { id: true } });
+    const filing = designated.get(number);
+    if (filing && !current.designatedBailiffUserId) {
+      const bailiff = await db.user.findUniqueOrThrow({ where: { email: demoEmail(filing.bailiff) }, select: { id: true } });
+      const filer = await db.user.findUniqueOrThrow({ where: { email: demoEmail(filing.filedBy) }, select: { id: true } });
       await db.caseFile.update({ where: { id: current.id }, data: { designatedBailiffUserId: bailiff.id, filedByUserId: current.filedByUserId ?? filer.id } });
     }
     const clerk = await actingAs(config.clerk, 'CLERK_NOTIFICATION');

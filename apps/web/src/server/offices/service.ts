@@ -148,6 +148,8 @@ export interface ReturnRow {
   readonly occurredAt: Date | null;
   /** «تسجيل شهادة تسليم ورقية» is granted on its file now */
   readonly recordable: boolean;
+  /** the party is a territorial collectivity: its delivery carries the visa of art. 84 (lot 6ب) */
+  readonly localAuthority: boolean;
 }
 
 const PAPER_CHANNELS = ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] as const;
@@ -173,7 +175,7 @@ async function returnsPage(subject: UserSubject, courtId: string, context: Autho
         channel: true,
         status: true,
         dispatchedAt: true,
-        party: { select: { displayName: true } },
+        party: { select: { displayName: true, publicEntityKind: true } },
         caseFile: { select: { id: true, number: true, code: true, year: true } },
         certificate: { select: { occurredAt: true } },
       },
@@ -204,6 +206,7 @@ async function returnsPage(subject: UserSubject, courtId: string, context: Autho
       days: Math.max(0, daysBetween(moroccoDay(dispatchedAt), today) + 1),
       occurredAt: r.certificate?.occurredAt ?? null,
       recordable,
+      localAuthority: r.party.publicEntityKind === 'LOCAL_AUTHORITY',
     });
   }
   return withRows(read, rows);

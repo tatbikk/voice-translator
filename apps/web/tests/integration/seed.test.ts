@@ -215,7 +215,7 @@ describe('seed (memo row 21)', () => {
               extract(isodow FROM h."startsAt" AT TIME ZONE 'Africa/Casablanca')::int AS dow
          FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id AND NOT f.number = ANY($1::int[]))`,
       // The files summoned by the seed (شطر 5أ, and the clerk-served file) take a hearing of the schedule, the proposed one.
-      [[...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers, DEMO_BAILIFF_FILES.undesignated, DEMO_BAILIFF_FILES.designatedAtFiling.number]],
+      [[...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers, DEMO_BAILIFF_FILES.undesignated, DEMO_BAILIFF_FILES.designatedAtFiling.number, DEMO_BAILIFF_FILES.localAuthority.number]],
     );
     const now = Date.now();
     for (const panel of panels) {
@@ -317,14 +317,14 @@ describe('seed (memo row 21)', () => {
     }
   });
 
-  it('شطر 6أ: two files dispatched whose defendant a bailiff serves, the envelope of one waiting for a bailiff, the other given to the bailiff designated at filing', async () => {
+  it('شطر 6أ و6ب: three files dispatched whose defendant a bailiff serves, the envelope of one waiting for a bailiff, the others given to the bailiff designated at filing (the last one a territorial collectivity)', async () => {
     const config = DEMO_BAILIFF_FILES;
     const files = await sql<{ id: string; number: number; status: string; designated: string | null }>(
       `SELECT f.id, f.number, f.status::text AS status, u.email AS designated FROM "CaseFile" f LEFT JOIN "User" u ON u.id = f."designatedBailiffUserId"
         WHERE f."isDemo" AND f.number = ANY($1::int[]) ORDER BY f.number`,
-      [[config.undesignated, config.designatedAtFiling.number]],
+      [[config.undesignated, config.designatedAtFiling.number, config.localAuthority.number]],
     );
-    expect(files.map((f) => f.number)).toEqual([config.undesignated, config.designatedAtFiling.number]);
+    expect(files.map((f) => f.number)).toEqual([config.undesignated, config.designatedAtFiling.number, config.localAuthority.number]);
     for (const file of files) {
       expect(file.status, String(file.number)).toBe('IN_NOTIFICATION');
       expect((await events('case.envelopes.dispatched')).filter((e) => e.caseFileId === file.id), String(file.number)).toHaveLength(1);
@@ -342,6 +342,10 @@ describe('seed (memo row 21)', () => {
         expect(file.designated).toBeNull();
         expect(await count(`SELECT count(*)::text AS n FROM "BailiffDesignation" WHERE "caseFileId" = $1`, [file.id])).toBe(0);
       } else {
+        if (file.number === config.localAuthority.number) {
+          const kind = await sql<{ kind: string | null }>(`SELECT "publicEntityKind" AS kind FROM "CaseParty" WHERE "caseFileId" = $1 AND side = 'DEFENDANT'`, [file.id]);
+          expect(kind, 'a territorial collectivity (art. 84)').toEqual([{ kind: 'LOCAL_AUTHORITY' }]);
+        }
         // Designated at filing, recorded with who filed when «تنفيذ» gave him the envelope.
         expect(defendant[0]?.agent).toBe(demoEmail(config.designatedAtFiling.bailiff));
         expect(file.designated).toBe(demoEmail(config.designatedAtFiling.bailiff));

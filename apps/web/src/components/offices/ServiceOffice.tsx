@@ -154,7 +154,7 @@ export function AwaitingCertificates({ rows, cut, t, paper }: { rows: readonly R
             <p className="mt-1 text-sm text-text-muted">{t('serviceOffice.awaitingSince', { at: dateTime(t, e.dispatchedAt), days: e.days })}</p>
             {e.recordable ? (
               <div className="mt-4">
-                <PaperCertificateAct caseFileId={e.caseFileId} envelopeId={e.id} lines={paper.lines} labels={paper.labels} messages={paper.messages} />
+                <PaperCertificateAct caseFileId={e.caseFileId} envelopeId={e.id} localAuthority={e.localAuthority} lines={paper.lines} labels={paper.labels} messages={paper.messages} />
               </div>
             ) : null}
           </li>

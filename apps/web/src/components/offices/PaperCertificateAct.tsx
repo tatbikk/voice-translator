@@ -40,12 +40,20 @@ export interface PaperCertificateLabels {
   readonly file: string;
   readonly fileHint: string;
   readonly choose: string;
-  readonly missing: Readonly<Record<'occurredAt' | 'agentSigned' | 'recipient' | 'refusal' | 'ground' | 'file', string>>;
+  /** the clerk's signing secret (F3-20) */
+  readonly secret: string;
+  readonly secretHint: string;
+  /** the visa of a territorial collectivity's delivery (art. 84, third paragraph; lot 6ب) */
+  readonly visa: string;
+  readonly visaHint: string;
+  readonly visas: Readonly<Record<string, string>>;
+  readonly missing: Readonly<Record<'occurredAt' | 'agentSigned' | 'recipient' | 'refusal' | 'ground' | 'file' | 'secret' | 'visa', string>>;
 }
 
 const CAPACITIES = ['SELF', 'COHABITANT', 'LEGAL_REPRESENTATIVE', 'SUBSTITUTE', 'REGISTRY_OFFICE'] as const;
 const SIGNATURES = ['SIGNED', 'UNABLE', 'REFUSED'] as const;
 const GROUNDS = ['UNKNOWN_AT_ADDRESS', 'MOVED'] as const;
+const VISAS = ['COUNCIL_PRESIDENT', 'DIRECTOR_GENERAL', 'SERVICES_DIRECTOR', 'REGISTRY_OFFICE'] as const;
 const OUTCOMES: readonly PaperOutcome[] = ['served', 'refused', 'failed'];
 
 /** Base64url of the UTF-8 bytes of a JSON text, without padding (the header «X-Certificate»: personal data stays out of the URL). */
@@ -64,12 +72,15 @@ function base64Url(text: string): string {
 export function PaperCertificateAct({
   caseFileId,
   envelopeId,
+  localAuthority = false,
   lines,
   labels,
   messages,
 }: {
   caseFileId: string;
   envelopeId: string;
+  /** the party is a territorial collectivity: a delivery needs the visa of art. 84 */
+  localAuthority?: boolean;
   /** the confirmation window of each outcome's act */
   lines: Readonly<Record<PaperOutcome, ConfirmLines>>;
   labels: PaperCertificateLabels;
@@ -96,6 +107,8 @@ export function PaperCertificateAct({
     const capacity = formText(data, 'recipientCapacity');
     const signature = formText(data, 'recipientSignature');
     const ground = formText(data, 'ground');
+    const visa = formText(data, 'localAuthorityVisa');
+    const secret = formText(data, 'secret');
     const missing =
       occurredAt === null
         ? labels.missing.occurredAt
@@ -107,9 +120,13 @@ export function PaperCertificateAct({
               ? labels.missing.refusal
               : outcome === 'failed' && ground === ''
                 ? labels.missing.ground
-                : file === null
-                  ? labels.missing.file
-                  : null;
+                : outcome === 'served' && localAuthority && visa === ''
+                  ? labels.missing.visa
+                  : file === null
+                    ? labels.missing.file
+                    : secret === ''
+                      ? labels.missing.secret
+                      : null;
     if (missing !== null || occurredAt === null || file === null) {
       setError(missing);
       return true;
@@ -122,6 +139,8 @@ export function PaperCertificateAct({
       if (idNumber) fields.recipientIdNumber = idNumber;
     }
     if (outcome === 'failed') fields.ground = ground;
+    if (outcome === 'served' && localAuthority) fields.localAuthorityVisa = visa;
+    fields.secret = secret;
     setBusy(true);
     setError(null);
     const res = await apiPostBytes(`/api/v1/cases/${caseFileId}/uploads/case.certificate.record-paper.${outcome}`, { name: file.name }, file, {
@@ -270,6 +289,18 @@ export function PaperCertificateAct({
               </SelectInput>
             </Field>
           ) : null}
+          {outcome === 'served' && localAuthority ? (
+            <Field id={`${id}-visa`} label={labels.visa} hint={labels.visaHint}>
+              <SelectInput id={`${id}-visa`} name="localAuthorityVisa" required defaultValue="">
+                <option value="">{labels.choose}</option>
+                {VISAS.map((v) => (
+                  <option key={v} value={v}>
+                    {labels.visas[v]}
+                  </option>
+                ))}
+              </SelectInput>
+            </Field>
+          ) : null}
           <div className="mb-5 flex min-h-11 items-center gap-2">
             <input id={`${id}-signed`} type="checkbox" name="agentSigned" value="true" className="h-5 w-5" />
             <label htmlFor={`${id}-signed`} className="font-medium text-ink-900">
@@ -283,6 +314,9 @@ export function PaperCertificateAct({
             <p className="mb-2 text-sm text-text-muted">{labels.fileHint}</p>
             <input id={`${id}-scan`} name="scan" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
           </div>
+          <Field id={`${id}-secret`} label={labels.secret} hint={labels.secretHint}>
+            <TextInput id={`${id}-secret`} name="secret" type="password" autoComplete="off" maxLength={200} dir="ltr" required describedBy={`${id}-secret-hint ${id}-secret-error`} />
+          </Field>
           <div className="flex flex-wrap items-center gap-3">
             <ActionButton label={lines[outcome].title} lines={lines[outcome]} onConfirm={send} disabled={busy} variant="primary" />
             <Button

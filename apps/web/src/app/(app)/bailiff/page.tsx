@@ -16,14 +16,15 @@ export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens
 export default async function BailiffPage() {
   const context = await requirePage('bailiff', 'bailiff.envelopes.view');
   const t = translator(context.locale);
-  const envelopes = await bailiffBox(context.subject, clock.now());
-  const dict = dictionary(context.locale, ['errors.', 'bailiff.']);
+  const now = clock.now();
+  const envelopes = await bailiffBox(context.subject, now);
+  const dict = dictionary(context.locale, ['errors.', 'bailiff.', 'serviceOffice.paper.', 'certificate.visa.', 'case.certificate.outcome.', 'case.act.secret']);
   return (
     <Frame context={context}>
       <PageHeader title={t('screens.bailiff')}>
         <p className="mt-2 max-w-3xl text-text-muted">{t('bailiff.intro')}</p>
       </PageHeader>
-      <BailiffBox envelopes={envelopes} t={t} dict={dict} />
+      <BailiffBox envelopes={envelopes} now={now.toISOString()} t={t} dict={dict} />
     </Frame>
   );
 }

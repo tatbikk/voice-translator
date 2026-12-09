@@ -203,6 +203,25 @@ export const BAILIFF = {
   confirm: 'تأكيد',
 } as const;
 
+/** The bailiff's certificate of delivery in the browser (Phase 3, شطر 6ب; arts. 84 to 86): the messages' names (bailiff.certificate.*, serviceOffice.paper.*). */
+export const CERTIFICATE = {
+  open: 'تحرير شهادة التسليم',
+  served: 'سلم', // case.certificate.outcome.served
+  recipientName: 'اسم المتسلم',
+  capacity: 'صفة المتسلم',
+  capacityChosen: 'ممثله القانوني', // serviceOffice.paper.capacities.LEGAL_REPRESENTATIVE
+  signature: 'توقيع المتسلم',
+  signatureChosen: 'وقع الشهادة', // serviceOffice.paper.signatures.SIGNED
+  visa: 'التأشير على التسليم (المادة 84)',
+  visaChosen: 'رئيس المجلس المعني', // certificate.visa.COUNCIL_PRESIDENT
+  visaMissing: 'اختاروا الجهة التي أشرت على التسليم للجماعة الترابية (المادة 84).',
+  secret: 'الرمز السري للتوقيع', // case.act.secret
+  sign: 'توقيع الشهادة',
+  warning: 'تنبيه المادة 84: الطرف جماعة ترابية',
+  effect: 'تحرر شهادة التسليم بتسليم الطي', // actions.envelope.certificate.served.effect
+  notification: 'شهادة التسليم', // notifications.bailiff.certificate
+} as const;
+
 /** The electronic deposit and its receipt notice in the browser (Phase 3, شطر 5د; art. 629): the glossary's and the messages' names. */
 export const DEPOSIT = {
   legalNotification: 'تبليغ قانوني', // notifications.case.deposited.summons

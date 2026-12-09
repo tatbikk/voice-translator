@@ -190,4 +190,6 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // of 1219 waits for a bailiff, that of 1220 is in the box of the bailiff designated at filing (seed-lot6.ts, DEMO_BAILIFF_FILES).
   { court: 'firstInstance', number: 1219, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1220, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 3, شطر 6ب: like 1220, its defendant a territorial collectivity (art. 84), the envelope in the same box.
+  { court: 'firstInstance', number: 1221, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
 ];

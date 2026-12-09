@@ -69,6 +69,11 @@ function paperProps(t: Translator, dict: Record<string, string>): PaperCertifica
       file: t('serviceOffice.paper.file'),
       fileHint: t('serviceOffice.paper.fileHint', { size: SECURITY_POLICY.uploads.conclusionsMaxBytes / (1024 * 1024) }),
       choose: t('serviceOffice.paper.choose'),
+      secret: t('serviceOffice.paper.secret'),
+      secretHint: t('serviceOffice.paper.secretHint'),
+      visa: t('serviceOffice.paper.visa'),
+      visaHint: t('serviceOffice.paper.visaHint'),
+      visas: pick('certificate.visa', ['COUNCIL_PRESIDENT', 'DIRECTOR_GENERAL', 'SERVICES_DIRECTOR', 'REGISTRY_OFFICE']),
       missing: {
         occurredAt: t('serviceOffice.paper.missing.occurredAt'),
         agentSigned: t('serviceOffice.paper.missing.agentSigned'),
@@ -76,6 +81,8 @@ function paperProps(t: Translator, dict: Record<string, string>): PaperCertifica
         refusal: t('serviceOffice.paper.missing.refusal'),
         ground: t('serviceOffice.paper.missing.ground'),
         file: t('serviceOffice.paper.missing.file'),
+        secret: t('serviceOffice.paper.missing.secret'),
+        visa: t('serviceOffice.paper.missing.visa'),
       },
     },
   };

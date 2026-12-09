@@ -8,7 +8,9 @@ export type DemoSide = 'PLAINTIFF' | 'DEFENDANT' | 'GUARANTOR' | 'APPELLANT' | '
 export interface DemoParty {
   readonly key: string;
   readonly side: DemoSide;
-  readonly personKind: 'NATURAL' | 'LEGAL';
+  readonly personKind: 'NATURAL' | 'LEGAL' | 'PUBLIC';
+  /** a public party's kind (a territorial collectivity is LOCAL_AUTHORITY: art. 84) */
+  readonly publicEntityKind?: 'LOCAL_AUTHORITY';
   readonly name: string;
   readonly legalForm?: string;
   /** the party's «صفة» (art. 77), as the application states it */
@@ -294,6 +296,24 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
+  // Phase 3, شطر 6ب: like 1220, but its defendant is a territorial collectivity, served at its seat: the bailiff sees the
+  // warning of art. 84 and cannot record a delivery without the visa (DEMO_BAILIFF_FILES).
+  {
+    number: 1221,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أشغال إصلاح طرق',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة لام ميم للأشغال', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 74', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.designating' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'PUBLIC', publicEntityKind: 'LOCAL_AUTHORITY', name: 'جماعة المثال الترابية', quality: 'مدعى عليها', address: 'الدار البيضاء، مقر الجماعة، ساحة النموذج، رقم 1', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 48_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
   {
     number: 312,
     kind: 'APPEAL',
@@ -380,6 +400,8 @@ export const DEMO_BAILIFF_FILES = {
   undesignated: 1219,
   /** the file whose bailiff was designated at filing, by the plaintiff's lawyer who filed it */
   designatedAtFiling: { number: 1220, bailiff: 'bailiff.second', filedBy: 'lawyer.designating' },
+  /** the file whose defendant is a territorial collectivity (art. 84), its bailiff designated at filing as well */
+  localAuthority: { number: 1221, bailiff: 'bailiff.second', filedBy: 'lawyer.designating' },
   reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
 } as const;
 

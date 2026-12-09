@@ -32,3 +32,9 @@ export function moroccoLocalToIso(value: string): string | null {
   const instant = local - offsetMinutes(first) * 60_000;
   return new Date(instant).toISOString();
 }
+
+/** An instant as a datetime-local value typed in Morocco, «2026-12-09T14:30» (the minute it falls in). */
+export function isoToMoroccoLocal(instantMs: number): string {
+  const get = (type: string) => parts.formatToParts(new Date(instantMs)).find((p) => p.type === type)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+}

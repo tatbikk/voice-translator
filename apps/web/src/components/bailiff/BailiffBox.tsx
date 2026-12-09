@@ -5,13 +5,18 @@ import type { Dict } from '@/components/client/messages';
 import { dateTime, longDay } from '@/components/case/format';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Notice } from '@/components/ui/Notice';
 import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 import type { BoxEnvelope } from '@/server/envelopes/box';
+import { BailiffCertificate } from './BailiffCertificate';
 import { EnvelopeAct } from './EnvelopeAct';
 
 // «صندوق الطيات المسندة» (conception, «واجهة المفوض القضائي»; Phase 3, lot 6أ, decision 140): a card per envelope of
 // the bailiff, the nearest last day of service first. Phone first: one column, the acts as large buttons. Everything
 // shown was read for him alone; the acts are those the core grants on the envelope.
+
+/** The three acts of the certificate of delivery (lot 6ب): one button, one form, whatever the outcome. */
+const CERTIFICATE_ACTS = ['envelope.certificate.served', 'envelope.certificate.refused', 'envelope.certificate.failed'] as const;
 
 /** The last day of service is flagged when it is three days away or less, or has passed. */
 const ALERT_DAYS = 3;
@@ -47,7 +52,7 @@ function actLines(t: Translator, code: string) {
   };
 }
 
-export function BailiffBox({ envelopes, t, dict }: { envelopes: readonly BoxEnvelope[]; t: Translator; dict: Dict }) {
+export function BailiffBox({ envelopes, now, t, dict }: { envelopes: readonly BoxEnvelope[]; /** the instant of the page, by the platform's clock */ now: string; t: Translator; dict: Dict }) {
   const reasons = BAILIFF_DECLINE_REASONS.map((value) => ({ value, label: t(`bailiff.declineReason.${value}`) }));
   return (
     <section aria-labelledby="box-title">
@@ -65,6 +70,14 @@ export function BailiffBox({ envelopes, t, dict }: { envelopes: readonly BoxEnve
                 {t(`bailiff.kind.${e.purpose}`)} — {e.party.name}
               </h3>
               <p className="mt-1 text-sm text-text-muted">{t(`bailiff.status.${state}`)}</p>
+              {e.localAuthority ? (
+                <div className="mt-4" data-local-authority>
+                  <Notice tone="warning">
+                    <p className="font-semibold">{t('bailiff.localAuthority.title')}</p>
+                    <p className="mt-1 text-sm">{t('bailiff.localAuthority.body')}</p>
+                  </Notice>
+                </div>
+              ) : null}
               <dl className="mt-4 space-y-2">
                 <Fact label={t('bailiff.file')}>
                   <bdi className="ltr-run" dir="ltr">{e.fileNumber}</bdi>
@@ -123,7 +136,18 @@ export function BailiffBox({ envelopes, t, dict }: { envelopes: readonly BoxEnve
                   <p className="text-sm text-text-muted">{t('bailiff.noActions')}</p>
                 ) : (
                   <div className="flex flex-wrap gap-3">
-                    {e.actions.map((code) => {
+                    {CERTIFICATE_ACTS.every((code) => e.actions.includes(code)) ? (
+                      <BailiffCertificate
+                        envelopeId={e.id}
+                        localAuthority={e.localAuthority}
+                        now={now}
+                        lines={{ served: actLines(t, CERTIFICATE_ACTS[0]), refused: actLines(t, CERTIFICATE_ACTS[1]), failed: actLines(t, CERTIFICATE_ACTS[2]) }}
+                        dict={dict}
+                      />
+                    ) : null}
+                    {e.actions
+                      .filter((code) => !(CERTIFICATE_ACTS as readonly string[]).includes(code))
+                      .map((code) => {
                       const lines = actLines(t, code);
                       return (
                         <EnvelopeAct
