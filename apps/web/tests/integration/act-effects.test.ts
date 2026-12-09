@@ -254,8 +254,19 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     run: async (client, caseFileId) =>
       json('case.service.order-channel', { partyIds: [partyOf.get(caseFileId)], channel: 'CLERK', reason: 'تعليل للاختبار', secret: await rapporteurSecret() })(client, caseFileId),
   },
+  // Station 4 (lot 4ز): «إحالة على النيابة العامة», a ground of the referral table in force, reasoned and signed (decision 122).
+  // A rapporteur of its own: the second factor caps the codes issued to one account in a window.
+  'case.prosecution.refer': {
+    file: async () => waitingFile(await referringJudge()),
+    as: async () => login(await referringJudge()),
+    run: async (client, caseFileId) =>
+      json('case.prosecution.refer', { ground: 'PRINCIPAL_PARTY', item: 4, reason: 'تعليل للاختبار', secret: await giveSigningSecret((await referringJudge()).id, 'Referral-secret-2026') })(client, caseFileId),
+  },
 };
 
+let referring: Promise<TestUser> | undefined;
+/** The rapporteur of the referral's file (lot 4ز). */
+const referringJudge = () => (referring ??= (async () => createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'referring-judge' }))());
 /** The party of each file of lot 4و. */
 const partyOf = new Map<string, string>();
 const rapporteurSecret = async () => giveSigningSecret((await assigners()).judges[1].id, 'Summons-secret-2026');
