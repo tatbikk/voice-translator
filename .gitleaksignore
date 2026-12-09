@@ -1,7 +1,7 @@
 # Findings of gitleaks reviewed by hand and kept: the made-up signing secrets of the tests (a test
 # user's «الرمز السري للتوقيع»), which the generic-api-key rule takes for keys. Each line is the
 # fingerprint of one finding (commit:file:rule:line), so a new secret anywhere, in these files too,
-# is still reported. Reviewed on 8 December 2026.
+# is still reported. Reviewed on 8 December 2026; the two findings of outages.test.ts (a wrong secret of the test) on 9 December 2026.
 f4e2187c38a8bdaa0a2ef04e64fb3bbac542f48d:apps/web/tests/helpers/filings.ts:generic-api-key:83
 2750e11e0d9f9b2db789efe05debe2a7988af6d1:apps/web/tests/integration/signature-refusals.test.ts:generic-api-key:30
 b26139c502eb9c135c38124d0525d8af67bd88ad:apps/web/tests/integration/delegation.test.ts:generic-api-key:110
@@ -11,3 +11,5 @@ b26139c502eb9c135c38124d0525d8af67bd88ad:apps/web/tests/integration/delegation.t
 4e9c01f66c16a370c8785ee5da1ae01a2707f98e:apps/web/tests/integration/delegation.test.ts:generic-api-key:188
 9537cced77b6ea3c58dcd4e4b019541e877d1e70:apps/web/tests/integration/dispatch.test.ts:generic-api-key:285
 9537cced77b6ea3c58dcd4e4b019541e877d1e70:apps/web/tests/integration/dispatch.test.ts:generic-api-key:293
+fae53a4b84a00a4191b14f72307b82e7a67463a6:apps/web/tests/integration/outages.test.ts:generic-api-key:263
+07ae078c6f38dc78e18260c674e10e62936d5c3f:apps/web/tests/integration/outages.test.ts:generic-api-key:266
