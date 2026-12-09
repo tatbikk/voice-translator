@@ -45,6 +45,20 @@ import { storeDocument } from '@/server/documents/service';
 const ENDPOINTS: readonly EndpointEntry[] = await loadEndpoints();
 const keyOf = (e: EndpointEntry) => `${e.method} ${routePattern(e.module)}`;
 
+/** A far past hour of its own for each outage the probes record, so that two never overlap (lot «سجل الأعطال والشهادة الورقية»). */
+const pastHour = () => new Date(Date.now() - (200 + Math.floor(Math.random() * 20_000)) * 3_600_000 * 24 + Math.floor(Math.random() * 20) * 3_600_000);
+/** An outage written by the owner connection: ended an hour after its start, or ongoing since a minute ago. */
+async function outageRow(ongoing: boolean): Promise<string> {
+  const admin = await createUser({ roles: ['SYSTEM_ADMIN'], isDemo: false });
+  const start = ongoing ? new Date(Date.now() - 60_000) : pastHour();
+  const rows = await sql<{ id: string }>(
+    `INSERT INTO "PlatformOutage" (id, "startedAt", "endedAt", "recordedByUserId", "recordedAt", "endedByUserId", "endRecordedAt")
+     VALUES (gen_random_uuid(), $1, $2, $3, now(), $4, $5) RETURNING id`,
+    [start, ongoing ? null : new Date(start.getTime() + 3_600_000), admin.id, ongoing ? null : admin.id, ongoing ? null : new Date()],
+  );
+  return rows[0]!.id;
+}
+
 // ---------------------------------------------------------------------------
 // Subjects
 
@@ -161,6 +175,10 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/admin/accounts/:id/enable': adminWithReauth,
   'POST /api/v1/admin/roles/:id/revoke': adminWithReauth,
   'POST /api/v1/admin/roles/:id/standing': adminWithReauth,
+  // Lot «سجل الأعطال والشهادة الورقية»: the outage register (decision 111).
+  'POST /api/v1/admin/outages': adminWithReauth,
+  'POST /api/v1/admin/outages/:id/end': adminWithReauth,
+  'POST /api/v1/admin/outages/:id/bulletin': adminWithReauth,
   'GET /api/v1/public/case-status': gateLevel,
   'GET /api/v1/public/hearings': gateLevel,
   'GET /api/v1/cases/:caseId/available-actions': caseRead,
@@ -234,6 +252,9 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/admin/accounts/:id/enable': { kinds: ['action'], action: 'admin.accounts.enable' },
   'POST /api/v1/admin/roles/:id/revoke': { kinds: ['action'], action: 'admin.roles.revoke' },
   'POST /api/v1/admin/roles/:id/standing': { kinds: ['action'], action: 'admin.lawyers.standing' },
+  'POST /api/v1/admin/outages': { kinds: ['action'], action: 'admin.outages.record' },
+  'POST /api/v1/admin/outages/:id/end': { kinds: ['action'], action: 'admin.outages.end' },
+  'POST /api/v1/admin/outages/:id/bulletin': { kinds: ['action'], action: 'admin.outages.bulletin' },
   'GET /api/v1/public/case-status': { kinds: ['gate'] },
   'GET /api/v1/public/hearings': { kinds: ['gate'] },
   'GET /api/v1/cases/:caseId/available-actions': { kinds: ['action'], action: 'case.actions.list' },
@@ -342,6 +363,9 @@ const PROBES: Readonly<Record<string, Probe>> = {
     client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-3' }),
   'POST /api/v1/admin/roles/:id/standing': ({ client }) =>
     client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-MATRIX-5B-4' }),
+  'POST /api/v1/admin/outages': ({ client }) => client.post('/api/v1/admin/outages', { startedAt: pastHour().toISOString() }),
+  'POST /api/v1/admin/outages/:id/end': ({ client }) => client.post(`/api/v1/admin/outages/${randomUUID()}/end`, { endedAt: new Date().toISOString() }),
+  'POST /api/v1/admin/outages/:id/bulletin': ({ client }) => client.post(`/api/v1/admin/outages/${randomUUID()}/bulletin`, { reference: 'BLG-MATRIX-1' }),
   'GET /api/v1/public/case-status': ({ client }) =>
     client.get('/api/v1/public/case-status', {
       query: {
@@ -754,6 +778,27 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
           },
           actions: ['admin.account.activation-reissued'],
         };
+      },
+      'POST /api/v1/admin/outages': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const startedAt = pastHour();
+        return {
+          run: () => client.post('/api/v1/admin/outages', { startedAt: startedAt.toISOString(), endedAt: new Date(startedAt.getTime() + 3_600_000).toISOString() }),
+          actions: ['platform.outage.recorded'],
+        };
+      },
+      'POST /api/v1/admin/outages/:id/end': async () => {
+        const { client } = await adminSession();
+        const id = await outageRow(true);
+        await client.csrf();
+        return { run: () => client.post(`/api/v1/admin/outages/${id}/end`, { endedAt: new Date().toISOString() }), actions: ['platform.outage.ended'] };
+      },
+      'POST /api/v1/admin/outages/:id/bulletin': async () => {
+        const { client } = await adminSession();
+        const id = await outageRow(false);
+        await client.csrf();
+        return { run: () => client.post(`/api/v1/admin/outages/${id}/bulletin`, { reference: 'BLG-MATRIX-2' }), actions: ['platform.outage.bulletin-recorded'] };
       },
       'POST /api/v1/admin/accounts/:id/disable': async () => {
         const { client } = await adminSession();

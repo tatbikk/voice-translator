@@ -31,6 +31,21 @@ import {
   withParties,
 } from '../acceptance/model-case-filing.fixture';
 
+
+/** A far past hour of its own for each outage the probes record, so that two never overlap (lot «سجل الأعطال والشهادة الورقية»). */
+const pastHour = () => new Date(Date.now() - (200 + Math.floor(Math.random() * 20_000)) * 3_600_000 * 24 + Math.floor(Math.random() * 20) * 3_600_000);
+/** An outage written by the owner connection: ended an hour after its start, or ongoing since a minute ago. */
+async function outageRow(ongoing: boolean): Promise<string> {
+  const admin = await createUser({ roles: ['SYSTEM_ADMIN'], isDemo: false });
+  const start = ongoing ? new Date(Date.now() - 60_000) : pastHour();
+  const rows = await sql<{ id: string }>(
+    `INSERT INTO "PlatformOutage" (id, "startedAt", "endedAt", "recordedByUserId", "recordedAt", "endedByUserId", "endRecordedAt")
+     VALUES (gen_random_uuid(), $1, $2, $3, now(), $4, $5) RETURNING id`,
+    [start, ongoing ? null : new Date(start.getTime() + 3_600_000), admin.id, ongoing ? null : admin.id, ongoing ? null : new Date()],
+  );
+  return rows[0]!.id;
+}
+
 useFreshDatabase();
 
 const ENDPOINTS: readonly EndpointEntry[] = await loadEndpoints();
@@ -180,6 +195,22 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const { client } = await adminSession();
     const target = await createUser({ roles: ['LAWYER'], isDemo: false });
     return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/accounts/${target.id}/disable`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-CSRF-5B-0001' }, o) };
+  },
+  // Lot «سجل الأعطال والشهادة الورقية»: the outage register (decision 111).
+  'admin.outages.record': async () => {
+    const { client } = await adminSession();
+    const startedAt = pastHour();
+    return { witness: 'changes', send: (o) => client.post('/api/v1/admin/outages', { startedAt: startedAt.toISOString(), endedAt: new Date(startedAt.getTime() + 3_600_000).toISOString() }, o) };
+  },
+  'admin.outages.end': async () => {
+    const { client } = await adminSession();
+    const id = await outageRow(true);
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/outages/${id}/end`, { endedAt: new Date().toISOString() }, o) };
+  },
+  'admin.outages.bulletin': async () => {
+    const { client } = await adminSession();
+    const id = await outageRow(false);
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/outages/${id}/bulletin`, { reference: 'BLG-CSRF-0001' }, o) };
   },
   'admin.accounts.enable': async () => {
     const { client } = await adminSession();
