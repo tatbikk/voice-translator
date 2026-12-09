@@ -103,6 +103,7 @@ export const FILING = {
   // Decision 134: the court select groups the first-instance courts of the judicial map (law 38.15, art. 1)
   courtGroups: ['المحاكم الابتدائية', 'المحاكم الابتدائية التجارية', 'المحاكم الابتدائية الإدارية'],
   courtFilter: 'تصفية قائمة المحاكم', // proposed
+  courtFilterCount: /عدد المحاكم المعروضة/, // proposed: filing.court.filterCount, read out as the list narrows
   // The review of decision 120 (C115-03, C115-08)
   eServiceEffects: /ما يترتب على هذا التصريح/, // conception: the declaration «تبين ما يترتب عليه»
   notSigned: /لا يفتح الأداء قبل التوقيع على المقال/, // decision 120: the signature before «أداء الرسوم القضائية»

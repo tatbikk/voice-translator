@@ -88,6 +88,9 @@ async function fileModelCase(page: Page): Promise<string> {
   await expect(courtSelect.locator('option', { hasText: 'طنجة' })).toHaveCount(0);
   // the court chosen stays offered whatever the filter says
   await expect(courtSelect.locator('option', { hasText: DEMO_COURTS.firstInstance.name })).toHaveCount(1);
+  // the count read out is that of the courts that match, not the court chosen kept beside them (review F3-R-19)
+  const matching = await courtSelect.locator('option', { hasText: 'أكادير' }).count();
+  await expect(page.getByText(FILING.courtFilterCount)).toHaveText(new RegExp(`\\D${String(matching)}$`));
   await page.getByLabel(FILING.courtFilter).fill('');
   await next(page, 1);
 
