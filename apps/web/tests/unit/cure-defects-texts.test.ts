@@ -12,13 +12,14 @@
 //     dialog has its own words for an empty choice.
 import { describe, expect, it } from 'vitest';
 import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from '@mahkama/core';
+import { composeCureText, type CureTextParts } from '@/components/case/cure-text';
 import { MESSAGES } from '@/i18n/messages';
 
 const ar = MESSAGES.ar;
 const PLACEHOLDER = /\{[A-Za-z]+\}/;
 
 // The owner's decision of 8 December 2026 (decision 120): the act is «إنذار بتصحيح المسطرة», the law's
-// words (arts. 11 and 77, para. 2; art. 216), wherever a user reads its name; its grounds have words.
+// words (art. 11, para. 4; art. 77, para. 7; art. 216, para. 8), wherever a user reads its name; its grounds have words.
 describe('the name of the act (decision 120)', () => {
   const NAME = 'إنذار بتصحيح المسطرة';
 
@@ -110,5 +111,75 @@ describe('the addressees (review of lot 4d, M-4 and M-6)', () => {
   it('the dialog has a hint for when nothing was chosen by default, and words for an empty choice', () => {
     expect(ar['case.act.addresseesHintNone']).toBeTruthy();
     expect(ar['case.act.noAddressee']).toBeTruthy();
+  });
+});
+
+// Review of the grounds of the warning (decision 120), written before the fix.
+//   - C-1 (medium): the penalty of inadmissibility is the law's for the statements and the signature
+//     (art. 77, paras. 6 and 7; art. 216, paras. 7 and 8) and the conditions of the action (art. 11,
+//     para. 4) alone: arts. 313 and 45 carry none, nor does another law's procedure or the judge's own
+//     ground. The printed order has a limit without it, and the act's effect promises it to no ground;
+//   - C-2 (medium): the procedure another law requires is named by the judge, in a field of its own,
+//     placed in the ready text: no order ends on «وهي:» with nothing after;
+//   - C-4 (low): the basis a warning takes when no ground chosen gives an article has words of its own;
+//   - C-6 (low): the window says when the text no longer follows the grounds ticked.
+describe('the penalty of inadmissibility (review of the grounds, C-1)', () => {
+  it('the printed order has a limit with the penalty and a limit without it', () => {
+    expect(ar['documents.orderCopy.cure.limit']).toContain('تحت طائلة الحكم بعدم القبول');
+    const neutral = ar['documents.orderCopy.cure.limitNoPenalty'] ?? '';
+    expect(neutral).toContain('{days}');
+    expect(neutral).not.toContain('طائلة');
+    expect(neutral).not.toContain('عدم القبول');
+  });
+
+  it('the act’s effect promises the penalty to no ground, and names the articles that carry it', () => {
+    const effect = ar['actions.case.order.cure-defects.effect'] ?? '';
+    expect(effect).not.toContain('تحت طائلة');
+    for (const article of ['11', '77', '216']) expect(effect).toContain(article);
+  });
+
+  it('the window says whether the order will carry the penalty', () => {
+    expect(ar['case.act.curePenalty']).toBeTruthy();
+    expect(ar['case.act.cureNoPenalty']).toBeTruthy();
+    expect(ar['case.act.cureNoPenalty']).not.toContain('تحت طائلة');
+  });
+});
+
+describe('the procedure another law requires (review of the grounds, C-2)', () => {
+  it('has a field of its own, words for it left empty, and its place in the ready text', () => {
+    expect(ar['case.act.curePriorLaw']).toBeTruthy();
+    expect(ar['case.act.noPriorLaw']).toBeTruthy();
+    expect(ar['case.cure.ready.prior.OTHER_LAW']).toContain('{text}');
+    expect(ar['case.cure.ready.prior.OTHER_LAW']?.trim().endsWith(':')).toBe(false);
+  });
+
+  it('the ready text names the procedure the judge wrote', () => {
+    const parts: CureTextParts = {
+      statements: 'S',
+      unsigned: 'U',
+      conditions: '{conditions}',
+      conditionNames: { CAPACITY: 'a', STANDING: 'b', INTEREST: 'c', AUTHORIZATION: 'd' },
+      separator: '، ',
+      lastSeparator: ' و',
+      prior: { LABOUR_CONCILIATION: 'L', ADMINISTRATIVE_GRIEVANCE: 'G', OTHER_LAW: ar['case.cure.ready.prior.OTHER_LAW'] ?? '' },
+      other: '{text}',
+    };
+    const text = composeCureText(parts, { grounds: ['PRIOR_PROCEDURE'], conditions: [], priorProcedure: 'OTHER_LAW', priorLaw: '  مسطرة التحكيم الإلزامي  ', otherGround: '' });
+    expect(text).toContain('مسطرة التحكيم الإلزامي');
+    expect(text).not.toContain('{text}');
+    expect(composeCureText(parts, { grounds: ['PRIOR_PROCEDURE'], conditions: [], priorProcedure: 'LABOUR_CONCILIATION', priorLaw: 'X', otherGround: '' })).toBe('L');
+  });
+});
+
+describe('the basis with no article of a ground (review of the grounds, C-4)', () => {
+  it('the window has words for it, with the article in its place', () => {
+    expect(ar['case.act.cureBasisFallback']).toContain('{article}');
+  });
+});
+
+describe('the text edited (review of the grounds, C-6)', () => {
+  it('the window says when the text no longer follows the grounds ticked', () => {
+    expect(ar['case.act.cureEditedNotice']).toBeTruthy();
+    expect(ar['case.act.cureEditedNotice']).toContain(ar['case.act.cureRestore'] ?? '\u0000');
   });
 });

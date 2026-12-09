@@ -21,8 +21,9 @@ import { isValidElement } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { UserSubject } from '@mahkama/core';
 import { translator } from '@/i18n/translate';
+import { composeCureText } from '@/components/case/cure-text';
 import { cureDraftOf } from '@/server/cases/cure-defects';
-import { printOrderCopy } from '@/server/cases/order-print';
+import { cureOrderTerms, printOrderCopy } from '@/server/cases/order-print';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
@@ -126,13 +127,17 @@ const envelopesOf = (fileId: string) =>
   );
 
 /** A file of the rapporteur, fresh: the scenario's parties with their counsel, assigned to him. */
-async function freshFile(status = 'RAPPORTEUR_ASSIGNED'): Promise<string> {
+async function freshFile(status = 'RAPPORTEUR_ASSIGNED', kind: 'FIRST_INSTANCE' | 'APPEAL' = 'FIRST_INSTANCE'): Promise<string> {
   const f = await createCaseFile({ courtId: scenario.courtId, status });
   await sql(
-    `UPDATE "CaseFile" SET kind = 'FIRST_INSTANCE', "caseType" = '8201', subject = 'دعوى أداء', "panelId" = $2, "rapporteurUserId" = $3, procedure = 'WRITTEN', "registeredAt" = now() WHERE id = $1`,
-    [f.id, scenario.panelId, scenario.users.rapporteur.id],
+    `UPDATE "CaseFile" SET kind = $4::"CaseKind", "caseType" = '8201', subject = 'دعوى أداء', "panelId" = $2, "rapporteurUserId" = $3, procedure = 'WRITTEN', "registeredAt" = now() WHERE id = $1`,
+    [f.id, scenario.panelId, scenario.users.rapporteur.id, kind],
   );
-  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'PLAINTIFF', 'LEGAL', 'شركة جيم', 1)`, [randomUUID(), f.id]);
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, $3, 'LEGAL', 'شركة جيم', 1)`, [
+    randomUUID(),
+    f.id,
+    kind === 'APPEAL' ? 'APPELLANT' : 'PLAINTIFF',
+  ]);
   return f.id;
 }
 
@@ -509,6 +514,9 @@ describe('the warning given', () => {
     // The printed order bears the act's name in the law's words (decision 120).
     expect(containsRightToLeft(pages.flat(), NAME)).toBe(true);
     expect(containsRightToLeft(pages.flat(), 'تدارك البيانات')).toBe(false);
+    // Its grounds (the statements, art. 11) carry the penalty of the law (review of the grounds, C-1).
+    expect(containsRightToLeft(pages.flat(), 'تحت طائلة الحكم بعدم القبول')).toBe(true);
+    expect(containsRightToLeft(pages.flat(), t('common.provisionalValue'))).toBe(false);
     const printed = (await events('case.order.printed')).filter((e) => e.details.attestsDocumentId === documentId);
     expect(printed.map((e) => e.details)).toEqual([{ caseFileId: scenario.caseFileId, documentId: copies[0]!.id, attestsDocumentId: documentId }]);
     // A second run prints nothing more.
@@ -660,5 +668,129 @@ describe('the days of an envelope of the warning, in the database (review of lot
     await expect(insert('CURE_DEFECTS', null)).rejects.toThrow(/check constraint/i);
     await expect(insert('CURE_DEFECTS', 5)).resolves.toBeDefined();
     await expect(insert('SUMMONS', null)).resolves.toBeDefined();
+  });
+});
+
+// Review of the grounds of the warning (decision 120), written before the fix.
+const LAW = (...articles: number[]) => ({ kind: 'LAW', law: '58.25', articles });
+const PRIOR_LAW = 'مسطرة التحكيم الإلزامي المنصوص عليها في النظام الأساسي للمهنة';
+
+/** The legal basis of each event the act writes on a file, and of its print job. */
+async function basesOf(fileId: string) {
+  const all = (await events()).filter((e) => e.caseFileId === fileId);
+  const job = await sql<{ payload: { legalBasis: unknown } }>(
+    `SELECT payload FROM "Job" WHERE type = 'case.order.print' AND payload->>'documentId' IN (SELECT id::text FROM "Document" WHERE "caseFileId" = $1)`,
+    [fileId],
+  );
+  return {
+    ordered: all.filter((e) => e.action === 'case.cure-defects.ordered').map((e) => e.legalBasis),
+    prepared: [...new Set(all.filter((e) => e.action === 'case.envelope.prepared').map((e) => JSON.stringify(e.legalBasis)))].map((b) => JSON.parse(b) as unknown),
+    facts: all.filter((e) => e.action === 'case.facts.set' && e.details.action === ACT).map((e) => e.legalBasis),
+    job: job.map((j) => j.payload.legalBasis),
+  };
+}
+
+/** The text of the printed copy of the order `documentId`, once the worker ran. */
+async function printedPages(documentId: string): Promise<string[]> {
+  await runJobs();
+  const copy = await one<{ storageKey: string }>(`SELECT "storageKey" FROM "Document" WHERE "attestsDocumentId" = $1 AND "docType" = 'ORDER_COPY'`, [documentId]);
+  return pdfPages((await documentStore().get(copy.storageKey)) ?? new Uint8Array()).flat();
+}
+
+describe('the procedure another law requires is named (review of the grounds, C-2)', () => {
+  it('is refused without its name, with a name of blanks or past its bound, or with a name and no such procedure; nothing is written', async () => {
+    const fileId = await freshFile();
+    const before = await trace(fileId);
+    const [party] = await partiesOf(fileId);
+    const bodies = [
+      { grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'OTHER_LAW' },
+      { grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'OTHER_LAW', priorLaw: '  \u200f ' },
+      { grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'OTHER_LAW', priorLaw: 'ب'.repeat(1001) },
+      { grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'LABOUR_CONCILIATION', priorLaw: PRIOR_LAW },
+      { grounds: ['STATEMENTS'], priorLaw: PRIOR_LAW },
+    ];
+    for (const body of bodies) {
+      const res = await asRapporteur.post(path(fileId), { ...body, text: TEXT, days: 10, partyIds: [party?.id], secret });
+      expect({ status: res.status, code: res.code }, `${JSON.stringify(body).slice(0, 90)}: ${describeResponse(res)}`).toEqual({ status: 422, code: 'INVALID_INPUT' });
+    }
+    expect(await trace(fileId)).toEqual(before);
+  });
+
+  it('its name is in the ready text and in the order alone, never in the event; the ready text sent is kept', async () => {
+    const fileId = await freshFile();
+    const snapshot = await caseSnapshot(fileId, clock.now());
+    const draft = await cureDraftOf(fileId, await subjectOf(scenario.users.rapporteur), snapshot!, clock.now());
+    const choice = { grounds: ['PRIOR_PROCEDURE'] as const, conditions: [], priorProcedure: 'OTHER_LAW' as const, priorLaw: PRIOR_LAW, otherGround: '' };
+    const ready = composeCureText(draft!.parts, { ...choice, grounds: [...choice.grounds] });
+    expect(ready).toContain(PRIOR_LAW);
+    const res = await asRapporteur.post<{ documentId: string }>(path(fileId), { grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'OTHER_LAW', priorLaw: PRIOR_LAW, text: ready, days: 10, secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    const documentId = (res.data as { documentId: string }).documentId;
+    const row = await one<{ storageKey: string }>(`SELECT "storageKey" FROM "Document" WHERE id = $1`, [documentId]);
+    const content = JSON.parse(new TextDecoder().decode((await documentStore().get(row.storageKey)) ?? new Uint8Array())) as Record<string, unknown>;
+    expect(content).toMatchObject({ grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'OTHER_LAW', priorLaw: PRIOR_LAW });
+    const ordered = (await events('case.cure-defects.ordered')).filter((e) => e.caseFileId === fileId);
+    expect(ordered.map((e) => e.details.readyTextKept)).toEqual([true]);
+    expect(ordered.every((e) => !('priorLaw' in e.details))).toBe(true);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE details::text LIKE $1`, [`%${PRIOR_LAW.slice(0, 14)}%`])).toBe(0);
+  });
+});
+
+describe('the basis of the act, carried by its effects and its print (review of the grounds, C-4 and C-5)', () => {
+  it('a warning on the conditions of the action alone rests on art. 11: its event, its envelopes, its declared effect and its print job', async () => {
+    const fileId = await freshFile();
+    const res = await asRapporteur.post(path(fileId), { grounds: ['ACTION_CONDITIONS'], conditions: ['STANDING'], text: TEXT, days: 10, secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect(await basesOf(fileId)).toEqual({ ordered: [LAW(11)], prepared: [LAW(11)], facts: [LAW(11)], job: [LAW(11)] });
+  });
+
+  it('a warning on the statements of an appeal rests on art. 216, in each of them', async () => {
+    const fileId = await freshFile('RAPPORTEUR_ASSIGNED', 'APPEAL');
+    const res = await asRapporteur.post(path(fileId), { grounds: ['STATEMENTS'], text: TEXT, days: 10, secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect(await basesOf(fileId)).toEqual({ ordered: [LAW(216)], prepared: [LAW(216)], facts: [LAW(216)], job: [LAW(216)] });
+  });
+
+  it('the print computes the basis from the grounds of the order and the file’s degree when its job carries none', () => {
+    expect(cureOrderTerms({ act: 'CURE_DEFECTS', grounds: ['STATEMENTS', 'ACTION_CONDITIONS'], priorProcedure: null }, 'FIRST_INSTANCE', null)).toEqual({
+      basis: LAW(11, 77),
+      provisional: false,
+      penalty: true,
+    });
+    expect(cureOrderTerms({ act: 'CURE_DEFECTS', grounds: ['UNSIGNED'], priorProcedure: null }, 'APPEAL', null)).toEqual({ basis: LAW(216), provisional: false, penalty: true });
+    expect(cureOrderTerms({ act: 'CURE_DEFECTS', grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'LABOUR_CONCILIATION' }, 'FIRST_INSTANCE', null)).toEqual({
+      basis: LAW(313),
+      provisional: false,
+      penalty: false,
+    });
+    // No ground of an article: the warning's power under art. 77 (art. 216 in appeal), marked provisional.
+    expect(cureOrderTerms({ act: 'CURE_DEFECTS', grounds: ['OTHER'], priorProcedure: null }, 'APPEAL', null)).toEqual({ basis: LAW(216), provisional: true, penalty: false });
+    // The basis the job carries is the one printed; the provisional mark and the penalty follow the grounds.
+    expect(cureOrderTerms({ act: 'CURE_DEFECTS', grounds: ['OTHER'], priorProcedure: null }, 'FIRST_INSTANCE', LAW(77) as never)).toEqual({ basis: LAW(77), provisional: true, penalty: false });
+    // An order of before decision 120, with no grounds: the statements of art. 77, as it was given.
+    expect(cureOrderTerms({ act: 'CURE_DEFECTS' }, 'FIRST_INSTANCE', null)).toEqual({ basis: LAW(77), provisional: false, penalty: true });
+    expect(cureOrderTerms({ act: 'CURE_DEFECTS' }, 'APPEAL', null)).toEqual({ basis: LAW(216), provisional: false, penalty: true });
+  });
+});
+
+describe('the printed order threatens inadmissibility only where the law does (review of the grounds, C-1 and C-4)', () => {
+  it('a prior procedure of art. 313: the limit without the penalty, the basis not provisional', async () => {
+    const fileId = await freshFile();
+    const res = await asRapporteur.post<{ documentId: string }>(path(fileId), { grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'LABOUR_CONCILIATION', text: TEXT, days: 10, secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    const pages = await printedPages((res.data as { documentId: string }).documentId);
+    expect(containsRightToLeft(pages, 'الإدلاء بنسختين')).toBe(true);
+    expect(containsRightToLeft(pages, 'طائلة')).toBe(false);
+    expect(containsRightToLeft(pages, 'عدم القبول')).toBe(false);
+    expect(containsRightToLeft(pages, t('common.provisionalValue'))).toBe(false);
+  });
+
+  it('the judge’s own ground alone: the limit without the penalty, and the basis marked provisional', async () => {
+    const fileId = await freshFile();
+    const res = await asRapporteur.post<{ documentId: string }>(path(fileId), { grounds: ['OTHER'], otherGround: OTHER_TEXT, text: TEXT, days: 10, secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    const pages = await printedPages((res.data as { documentId: string }).documentId);
+    expect(containsRightToLeft(pages, 'طائلة')).toBe(false);
+    expect(containsRightToLeft(pages, t('common.provisionalValue'))).toBe(true);
   });
 });

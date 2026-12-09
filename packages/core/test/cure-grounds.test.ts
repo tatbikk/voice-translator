@@ -1,8 +1,9 @@
 // The owner's decision of 8 December 2026 (decision 120), written before the code: the act of lot 4d
-// is «إنذار بتصحيح المسطرة», the law's own words (arts. 11 and 77, para. 2; art. 216 in appeal), and it
-// carries one or more grounds the judge ticks from a closed list of the core, each with its article:
-//   - STATEMENTS: completing missing or omitted statements (art. 77, para. 1; art. 216 in appeal);
-//   - UNSIGNED: the unsigned application (art. 77, para. 2; art. 216 in appeal);
+// is «إنذار بتصحيح المسطرة», the law's own words (art. 11, para. 4; art. 77, para. 7, its last; art. 216,
+// para. 8, in appeal), and it carries one or more grounds the judge ticks from a closed list of the core,
+// each with its article:
+//   - STATEMENTS: completing missing or omitted statements (art. 77, para. 6; art. 216, para. 7, in appeal);
+//   - UNSIGNED: the unsigned application (art. 77, para. 7, its last; art. 216, para. 8, in appeal);
 //   - ACTION_CONDITIONS: proving capacity, standing, interest or authorization to sue (art. 11), each
 //     of the four named; raised by the judge alone, never pre-filled by the rules;
 //   - PRIOR_PROCEDURE: proof that a required prior procedure was followed: the preliminary
@@ -10,6 +11,10 @@
 //     procedure of another law the judge names, citing no article of this law (open question 82);
 //   - OTHER: another ground the judge writes.
 // The act's basis is the articles of the grounds chosen; the event records codes, never free text.
+// Review of the grounds (written before the fix): the penalty of inadmissibility is the law's for the
+// statements, the signature (arts. 77 and 216) and the conditions of the action (art. 11) alone, never
+// for a prior procedure (arts. 313 and 45 carry none) nor the judge's own ground (C-1); the basis a
+// warning takes when no ground chosen gives an article is marked provisional (C-4).
 import { describe, expect, it } from 'vitest';
 import {
   ACTIONS,
@@ -24,6 +29,8 @@ import {
   cureGroundProvisional,
   cureWarningAddressees,
   cureWarningBasis,
+  cureWarningBasisProvisional,
+  cureWarningPenalty,
   validateEventDetails,
   type FilingCheck,
 } from '../src/index';
@@ -170,6 +177,32 @@ describe('the legal basis of the warning: the articles of the grounds chosen', (
     expect(cure?.articlesFor.APPEAL).toEqual([11, 216]);
     expect(cure?.opens).toEqual([]);
     expect(cure?.opensOnService).toEqual(['CURE_DEFECTS']);
+  });
+});
+
+describe('the basis taken when no ground gives an article is provisional (review of the grounds, C-4)', () => {
+  it('is provisional for the judge’s own ground or another law’s procedure alone, in either degree', () => {
+    expect(cureWarningBasisProvisional({ grounds: ['OTHER'], priorProcedure: null }, 'FIRST_INSTANCE')).toBe(true);
+    expect(cureWarningBasisProvisional({ grounds: ['PRIOR_PROCEDURE', 'OTHER'], priorProcedure: 'OTHER_LAW' }, 'APPEAL')).toBe(true);
+  });
+
+  it('is not provisional once one ground chosen gives an article', () => {
+    expect(cureWarningBasisProvisional({ grounds: ['STATEMENTS'], priorProcedure: null }, 'FIRST_INSTANCE')).toBe(false);
+    expect(cureWarningBasisProvisional({ grounds: ['ACTION_CONDITIONS', 'OTHER'], priorProcedure: null }, 'APPEAL')).toBe(false);
+    expect(cureWarningBasisProvisional({ grounds: ['PRIOR_PROCEDURE'], priorProcedure: 'ADMINISTRATIVE_GRIEVANCE' }, 'FIRST_INSTANCE')).toBe(false);
+  });
+});
+
+describe('the penalty of inadmissibility, the law’s for some grounds alone (review of the grounds, C-1)', () => {
+  it('the statements, the signature (arts. 77 and 216) and the conditions of the action (art. 11) carry it', () => {
+    for (const ground of ['STATEMENTS', 'UNSIGNED', 'ACTION_CONDITIONS'] as const) expect(cureWarningPenalty([ground]), ground).toBe(true);
+    expect(cureWarningPenalty(['PRIOR_PROCEDURE', 'UNSIGNED'])).toBe(true);
+  });
+
+  it('a prior procedure (arts. 313 and 45, or another law) and the judge’s own ground do not', () => {
+    expect(cureWarningPenalty(['PRIOR_PROCEDURE'])).toBe(false);
+    expect(cureWarningPenalty(['OTHER'])).toBe(false);
+    expect(cureWarningPenalty(['PRIOR_PROCEDURE', 'OTHER'])).toBe(false);
   });
 });
 
