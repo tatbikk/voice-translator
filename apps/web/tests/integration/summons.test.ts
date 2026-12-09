@@ -35,7 +35,7 @@ import { documentHtml } from '@/server/documents/generate';
 import { documentStore } from '@/server/documents/store';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
-import { capturingEvents, count, events, one, sql } from '../helpers/db';
+import { capturingEvents, count, events, one, runtime, sql } from '../helpers/db';
 import { createCaseFile, createUser, type TestUser } from '../helpers/factories';
 import { giveSigningSecret, runJobs } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
@@ -326,6 +326,14 @@ describe('the summons ordered', () => {
       expect(r.hearing).toMatchObject({ id: hearingId, room: 'القاعة 4' });
       expect(Number.isNaN(Date.parse(r.hearing.startsAt))).toBe(false);
     }
+  });
+
+  it('files each summons deposited by nobody: a rapporteur replaced never reads its code (review of lot 4و, finding 4)', async () => {
+    for (const e of envelopes) {
+      expect(await one(`SELECT "depositedByUserId" FROM "Document" WHERE id = $1`, [e.documentId]), e.partyId).toEqual({ depositedByUserId: null });
+    }
+    // The order itself, which holds no code, stays the rapporteur's.
+    expect(await one(`SELECT "depositedByUserId" FROM "Document" WHERE id = $1`, [documentId])).toEqual({ depositedByUserId: scenario.users.rapporteur.id });
   });
 
   it('for the other side, the copy of the application and the notice to file its briefs (art. 101); not for the plaintiff', async () => {
@@ -724,5 +732,133 @@ describe('the case page (plan decision 7; conception rows ت-076, ت-077 and ت-
     const { buttons, texts } = walk(outcome.tree);
     expect(buttons.filter((b) => [SUMMONS, REISSUE, CHANNEL].includes(b.code as string))).toEqual([]);
     expect(texts.filter((s) => s === t('case.parties.electronic'))).toHaveLength(0);
+  });
+});
+
+// Review of lot 4و (docs/security/phase-3-lot4و-review.md), written before the fixes.
+describe('review of lot 4و', () => {
+  it('refuses «إعادة الاستدعاء» and «الأمر بالتبليغ بطريقة أخرى» in an appeal file, and nothing is written (finding 1)', async () => {
+    const f = await freshFile({ kind: 'APPEAL', status: 'IN_NOTIFICATION' });
+    const before = await trace(f.id);
+    const reissue = await (await rapporteur()).post(path(f.id, REISSUE), { partyIds: [f.defendant], secret });
+    expect([403, 404, 409], describeResponse(reissue)).toContain(reissue.status);
+    for (const status of ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION']) {
+      const g = status === 'IN_NOTIFICATION' ? f : await freshFile({ kind: 'APPEAL' });
+      const res = await (await rapporteur()).post(path(g.id, CHANNEL), { partyIds: [g.defendant], channel: 'CLERK', reason: REASON, secret });
+      expect([403, 404, 409], `${status}: ${describeResponse(res)}`).toContain(res.status);
+      expect(await count(`SELECT count(*) FROM "ServiceChannelOrder" WHERE "caseFileId" = $1`, [g.id]), status).toBe(0);
+    }
+    expect(await trace(f.id)).toEqual(before);
+  });
+
+  it('lists the guarantor under a heading of his own, never among the defendants (finding 2)', async () => {
+    const f = await freshFile();
+    const guarantor = randomUUID();
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'GUARANTOR', 'NATURAL', 'كفيل للاختبار', 3)`, [guarantor, f.id]);
+    const res = await (await rapporteur()).post(path(f.id, SUMMONS), { secret });
+    expect(res.status, describeResponse(res)).toBe(200);
+    const envelopes = await envelopesOf(f.id);
+    expect(envelopes).toHaveLength(3);
+    for (const e of envelopes) {
+      const r = await stored<SummonsRecord>(e.documentId ?? '');
+      expect(r.plaintiffs.map((p) => p.name), e.partyId).toEqual(['شركة سين']);
+      expect(r.defendants.map((p) => p.name), e.partyId).toEqual(['شركة عين']);
+      expect(r.guarantors?.map((p) => p.name), e.partyId).toEqual(['كفيل للاختبار']);
+      const html = documentHtml(summonsPrintInput(r));
+      expect(html).toContain(t('documents.summons.guarantors.one'));
+      expect(html).toContain(t('documents.summons.defendants.one'));
+    }
+  });
+
+  it('names each group of the printed summons by the number of its parties, and prints a summons filed before the guarantors had a group (finding 2)', () => {
+    const person = (name: string) => ({ name, addresses: [] });
+    const base: SummonsRecord = {
+      act: 'SUMMONS',
+      caseFileId: randomUUID(),
+      orderDocumentId: randomUUID(),
+      reissue: false,
+      caseNumber: '12/8201/2026',
+      nationalRef: 'NR-1',
+      subject: null,
+      court: 'المحكمة الابتدائية التجارية بالدار البيضاء',
+      seat: 'الدار البيضاء',
+      hearing: { id: randomUUID(), startsAt: new Date('2027-01-12T09:30:00.000Z').toISOString(), room: 'القاعة 4' },
+      addressee: { partyId: randomUUID(), name: 'شركة باء', side: 'DEFENDANT' },
+      plaintiffs: [person('أ'), person('ب')],
+      defendants: [person('ج'), person('د'), person('هـ')],
+      guarantors: [],
+      answering: false,
+      application: null,
+      channel: 'BAILIFF',
+      code: 'ABCD-EFGH-JKMN-PQRS-TVWX',
+      issuedByUserId: randomUUID(),
+      at: new Date().toISOString(),
+    };
+    const html = documentHtml(summonsPrintInput(base));
+    expect(html).toContain(t('documents.summons.claimants.two'));
+    expect(html).toContain(t('documents.summons.defendants.many'));
+    expect(html).not.toContain(t('documents.summons.guarantors.one'));
+    const { guarantors: _g, ...older } = base;
+    expect(() => documentHtml(summonsPrintInput(older as SummonsRecord))).not.toThrow();
+  });
+
+  it('keeps a superseded envelope superseded, for every role (finding 5)', async () => {
+    const superseded = await envelopesOf(scenario.caseFileId, 'SUPERSEDED');
+    expect(superseded.length).toBeGreaterThan(0);
+    const id = superseded[0]!.id;
+    for (const status of ['READY', 'DISPATCHED']) {
+      await expect(runtime().query(`UPDATE "Envelope" SET status = $2::"EnvelopeStatus" WHERE id = $1`, [id, status]), status).rejects.toThrow(/Envelope_summons_guard/);
+      await expect(sql(`UPDATE "Envelope" SET status = $2::"EnvelopeStatus" WHERE id = $1`, [id, status]), status).rejects.toThrow(/Envelope_summons_guard/);
+    }
+    expect((await one<{ status: string }>(`SELECT status::text AS status FROM "Envelope" WHERE id = $1`, [id])).status).toBe('SUPERSEDED');
+  });
+
+  it('never changes nor removes the hash of a summons code once set, for every role (finding 5)', async () => {
+    const [envelope] = await envelopesOf(scenario.caseFileId, 'READY');
+    const id = envelope!.id;
+    const hash = envelope!.summonsCodeHash;
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    for (const value of ['b'.repeat(64), null]) {
+      await expect(runtime().query(`UPDATE "Envelope" SET "summonsCodeHash" = $2 WHERE id = $1`, [id, value]), String(value)).rejects.toThrow(/Envelope_summons_guard/);
+      await expect(sql(`UPDATE "Envelope" SET "summonsCodeHash" = $2 WHERE id = $1`, [id, value]), String(value)).rejects.toThrow(/Envelope_summons_guard/);
+    }
+    expect((await one<{ h: string }>(`SELECT "summonsCodeHash" AS h FROM "Envelope" WHERE id = $1`, [id])).h).toBe(hash);
+  });
+
+  it('ties the party of an order of another channel to the order’s own file (finding 5)', async () => {
+    const order = await one<{ documentId: string; orderedByUserId: string }>(`SELECT "documentId", "orderedByUserId" FROM "ServiceChannelOrder" WHERE "caseFileId" = $1 LIMIT 1`, [scenario.caseFileId]);
+    const other = await freshFile();
+    await expect(
+      sql(
+        `INSERT INTO "ServiceChannelOrder" (id, "caseFileId", "partyId", channel, "documentId", "orderedByUserId", "orderedAt") VALUES ($1, $2, $3, 'CLERK', $4, $5, now())`,
+        [randomUUID(), scenario.caseFileId, other.defendant, order.documentId, order.orderedByUserId],
+      ),
+    ).rejects.toThrow(/ServiceChannelOrder_partyId_caseFileId_fkey/);
+  });
+
+  it('summons once when two summons orders run at once: one succeeds, one envelope per party (finding 6)', async () => {
+    const f = await freshFile();
+    const client = await rapporteur();
+    const results = await Promise.all([client.post(path(f.id, SUMMONS), { secret }), client.post(path(f.id, SUMMONS), { secret })]);
+    expect(results.filter((r) => r.status === 200), results.map(describeResponse).join(' | ')).toHaveLength(1);
+    for (const r of results.filter((x) => x.status !== 200)) expect([403, 409], describeResponse(r)).toContain(r.status);
+    expect(await envelopesOf(f.id)).toHaveLength(2);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.summons.ordered'`, [f.id])).toBe(1);
+    expect(await count(`SELECT count(*) FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'SUMMONS'`, [f.id])).toBe(2);
+  });
+
+  it('an order of another channel racing the summons: both succeed, one envelope per party, by the channel of the act that came first (finding 6)', async () => {
+    const f = await freshFile();
+    const client = await rapporteur();
+    const [summons, order] = await Promise.all([
+      client.post(path(f.id, SUMMONS), { secret }),
+      client.post(path(f.id, CHANNEL), { partyIds: [f.defendant], channel: 'CLERK', reason: REASON, secret }),
+    ]);
+    expect(summons.status, describeResponse(summons)).toBe(200);
+    expect(order.status, describeResponse(order)).toBe(200);
+    const envelopes = await envelopesOf(f.id);
+    expect(envelopes.map((e) => e.partyId)).toEqual([f.plaintiff, f.defendant]);
+    expect(['BAILIFF', 'CLERK']).toContain(envelopes[1]?.channel);
+    expect(await count(`SELECT count(*) FROM "ServiceChannelOrder" WHERE "caseFileId" = $1`, [f.id])).toBe(1);
   });
 });

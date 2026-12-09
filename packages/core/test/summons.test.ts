@@ -18,11 +18,14 @@ import {
   formatSummonsCode,
   hasServiceAccount,
   normalizeSummonsCode,
+  orderableChannels,
   ORDERED_CHANNELS,
+  PROCEDURE_ACTIONS,
   SUMMONS_CODE_BYTES,
   SUMMONS_CODE_LENGTH,
   summonedSide,
   summonsChannel,
+  summonsGroup,
   validateEventDetails,
   type CaseSnapshot,
   type RoleCode,
@@ -195,5 +198,29 @@ describe('the events of the summons and of another channel hold no free text (me
     expect(() => validateEventDetails('case.service.channel-ordered', { caseFileId: FILE, documentId: DOC, orderId: DOC, partyId: PARTY, channel: 'CLERK', reason: 'غياب المفوض' })).toThrow();
     expect(() => validateEventDetails('case.service.channel-ordered', { caseFileId: FILE, documentId: DOC, orderId: DOC, partyId: PARTY, channel: 'BAILIFF' })).toThrow();
     expect(() => validateEventDetails('case.envelope.superseded', { caseFileId: FILE, envelopeId: ENVELOPE, partyId: 'شركة باء', byEnvelopeId: ENVELOPE })).toThrow();
+  });
+});
+
+// Review of lot 4و (docs/security/phase-3-lot4و-review.md), written before the fixes.
+describe('review of lot 4و: the acts of the first instance, the groups of the summons and the channels offered', () => {
+  it('summons, summons again and orders another channel in first instance alone: never in an appeal file (finding 1)', () => {
+    for (const code of ['case.summons.order', 'case.summons.reissue', 'case.service.order-channel']) {
+      expect(PROCEDURE_ACTIONS.find((a) => a.code === code)?.kinds, code).toEqual(['FIRST_INSTANCE']);
+    }
+  });
+
+  it('lists the guarantor in a group of his own, never among the defendants (finding 2)', () => {
+    expect(summonsGroup('PLAINTIFF')).toBe('CLAIMANTS');
+    expect(summonsGroup('DEFENDANT')).toBe('DEFENDANTS');
+    expect(summonsGroup('GUARANTOR')).toBe('GUARANTORS');
+  });
+
+  it('offers the electronic account only when every party ticked has one, and none ticked offers it to nobody (finding 3)', () => {
+    const others = ORDERED_CHANNELS.filter((c) => c !== 'ELECTRONIC');
+    expect(orderableChannels([])).toEqual(others);
+    expect(orderableChannels([false])).toEqual(others);
+    expect(orderableChannels([true, false])).toEqual(others);
+    expect(orderableChannels([true])).toEqual([...ORDERED_CHANNELS]);
+    expect(orderableChannels([true, true])).toEqual([...ORDERED_CHANNELS]);
   });
 });
