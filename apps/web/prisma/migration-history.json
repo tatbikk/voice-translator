@@ -127,6 +127,10 @@
     {
       "name": "20261209220000_bailiff_designation",
       "sha256": "9cf83fb0d16f7ef7fa3d1b25ad1e190a5c96c5302e41b49f95fa819725d50bba"
+    },
+    {
+      "name": "20261209230000_bailiff_certificate",
+      "sha256": "462054e2458ca88f48b91839f4950454708fbdcf89347a8274c765c4cf50d182"
     }
   ]
 }

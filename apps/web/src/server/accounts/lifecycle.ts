@@ -231,8 +231,9 @@ export async function revokeRole(roleAssignmentId: string, input: LifecycleInput
     });
     await tellPresidents(tx, row.userId);
     await tellRapporteurs(tx, row.userId);
-    // A bailiff withdrawn from a court loses there the envelopes he has not accepted (F3-25; lot 6ب).
-    if (row.role === 'BAILIFF' && row.courtId) await releaseUnavailableBailiff(tx, { userId: row.userId, courtId: row.courtId, reason: 'ROLE_REVOKED', actor: admin.actor, now: clock.now() });
+    // A bailiff withdrawn from a court loses there the envelopes he has not accepted (F3-25; lot 6ب): whoever holds no
+    // envelope as its bailiff has none to release, and one who still stands there keeps his.
+    if (row.courtId) await releaseUnavailableBailiff(tx, { userId: row.userId, courtId: row.courtId, reason: 'ROLE_REVOKED', actor: admin.actor, now: clock.now() });
     return { ok: true, sessionsEnded };
   }));
 }
