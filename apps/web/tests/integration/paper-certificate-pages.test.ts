@@ -13,6 +13,7 @@ import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { sql } from '../helpers/db';
 import { createCourt, createUser, type TestUser } from '../helpers/factories';
+import { giveSigningSecret } from '../helpers/filings';
 import type { Client } from '../helpers/http';
 import { propsNamed, renderPage, type PageOutcome } from '../helpers/page-request';
 import { useFreshDatabase } from '../helpers/reset';
@@ -87,7 +88,7 @@ beforeAll(async () => {
   failedId = await envelope(scenario.plaintiffPartyId, 'CLERK');
   // The certificate of failure, recorded through the route as the form sends it.
   const yesterday = new Date(`${addDays(moroccoDay(clock.now()), -1)}T10:00:00+01:00`).toISOString();
-  const header = Buffer.from(JSON.stringify({ envelopeId: failedId, occurredAt: yesterday, agentSigned: 'true', ground: 'MOVED' }), 'utf8').toString('base64url');
+  const header = Buffer.from(JSON.stringify({ envelopeId: failedId, occurredAt: yesterday, agentSigned: 'true', ground: 'MOVED', secret: await giveSigningSecret(clerk.id, 'Pages-secret-2026') }), 'utf8').toString('base64url');
   const res = await (await as(clerk)).post(`/api/v1/cases/${scenario.caseFileId}/uploads/case.certificate.record-paper.failed`, undefined, {
     query: { name: 'certificate.pdf' },
     rawBody: Buffer.from(pdfBytes('paper certificate')),

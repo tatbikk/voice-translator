@@ -344,6 +344,8 @@ const RUNS: Readonly<Record<string, ActRun>> = {
                   envelopeId: (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1`, [caseFileId])).id,
                   occurredAt: new Date(clock.now().getTime() - 3_600_000).toISOString(),
                   agentSigned: 'true',
+                  // Signed with the clerk's secret (F3-20; lot 6ب).
+                  secret: await giveSigningSecret((await notificationClerk()).id, 'Paper-secret-2026'),
                   ...(outcome === 'failed' ? { ground: 'MOVED' } : { recipientName: 'متسلم الاختبار', recipientIdNumber: 'T000000' }),
                   ...(outcome === 'served' ? { recipientCapacity: 'SELF', recipientSignature: 'SIGNED' } : {}),
                 }),
