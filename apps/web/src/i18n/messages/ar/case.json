@@ -480,6 +480,7 @@
   "documents.serviceMinutes.lookup": "الاستعلام عن العنوان في قاعدة معطيات البطاقة الوطنية",
   "documents.serviceMinutes.lookupFound": "وجد عنوان، وأضيف إلى عناوين الطرف",
   "documents.serviceMinutes.lookupNone": "لم يوجد عنوان",
+  "documents.serviceMinutes.lookupImpossible": "تعذر الاستعلام: لا رقم بطاقة وطنية للتعريف الإلكترونية للطرف",
   "documents.serviceMinutes.channel.ELECTRONIC": "الحساب الإلكتروني",
   "documents.serviceMinutes.channel.BAILIFF": "المفوض القضائي",
   "documents.serviceMinutes.channel.CLERK": "كاتب الضبط",

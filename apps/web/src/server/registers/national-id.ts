@@ -21,6 +21,9 @@ export interface NationalIdDatabase {
 /** A card number as the database keys it. */
 export const cardKey = (number: string) => number.normalize('NFKC').trim().toUpperCase().replace(/\s+/g, '');
 
+/** Whether a number is a full card number, the only key the database answers. */
+export const isCardNumber = (number: string) => /^[A-Z]{1,2}[0-9]{3,8}$/.test(cardKey(number));
+
 const text = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : null);
 
 function simulatedDatabase(): NationalIdDatabase {
@@ -33,8 +36,8 @@ function simulatedDatabase(): NationalIdDatabase {
       implementation: 'simulated',
     },
     async lookup(cardNumber) {
+      if (!isCardNumber(cardNumber)) return null;
       const key = cardKey(cardNumber);
-      if (!/^[A-Z]{1,2}[0-9]{3,8}$/.test(key)) return null;
       const row = await getDb().simulatedRegistryEntry.findUnique({ where: { registry_key: { registry: 'NATIONAL_ID', key } }, select: { data: true } });
       const data = (row?.data ?? {}) as Record<string, unknown>;
       const address = text(data.address);

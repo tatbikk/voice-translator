@@ -18,7 +18,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { DERIVED_CASE_FACTS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS } from './snapshot';
+import { DERIVED_CASE_FACTS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, PENDING_SUMMONS } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -214,6 +214,11 @@ function partyFactWhere(fact: PartyFact, holds: boolean): PartyWhere {
     return holds
       ? { OR: [{ eServiceAcceptedAt: { not: null } }, { facts: { has: fact } }] }
       : { AND: [{ eServiceAcceptedAt: null }, { NOT: { facts: { has: fact } } }] };
+  }
+  // SERVICE_PENDING is derived from the party's summonses only, never stored (snapshot.ts; review of lot 6ج, R6C-3).
+  if (fact === 'SERVICE_PENDING') {
+    const pending: PartyWhere = { envelopes: { some: PENDING_SUMMONS } };
+    return holds ? pending : { NOT: pending };
   }
   return holds ? { facts: { has: fact } } : { NOT: { facts: { has: fact } } };
 }

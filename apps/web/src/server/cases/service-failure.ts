@@ -10,7 +10,7 @@ import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { enqueue } from '../jobs/queue';
-import { nationalIdDatabase } from '../registers/national-id';
+import { isCardNumber, nationalIdDatabase } from '../registers/national-id';
 import { clock } from '../clock';
 import type { PrintContext } from './order-print';
 
@@ -39,18 +39,34 @@ export function partyMeets(code: string, snapshot: CaseSnapshot, partyId: string
   return action.when.filter((c) => 'anyParty' in c).every((c) => caseConditionHolds(c, alone, now));
 }
 
-/** «الاستعلام عن العنوان»: returns whether an address came. */
-export async function lookUpAddress(tx: Tx, input: { caseFileId: string; partyId: string; actor: EventActor; now: Date; legalBasis: LegalBasis }): Promise<{ found: boolean }> {
+export type LookupResult = 'FOUND' | 'NOT_FOUND' | 'NO_CARD';
+
+/**
+ * «الاستعلام عن العنوان»: returns what came of it. The database answers the full number of a national card only: a
+ * party without one (a legal person, no number, or a number not in the card's form) is not looked up, and the
+ * look-up is recorded as impossible, which the minutes say, never as «no address found» (review of lot 6ج, R6C-1).
+ */
+export async function lookUpAddress(
+  tx: Tx,
+  input: { caseFileId: string; partyId: string; actor: EventActor; now: Date; legalBasis: LegalBasis },
+): Promise<{ found: boolean; result: LookupResult }> {
   const { caseFileId, partyId, actor, now, legalBasis } = input;
-  const party = await tx.caseParty.findFirstOrThrow({ where: { id: partyId, caseFileId }, select: { idNumber: true } });
-  const found = party.idNumber ? await nationalIdDatabase().lookup(party.idNumber) : null;
+  const party = await tx.caseParty.findFirstOrThrow({ where: { id: partyId, caseFileId }, select: { idNumber: true, personKind: true } });
+  const card = party.personKind === 'NATURAL' && party.idNumber && isCardNumber(party.idNumber) ? party.idNumber : null;
+  const found = card ? await nationalIdDatabase().lookup(card) : null;
   if (found) {
     await tx.partyAddress.create({
       data: { id: randomUUID(), partyId, kind: 'DOMICILE', value: found.address, source: 'NATIONAL_ID_DATABASE', locality: found.locality, validFrom: now },
     });
   }
-  await appendEvent(tx, { action: 'case.address.looked-up', details: { caseFileId, partyId, found: found !== null }, caseFileId, actor, legalBasis });
-  return { found: found !== null };
+  const result: LookupResult = !card ? 'NO_CARD' : found ? 'FOUND' : 'NOT_FOUND';
+  await appendEvent(tx, { action: 'case.address.looked-up', details: { caseFileId, partyId, result }, caseFileId, actor, legalBasis });
+  return { found: found !== null, result };
+}
+
+/** What the minutes say of a look-up, by what came of it. */
+export function lookupResultKey(result: unknown): string {
+  return result === 'FOUND' ? 'documents.serviceMinutes.lookupFound' : result === 'NO_CARD' ? 'documents.serviceMinutes.lookupImpossible' : 'documents.serviceMinutes.lookupNone';
 }
 
 /** «تحرير محضر تعذر التبليغ»: recorded now, printed by the worker. */
@@ -102,8 +118,8 @@ export async function printServiceMinutes(caseFileId: string, partyId: string, c
     });
   }
   for (const lookup of lookups) {
-    const found = (lookup.details as { found?: boolean } | null)?.found === true;
-    rows.push({ label: t('documents.serviceMinutes.lookup'), value: `${at(lookup.occurredAt)} — ${t(found ? 'documents.serviceMinutes.lookupFound' : 'documents.serviceMinutes.lookupNone')}` });
+    const result = (lookup.details as { result?: unknown } | null)?.result;
+    rows.push({ label: t('documents.serviceMinutes.lookup'), value: `${at(lookup.occurredAt)} — ${t(lookupResultKey(result))}` });
   }
   const now = clock.now();
   const title = t('documents.title.service-minutes');

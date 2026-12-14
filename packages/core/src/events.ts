@@ -546,9 +546,10 @@ export const EVENT_TYPES = {
   },
   // The tenth day after a refusal: the envelope deemed served (art. 85; lot 6ج).
   'case.service.deemed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id }) },
-  // The address of a party looked up in the national identity card's database (arts. 86 and 610): whether one came;
-  // never the address nor the card's number.
-  'case.address.looked-up': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, found: z.boolean() }) },
+  // The address of a party looked up in the national identity card's database (arts. 86 and 610): whether one came, or
+  // that there was no card number to look up (a legal person, none, or malformed; review of lot 6ج, R6C-1); never the
+  // address nor the card's number.
+  'case.address.looked-up': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, result: z.enum(['FOUND', 'NOT_FOUND', 'NO_CARD']) }) },
   // The minutes of impossible service written (art. 86, third paragraph), then printed by the worker.
   'case.service.minuted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id }) },
   'case.service-minutes.printed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, documentId: id }) },

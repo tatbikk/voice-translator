@@ -1,5 +1,5 @@
 import 'server-only';
-import { AUTOMATIC_TRANSITIONS, automaticTransitionsAfter, lawArticles, moroccoDay, startOfMoroccoDay, type TimeLimitUncertainty } from '@mahkama/core';
+import { AUTOMATIC_TRANSITIONS, automaticTransitionsAfter, deemedServiceDate, lawArticles, moroccoDay, type TimeLimitUncertainty } from '@mahkama/core';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction } from '../events/append';
 import { log } from '../log';
@@ -10,7 +10,7 @@ import { caseSnapshot } from './snapshot';
 
 // The tenth day after a refusal (art. 85: «يعتبر الاستدعاء مسلما تسليما صحيحا ومنتجا لآثاره القانونية، في اليوم العاشر
 // الموالي لتاريخ الرفض»; Phase 3, lot 6ج). The worker, every minute, looks at the envelopes whose refusal the rapporteur
-// drew (decision 142) and whose limit of the tenth day has come to its day, and applies to each, once, the automatic
+// drew (decision 142) and whose tenth day, counted from the date of that refusal, has come, and applies to each, once, the automatic
 // transition the table declares (auto.service.deemed, no actor): the envelope deemed served on that day, the party of
 // a summons DEEMED_SERVED, the limit of the tenth day met, and what the service of the envelope opens, from that day,
 // marked with what the deemed service relied on (decision 78). Then the transitions that follow it (auto.service.complete).
@@ -21,30 +21,44 @@ const TENTH_DAY = 'DEEMED_SERVICE_AFTER_REFUSAL';
 /** Applies the deemed service of every envelope whose tenth day has come; returns how many. */
 export async function runDeemedServices(now: Date): Promise<number> {
   const today = moroccoDay(now);
+  // The oldest refusals first, so that the due are never held back by the not yet due (review of lot 6ج, R6C-7); never
+  // for a party whose service was exhausted (R6C-3).
   const due = await getDb().envelope.findMany({
-    where: { status: 'REFUSED', deemedServedAt: null, purpose: { in: ['SUMMONS', 'CURE_DEFECTS'] } },
-    select: { id: true, caseFileId: true, partyId: true },
+    where: {
+      status: 'REFUSED',
+      deemedServedAt: null,
+      purpose: { in: ['SUMMONS', 'CURE_DEFECTS'] },
+      certificate: { occurredAt: { not: null } },
+      party: { NOT: { facts: { has: 'SERVICE_EXHAUSTED' } } },
+    },
+    orderBy: [{ certificate: { occurredAt: 'asc' } }, { id: 'asc' }],
+    select: { id: true, caseFileId: true, certificate: { select: { occurredAt: true } } },
     take: 200,
   });
   let done = 0;
   for (const envelope of due) {
-    const limit = await getDb().timeLimit.findFirst({
-      where: { caseFileId: envelope.caseFileId, partyId: envelope.partyId, ruleCode: TENTH_DAY },
-      orderBy: { startsAt: 'desc' },
-      select: { lastDay: true },
-    });
-    if (!limit || limit.lastDay > today) continue;
+    const refusedAt = envelope.certificate?.occurredAt;
+    if (!refusedAt) continue;
     try {
-      if (await deem(envelope.id, envelope.caseFileId, limit.lastDay, now)) done += 1;
+      // The tenth day from the date of this refusal, by the rule in force on it, never extended (decision 78; review
+      // of lot 6ج, R6C-2 and R6C-6).
+      const rule = (await timeLimitRules(refusedAt)).rules.find((r) => r.code === TENTH_DAY);
+      if (!rule) continue;
+      const tenth = deemedServiceDate(refusedAt, rule);
+      if (tenth.day > today) continue;
+      if (await deem(envelope.id, envelope.caseFileId, tenth, now)) done += 1;
     } catch (error) {
       // One file's failure never stops the others; it is logged with its class, never its content.
-      log.warn('deemed service failed', { envelopeId: envelope.id, errorClass: error instanceof DeclaredEffectError ? error.reason : (error as Error).name });
+      log.warn('deemed service failed', {
+        envelopeId: envelope.id,
+        errorClass: error instanceof DeclaredEffectError ? error.reason : error instanceof NoRuleInForceError ? 'NO_RULE_IN_FORCE' : (error as Error).name,
+      });
     }
   }
   return done;
 }
 
-async function deem(envelopeId: string, caseFileId: string, tenthDay: string, now: Date): Promise<boolean> {
+async function deem(envelopeId: string, caseFileId: string, tenth: ReturnType<typeof deemedServiceDate>, now: Date): Promise<boolean> {
   const transition = AUTOMATIC_TRANSITIONS.find((t) => t.code === DEEMED);
   if (!transition) throw new Error(`${DEEMED} is not a transition of the core`);
   const legalBasis = lawArticles(...transition.articles);
@@ -55,17 +69,14 @@ async function deem(envelopeId: string, caseFileId: string, tenthDay: string, no
     if (!envelope || envelope.status !== 'REFUSED' || envelope.deemedServedAt !== null) return false;
     const snapshot = await caseSnapshot(caseFileId, now, { db: tx });
     if (!snapshot || !transition.statuses.includes(snapshot.status)) return false;
-    const deemedAt = startOfMoroccoDay(tenthDay);
+    // Never a party whose service the rapporteur established exhausted (review of lot 6ج, R6C-3).
+    if (snapshot.parties.find((p) => p.partyId === envelope.partyId)?.facts.includes('SERVICE_EXHAUSTED')) return false;
+    const deemedAt = tenth.at;
     await tx.envelope.update({ where: { id: envelopeId }, data: { deemedServedAt: deemedAt } });
     await appendEvent(tx, { action: 'case.service.deemed', details: { caseFileId, envelopeId, partyId: envelope.partyId }, caseFileId, actor: null, legalBasis });
-    // The tenth day is a value the text does not settle (decision 78; open question 46): what it opens says so.
-    const uncertainties: TimeLimitUncertainty[] = [];
-    try {
-      const rule = (await timeLimitRules(now)).rules.find((r) => r.code === TENTH_DAY);
-      if (rule?.uncertain) uncertainties.push({ kind: 'DEEMED_SERVICE', rule: rule.code });
-    } catch (error) {
-      if (!(error instanceof NoRuleInForceError)) throw error;
-    }
+    // The tenth day is a value the text does not settle (decision 78; open question 46): what it opens says so, by the
+    // rule in force on the refusal.
+    const uncertainties: TimeLimitUncertainty[] = [...tenth.uncertainties];
     const opened = await serviceStatements(tx, envelope, deemedAt, { electronic: false, uncertainties });
     const limits: LimitStatements = opened?.limits ?? {};
     await applyDeclaredEffects(tx, {

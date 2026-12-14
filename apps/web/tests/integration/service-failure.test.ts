@@ -251,7 +251,7 @@ describe('«الاستعلام عن العنوان» (arts. 86 and 610; decision
 
   it('found: the address is added to the party, from the identity database, marked simulated; once; the events carry neither it nor the number', async () => {
     const f = await freshFile();
-    await sql(`UPDATE "CaseParty" SET "idNumber" = $2 WHERE id = $1`, [f.defendant, CARD]);
+    await sql(`UPDATE "CaseParty" SET "idNumber" = $2, "personKind" = 'NATURAL' WHERE id = $1`, [f.defendant, CARD]);
     await certified(f, 'failed', daysAgo(5));
     const { result, events } = await capturingEvents(() => act(f.rapporteur, f.id, 'case.address.lookup', { partyId: f.defendant }));
     expect(result.status, describeResponse(result)).toBe(200);
@@ -266,7 +266,7 @@ describe('«الاستعلام عن العنوان» (arts. 86 and 610; decision
 
   it('not found: a full card number the database does not hold: nothing added, the look-up recorded as done, «not found»', async () => {
     const f = await freshFile();
-    await sql(`UPDATE "CaseParty" SET "idNumber" = 'BK000001' WHERE id = $1`, [f.defendant]);
+    await sql(`UPDATE "CaseParty" SET "idNumber" = 'BK000001', "personKind" = 'NATURAL' WHERE id = $1`, [f.defendant]);
     await certified(f, 'failed', daysAgo(5));
     const { result: res, events } = await capturingEvents(() => act(f.rapporteur, f.id, 'case.address.lookup', { partyId: f.defendant }));
     expect(res.status, describeResponse(res)).toBe(200);

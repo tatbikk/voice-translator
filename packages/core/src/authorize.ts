@@ -194,6 +194,17 @@ export function holdsActionRole(subject: Subject, action: string): boolean {
   return rule.holders.includes(subject.role);
 }
 
+/**
+ * Whether the subject is one of the act's holders on this file, in its relation with it, whatever the file's state
+ * now (Phase 3, lot 6ج; review of the lot): what a list shows of a procedure under way to those who take it, while
+ * no step of it is theirs at that moment. Never a grant: the act itself is decided by authorize.
+ */
+export function holdsCaseAct(subject: UserSubject, snapshot: CaseSnapshot, action: string): boolean {
+  if (!isActionCode(action) || NEVER_CASE_CONTENT.includes(subject.role) || !knowsCase(subject, snapshot)) return false;
+  const procedure = ACTIONS[action]?.procedure;
+  return procedure !== undefined && procedure.holders.some((h) => holds(subject, snapshot, h));
+}
+
 export function authorize(
   subject: Subject,
   action: string,

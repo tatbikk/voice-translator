@@ -99,6 +99,9 @@ export const PARTY_FACTS = [
   'DEEMED_SERVED',
   'SERVICE_MINUTED',
   'SERVICE_EXHAUSTED',
+  // Derived from the envelopes, never written (review of lot 6ج, R6C-3): a summons of the party is pending, dispatched
+  // and its result not drawn, or refused and its tenth day not come.
+  'SERVICE_PENDING',
 ] as const;
 export type PartyFact = (typeof PARTY_FACTS)[number];
 

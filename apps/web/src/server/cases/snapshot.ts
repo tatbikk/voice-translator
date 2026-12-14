@@ -22,6 +22,15 @@ import { getDb } from '../db';
 // (a hearing set, a circle open…). The platform time is given, never read here.
 
 /**
+ * A summons of the party pending, which SERVICE_PENDING reads (review of lot 6ج, R6C-3): ready or on its way, its
+ * certificate filed and its effect not drawn, or refused and its tenth day not come.
+ */
+export const PENDING_SUMMONS = {
+  purpose: 'SUMMONS',
+  OR: [{ status: { in: ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED'] } }, { status: 'REFUSED', deemedServedAt: null }],
+} satisfies Prisma.EnvelopeWhereInput;
+
+/**
  * The facts of a file read from its data, never from a stored code (decision 73):
  * the moment of the stamp and of the referrals, an electronic document, the
  * envelopes ready to be sent, the latest investigation's columns, the hearing,
@@ -29,6 +38,7 @@ import { getDb } from '../db';
  * of them found in CaseFile.facts is ignored, so that a stored fact never
  * contradicts the data. Every other fact of the file is stored.
  */
+
 export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'REGISTRATION_STAMPED',
   'REFERRED_TO_PROSECUTION',
@@ -107,7 +117,10 @@ export async function caseSnapshot(
       nextHearing: { select: { startsAt: true, heldAt: true } },
       parties: {
         orderBy: { position: 'asc' },
-        include: { representations: { where: { endedAt: null }, select: { lawyerUserId: true } } },
+        include: {
+          representations: { where: { endedAt: null }, select: { lawyerUserId: true } },
+          envelopes: { where: PENDING_SUMMONS, select: { id: true }, take: 1 },
+        },
       },
       // Every limit with its stored status: one recorded ELAPSED must not read as absent (review P1-S-02).
       timeLimits: { select: { ruleCode: true, partyId: true, endsAt: true, status: true, outageIds: true, computation: true } },
@@ -215,6 +228,9 @@ export async function caseSnapshot(
     parties: file.parties.map((p) => {
       const partyFacts = new Set<PartyFact>(asFacts(p.facts, PARTY_FACT_SET));
       if (p.eServiceAcceptedAt) partyFacts.add('E_SERVICE_ACCEPTED');
+      // Derived only, whatever is stored.
+      partyFacts.delete('SERVICE_PENDING');
+      if (p.envelopes.length > 0) partyFacts.add('SERVICE_PENDING');
       return {
         partyId: p.id,
         side: p.side,

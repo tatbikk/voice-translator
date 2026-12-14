@@ -35,7 +35,7 @@ export function FailedServiceParties({
               {p.name}
             </h3>
             <ul className="mt-1 space-y-1 text-sm">
-              <li>{p.addressLookedUp ? (p.addressFound ? t('case.serviceFailure.lookup.found') : t('case.serviceFailure.lookup.notFound')) : t('case.serviceFailure.lookup.not')}</li>
+              <li>{t(p.lookup === 'FOUND' ? 'case.serviceFailure.lookup.found' : p.lookup === 'NOT_FOUND' ? 'case.serviceFailure.lookup.notFound' : p.lookup === 'NO_CARD' ? 'case.serviceFailure.lookup.noCard' : 'case.serviceFailure.lookup.not')}</li>
               <li>{p.minuted ? t('case.serviceFailure.minutes.done') : t('case.serviceFailure.minutes.not')}</li>
             </ul>
             {p.acts.length > 0 ? <FailedServiceActs partyId={p.partyId} caseFileId={caseFileId} acts={p.acts} lines={lines} dict={dict} /> : null}

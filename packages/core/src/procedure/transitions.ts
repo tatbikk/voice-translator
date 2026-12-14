@@ -269,16 +269,18 @@ at(4, 'case.envelopes.dispatch', {
 });
 // Art. 86: the minutes of the procedures done, signed by the clerk; then, service still impossible
 // «after the procedures above were exhausted», the minutes among them, the rapporteur establishes
-// it, and the court rules (IR-48; conception, «محضر تعذر التبليغ»).
+// it, and the court rules (IR-48; conception, «محضر تعذر التبليغ»). Neither while a summons of the party is pending,
+// dispatched and not come back or refused and awaiting its tenth day (review of lot 6ج, R6C-3): its result is a
+// procedure the minutes record.
 at(4, 'case.service.failure-minutes', {
   statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [staff('CLERK_NOTIFICATION')],
-  when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP'], notFacts: ['SERVICE_MINUTED'] } }],
+  when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP'], notFacts: ['SERVICE_MINUTED', 'SERVICE_PENDING'] } }],
   articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_MINUTED'], files: 'SERVICE_MINUTES', notifies: ['RAPPORTEUR'],
   level: 'HUMAN_DECISION',
 });
 at(4, 'case.service.exhausted', {
   statuses: ['IN_NOTIFICATION'], holders: [rapporteur],
-  when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP', 'SERVICE_FAILED', 'SERVICE_MINUTED'], notFacts: ['SERVICE_EXHAUSTED', 'SERVED', 'DEEMED_SERVED'] } }],
+  when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP', 'SERVICE_FAILED', 'SERVICE_MINUTED'], notFacts: ['SERVICE_EXHAUSTED', 'SERVED', 'DEEMED_SERVED', 'SERVICE_PENDING'] } }],
   articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_EXHAUSTED'], notifies: ['REGISTRY', 'COUNSEL'], level: 'HUMAN_DECISION',
 });
 
