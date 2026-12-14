@@ -130,3 +130,23 @@ describe('the tenth day after a refusal is due (art. 85; F3-36 and F3-41)', () =
     expect(deemedServiceDue({ ...base, now, servedAfterRefusal: true })).toEqual({ due: false, reason: 'SERVED_LATER' });
   });
 });
+
+// Lot 8, written before the code (F3-45, review R7-8): «سجل الاطلاع» is an action of the table, decided by the core like
+// the others: whoever reaches every file of the organisation (its supervisor, his deputy for service, the state judicial
+// agent) reads it; a unit's staff, a staff member attached to no unit, and another organisation's staff do not.
+describe('«سجل الاطلاع» (F3-45)', () => {
+  const organisation = { kind: 'organization' as const, organizationId: ORG };
+  const reads = (subject: UserSubject) => authorize(subject, 'organization.opening-log.view', organisation, context).allowed;
+
+  it('its supervisor, his deputy for service and the state judicial agent read it', () => {
+    expect(reads(staff('PUBLIC_ADMIN_SUPERVISOR'))).toBe(true);
+    expect(reads(staff('PUBLIC_ADMIN_LITIGATION', { deputy: true }))).toBe(true);
+    expect(reads(staff('STATE_JUDICIAL_AGENT'))).toBe(true);
+  });
+
+  it("a unit's staff, staff attached to no unit, and another organisation's supervisor do not", () => {
+    expect(reads(staff('PUBLIC_ADMIN_LITIGATION', { unit: UNIT }))).toBe(false);
+    expect(reads(staff('PUBLIC_ADMIN_LITIGATION'))).toBe(false);
+    expect(reads(staff('PUBLIC_ADMIN_SUPERVISOR', { organizationId: OTHER_ORG }))).toBe(false);
+  });
+});

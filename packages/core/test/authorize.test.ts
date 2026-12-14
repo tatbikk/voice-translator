@@ -124,6 +124,8 @@ const passingResource: Partial<Record<string, Resource>> = {
   'organization.units.manage': { kind: 'organization', organizationId: ORGANIZATION_ID },
   'organization.staff.manage': { kind: 'organization-staff', organizationId: ORGANIZATION_ID, role: 'PUBLIC_ADMIN_LITIGATION', revoked: false },
   'organization.case.allocate': { kind: 'organization', organizationId: ORGANIZATION_ID },
+  // Lot 8 (F3-45): «سجل الاطلاع» of the subject's own organisation.
+  'organization.opening-log.view': { kind: 'organization', organizationId: ORGANIZATION_ID },
 };
 
 /** The subject of the matrix: of the court the court's actions name, of none otherwise. */
@@ -244,6 +246,8 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'organization.units.manage': ['PUBLIC_ADMIN_SUPERVISOR'],
   'organization.staff.manage': ['PUBLIC_ADMIN_SUPERVISOR'],
   'organization.case.allocate': ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION'],
+  // Lot 8 (F3-45): «سجل الاطلاع», for whoever reaches every file of the organisation (here the deputy for service).
+  'organization.opening-log.view': ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'],
 };
 
 describe('authorization matrix: every role against every action', () => {

@@ -172,6 +172,35 @@ describe('the supervisor alone manages the space of his organisation', () => {
   });
 });
 
+// Lot 8, written before the code (F3-44, review R7-6): the contact of the organisation is created in the transaction
+// that sends its code, after the account's limit of sends: past the limit, no contact is written; within it, the
+// contact is recorded by its own event, which carries identifiers alone, never the address.
+describe('a contact of the organisation and the limit of sends (F3-44)', () => {
+  it('past the limit of codes, no contact is written; within it, an event names the contact by its identifier alone', async () => {
+    const s = await as(supervisor);
+    expectOk(await reauthenticate(s, supervisor.password!));
+    const value = `limite.${randomUUID().slice(0, 8)}@admin.example`;
+    trackSensitive('email', value);
+    const sent = await s.post('/api/v1/organization/contacts', { channel: 'EMAIL', value });
+    expectOk(sent);
+    const id = dataOf<{ id: string }>(sent).id;
+    const added = await sql<{ details: Record<string, unknown> }>(`SELECT details FROM "Event" WHERE action = 'organization.contact.added' AND details->>'contactId' = $1`, [id]);
+    expect(added).toHaveLength(1);
+    expect(Object.keys(added[0]!.details).sort()).toEqual(['channel', 'contactId', 'organizationId']);
+    // The account has spent its sends of the hour.
+    for (let i = 0; i < 5; i += 1) {
+      await sql(
+        `INSERT INTO "ContactVerification" (id, "userId", purpose, channel, value, "codeMac", "createdAt", "expiresAt", "voidedAt") VALUES ($1, $2, 'ORGANIZATION', 'EMAIL', 'spent@admin.example', $3, now(), now() + interval '10 minutes', now())`,
+        [randomUUID(), supervisor.id, '0'.repeat(64)],
+      );
+    }
+    const before = await count(`SELECT count(*) FROM "OrganizationContact" WHERE "organizationId" = $1`, [orgA]);
+    const refused = await s.post('/api/v1/organization/contacts', { channel: 'EMAIL', value: `encore.${randomUUID().slice(0, 8)}@admin.example` });
+    expect(refused.status, describeResponse(refused)).toBe(429);
+    expect(await count(`SELECT count(*) FROM "OrganizationContact" WHERE "organizationId" = $1`, [orgA])).toBe(before);
+  });
+});
+
 describe('the allocation of a file to a unit', () => {
   it('is refused for a file the organisation is not a party to, for a unit of another, and to plain staff', async () => {
     expectStatusCode(await allocate(await as(supervisor), foreignFile, unitA1), 404, 'NOT_FOUND');

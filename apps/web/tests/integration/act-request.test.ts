@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { count, sql } from '../helpers/db';
-import { createCaseFile, type TestUser } from '../helpers/factories';
+import { createCaseFile, createUser, type TestUser } from '../helpers/factories';
 import { giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
@@ -162,5 +162,99 @@ describe('the same key on two files at the same instant (review of lot 5د, 5D-R
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect([a.code, b.code]).toContain('IDEMPOTENCY_KEY_REUSED');
     expect((await written(f.id)).orders + (await written(g.id)).orders).toBe(1);
+  });
+});
+
+// Lot 8, written before the code (F3-24): an act that cannot be done twice («تنفيذ», the bailiff's «قبول الطي») is
+// no longer available once done, so the route's own decision refused its retry before the key was read: the user who
+// sent it saw a refusal instead of the first result. The key is now read first, for its author alone and the same body:
+//   - the notification clerk's «تنفيذ» sent again with its key: the first result, nothing dispatched again;
+//   - the bailiff's acceptance sent again with its key: the first result, nothing written again;
+//   - another user with the same key, or the same user with another body: refused as before, nothing written.
+describe('the same key for an act no longer available (F3-24)', () => {
+  const DISPATCH = 'case.envelopes.dispatch';
+  let clerk!: TestUser;
+  let otherClerk!: TestUser;
+  let clerkSecret!: string;
+  let bailiff!: TestUser;
+  let otherBailiff!: TestUser;
+
+  beforeAll(async () => {
+    clerk = await createUser({ roles: ['CLERK_NOTIFICATION'], label: 'replay-clerk' });
+    clerkSecret = await giveSigningSecret(clerk.id, 'Clerk-secret-2026');
+    otherClerk = await createUser({ roles: ['CLERK_NOTIFICATION'], label: 'replay-other-clerk' });
+    await giveSigningSecret(otherClerk.id, 'Clerk-secret-2026');
+    bailiff = await createUser({ roles: [{ role: 'BAILIFF', courtId: scenario.courtId }], label: 'replay-bailiff' });
+    otherBailiff = await createUser({ roles: [{ role: 'BAILIFF', courtId: scenario.courtId }], label: 'replay-other-bailiff' });
+  }, 60_000);
+
+  /** A file summoned, its defendant served by the bailiff designated at filing; its envelopes ready. */
+  async function summoned(): Promise<{ id: string; ready: string[] }> {
+    const f = await fileOf();
+    await sql(`UPDATE "CaseFile" SET "nextHearingId" = $2, "designatedBailiffUserId" = $3, "filedByUserId" = $4 WHERE id = $1`, [f.id, hearingId, bailiff.id, scenario.users.plaintiffLawyer.id]);
+    await sql(`UPDATE "CaseFile" SET "registeredAt" = now() - interval '10 days' WHERE id = $1`, [f.id]);
+    const defendant = await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 AND side = 'DEFENDANT'`, [f.id]);
+    await sql(
+      `INSERT INTO "PartyAddress" (id, "partyId", kind, value, source, locality, "withinCourtDistrict", "validFrom") VALUES ($1, $2, 'DOMICILE', 'زنقة الاختبار رقم 9 الدار البيضاء', 'DECLARED', 'casablanca', true, now())`,
+      [randomUUID(), defendant[0]!.id],
+    );
+    await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), f.plaintiff, scenario.users.plaintiffLawyer.id]);
+    const ordered = await post(scenario.users.rapporteur, f.id, 'case.summons.order', { secret }, null);
+    expect(ordered.status, describeResponse(ordered)).toBe(200);
+    const ready = await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND status = 'READY' ORDER BY id`, [f.id]);
+    return { id: f.id, ready: ready.map((e) => e.id) };
+  }
+
+  const dispatched = (fileId: string) => count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND "dispatchedAt" IS NOT NULL`, [fileId]);
+  const dispatchEvents = (fileId: string) => count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.envelopes.dispatched'`, [fileId]);
+  const onEnvelope = async (user: TestUser, envelopeId: string, code: string, key: string, body: Record<string, unknown> = {}) =>
+    (await as(user)).post(`/api/v1/envelopes/${envelopeId}/actions/${code}`, body, { headers: { 'Idempotency-Key': key } });
+
+  it('«تنفيذ» sent again by its clerk with its key: the first result, nothing dispatched again', async () => {
+    const f = await summoned();
+    const key = randomUUID();
+    const body = { envelopeIds: f.ready, secret: clerkSecret };
+    const first = await post(clerk, f.id, DISPATCH, body, key);
+    expect(first.status, describeResponse(first)).toBe(200);
+    const before = { dispatched: await dispatched(f.id), events: await dispatchEvents(f.id) };
+    const again = await post(clerk, f.id, DISPATCH, body, key);
+    expect(again.status, describeResponse(again)).toBe(200);
+    expect(again.data).toEqual(first.data);
+    expect({ dispatched: await dispatched(f.id), events: await dispatchEvents(f.id) }).toEqual(before);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.action.replayed'`, [f.id])).toBe(1);
+  });
+
+  it('the same key by another clerk, or by the same clerk with another body: refused, nothing written', async () => {
+    const f = await summoned();
+    const key = randomUUID();
+    const first = await post(clerk, f.id, DISPATCH, { envelopeIds: f.ready, secret: clerkSecret }, key);
+    expect(first.status, describeResponse(first)).toBe(200);
+    const before = { dispatched: await dispatched(f.id), events: await dispatchEvents(f.id) };
+    const other = await post(otherClerk, f.id, DISPATCH, { envelopeIds: f.ready, secret: clerkSecret }, key);
+    expect(other.status, describeResponse(other)).toBeGreaterThanOrEqual(400);
+    expect(other.data).toBeUndefined();
+    const changed = await post(clerk, f.id, DISPATCH, { envelopeIds: f.ready.slice(0, 1), secret: clerkSecret }, key);
+    expect(changed.status, describeResponse(changed)).toBeGreaterThanOrEqual(400);
+    expect(changed.data).toBeUndefined();
+    expect({ dispatched: await dispatched(f.id), events: await dispatchEvents(f.id) }).toEqual(before);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.action.replayed'`, [f.id])).toBe(0);
+  });
+
+  it('the bailiff’s «قبول الطي» sent again with its key: the first result; by another bailiff: 404', async () => {
+    const f = await summoned();
+    expect((await post(clerk, f.id, DISPATCH, { envelopeIds: f.ready, secret: clerkSecret }, randomUUID())).status).toBe(200);
+    const envelope = await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND channel = 'BAILIFF'`, [f.id]);
+    const envelopeId = envelope[0]!.id;
+    const key = randomUUID();
+    const first = await onEnvelope(bailiff, envelopeId, 'envelope.accept', key);
+    expect(first.status, describeResponse(first)).toBe(200);
+    const accepted = await sql(`SELECT status::text, "acceptedAt" FROM "Envelope" WHERE id = $1`, [envelopeId]);
+    const again = await onEnvelope(bailiff, envelopeId, 'envelope.accept', key);
+    expect(again.status, describeResponse(again)).toBe(200);
+    expect(again.data).toEqual(first.data);
+    const other = await onEnvelope(otherBailiff, envelopeId, 'envelope.accept', key);
+    expect(other.status, describeResponse(other)).toBe(404);
+    expect(await sql(`SELECT status::text, "acceptedAt" FROM "Envelope" WHERE id = $1`, [envelopeId])).toEqual(accepted);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'envelope.accepted'`, [f.id])).toBe(1);
   });
 });
