@@ -68,7 +68,7 @@ function prismaCli(): string {
 }
 
 /** Who signs the acts of station 3 in the demo: the presidents and the judge delegated (lot 3e). */
-const DEMO_SIGNERS_OF_STATION_3 = ['president.first-instance', 'president.appeal', 'panel.president'] as const;
+const DEMO_SIGNERS_OF_STATION_3 = ['president.first-instance', 'president.second', 'president.appeal', 'panel.president'] as const;
 /** The demo delegation runs a year from the day it is seeded (decision 87; at most a year, SECURITY_POLICY.delegation). */
 const DEMO_DELEGATION_DAYS = 365;
 
@@ -313,7 +313,7 @@ async function main(): Promise<void> {
     await registers.end();
   }
   // The demo lawyers sign with the demo password (decision 48), and so does the litigant who files for himself (decision 120).
-  for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self']) {
+  for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self', 'lawyer.service']) {
     const lawyer = await db.user.findUniqueOrThrow({ where: { email: demoEmail(key) }, select: { id: true } });
     if (!(await db.signingCredential.findUnique({ where: { userId: lawyer.id }, select: { id: true } }))) await setSigningSecret(lawyer.id, env.SEED_DEMO_PASSWORD);
   }

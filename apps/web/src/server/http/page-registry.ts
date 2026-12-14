@@ -34,6 +34,8 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'case', path: '/cases/:caseId', guard: 'page', action: 'case.view', file: '(app)/cases/[caseId]/page.tsx' },
   // Phase 2: the filing path, the simulated gateway, the registry office, the cashier, the list of files.
   { id: 'cases', path: '/cases', guard: 'page', action: 'cases.list', file: '(app)/cases/page.tsx' },
+  // Phase 3, lot 8: «سجل الوصولات», the receipts of the lawyer's and the litigant's files (conception, line 191).
+  { id: 'receipts', path: '/receipts', guard: 'page', action: 'receipts.list', file: '(app)/receipts/page.tsx' },
   { id: 'filings', path: '/filings', guard: 'page', action: 'filing.drafts.list', file: '(app)/filings/page.tsx' },
   { id: 'filing', path: '/filings/:draftId', guard: 'page', action: 'filing.draft.read', file: '(app)/filings/[draftId]/page.tsx' },
   { id: 'filing.receipt', path: '/filings/:draftId/receipt', guard: 'page', action: 'filing.draft.read', file: '(app)/filings/[draftId]/receipt/page.tsx' },

@@ -39,6 +39,7 @@ export const PAGE_TITLES = {
   payment: 'أداء (محاكاة)', // prompt, «الأداء»
   registry: 'مكتب التقييد', // study «واجهة كتابة الضبط», glossary roles.CLERK_REGISTRATION
   cashier: 'الصندوق', // study «واجهة كتابة الضبط»
+  receipts: 'سجل الوصولات', // conception, line 191
   cases: 'لائحة الملفات', // study «واجهة المحامي»: «جلسات الأسبوع ولائحة الملفات»
   // Phase 3 (docs/phases/phase-3.md, lot 3)
   assignment: 'تعيين القاضي المقرر', // the conception, president's interface: «تعيين القاضي المقرر أو المكلف بالقضية»
@@ -78,6 +79,7 @@ export const FILING = {
   conforms: 'مطابق للمقال', // study
   lookupRegister: 'جلب البيانات من السجل التجاري', // proposed (study: «جلب بيانات الشركة المدعى عليها من السجل التجاري»)
   registerNumber: 'رقم التقييد في السجل التجاري', // proposed
+  idNumber: 'رقم البطاقة الوطنية للتعريف الإلكترونية أو ما يقوم مقامها', // filing.card.idNumber
   simulatedSource: 'مصدر محاكى', // prompt, «السجلات ومنصة البيانات»
   addParty: 'إضافة طرف', // proposed
   addClaim: 'إضافة طلب', // proposed
@@ -235,6 +237,32 @@ export const DEPOSIT = {
   documentsTab: 'الوثائق',
   deadlinesTab: 'الآجال',
   notificationsTab: 'الإشعارات',
+} as const;
+
+/** The acceptance path of the model case (Phase 3, lot 8; tests/acceptance/model-case-service.md): the names the screens give. */
+export const MODEL_PATH = {
+  note: 'سلمت الطي إلى من وجدته بالعنوان', // the bailiff's note on the certificate (demo text)
+  changeReason: 'تخصص القاضي في منازعات التوريد التجاري المعروضة على الهيئة التجارية الأولى', // the president's reason (demo text)
+  plaintiff: 'شركة ألف للتوريدات',
+  baa: 'شركة باء للصناعة',
+  jim: 'السيد جيم',
+  reissue: 'إعادة الاستدعاء', // actions.case.summons.reissue.label
+  assessAt: 'التاريخ الذي تقرؤونه في الشهادة وساعته', // case.certificates.occurredAt
+  assessGround: 'سبب تعذر التبليغ', // case.certificates.ground
+  groundMoved: 'انتقل من العنوان', // case.certificates.ground.MOVED
+  assessServed: /ثبوت التسليم/, // actions.case.certificate.assess.served.label
+  assessFailed: /تعذر التبليغ/, // actions.case.certificate.assess.failed.label
+  boardTexts: ['الحساب الإلكتروني', 'المفوض القضائي', 'تعذر التبليغ (انتقل من العنوان)', 'شهادة التسليم'], // case.services.channel.*, status.FAILED_MOVED, proof.CERTIFICATE
+} as const;
+
+/** «سجل الوصولات» (Phase 3, lot 8; conception, line 191): receipts.* and shell.nav.receipts. */
+export const RECEIPTS = {
+  nav: 'سجل الوصولات',
+  filing: 'وصل الإيداع', // receipts.kind.FILING_RECEIPT
+  payment: 'وصل الأداء', // receipts.kind.PAYMENT_RECEIPT
+  notice: 'الإشعار بالتوصل', // receipts.kind.RECEIPT_NOTICE
+  open: 'فتح الوثيقة',
+  prevails: 'والعبرة بما سجلته المنصة',
 } as const;
 
 /** The account's lifecycle at the administrator's (Phase 3, شطر 5ب; decision 130). */

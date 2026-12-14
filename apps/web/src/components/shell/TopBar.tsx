@@ -15,6 +15,7 @@ import { NavDisclosure } from './NavDisclosure';
 
 const SPACE_LINKS = [
   { href: '/cases', action: 'cases.list', labelKey: 'shell.nav.cases' },
+  { href: '/receipts', action: 'receipts.list', labelKey: 'shell.nav.receipts' },
   { href: '/filings', action: 'filing.drafts.list', labelKey: 'shell.nav.filings' },
   { href: '/registry', action: 'registry.incoming.list', labelKey: 'shell.nav.registry' },
   { href: '/cashier', action: 'cashier.ledger.view', labelKey: 'shell.nav.cashier' },

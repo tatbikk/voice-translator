@@ -129,6 +129,15 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'litigant.verifying', fullName: 'السيد خاء زاي', roles: [{ role: 'LITIGANT' }] },
   // The same, for the phone project of the acceptance path (an acceptance is written once).
   { key: 'litigant.verifying.second', fullName: 'السيدة ثاء راء', roles: [{ role: 'LITIGANT' }] },
+  // Phase 3, lot 8: the acceptance path of the model case (tests/e2e/model-case-service.spec.ts) acts with accounts of its
+  // own, so that no other spec's five codes per quarter hour are spent: the plaintiff's lawyer who files it, the registry
+  // clerk who stamps it, the president who assigns it, the rapporteur, the notification clerk and the bailiff of the court.
+  { key: 'lawyer.service', fullName: 'الأستاذة قاف شين', roles: [{ role: 'LAWYER' }] },
+  { key: 'clerk.registration.second', fullName: 'السيد زاي ميم', roles: [{ role: 'CLERK_REGISTRATION', court: 'firstInstance' }] },
+  { key: 'president.second', fullName: 'القاضي ميم عين', roles: [{ role: 'COURT_PRESIDENT', court: 'firstInstance' }] },
+  { key: 'judge.rapporteur.fourth', fullName: 'القاضي دال تاء', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
+  { key: 'clerk.notification.third', fullName: 'السيد طاء ياء', roles: [{ role: 'CLERK_NOTIFICATION', court: 'firstInstance' }] },
+  { key: 'bailiff.third', fullName: 'السيد راء ثاء', roles: [{ role: 'BAILIFF', court: 'firstInstance' }] },
 ];
 
 export function demoEmail(key: string): string {

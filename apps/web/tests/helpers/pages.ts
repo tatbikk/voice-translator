@@ -41,6 +41,8 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/cases/:caseId', guards: ['page'], actions: ['case.view'], title: PAGE_TITLES.caseFile, session: 'active' },
   // Phase 2: the filing path, the simulated payment page, the registry office, the cashier, the list of files.
   { path: '/cases', guards: ['page'], actions: ['cases.list'], title: PAGE_TITLES.cases, session: 'active' },
+  // Phase 3, lot 8: «سجل الوصولات», for the lawyer and the litigant (conception, line 191).
+  { path: '/receipts', guards: ['page'], actions: ['receipts.list'], title: PAGE_TITLES.receipts, session: 'active' },
   { path: '/filings', guards: ['page'], actions: ['filing.drafts.list'], title: PAGE_TITLES.filings, session: 'active' },
   { path: '/filings/:draftId', guards: ['page'], actions: ['filing.draft.read'], title: PAGE_TITLES.filing, session: 'active' },
   { path: '/filings/:draftId/receipt', guards: ['page'], actions: ['filing.draft.read'], title: PAGE_TITLES.receipt, session: 'active' },

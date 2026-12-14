@@ -460,6 +460,8 @@ export const DEMO_FAILED_SERVICE_FILES = {
   cards: [
     { key: 'DM100222', data: { address: 'الدار البيضاء، زنقة العنوان الاحتياطي، رقم 7', locality: 'casablanca' } },
     { key: 'DM100223', data: { address: 'الدار البيضاء، شارع العنوان الاحتياطي، رقم 11', locality: 'casablanca' } },
+    // the model case's guarantor (tests/acceptance/model-case-filing.fixture.ts): an address other than the application's
+    { key: 'DM100301', data: { address: 'الدار البيضاء، زنقة العنوان الاحتياطي، رقم 23', locality: 'casablanca' } },
   ],
 } as const;
 

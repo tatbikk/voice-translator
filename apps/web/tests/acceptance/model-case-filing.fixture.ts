@@ -61,6 +61,13 @@ export const CARD_SECTIONS = ['PLAINTIFFS', 'DEFENDANTS', 'SUMMARY', 'CLAIMS'] a
 /** Case-type code of a commercial payment claim in rules/case-types.json (fictitious codes, س21). */
 export const COMMERCIAL_PAYMENT = '8201';
 
+/**
+ * The fictitious national identity card number of the guarantor of the model case (a full number of a natural
+ * person: the only key the simulated national-ID database answers). Its entry, with an address other than the
+ * application's, is in the demo seed (seed-data/cases.ts, DEMO_MODEL_CASE_CARD).
+ */
+export const MODEL_CASE_GUARANTOR_CARD = 'DM100301';
+
 export const MODEL_CASE: Card = {
   parties: [
     {
@@ -94,6 +101,7 @@ export const MODEL_CASE: Card = {
       personKind: 'NATURAL',
       name: 'السيد جيم',
       quality: 'كفيل متضامن',
+      idNumber: MODEL_CASE_GUARANTOR_CARD,
       domicile: { value: 'الدار البيضاء، حي المثال، رقم 5', locality: 'casablanca', source: 'DECLARED' },
     },
   ],
