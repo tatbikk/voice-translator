@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS, DEMO_COURTS } from '@/cli/seed-data/accounts';
-import { DEMO_ADMINISTRATION_PARTIES, DEMO_NEW_LITIGANTS } from '@/cli/seed-data/institution';
+import { DEMO_ADMINISTRATION_PARTIES, DEMO_ADMINISTRATION_PARTY, DEMO_NEW_LITIGANTS } from '@/cli/seed-data/institution';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { WEB_ROOT } from '../helpers/env';
 import { count, events, one, sql } from '../helpers/db';
@@ -117,13 +117,16 @@ describe('the demo parties seeded before their quality and their place (review V
         WHERE a."partyId" = p.id AND a.kind IN ('DOMICILE', 'REGISTERED_OFFICE') AND f."isDemo" AND NOT EXISTS (SELECT 1 FROM "FilingDraft" d WHERE d."caseFileId" = f.id)`,
     );
     // One party the fixture does not know (another name and another address).
-    const stranger = seeded[0];
+    // Of the fixture's own parties: the seed of lot 7 completes again the parties it added itself.
+    const lot7Names = new Set<string>([DEMO_ADMINISTRATION_PARTY.name, ...DEMO_NEW_LITIGANTS.filter((l) => l.add !== null).map((l) => l.party)]);
+    const own = seeded.filter((p) => !lot7Names.has(p.displayName));
+    const stranger = own[0];
     if (!stranger) throw new Error('no demo party');
     await sql(`UPDATE "CaseParty" SET "displayName" = 'طرف لا تعرفه التهيئة' WHERE id = $1`, [stranger.id]);
     await sql(`UPDATE "PartyAddress" SET value = 'عنوان لا تعرفه التهيئة' WHERE "partyId" = $1 AND kind IN ('DOMICILE', 'REGISTERED_OFFICE')`, [stranger.id]);
     // And one filled before the fixture's names changed (the linguistic review of Phase 1): its old
     // name, at its place, with the fixture's address.
-    const renamed = seeded.find((p) => p.id !== stranger.id);
+    const renamed = own.find((p) => p.id !== stranger.id);
     if (!renamed) throw new Error('no second demo party');
     await sql(`UPDATE "CaseParty" SET "displayName" = 'شركة حاء للبناء' WHERE id = $1`, [renamed.id]);
     const before = (await events('demo.parties.completed')).length;
