@@ -456,7 +456,7 @@ export const LITIGANT_SPACE = {
   sendChange: 'إرسال رمز التأكيد إلى القيمة الجديدة',
   changeCode: 'رمز التأكيد المرسل إلى القيمة الجديدة',
   confirmChange: 'تأكيد التغيير',
-  receipt: 'وصل التغيير: غير رقم هاتفكم يوم',
+  receipt: 'وصل التغيير: جرى تغيير رقم هاتفكم يوم',
   ok: 'تأكيد',
 } as const;
 

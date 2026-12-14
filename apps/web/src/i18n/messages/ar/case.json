@@ -467,7 +467,7 @@
   "documents.deliveryCertificate.refusedAt": "تاريخ الرفض وساعته",
   "documents.deliveryCertificate.attemptedAt": "تاريخ المحاولة وساعتها",
   "documents.deliveryCertificate.recipient": "الاسم الشخصي والعائلي",
-  "documents.deliveryCertificate.idNumber": "رقم البطاقة الوطنية للتعريف الإلكترونية أو ما يقوم مقامها",
+  "documents.deliveryCertificate.idNumber": "رقم البطاقة الوطنية للتعريف الإلكترونية أو ما يقوم مقامه",
   "documents.deliveryCertificate.identity": "هوية المعني",
   "documents.deliveryCertificate.identityRefused": "رفض المعني التعريف بهويته أو بأي وثيقة تفيد ذلك",
   "documents.deliveryCertificate.visa": "التأشير (المادة 84)",

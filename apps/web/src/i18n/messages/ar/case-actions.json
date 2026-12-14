@@ -341,7 +341,7 @@
   "actions.case.certificate.assess.refused.effect": "يحتسب اليوم العاشر الموالي لتاريخ الرفض الذي قرأتموه في الشهادة، وفيه يعتبر الاستدعاء مسلما تسليما صحيحا (المادة 85).",
   "actions.case.certificate.assess.refused.notified": "لا يبلغ به أحد، ويظهر في الخط الزمني للملف.",
   "actions.case.certificate.assess.failed.label": "ترتيب أثر الشهادة: تعذر التبليغ",
-  "actions.case.certificate.assess.failed.effect": "يثبت تعذر تبليغ الطرف بسببه، مجهول بالعنوان أو انتقل منه (المادة 86)، ويظهر الطي في «طيات مرجوعة بتعذر».",
+  "actions.case.certificate.assess.failed.effect": "يثبت تعذر تبليغ الطرف بالسبب الذي تقرؤونه في الشهادة: أنه مجهول بالعنوان أو انتقل منه (المادة 86)، ويظهر الطي في «طيات مرجوعة بتعذر».",
   "actions.case.certificate.assess.failed.notified": "لا يبلغ به أحد، ويظهر في الخط الزمني للملف.",
   "actions.auto.service.deemed.label": "اعتبار الاستدعاء مسلما في اليوم العاشر الموالي لتاريخ الرفض",
   "actions.litigant.verify-contact.label": "التحقق من البريد الإلكتروني والهاتف",
