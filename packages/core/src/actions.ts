@@ -79,6 +79,8 @@ export const ACTION_CODES = [
   'organization.case.allocate',
   // Phase 3, lot 8 (F3-45): «سجل الاطلاع», decided by the table like any other read.
   'organization.opening-log.view',
+  // Phase 3, lot 8: «سجل الوصولات» (conception, line 191; arts. 628 and 629).
+  'receipts.list',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -702,6 +704,18 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'],
     requires: ['ORGANIZATION_OF_SUBJECT', 'REACHES_EVERY_ORGANISATION_FILE'],
     resourceKind: 'organization',
+  }),
+  // «سجل الوصولات» (conception, line 191; arts. 628 and 629; Phase 3, lot 8): the receipts of deposit and of payment and
+  // the receipt notices of the files the user may read, in one place; each receipt shown only if the core lets the
+  // user read that document (case.document.read), as on the file's page.
+  'receipts.list': rule('receipts.list', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(628, 629),
+    confirm: false,
+    button: false,
+    holders: ['LAWYER', 'LITIGANT'],
+    requires: [],
+    resourceKind: null,
   }),
   'court.delegation.end': rule('court.delegation.end', {
     level: 'HUMAN_DECISION',

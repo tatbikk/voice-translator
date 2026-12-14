@@ -12,6 +12,8 @@ import { z } from 'zod';
 export const PAGE_SIZE = {
   /** «لائحة الملفات» */
   cases: 25,
+  /** «سجل الوصولات» (lot 8) */
+  receipts: 25,
   /** «مشاريع الإيداع» */
   drafts: 25,
   /** «الملفات الواردة» of the registry office */

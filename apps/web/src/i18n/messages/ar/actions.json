@@ -84,5 +84,8 @@
   "actions.organization.case.allocate.notified": "لا أحد؛ ويجده موظفو المصلحة في قائمتهم.",
   "actions.organization.opening-log.view.label": "سجل الاطلاع",
   "actions.organization.opening-log.view.effect": "يعرض أول فتح لكل وثيقة بلغت في الحساب المؤسسي، ومن فتحها ومتى.",
-  "actions.organization.opening-log.view.notified": "لا أحد."
+  "actions.organization.opening-log.view.notified": "لا أحد.",
+  "actions.receipts.list.label": "سجل الوصولات",
+  "actions.receipts.list.effect": "يعرض وصولات الإيداع والأداء والإشعارات بالتوصل في ملفاتكم، مرتبة بالملف ثم بالتاريخ.",
+  "actions.receipts.list.notified": "لا أحد."
 }

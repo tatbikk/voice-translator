@@ -248,6 +248,8 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'organization.case.allocate': ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION'],
   // Lot 8 (F3-45): «سجل الاطلاع», for whoever reaches every file of the organisation (here the deputy for service).
   'organization.opening-log.view': ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'],
+  // Lot 8: «سجل الوصولات», the lawyer's and the litigant's.
+  'receipts.list': ['LAWYER', 'LITIGANT'],
 };
 
 describe('authorization matrix: every role against every action', () => {
