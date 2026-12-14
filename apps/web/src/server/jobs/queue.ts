@@ -57,6 +57,9 @@ export const JOB_TYPES = {
   // Phase 3, lot 6ب (art. 85).
   /** the bailiff's certificate printed and joined to the file */
   'case.certificate.print': z.strictObject({ certificateId: z.uuid(), legalBasis: actBasis }),
+  // Phase 3, lot 6ج (art. 86).
+  /** the minutes of impossible service of a party, printed from the procedures recorded */
+  'case.service-minutes.print': z.strictObject({ caseFileId: z.uuid(), partyId: z.uuid(), legalBasis: actBasis }),
 } as const;
 
 /** Technical values of the queue (real time), not legal rules. */
@@ -85,6 +88,7 @@ export const JOB_POLICY = {
     'case.receipt-notice.print': 90_000,
     'case.cure-defects.copy': 90_000,
     'case.certificate.print': 90_000,
+    'case.service-minutes.print': 90_000,
   },
 } as const;
 

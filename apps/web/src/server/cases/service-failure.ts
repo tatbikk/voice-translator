@@ -1,0 +1,170 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { ACTIONS, caseConditionHolds, formatMoroccoDate, formatMoroccoTime, type CaseSnapshot, type LegalBasis } from '@mahkama/core';
+import type { Prisma } from '@/generated/prisma/client';
+import { translator } from '@/i18n/translate';
+import { getDb } from '../db';
+import { DocumentGenerationError, generatePdf, type GenerateInput } from '../documents/generate';
+import { createCaseDocument, sha256Hex } from '../documents/service';
+import { documentStore } from '../documents/store';
+import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
+import { enqueue } from '../jobs/queue';
+import { nationalIdDatabase } from '../registers/national-id';
+import { clock } from '../clock';
+import type { PrintContext } from './order-print';
+
+// Impossible service (art. 86; Phase 3, lot 6ج; decision 105):
+//   - «الاستعلام عن العنوان»: at the rapporteur's order, the address of a party whose service failed is looked up in the
+//     database of the national identity card (arts. 86 and 610), through its replaceable interface, by its full card
+//     number; the address found is added to the party, from that database; the events say only whether one came;
+//   - «تحرير محضر تعذر التبليغ»: the notification clerk writes, signed, the minutes of the procedures done (art. 86,
+//     third paragraph: «رقم الملف وطبيعة الطي ونتيجة الإجراءات المتخذة»); the worker prints them from the procedures
+//     recorded, once per party;
+//   - «إثبات استنفاد إجراءات التبليغ»: the rapporteur establishes it, signed, for a party not served (art. 86, fourth
+//     paragraph: «بتت المحكمة»).
+// Each act names its party; the core decided the act on the file, and the party must meet the act's conditions itself.
+
+type Tx = Prisma.TransactionClient;
+
+export const PartyBody = z.strictObject({ partyId: z.uuid() });
+export const SignedPartyBody = z.strictObject({ partyId: z.uuid(), secret: z.string().min(1).max(200).optional() });
+
+/** Whether the named party meets, alone, the conditions on parties of the act (the core's table). */
+export function partyMeets(code: string, snapshot: CaseSnapshot, partyId: string, now: Date): boolean {
+  const action = ACTIONS[code]?.procedure;
+  const party = snapshot.parties.find((p) => p.partyId === partyId);
+  if (!action || !party) return false;
+  const alone: CaseSnapshot = { ...snapshot, parties: [party] };
+  return action.when.filter((c) => 'anyParty' in c).every((c) => caseConditionHolds(c, alone, now));
+}
+
+/** «الاستعلام عن العنوان»: returns whether an address came. */
+export async function lookUpAddress(tx: Tx, input: { caseFileId: string; partyId: string; actor: EventActor; now: Date; legalBasis: LegalBasis }): Promise<{ found: boolean }> {
+  const { caseFileId, partyId, actor, now, legalBasis } = input;
+  const party = await tx.caseParty.findFirstOrThrow({ where: { id: partyId, caseFileId }, select: { idNumber: true } });
+  const found = party.idNumber ? await nationalIdDatabase().lookup(party.idNumber) : null;
+  if (found) {
+    await tx.partyAddress.create({
+      data: { id: randomUUID(), partyId, kind: 'DOMICILE', value: found.address, source: 'NATIONAL_ID_DATABASE', locality: found.locality, validFrom: now },
+    });
+  }
+  await appendEvent(tx, { action: 'case.address.looked-up', details: { caseFileId, partyId, found: found !== null }, caseFileId, actor, legalBasis });
+  return { found: found !== null };
+}
+
+/** «تحرير محضر تعذر التبليغ»: recorded now, printed by the worker. */
+export async function writeMinutes(tx: Tx, input: { caseFileId: string; partyId: string; actor: EventActor; legalBasis: LegalBasis }): Promise<void> {
+  const { caseFileId, partyId, actor, legalBasis } = input;
+  await appendEvent(tx, { action: 'case.service.minuted', details: { caseFileId, partyId }, caseFileId, actor, legalBasis });
+  await enqueue(tx, 'case.service-minutes.print', { caseFileId, partyId, legalBasis });
+}
+
+/** «إثبات استنفاد إجراءات التبليغ». */
+export async function establishExhausted(tx: Tx, input: { caseFileId: string; partyId: string; actor: EventActor; legalBasis: LegalBasis }): Promise<void> {
+  await appendEvent(tx, { action: 'case.service.exhausted', details: { caseFileId: input.caseFileId, partyId: input.partyId }, caseFileId: input.caseFileId, actor: input.actor, legalBasis: input.legalBasis });
+}
+
+const t = translator('ar');
+
+const RESULT_KEY: Readonly<Record<string, string>> = {
+  SERVED: 'documents.serviceMinutes.result.SERVED',
+  REFUSED: 'documents.serviceMinutes.result.REFUSED',
+  FAILED_UNKNOWN: 'documents.serviceMinutes.result.FAILED_UNKNOWN',
+  FAILED_MOVED: 'documents.serviceMinutes.result.FAILED_MOVED',
+  CERTIFICATE_FILED: 'documents.serviceMinutes.result.CERTIFICATE_FILED',
+};
+
+/**
+ * Prints the minutes of impossible service of a party once, from the procedures recorded, and joins them to the file:
+ * the file's number, the nature of each envelope, its channel and the result of each procedure (the certificates as
+ * the rapporteur drew them, the look-up of the address and whether one came). No name of a recipient, no address.
+ */
+export async function printServiceMinutes(caseFileId: string, partyId: string, context: PrintContext = { lastAttempt: true }, legalBasis: LegalBasis | null = null): Promise<void> {
+  const db = getDb();
+  const printed = await db.event.findFirst({ where: { caseFileId, action: 'case.service-minutes.printed', details: { path: ['partyId'], equals: partyId } }, select: { id: true } });
+  if (printed) return;
+  const file = await db.caseFile.findUnique({ where: { id: caseFileId }, select: { number: true, code: true, year: true, nationalRef: true, court: { select: { name: true } } } });
+  const party = await db.caseParty.findFirst({ where: { id: partyId, caseFileId }, select: { displayName: true } });
+  if (!file || !party) return;
+  const envelopes = await db.envelope.findMany({
+    where: { caseFileId, partyId, status: { notIn: ['READY', 'SUPERSEDED'] } },
+    orderBy: [{ dispatchedAt: 'asc' }, { id: 'asc' }],
+    select: { purpose: true, channel: true, status: true, dispatchedAt: true, certificate: { select: { occurredAt: true } } },
+  });
+  const lookups = await db.event.findMany({ where: { caseFileId, action: 'case.address.looked-up', details: { path: ['partyId'], equals: partyId } }, orderBy: { occurredAt: 'asc' }, select: { occurredAt: true, details: true } });
+  const at = (d: Date) => t('documents.signedAt', { date: formatMoroccoDate(d), time: formatMoroccoTime(d) });
+  const rows: { label: string; value: string }[] = [{ label: t('documents.serviceMinutes.party'), value: party.displayName }];
+  for (const e of envelopes) {
+    rows.push({
+      label: `${t(`documents.receiptNotice.purpose.${e.purpose === 'SUMMONS' ? 'SUMMONS' : 'CURE_DEFECTS'}`)} — ${t(`documents.serviceMinutes.channel.${e.channel}`)}`,
+      value: `${e.dispatchedAt ? at(e.dispatchedAt) : ''} — ${t(RESULT_KEY[e.status] ?? 'documents.serviceMinutes.result.PENDING')}${e.certificate?.occurredAt ? ` (${at(e.certificate.occurredAt)})` : ''}`,
+    });
+  }
+  for (const lookup of lookups) {
+    const found = (lookup.details as { found?: boolean } | null)?.found === true;
+    rows.push({ label: t('documents.serviceMinutes.lookup'), value: `${at(lookup.occurredAt)} — ${t(found ? 'documents.serviceMinutes.lookupFound' : 'documents.serviceMinutes.lookupNone')}` });
+  }
+  const now = clock.now();
+  const title = t('documents.title.service-minutes');
+  const generate: GenerateInput = {
+    template: 'order-copy',
+    header: {
+      logoSlot: t('documents.logoSlot'),
+      headerLines: [file.court.name],
+      title,
+      caseNumberLabel: t('documents.caseNumber'),
+      caseNumber: `${String(file.number)}/${String(file.code)}/${String(file.year)}`,
+      nationalRefLabel: t('documents.nationalRef'),
+      nationalRef: file.nationalRef,
+      dateLabel: t('documents.date'),
+      date: formatMoroccoDate(now),
+    },
+    data: { intro: t('documents.serviceMinutes.intro'), paragraphs: [], rows, hashLabel: '', hash: '', closing: t('documents.serviceMinutes.closing') },
+    signatures: [],
+    environmentLine: t('documents.environmentLine'),
+    pageLabel: t('documents.pageLabel'),
+  };
+  let bytes: Uint8Array;
+  try {
+    bytes = await generatePdf(generate, context.signal);
+  } catch (error) {
+    if (error instanceof DocumentGenerationError && context.lastAttempt) {
+      await appendStandaloneEvent({ action: 'document.generation.failed', details: { template: 'service-minutes', errorClass: error.stage }, caseFileId });
+      return;
+    }
+    throw error;
+  }
+  const id = randomUUID();
+  const key = `cases/${caseFileId}/${id}`;
+  await documentStore().put(key, bytes, 'application/pdf');
+  await eventTransaction(async (tx) => {
+    // The file is locked: the minutes of a party are printed once, whatever runs at the same time.
+    await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
+    const again = await tx.event.findFirst({ where: { caseFileId, action: 'case.service-minutes.printed', details: { path: ['partyId'], equals: partyId } }, select: { id: true } });
+    if (again) return;
+    await createCaseDocument(
+      tx,
+      {
+        id,
+        caseFileId,
+        storageKey: key,
+        sha256: sha256Hex(bytes),
+        byteSize: bytes.byteLength,
+        mediaType: 'application/pdf',
+        docType: 'SERVICE_MINUTES',
+        title,
+        declaredNature: null,
+        channel: 'ELECTRONIC',
+        depositedByUserId: null,
+        depositedByPartyId: null,
+        depositedAt: clock.now(),
+        generated: true,
+        simulated: false,
+        visibility: 'CASE',
+      },
+      { legalBasis },
+    );
+    await appendEvent(tx, { action: 'case.service-minutes.printed', details: { caseFileId, partyId, documentId: id }, caseFileId, legalBasis });
+  });
+}

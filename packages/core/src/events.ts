@@ -544,6 +544,19 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, outcome: z.enum(['SERVED', 'REFUSED', 'FAILED_UNKNOWN', 'FAILED_MOVED']) }),
   },
+  // The tenth day after a refusal: the envelope deemed served (art. 85; lot 6ج).
+  'case.service.deemed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id }) },
+  // The address of a party looked up in the national identity card's database (arts. 86 and 610): whether one came;
+  // never the address nor the card's number.
+  'case.address.looked-up': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, found: z.boolean() }) },
+  // The minutes of impossible service written (art. 86, third paragraph), then printed by the worker.
+  'case.service.minuted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id }) },
+  'case.service-minutes.printed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, documentId: id }) },
+  // Service established exhausted (art. 86, fourth paragraph).
+  'case.service.exhausted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id }) },
+  // The result of the text message telling of a deposit (F3-21): sent, or not.
+  'case.deposit.sms.sent': { outcome: 'DONE', details: detailsOf({ caseFileId: id, userId: id }) },
+  'case.deposit.sms.failed': { outcome: 'FAILED', details: detailsOf({ caseFileId: id, userId: id }) },
   // An envelope released from a bailiff whose account was disabled or whose capacity was withdrawn before he accepted
   // it (F3-25; lot 6ب); one he accepted is kept, and told (open question 98).
   'envelope.released': {

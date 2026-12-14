@@ -56,6 +56,7 @@ import {
   type TransitionExecutor,
 } from './effects';
 import { designateBailiff, releaseOnDecline } from '../envelopes/designation';
+import { establishExhausted, lookUpAddress, partyMeets, PartyBody, SignedPartyBody, writeMinutes } from './service-failure';
 import { envelopeSnapshot } from '../envelopes/snapshot';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
 import { recordHearingRolls } from './hearing-roll';
@@ -682,6 +683,50 @@ function certificateAssessment(outcome: CertificateOutcome): ActExecutor<Assessm
   };
 }
 
+// Impossible service (art. 86; lot 6ج; decision 105): each act names its party, which must meet the act's conditions on
+// parties itself; what each writes is service-failure.ts's, what it sets the applier's.
+
+function partyAct(code: string, signed: boolean, run: (context: ActContext<{ partyId: string }>) => Promise<Record<string, unknown>>): ActExecutor<{ partyId: string }> {
+  return {
+    input: 'json',
+    async prepare(input, _caseFileId, _now, subject) {
+      if (!signed) {
+        const parsed = PartyBody.safeParse(input.body ?? {});
+        return parsed.success ? { ok: true, value: parsed.data } : invalid('BODY');
+      }
+      const parsed = SignedPartyBody.safeParse(input.body ?? {});
+      if (!parsed.success) return invalid('BODY');
+      return (await signingRefusal(subject.userId, parsed.data.secret)) ?? { ok: true, value: { partyId: parsed.data.partyId } };
+    },
+    async run(context) {
+      if (!partyMeets(code, context.snapshot, context.value.partyId, context.now)) throw new InputRefused('PARTY_NOT_CONCERNED', 409, 'ACTION_NO_LONGER_AVAILABLE');
+      const data = await run(context);
+      return { data, party: context.value.partyId };
+    },
+  };
+}
+
+const addressLookup = partyAct('case.address.lookup', false, async (context) => {
+  const { tx, caseFileId, actor, now, value } = context;
+  const result = await lookUpAddress(tx, { caseFileId, partyId: value.partyId, actor, now, legalBasis: basisOfAct('case.address.lookup', context) });
+  await inform(tx, context, 'case.address.lookup', 'notifications.case.address-looked-up');
+  return result;
+});
+
+const failureMinutes = partyAct('case.service.failure-minutes', true, async (context) => {
+  const { tx, caseFileId, actor, value } = context;
+  await writeMinutes(tx, { caseFileId, partyId: value.partyId, actor, legalBasis: basisOfAct('case.service.failure-minutes', context) });
+  await inform(tx, context, 'case.service.failure-minutes', 'notifications.case.service-minuted');
+  return { partyId: value.partyId };
+});
+
+const serviceExhausted = partyAct('case.service.exhausted', true, async (context) => {
+  const { tx, caseFileId, actor, value } = context;
+  await establishExhausted(tx, { caseFileId, partyId: value.partyId, actor, legalBasis: basisOfAct('case.service.exhausted', context) });
+  await inform(tx, context, 'case.service.exhausted', 'notifications.case.service-exhausted');
+  return { partyId: value.partyId };
+});
+
 // «تعيين المفوض القضائي» (art. 87; lot 6أ, decisions 101 and 140): the plaintiff's lawyer or the plaintiff names a bailiff
 // standing in the district of the file's court; what it writes is envelopes/designation.ts's. No signature (the core's
 // table). The bailiff is told by the designation itself; the office is told here.
@@ -840,6 +885,9 @@ const EXECUTORS = actExecutors({
   'case.certificate.assess.refused': certificateAssessment('refused') as ActExecutor<never>,
   'case.certificate.assess.failed': certificateAssessment('failed') as ActExecutor<never>,
   'case.bailiff.designate': bailiffDesignate as ActExecutor<never>,
+  'case.address.lookup': addressLookup as ActExecutor<never>,
+  'case.service.failure-minutes': failureMinutes as ActExecutor<never>,
+  'case.service.exhausted': serviceExhausted as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });

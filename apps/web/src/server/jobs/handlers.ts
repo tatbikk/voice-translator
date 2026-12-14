@@ -1,6 +1,7 @@
 import 'server-only';
 import { printSummons } from '../cases/dispatch';
 import { printBailiffCertificate } from '../cases/certificate-print';
+import { printServiceMinutes } from '../cases/service-failure';
 import { printReceiptNotice, sendDepositMessage } from '../cases/deposit';
 import { printCureDefectsCopy, printOrderCopy } from '../cases/order-print';
 import { verifyEventChain } from '../events/verify';
@@ -31,4 +32,6 @@ export const JOB_HANDLERS: JobHandlers = {
   'case.cure-defects.copy': (payload, context) => printCureDefectsCopy(payload.envelopeId, context, payload.legalBasis ?? null),
   // Phase 3, lot 6ب (art. 85).
   'case.certificate.print': (payload, context) => printBailiffCertificate(payload.certificateId, context, payload.legalBasis ?? null),
+  // Phase 3, lot 6ج (art. 86).
+  'case.service-minutes.print': (payload, context) => printServiceMinutes(payload.caseFileId, payload.partyId, context, payload.legalBasis ?? null),
 };

@@ -862,10 +862,21 @@ export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
   // service was established exhausted (art. 86, para. 4).
   automatic('auto.service.complete', 4, {
     statuses: ['IN_NOTIFICATION'],
-    after: ['case.certificate.assess.served', 'case.service.exhausted', 'case.envelopes.dispatch'],
+    after: ['case.certificate.assess.served', 'case.service.exhausted', 'case.envelopes.dispatch', 'auto.service.deemed'],
     when: [{ everyParty: { sides: SUMMONED_SIDES, anyOf: [{ facts: ['SERVED'] }, { facts: ['DEEMED_SERVED'] }, { facts: ['SERVICE_EXHAUSTED'] }] } }],
     articles: [85, 86, 101],
     nextStatus: 'IN_PREPARATION',
+  }),
+  // «يعتبر الاستدعاء مسلما تسليما صحيحا ومنتجا لآثاره القانونية، في اليوم العاشر الموالي لتاريخ الرفض» (art. 85; lot 6ج):
+  // on the tenth day after a refusal the rapporteur drew, the worker deems the party of the summons served, meets the
+  // limit of the tenth day, and opens what the service of the envelope opens, from that day. No act precedes it: the
+  // worker applies it when the day comes (cases/deemed.ts), and the transitions after it follow.
+  automatic('auto.service.deemed', 4, {
+    statuses: between('RAPPORTEUR_ASSIGNED', 'UNDER_APPEAL'),
+    after: [],
+    articles: [85],
+    setsParty: ['DEEMED_SERVED'],
+    meets: ['DEEMED_SERVICE_AFTER_REFUSAL'],
   }),
   // «يهيأ جدول كل جلسة، ويبلغ إلى النيابة العامة» (art. 90): each time a hearing is set, a new version
   // of the roll of each hearing the act changed, told to the prosecution of the court (decision 61:

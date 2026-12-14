@@ -175,7 +175,8 @@ export async function depositElectronic(
     const changed = await tx.envelope.updateMany({ where: { id: envelope.id, status: 'DISPATCHED', channel: 'ELECTRONIC' }, data: { status: 'SERVED', servedAt: now } });
     if (changed.count !== 1) return { ok: false, refusal: 'SUMMONS_UNSIGNABLE' };
     const receiptNoticeId = randomUUID();
-    await tx.receiptNotice.create({ data: { id: receiptNoticeId, envelopeId: envelope.id, issuedAt: now, provisional } });
+    // The kind of account it is issued in, written with it (F3-23): what the printed notice says.
+    await tx.receiptNotice.create({ data: { id: receiptNoticeId, envelopeId: envelope.id, issuedAt: now, provisional, accountKind: accounts.kind } });
     await appendEvent(tx, {
       action: 'case.receipt-notice.issued',
       details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId, receiptNoticeId, provisional, accounts: accounts.userIds.length },
@@ -227,14 +228,21 @@ export async function sendDepositMessage(userId: string, caseFileId: string): Pr
   const user = await db.user.findUnique({ where: { id: userId }, select: { phone: true, disabledAt: true } });
   const file = await db.caseFile.findUnique({ where: { id: caseFileId }, select: { number: true, code: true, year: true } });
   if (!user || !file || user.disabledAt !== null || user.phone.trim() === '') return;
-  await messaging().send({
-    channel: 'SMS',
-    recipientUserId: userId,
-    recipientAddress: user.phone,
-    templateKey: 'messages.sms.deposit',
-    params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}` },
-    holdsSecret: false,
-  });
+  // Its result is recorded (F3-21): the receipt notice does not say a message was sent before it was.
+  try {
+    await messaging().send({
+      channel: 'SMS',
+      recipientUserId: userId,
+      recipientAddress: user.phone,
+      templateKey: 'messages.sms.deposit',
+      params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}` },
+      holdsSecret: false,
+    });
+  } catch (error) {
+    await appendStandaloneEvent({ action: 'case.deposit.sms.failed', details: { caseFileId, userId }, caseFileId });
+    throw error;
+  }
+  await appendStandaloneEvent({ action: 'case.deposit.sms.sent', details: { caseFileId, userId }, caseFileId });
 }
 
 const ACCOUNT_KIND: Readonly<Record<string, string>> = {
@@ -257,6 +265,7 @@ export async function printReceiptNotice(receiptNoticeId: string, context: Print
       id: true,
       issuedAt: true,
       provisional: true,
+      accountKind: true,
       documentId: true,
       envelope: {
         select: {
@@ -276,7 +285,8 @@ export async function printReceiptNotice(receiptNoticeId: string, context: Print
   const deposited = await db.document.findUnique({ where: { id: depositedId }, select: { sha256: true } });
   if (!deposited) return;
   const file = envelope.caseFile;
-  const kind = notice.provisional ? await accountKindAt(envelope.caseFileId, envelope.partyId) : 'COUNSEL_ACCOUNT';
+  // As issued (F3-23); a notice issued before lot 6ج, from the account as it is now.
+  const kind = notice.accountKind ?? (notice.provisional ? await accountKindAt(envelope.caseFileId, envelope.partyId) : 'COUNSEL_ACCOUNT');
   const when = t('documents.signedAt', { date: formatMoroccoDate(notice.issuedAt), time: formatMoroccoTime(notice.issuedAt) });
   const title = t('documents.title.receipt-notice');
   const generate: GenerateInput = {

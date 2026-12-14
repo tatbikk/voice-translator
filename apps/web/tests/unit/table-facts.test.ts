@@ -28,8 +28,6 @@ describe('the file facts the acts of stations 1 to 4 require', () => {
 // an act for the party its executor names, or read from the party's data (E_SERVICE_ACCEPTED, from
 // the moment of the acceptance); an envelope fact by an act on the envelope.
 const PARTY_PENDING: Readonly<Record<string, string>> = {
-  // the tenth day after a refusal (art. 85) and the summons to the address looked up (art. 86, para. 2): lot 6
-  DEEMED_SERVED: 'Phase 3, lot 6',
   // «الإشعار بتكملة الرسوم»: Phase 4
   PAYMENT_DUE: 'Phase 4',
 };

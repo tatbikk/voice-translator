@@ -503,5 +503,8 @@
   "case.certificates.missing.occurredAt": "أدخلوا التاريخ الذي تقرؤونه في الشهادة وساعته كاملين.",
   "case.certificates.missing.ground": "اختاروا سبب تعذر التبليغ.",
   "case.certificates.missing.secret": "أدخلوا رمزكم السري للتوقيع.",
-  "case.certificates.error.ENVELOPE_NOT_AWAITING_CERTIFICATE": "تعذر ترتيب الأثر: رتب أثر هذه الشهادة من قبل، أو لم تعد تنتظره. يرجى تحديث الصفحة."
+  "case.certificates.error.ENVELOPE_NOT_AWAITING_CERTIFICATE": "تعذر ترتيب الأثر: رتب أثر هذه الشهادة من قبل، أو لم تعد تنتظره. يرجى تحديث الصفحة.",
+  "notifications.case.address-looked-up": "استعلم القاضي المقرر عن عنوان طرف تعذر تبليغه في الملف رقم {number}.",
+  "notifications.case.service-minuted": "حرر محضر تعذر التبليغ في الملف رقم {number}، ويضم إلى وثائقه.",
+  "notifications.case.service-exhausted": "أثبت القاضي المقرر استنفاد إجراءات تبليغ طرف في الملف رقم {number}، فتبت المحكمة."
 }

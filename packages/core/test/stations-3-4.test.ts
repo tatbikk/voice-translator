@@ -224,8 +224,9 @@ describe('the automatic transitions, declared in the table (IR-48, IR-51)', () =
 
   it('follows only the acts that may complete service', () => {
     const complete = AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.service.complete');
-    expect([...(complete?.after ?? [])].sort()).toEqual(['case.certificate.assess.served', 'case.envelopes.dispatch', 'case.service.exhausted'].sort());
-    for (const code of complete?.after ?? []) expect(PROCEDURE_ACTIONS.some((a) => a.code === code), code).toBe(true);
+    expect([...(complete?.after ?? [])].sort()).toEqual(['auto.service.deemed', 'case.certificate.assess.served', 'case.envelopes.dispatch', 'case.service.exhausted'].sort());
+    // An act of the table, or the transition of the tenth day the worker applies (lot 6ج).
+    for (const code of complete?.after ?? []) expect(PROCEDURE_ACTIONS.some((a) => a.code === code) || AUTOMATIC_TRANSITIONS.some((t) => t.code === code), code).toBe(true);
   });
 
   it('updates the hearing roll and tells the prosecution of the court each time a hearing is set (art. 90)', () => {

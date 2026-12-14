@@ -345,6 +345,24 @@ const RUNS: Readonly<Record<string, ActRun>> = {
         },
       }),
   },
+  // Impossible service (art. 86; lot 6ج): the address looked up, the minutes, exhaustion, each for the party named.
+  'case.address.lookup': {
+    file: async () => failedFile(['SERVICE_FAILED']),
+    as: async () => login(await assessingJudge()),
+    run: async (client: Client, caseFileId: string) => json('case.address.lookup', { partyId: partyOf.get(caseFileId) })(client, caseFileId),
+  },
+  'case.service.failure-minutes': {
+    file: async () => failedFile(['SERVICE_FAILED', 'ADDRESS_LOOKED_UP']),
+    as: async () => login(await notificationClerk()),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.service.failure-minutes', { partyId: partyOf.get(caseFileId), secret: await giveSigningSecret((await notificationClerk()).id, 'Minutes-secret-2026') })(client, caseFileId),
+  },
+  'case.service.exhausted': {
+    file: async () => failedFile(['SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_MINUTED']),
+    as: async () => login(await assessingJudge()),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.service.exhausted', { partyId: partyOf.get(caseFileId), secret: await giveSigningSecret((await assessingJudge()).id, 'Assessing-secret-2026') })(client, caseFileId),
+  },
   // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(
     (['served', 'refused', 'failed'] as const).map((outcome) => [
@@ -363,6 +381,16 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     ]),
   ),
 };
+
+/** A file in notification whose defendant's service failed so far as the facts given (lot 6ج), of its own rapporteur. */
+async function failedFile(facts: readonly string[]): Promise<string> {
+  const caseFileId = await summonedFile('IN_NOTIFICATION');
+  await sql(`UPDATE "CaseParty" SET facts = $2::text[] WHERE id = $1`, [partyOf.get(caseFileId), facts]);
+  // A second defendant not yet served, so that the file stays in notification.
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES (gen_random_uuid(), $1, 'DEFENDANT', 'LEGAL', 'شركة ثانية للاختبار', 2)`, [caseFileId]);
+  await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [caseFileId, (await assessingJudge()).id]);
+  return caseFileId;
+}
 
 /** A file whose paper certificate is filed, its effect not drawn (decision 142). */
 async function filedFile(): Promise<string> {

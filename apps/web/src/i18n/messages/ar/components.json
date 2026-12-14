@@ -13,5 +13,8 @@
   "components.payment.replacement": "بوابة أداء إلكتروني وفق الكيفيات التي يحددها النص التنظيمي المشار إليه في المادة 628 من القانون رقم 58.25.",
   "components.commercialRegister.name": "السجل التجاري",
   "components.commercialRegister.description": "جدول محلي بشركات نموذجية، يجيب عن رقم تقييد كامل، ويحمل كل جواب عبارة «مصدر محاكى».",
-  "components.commercialRegister.replacement": "السجل التجاري المركزي عبر منصة البيانات الرقمية للمحاكم."
+  "components.commercialRegister.replacement": "السجل التجاري المركزي عبر منصة البيانات الرقمية للمحاكم.",
+  "components.nationalId.name": "قاعدة معطيات البطاقة الوطنية للتعريف الإلكترونية",
+  "components.nationalId.description": "جدول محلي بعناوين نموذجية، يجيب عن رقم بطاقة كامل لطرف تعذر تبليغه، بأمر القاضي المقرر، ويحمل كل جواب عبارة «مصدر محاكى».",
+  "components.nationalId.replacement": "قاعدة المعطيات المتعلقة بالبطاقة الوطنية للتعريف الإلكترونية (المادتان 86 و610)، إن أتيح الربط بها قانونيا وتقنيا."
 }

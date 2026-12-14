@@ -1033,6 +1033,8 @@ model ReceiptNotice {
   issuedAt    DateTime  @db.Timestamptz(3)
   /// in an account that is not a lawyer's professional account (open question 2): «قيمة مؤقتة غير مؤكدة»
   provisional Boolean   @default(false)
+  /// the kind of account it was issued in, written with it (F3-23; lot 6ج)
+  accountKind String?
   documentId  String?   @unique @db.Uuid
   document    Document? @relation("ReceiptNoticePrint", fields: [documentId], references: [id])
 }
@@ -1566,6 +1568,8 @@ model DocumentParagraph {
 
 enum RegistryKind {
   COMMERCIAL_REGISTER
+  /// the simulated database of the national identity card (arts. 86 and 610; lot 6ج)
+  NATIONAL_ID
 }
 
 /// The simulated commercial register (prompt, «السجلات ومنصة البيانات»): fictitious entries only.

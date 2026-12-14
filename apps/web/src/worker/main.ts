@@ -3,6 +3,7 @@
 // event chain, the summaries of throttled refusals, the sweep of the drafts paid
 // and signed that were not registered (decision 120) and the cleanup of expired
 // security records. Platform time drives the jobs; there is no host cron.
+import { runDeemedServices } from '@/server/cases/deemed';
 import { clock } from '@/server/clock';
 import { closeDb } from '@/server/db';
 import { enforceBoot } from '@/server/boot/check';
@@ -46,6 +47,8 @@ async function main(): Promise<void> {
   scheduler.every(THROTTLE_EVERY_MS, 'running-outage', async () => {
     await refreshRunningOutage();
   });
+  // The tenth day after a refusal (art. 85; lot 6ج): each envelope whose day has come is deemed served, once.
+  scheduler.every(THROTTLE_EVERY_MS, 'deemed-services', () => runDeemedServices(clock.now()));
   scheduler.every(MAINTENANCE_EVERY_MS, 'chain-verification', (stopping) => verifyEventChain({ stopping }));
   scheduler.every(MAINTENANCE_EVERY_MS, 'cleanup', () => cleanupExpired());
 
