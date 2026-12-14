@@ -15,6 +15,7 @@ import {
   PROCEDURE_ACTIONS,
   authorize,
   automaticTransitionsAfter,
+  holdsCaseAct,
   awaitedScope,
   awaitsHolder,
   envelopeEffectViolations,
@@ -293,6 +294,24 @@ describe('impossible service leads, from declared effects alone, to the look-up,
       const snapshot = snapshotWith({ status: 'IN_NOTIFICATION', rapporteurUserId: RAPPORTEUR, facts: ['REGISTRATION_STAMPED', 'HEARING_SET'], b: ['SERVED'], j: ['SERVICE_FAILED', later] });
       expect(authorize(rapporteurJudge, 'case.address.lookup', onCase(snapshot), CONTEXT).allowed, later).toBe(false);
     }
+  });
+
+  it('writes no minutes and establishes no exhaustion while a summons of the party is pending, a refusal awaiting its tenth day included (review of lot 6ج, R6C-3)', () => {
+    const at = (j: PartyFact[]) => onCase(snapshotWith({ status: 'IN_NOTIFICATION', rapporteurUserId: RAPPORTEUR, facts: ['REGISTRATION_STAMPED', 'HEARING_SET'], b: ['SERVED'], j }));
+    expect(authorize(notificationClerk, 'case.service.failure-minutes', at(['SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_PENDING']), CONTEXT).allowed).toBe(false);
+    expect(authorize(rapporteurJudge, 'case.service.exhausted', at(['SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_MINUTED', 'SERVICE_PENDING']), CONTEXT).allowed).toBe(false);
+    expect(authorize(rapporteurJudge, 'case.service.exhausted', at(['SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_MINUTED']), CONTEXT).allowed).toBe(true);
+  });
+
+  it('shows a procedure under way to its holders on the file, whatever its step, and grants nothing by it (review of lot 6ج)', () => {
+    const lookedUp = snapshotWith({ status: 'IN_NOTIFICATION', rapporteurUserId: RAPPORTEUR, facts: ['REGISTRATION_STAMPED', 'HEARING_SET'], b: ['SERVED'], j: ['SERVICE_FAILED', 'ADDRESS_LOOKED_UP'] });
+    expect(holdsCaseAct(rapporteurJudge, lookedUp, 'case.address.lookup')).toBe(true);
+    expect(authorize(rapporteurJudge, 'case.address.lookup', onCase(lookedUp), CONTEXT).allowed).toBe(false);
+    expect(holdsCaseAct(notificationClerk, lookedUp, 'case.service.failure-minutes')).toBe(true);
+    expect(holdsCaseAct(notificationClerk, lookedUp, 'case.address.lookup')).toBe(false);
+    expect(holdsCaseAct(staffOf('77777777-7777-4777-8777-777777777777', 'JUDGE_RAPPORTEUR'), lookedUp, 'case.address.lookup'), 'another rapporteur').toBe(false);
+    expect(holdsCaseAct({ ...notificationClerk, courtId: 'another-court' }, lookedUp, 'case.service.failure-minutes'), 'a clerk of another court').toBe(false);
+    expect(holdsCaseAct(rapporteurJudge, lookedUp, 'case.view'), 'an access, not an act').toBe(false);
   });
 
   it('reads the ground of impossible service on the party, not on the file', () => {

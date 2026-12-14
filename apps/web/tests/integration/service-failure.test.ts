@@ -11,6 +11,13 @@
 //   - only the rapporteur establishes exhaustion, signed, for a party not served; the file leaves notification once
 //     every defendant is served, deemed served or exhausted;
 //   - the source of addresses passes its contract.
+// Review of the lot (R6C-1 to R6C-3), written before their fixes:
+//   - a party without a full card number to look up (none, malformed, a legal person) is not looked up: the database is
+//     not asked and the look-up is recorded as impossible, never as «no address found»;
+//   - the tenth day runs from the date of each refusal, never from another refusal of the party nor from a limit
+//     extended by an outage (decision 78);
+//   - no minutes and no exhaustion while a summons of the party is pending (dispatched, or a refusal awaiting its tenth
+//     day); the worker deems served no party whose service was exhausted.
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addDays, moroccoDay } from '@mahkama/core';
@@ -18,7 +25,8 @@ import { runDeemedServices } from '@/server/cases/deemed';
 import { clock } from '@/server/clock';
 import { storeDocument } from '@/server/documents/service';
 import { ADDRESS_SOURCE_CONTRACT } from '@/server/registers/national-id-contract';
-import { nationalIdDatabase } from '@/server/registers/national-id';
+import { nationalIdDatabase, setNationalIdDatabaseForTests } from '@/server/registers/national-id';
+import { lookupResultKey } from '@/server/cases/service-failure';
 import { login } from '../helpers/auth';
 import { caseScenario } from '../helpers/cases';
 import { capturingEvents, count, one, owner, sql } from '../helpers/db';
@@ -88,6 +96,29 @@ async function freshFile(dispatchedDaysAgo = 20): Promise<File & { envelopeId: s
     [envelopeId, s.caseFileId, s.defendantPartyId, daysAgo(dispatchedDaysAgo), doc.id],
   );
   return { id: s.caseFileId, defendant: s.defendantPartyId, plaintiff: s.plaintiffPartyId, rapporteur: s.users.rapporteur, otherRapporteur: s.users.otherRapporteur, secret, envelopeId };
+}
+
+/** Another summons of the file's defendant, on paper, in the given status. */
+async function anotherSummons(f: File, status: string, dispatchedDaysAgo: number): Promise<string> {
+  const doc = await storeDocument({
+    caseFileId: f.id,
+    bytes: pdfBytes(`summons ${randomUUID()}`),
+    mediaType: 'application/pdf',
+    docType: 'SUMMONS',
+    visibility: 'DEPOSITOR_AND_COURT',
+    channel: 'ELECTRONIC',
+    declaredNature: null,
+    generated: true,
+    depositedByUserId: null,
+    depositedByPartyId: null,
+  });
+  const envelopeId = randomUUID();
+  await sql(
+    `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "dispatchedAt", "documentId", "createdAt")
+     VALUES ($1, $2, $3, 'SUMMONS', 'CLERK', $6::"EnvelopeStatus", $4, $5, $4)`,
+    [envelopeId, f.id, f.defendant, daysAgo(dispatchedDaysAgo), doc.id, status],
+  );
+  return envelopeId;
 }
 
 /** The clerk files the paper certificate's scan; the rapporteur draws the given effect at the given date. */
@@ -172,6 +203,41 @@ describe('the tenth day after a refusal (art. 85)', () => {
   });
 });
 
+describe('the tenth day of each refusal (review of the lot, R6C-2 and R6C-6)', () => {
+  it('runs from the date of the refusal itself: a later refusal of the same party does not hold back the first', async () => {
+    const f = await freshFile();
+    const first = daysAgo(14);
+    await certified(f, 'refused', first);
+    const second = await anotherSummons(f, 'DISPATCHED', 8);
+    await certified({ ...f, envelopeId: second }, 'refused', daysAgo(5));
+    await runDeemedServices(clock.now());
+    const deemed = await one<{ deemedServedAt: Date | null }>(`SELECT "deemedServedAt" FROM "Envelope" WHERE id = $1`, [f.envelopeId]);
+    expect(deemed.deemedServedAt && moroccoDay(deemed.deemedServedAt)).toBe(addDays(moroccoDay(first), 10));
+    expect((await one<{ deemedServedAt: Date | null }>(`SELECT "deemedServedAt" FROM "Envelope" WHERE id = $1`, [second])).deemedServedAt).toBeNull();
+    expect(await factsOf(f.defendant)).toContain('DEEMED_SERVED');
+  });
+
+  it('is not extended by an outage that extended the limit (decision 78)', async () => {
+    const f = await freshFile();
+    const refusedAt = daysAgo(12);
+    await certified(f, 'refused', refusedAt);
+    // The limit's last day pushed past an outage, as the outages' extension writes it.
+    await sql(`UPDATE "TimeLimit" SET "lastDay" = $3 WHERE "caseFileId" = $1 AND "partyId" = $2 AND "ruleCode" = 'DEEMED_SERVICE_AFTER_REFUSAL'`, [f.id, f.defendant, addDays(moroccoDay(clock.now()), 3)]);
+    await runDeemedServices(clock.now());
+    const envelope = await one<{ deemedServedAt: Date | null }>(`SELECT "deemedServedAt" FROM "Envelope" WHERE id = $1`, [f.envelopeId]);
+    expect(envelope.deemedServedAt && moroccoDay(envelope.deemedServedAt)).toBe(addDays(moroccoDay(refusedAt), 10));
+  });
+
+  it('deems served no party whose service was exhausted (R6C-3)', async () => {
+    const f = await freshFile();
+    await certified(f, 'refused', daysAgo(12));
+    await sql(`UPDATE "CaseParty" SET facts = array_append(facts, 'SERVICE_EXHAUSTED') WHERE id = $1`, [f.defendant]);
+    await runDeemedServices(clock.now());
+    expect((await one<{ deemedServedAt: Date | null }>(`SELECT "deemedServedAt" FROM "Envelope" WHERE id = $1`, [f.envelopeId])).deemedServedAt).toBeNull();
+    expect(await factsOf(f.defendant)).not.toContain('DEEMED_SERVED');
+  });
+});
+
 describe('«الاستعلام عن العنوان» (arts. 86 and 610; decision 105)', () => {
   it('nobody but the file’s rapporteur, and only for a party whose service failed: refused, nothing written', async () => {
     const f = await freshFile();
@@ -189,7 +255,7 @@ describe('«الاستعلام عن العنوان» (arts. 86 and 610; decision
     await certified(f, 'failed', daysAgo(5));
     const { result, events } = await capturingEvents(() => act(f.rapporteur, f.id, 'case.address.lookup', { partyId: f.defendant }));
     expect(result.status, describeResponse(result)).toBe(200);
-    expect((result.data as { found?: boolean }).found).toBe(true);
+    expect(result.data).toMatchObject({ found: true, result: 'FOUND' });
     const address = await one<{ value: string; source: string }>(`SELECT value, source::text FROM "PartyAddress" WHERE "partyId" = $1 AND source = 'NATIONAL_ID_DATABASE'`, [f.defendant]);
     expect(address).toEqual({ value: ADDRESS, source: 'NATIONAL_ID_DATABASE' });
     expect(await factsOf(f.defendant)).toContain('ADDRESS_LOOKED_UP');
@@ -198,14 +264,39 @@ describe('«الاستعلام عن العنوان» (arts. 86 and 610; decision
     expectRefused(await act(f.rapporteur, f.id, 'case.address.lookup', { partyId: f.defendant }));
   });
 
-  it('not found: nothing added, the look-up recorded as done', async () => {
+  it('not found: a full card number the database does not hold: nothing added, the look-up recorded as done, «not found»', async () => {
     const f = await freshFile();
+    await sql(`UPDATE "CaseParty" SET "idNumber" = 'BK000001' WHERE id = $1`, [f.defendant]);
     await certified(f, 'failed', daysAgo(5));
-    const res = await act(f.rapporteur, f.id, 'case.address.lookup', { partyId: f.defendant });
+    const { result: res, events } = await capturingEvents(() => act(f.rapporteur, f.id, 'case.address.lookup', { partyId: f.defendant }));
     expect(res.status, describeResponse(res)).toBe(200);
-    expect((res.data as { found?: boolean }).found).toBe(false);
+    expect(res.data).toMatchObject({ found: false, result: 'NOT_FOUND' });
+    expect(events.find((e) => e.action === 'case.address.looked-up')?.details).toMatchObject({ result: 'NOT_FOUND' });
     expect(await count(`SELECT count(*) FROM "PartyAddress" WHERE "partyId" = $1 AND source = 'NATIONAL_ID_DATABASE'`, [f.defendant])).toBe(0);
     expect(await factsOf(f.defendant)).toContain('ADDRESS_LOOKED_UP');
+    expect(lookupResultKey('NOT_FOUND')).toBe('documents.serviceMinutes.lookupNone');
+  });
+
+  it('no card number to look up (none, malformed, a legal person): the database is not asked; recorded as impossible, never as «not found» (R6C-1)', async () => {
+    const real = nationalIdDatabase();
+    let asked = 0;
+    setNationalIdDatabaseForTests({ component: real.component, lookup: async (n) => ((asked += 1), real.lookup(n)) });
+    try {
+      for (const party of [{ idNumber: null, personKind: 'NATURAL' }, { idNumber: '12-ab', personKind: 'NATURAL' }, { idNumber: CARD, personKind: 'LEGAL' }]) {
+        const f = await freshFile();
+        await sql(`UPDATE "CaseParty" SET "idNumber" = $2, "personKind" = $3::"PersonKind" WHERE id = $1`, [f.defendant, party.idNumber, party.personKind]);
+        await certified(f, 'failed', daysAgo(5));
+        const { result: res, events } = await capturingEvents(() => act(f.rapporteur, f.id, 'case.address.lookup', { partyId: f.defendant }));
+        expect(res.status, describeResponse(res)).toBe(200);
+        expect(res.data, JSON.stringify(party)).toMatchObject({ found: false, result: 'NO_CARD' });
+        expect(events.find((e) => e.action === 'case.address.looked-up')?.details).toMatchObject({ result: 'NO_CARD' });
+        expect(await count(`SELECT count(*) FROM "PartyAddress" WHERE "partyId" = $1 AND source = 'NATIONAL_ID_DATABASE'`, [f.defendant])).toBe(0);
+      }
+    } finally {
+      setNationalIdDatabaseForTests(null);
+    }
+    expect(asked).toBe(0);
+    expect(lookupResultKey('NO_CARD')).toBe('documents.serviceMinutes.lookupImpossible');
   });
 });
 
@@ -250,6 +341,37 @@ describe('«محضر تعذر التبليغ» and «إثبات استنفاد �
     expect(res.status, describeResponse(res)).toBe(200);
     expect(await factsOf(f.defendant)).toContain('SERVICE_EXHAUSTED');
     expect(await statusOf(f.id)).toBe('IN_PREPARATION');
+  });
+});
+
+describe('no minutes and no exhaustion while a summons of the party is pending (review of the lot, R6C-3)', () => {
+  async function lookedUp(): Promise<File & { envelopeId: string }> {
+    const f = await freshFile();
+    await certified(f, 'failed', daysAgo(5));
+    expect((await act(f.rapporteur, f.id, 'case.address.lookup', { partyId: f.defendant })).status).toBe(200);
+    return f;
+  }
+
+  it('a summons dispatched and not come back: no minutes', async () => {
+    const f = await lookedUp();
+    await anotherSummons(f, 'DISPATCHED', 1);
+    expectRefused(await act(clerk, f.id, 'case.service.failure-minutes', { partyId: f.defendant, secret: clerkSecret }));
+    expect(await factsOf(f.defendant)).not.toContain('SERVICE_MINUTED');
+  });
+
+  it('a refusal awaiting its tenth day: no minutes', async () => {
+    const f = await lookedUp();
+    await anotherSummons(f, 'REFUSED', 4);
+    expectRefused(await act(clerk, f.id, 'case.service.failure-minutes', { partyId: f.defendant, secret: clerkSecret }));
+    expect(await factsOf(f.defendant)).not.toContain('SERVICE_MINUTED');
+  });
+
+  it('the minutes written, then a summons dispatched: no exhaustion', async () => {
+    const f = await lookedUp();
+    expect((await act(clerk, f.id, 'case.service.failure-minutes', { partyId: f.defendant, secret: clerkSecret })).status).toBe(200);
+    await anotherSummons(f, 'IN_PROGRESS', 1);
+    expectRefused(await act(f.rapporteur, f.id, 'case.service.exhausted', { partyId: f.defendant, secret: f.secret }));
+    expect(await factsOf(f.defendant)).not.toContain('SERVICE_EXHAUSTED');
   });
 });
 
