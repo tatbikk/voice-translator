@@ -973,6 +973,47 @@ async function earlierRequest(tx: Tx, key: string, caseFileId: string, code: str
   return { data: earlier.result as Record<string, unknown> };
 }
 
+/**
+ * The first result of a request the core now refuses because it was done (lot 8, F3-24): read before the route's
+ * refusal, for the key's author alone, the same act on the same file and the same body. Anything else is no replay,
+ * and the route refuses as it would have. The replay is recorded as the executor's own is.
+ */
+export async function replayedRequest(input: {
+  readonly key: string | null;
+  readonly code: string;
+  readonly caseFileId: string;
+  readonly userId: string;
+  readonly bodyHash: string;
+  readonly actor: EventActor;
+}): Promise<Record<string, unknown> | null> {
+  if (input.key === null) return null;
+  const earlier = await getDb().actRequest.findUnique({ where: { key: input.key }, select: { caseFileId: true, action: true, userId: true, result: true, bodyHash: true } });
+  if (!earlier || earlier.caseFileId !== input.caseFileId || earlier.action !== input.code || earlier.userId !== input.userId) return null;
+  if (earlier.bodyHash === null || earlier.bodyHash !== input.bodyHash) return null;
+  await appendStandaloneEvent({ action: 'case.action.replayed', details: { caseFileId: input.caseFileId, action: input.code }, caseFileId: input.caseFileId, actor: input.actor });
+  return earlier.result as Record<string, unknown>;
+}
+
+/** The fingerprint an act on an envelope is keyed with, as executeEnvelopeAction computes it for a JSON body. */
+function envelopeBodyHash(envelopeId: string, body: unknown): string {
+  return requestBodyHash({ envelopeId, body: body ?? null });
+}
+
+/** replayedRequest for an act on an envelope: its file is the envelope's, its fingerprint carries the envelope. */
+export async function replayedEnvelopeRequest(input: {
+  readonly key: string | null;
+  readonly code: string;
+  readonly envelopeId: string;
+  readonly userId: string;
+  readonly body: unknown;
+  readonly actor: EventActor;
+}): Promise<Record<string, unknown> | null> {
+  if (input.key === null) return null;
+  const envelope = await getDb().envelope.findUnique({ where: { id: input.envelopeId }, select: { caseFileId: true } });
+  if (!envelope) return null;
+  return replayedRequest({ key: input.key, code: input.code, caseFileId: envelope.caseFileId, userId: input.userId, bodyHash: envelopeBodyHash(input.envelopeId, input.body), actor: input.actor });
+}
+
 type Outcome =
   | { reused: true }
   | { data: Record<string, unknown> }
@@ -1081,7 +1122,7 @@ export async function executeEnvelopeAction(
   const env = getEnv();
   const key = input.requestKey ?? null;
   // The envelope is part of the request: the same key on another envelope of the file is another request (6A-R-5).
-  const bodyHash = requestBodyHash(input.bytes ? { envelopeId, ...uploadShape(input) } : { envelopeId, body: input.body ?? null });
+  const bodyHash = input.bytes ? requestBodyHash({ envelopeId, ...uploadShape(input) }) : envelopeBodyHash(envelopeId, input.body);
   const outcome: Outcome = await eventTransaction(async (tx): Promise<Outcome> => {
     await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${envelopeId}::uuid FOR UPDATE`;

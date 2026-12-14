@@ -81,5 +81,8 @@
   "actions.organization.staff.manage.notified": "لا أحد.",
   "actions.organization.case.allocate.label": "توزيع الملف على مصلحة",
   "actions.organization.case.allocate.effect": "يوزع ملفا تكون الإدارة طرفا فيه على إحدى مصالحها، فيطلع عليه موظفوها. ولا أثر للتوزيع في التبليغ، فقد تم بالإيداع في الحساب المؤسسي.",
-  "actions.organization.case.allocate.notified": "لا أحد؛ ويجده موظفو المصلحة في قائمتهم."
+  "actions.organization.case.allocate.notified": "لا أحد؛ ويجده موظفو المصلحة في قائمتهم.",
+  "actions.organization.opening-log.view.label": "سجل الاطلاع",
+  "actions.organization.opening-log.view.effect": "يعرض أول فتح لكل وثيقة بلغت في الحساب المؤسسي، ومن فتحها ومتى.",
+  "actions.organization.opening-log.view.notified": "لا أحد."
 }

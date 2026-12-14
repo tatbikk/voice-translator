@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { authorize, organisationReach, type ActionCode } from '@mahkama/core';
+import { authorize, type ActionCode } from '@mahkama/core';
 import { dictionary } from '@/i18n/dictionary';
 import { translator } from '@/i18n/translate';
 import { Frame } from '@/components/shell/Frames';
@@ -35,7 +35,7 @@ export default async function InstitutionPage({ searchParams }: { searchParams: 
   const canAllocate = may('organization.case.allocate');
   const canUnits = may('organization.units.manage');
   const canContacts = may('organization.contacts.manage');
-  const canLog = organisationReach(subject).kind === 'ALL';
+  const canLog = may('organization.opening-log.view');
   const messages = dictionary(context.locale, ['institution.', 'litigantSpace.channel.', 'litigantSpace.codeHint', 'litigantSpace.reauth', 'errors.']);
   const pages = pagesFrom(await searchParams, ['page', 'log']);
 

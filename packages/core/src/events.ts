@@ -696,6 +696,8 @@ export const EVENT_TYPES = {
   'account.contact.verified': { outcome: 'DONE', details: detailsOf({ userId: id, channel: z.enum(['EMAIL', 'PHONE']) }) },
   'account.contact.changed': { outcome: 'DONE', details: detailsOf({ userId: id, channel: z.enum(['EMAIL', 'PHONE']), parties: count }) },
   'litigant.e-service.accepted': { outcome: 'DONE', details: detailsOf({ userId: id, parties: count }) },
+  // Lot 8 (F3-44): a contact of the organisation recorded, by its identifiers alone, in the transaction of its code.
+  'organization.contact.added': { outcome: 'DONE', details: detailsOf({ organizationId: id, contactId: id, channel: z.enum(['EMAIL', 'PHONE']) }) },
   'organization.contact.verified': { outcome: 'DONE', details: detailsOf({ organizationId: id, contactId: id, channel: z.enum(['EMAIL', 'PHONE']) }) },
   'organization.unit.created': { outcome: 'DONE', details: detailsOf({ organizationId: id, unitId: id, kind: z.enum(['LEGAL_SERVICE', 'REGIONAL_DIRECTORATE']) }) },
   'organization.staff.set': { outcome: 'DONE', details: detailsOf({ organizationId: id, roleAssignmentId: id, unitId: id.nullable(), serviceDeputy: z.boolean() }) },

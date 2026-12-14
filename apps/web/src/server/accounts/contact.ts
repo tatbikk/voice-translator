@@ -30,7 +30,9 @@ const messageChannel = (channel: ContactChannel): 'EMAIL' | 'SMS' => (channel ==
 const codeMac = (verificationId: string, code: string) => hmacHex(sessionKey('contact-code'), `${verificationId}|${code}`);
 export const normaliseContact = (channel: ContactChannel, value: string) => (channel === 'EMAIL' ? value.trim().toLowerCase() : value.trim());
 
-export type IssueOutcome = { readonly ok: true; readonly verificationId: string } | { readonly ok: false; readonly refusal: 'TOO_MANY_CODES' };
+export type IssueOutcome =
+  | { readonly ok: true; readonly verificationId: string; readonly organizationContactId?: string }
+  | { readonly ok: false; readonly refusal: 'TOO_MANY_CODES' };
 
 /**
  * Issues a code for the value given, after voiding the pending codes of the same account, purpose and channel; the
@@ -42,6 +44,11 @@ export async function issueContactCode(input: {
   readonly channel: ContactChannel;
   readonly value: string;
   readonly organizationContactId?: string | null;
+  /**
+   * A new contact of this organisation, created in the code's own transaction once the limit of sends is checked, and
+   * recorded by its own event with identifiers alone (lot 8, F3-44): past the limit, nothing is written.
+   */
+  readonly newOrganizationContact?: { readonly organizationId: string };
   readonly actor: EventActor;
   readonly clientIdHash?: string | null;
   /** the session that asked: the simulated outbox shows a non-demo account's code to it alone */
@@ -56,6 +63,21 @@ export async function issueContactCode(input: {
     const lastHour = await tx.contactVerification.count({ where: { userId: input.userId, createdAt: { gte: new Date(now.getTime() - HOUR) } } });
     const lastDay = await tx.contactVerification.count({ where: { userId: input.userId, createdAt: { gte: new Date(now.getTime() - 24 * HOUR) } } });
     if (lastHour >= P.sendsPerHour || lastDay >= P.sendsPerDay) return { ok: false, refusal: 'TOO_MANY_CODES' };
+    let organizationContactId = input.organizationContactId ?? null;
+    if (input.newOrganizationContact) {
+      const { organizationId } = input.newOrganizationContact;
+      const contact = await tx.organizationContact.create({
+        data: { organizationId, channel: input.channel === 'EMAIL' ? 'EMAIL' : 'SMS', value, createdByUserId: input.userId, createdAt: now },
+      });
+      organizationContactId = contact.id;
+      await appendEvent(tx, {
+        action: 'organization.contact.added',
+        details: { organizationId, contactId: contact.id, channel: input.channel },
+        actor: input.actor,
+        clientIdHash: input.clientIdHash ?? null,
+        legalBasis: lawArticles(626),
+      });
+    }
     await tx.contactVerification.updateMany({
       where: { userId: input.userId, purpose: input.purpose, channel: messageChannel(input.channel), consumedAt: null, voidedAt: null },
       data: { voidedAt: now },
@@ -66,7 +88,7 @@ export async function issueContactCode(input: {
         purpose: input.purpose,
         channel: messageChannel(input.channel),
         value,
-        organizationContactId: input.organizationContactId ?? null,
+        organizationContactId,
         codeMac: '0'.repeat(64),
         createdAt: now,
         expiresAt: new Date(now.getTime() + P.ttlMs),
@@ -79,7 +101,7 @@ export async function issueContactCode(input: {
       actor: input.actor,
       clientIdHash: input.clientIdHash ?? null,
     });
-    return { ok: true, verificationId: row.id, expiresAt: row.expiresAt };
+    return { ok: true, verificationId: row.id, expiresAt: row.expiresAt, ...(organizationContactId !== null ? { organizationContactId } : {}) };
   });
   if (!issued.ok) return issued;
   await messaging().send({
@@ -92,7 +114,7 @@ export async function issueContactCode(input: {
     expiresAt: issued.expiresAt ?? null,
     visibleToSessionId: input.sessionId ?? null,
   });
-  return { ok: true, verificationId: issued.verificationId };
+  return { ok: true, verificationId: issued.verificationId, ...(issued.organizationContactId ? { organizationContactId: issued.organizationContactId } : {}) };
 }
 
 export type CheckOutcome = { readonly ok: true; readonly value: string; readonly organizationContactId: string | null } | { readonly ok: false; readonly refusal: 'CONTACT_CODE_INVALID' };

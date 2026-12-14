@@ -864,7 +864,7 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const client = await login(user);
         await client.csrf();
         await client.post('/api/v1/auth/reauth', { password: user.password });
-        return { run: () => client.post('/api/v1/organization/contacts', { channel: 'PHONE', value: '+212633333333' }), actions: ['account.contact.code-sent'] };
+        return { run: () => client.post('/api/v1/organization/contacts', { channel: 'PHONE', value: '+212633333333' }), actions: ['organization.contact.added', 'account.contact.code-sent'] };
       },
       'POST /api/v1/organization/contacts/:contactId/confirm': async () => {
         const user = await createUser({ roles: ['PUBLIC_ADMIN_SUPERVISOR'] });

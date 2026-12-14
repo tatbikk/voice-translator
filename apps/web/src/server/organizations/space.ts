@@ -7,7 +7,7 @@ import { appendEvent, eventTransaction, type EventActor } from '../events/append
 import { scopesWhere } from '../cases/scope';
 import { caseSnapshot } from '../cases/snapshot';
 import type { SessionContext } from '../auth/sessions';
-import { checkContactCode, codeOpen, issueContactCode, normaliseContact, type ContactChannel, type IssueOutcome } from '../accounts/contact';
+import { checkContactCode, codeOpen, issueContactCode, type ContactChannel, type IssueOutcome } from '../accounts/contact';
 import { emptyPage, PAGE_SIZE, readPage, type Page } from '../lists/paging';
 
 // «فضاء الإدارات والمؤسسات والجماعات الترابية» (art. 626; conception, line 405; study, «واجهة الإدارة العمومية والوكيل
@@ -98,11 +98,9 @@ export async function allocateFile(
 
 /** Records a contact of the organisation (art. 626), not verified, and sends its code. */
 export async function addContact(organizationId: string, channel: ContactChannel, value: string, actor: EventActor, clientIdHash: string, sessionId: string): Promise<IssueOutcome & { id?: string }> {
-  const contact = await getDb().organizationContact.create({
-    data: { organizationId, channel: channel === 'EMAIL' ? 'EMAIL' : 'SMS', value: normaliseContact(channel, value), createdByUserId: actor.userId, createdAt: clock.now() },
-  });
-  const issued = await issueContactCode({ userId: actor.userId, purpose: 'ORGANIZATION', channel, value, organizationContactId: contact.id, actor, clientIdHash, sessionId });
-  return issued.ok ? { ...issued, id: contact.id } : issued;
+  // The contact is created in the code's transaction, after the account's limit of sends (lot 8, F3-44).
+  const issued = await issueContactCode({ userId: actor.userId, purpose: 'ORGANIZATION', channel, value, newOrganizationContact: { organizationId }, actor, clientIdHash, sessionId });
+  return issued.ok && issued.organizationContactId ? { ...issued, id: issued.organizationContactId } : issued;
 }
 
 /** Confirms the code of a contact of the subject's organisation: it is verified. */

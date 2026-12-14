@@ -87,6 +87,12 @@ export interface EndpointDefinition<P, B> {
   readonly conditionAnswer?: (resource: Resource) => { readonly status: number; readonly code: ErrorCode } | null;
   /** named-action endpoints: the action named by the parameters */
   readonly actionFrom?: (params: P) => string;
+  /**
+   * named-action endpoints: the answer already given to this very request (lot 8, F3-24). Asked only when the core
+   * refuses the action, so that an act no longer available because it was done is answered, to its author and for the
+   * same body alone, with its first result instead of a refusal. Null keeps the refusal.
+   */
+  readonly replay?: (context: { readonly req: Request; readonly params: P; readonly rawBody: unknown; readonly session: SessionContext; readonly action: string }) => Promise<Response | null>;
   /** false for /healthz, which must answer 503 by itself when the database is down */
   readonly platformClock?: boolean;
   /** a JSON body above the default limit, read after authorization (Phase 2) */
@@ -313,6 +319,11 @@ export function defineEndpoint<P = Record<string, never>, B = Record<string, nev
       let resource: Resource | undefined;
       if (action) {
         const authContext = { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now: clock.now() };
+        // The first result of a request already answered, for its author (F3-24): read before the refusal is recorded.
+        const replayed = async (): Promise<Response | null> =>
+          access.kind === 'named-action' && definition.replay && session?.subject && action !== 'unknown'
+            ? await definition.replay({ req, params, rawBody, session, action })
+            : null;
         const refuseDecision = async (reason: string) => {
           // An unknown action is an unknown resource: the same 404, the same record.
           const notFound = reason === 'NOT_FOUND' || reason === 'MODE_NOT_PERMITTED' || reason === 'UNKNOWN_ACTION';
@@ -325,11 +336,16 @@ export function defineEndpoint<P = Record<string, never>, B = Record<string, nev
           const holder = authorize(subject, action, undefined, authContext);
           if (!holder.allowed && holder.reason !== 'NOT_FOUND') return await refuseDecision(holder.reason);
           const loaded = await definition.resource(params, { session, rawBody });
-          if (!loaded) return await refuse('AUTHZ', 404, 'NOT_FOUND');
+          if (!loaded) return (await replayed()) ?? (await refuse('AUTHZ', 404, 'NOT_FOUND'));
           resource = loaded;
         }
         const decision = authorize(subject, action, resource, authContext);
         if (!decision.allowed) {
+          // Only a refusal of the resource's state or relation; never one of the role itself.
+          if (decision.reason === 'CONDITION_NOT_MET' || decision.reason === 'NOT_FOUND') {
+            const again = await replayed();
+            if (again) return again;
+          }
           const answer = decision.reason === 'CONDITION_NOT_MET' && resource && definition.conditionAnswer ? definition.conditionAnswer(resource) : null;
           if (answer) return await refuse('AUTHZ', answer.status, answer.code);
           return await refuseDecision(decision.reason);

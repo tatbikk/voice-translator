@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ACTIONS } from '@mahkama/core';
-import { executeCaseAction, executorKind } from '@/server/cases/executors';
+import { executeCaseAction, executorKind, replayedRequest, requestBodyHash } from '@/server/cases/executors';
 import { caseResource } from '@/server/cases/resources';
 import { clock } from '@/server/clock';
 import { appendStandaloneEvent } from '@/server/events/append';
@@ -28,6 +28,13 @@ export const POST = defineEndpoint({
   resource: (params) => caseResource(params.caseId, clock.now()),
   // Each executor validates its own body; here only its size and that it is an object.
   body: z.record(z.string(), z.unknown()),
+  // A retry of an act done, refused now that it is done, is answered with its first result to its author (F3-24).
+  replay: async ({ req, params, rawBody, session, action }) => {
+    const key = req.headers.get('idempotency-key');
+    if (key === null || !RequestKey.safeParse(key).success || executorKind(action) !== 'json' || !session.subject) return null;
+    const data = await replayedRequest({ key, code: action, caseFileId: params.caseId, userId: session.subject.userId, bodyHash: requestBodyHash(rawBody), actor: session.actor });
+    return data ? ok(data) : null;
+  },
   handler: async ({ req, params, body, session, subject, action }) => {
     const code = action ?? params.action;
     // The key of the request the browser generated (L4D-C7; lot 5د): a key, or none at all.

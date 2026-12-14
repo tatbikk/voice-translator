@@ -77,6 +77,8 @@ export const ACTION_CODES = [
   'organization.units.manage',
   'organization.staff.manage',
   'organization.case.allocate',
+  // Phase 3, lot 8 (F3-45): «سجل الاطلاع», decided by the table like any other read.
+  'organization.opening-log.view',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -688,6 +690,17 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: true,
     holders: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION'],
     requires: ['ORGANIZATION_OF_SUBJECT', 'ALLOCATES_ORGANISATION_FILES'],
+    resourceKind: 'organization',
+  }),
+  // «سجل الاطلاع»: the first opening of each document served in the organisation's account, read by whoever reaches
+  // every file of the organisation (its supervisor, his deputy for service, the state judicial agent; question 103).
+  'organization.opening-log.view': rule('organization.opening-log.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(626),
+    confirm: false,
+    button: false,
+    holders: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'],
+    requires: ['ORGANIZATION_OF_SUBJECT', 'REACHES_EVERY_ORGANISATION_FILE'],
     resourceKind: 'organization',
   }),
   'court.delegation.end': rule('court.delegation.end', {

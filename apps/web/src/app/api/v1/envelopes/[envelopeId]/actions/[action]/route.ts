@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ACTIONS } from '@mahkama/core';
-import { envelopeExecutorKind, executeEnvelopeAction } from '@/server/cases/executors';
+import { envelopeExecutorKind, executeEnvelopeAction, replayedEnvelopeRequest } from '@/server/cases/executors';
 import { envelopeResource } from '@/server/cases/resources';
 import { appendStandaloneEvent } from '@/server/events/append';
 import { defineEndpoint } from '@/server/http/endpoint';
@@ -22,6 +22,14 @@ export const POST = defineEndpoint({
   actionFrom: (params) => (ACTIONS[params.action]?.procedure?.resource === 'envelope' ? params.action : 'unknown'),
   resource: (params) => envelopeResource(params.envelopeId),
   body: z.record(z.string(), z.unknown()),
+  // A retry of an act done (the acceptance, «بدء الإنجاز», the excuse), refused now that it is done or that the envelope
+  // is no longer his, is answered with its first result to its author alone (F3-24).
+  replay: async ({ req, params, rawBody, session, action }) => {
+    const key = req.headers.get('idempotency-key');
+    if (key === null || !RequestKey.safeParse(key).success || envelopeExecutorKind(action) !== 'json' || !session.subject) return null;
+    const data = await replayedEnvelopeRequest({ key, code: action, envelopeId: params.envelopeId, userId: session.subject.userId, body: rawBody, actor: session.actor });
+    return data ? ok(data) : null;
+  },
   handler: async ({ req, params, body, session, subject, action, resource }) => {
     const code = action ?? params.action;
     const key = req.headers.get('idempotency-key');

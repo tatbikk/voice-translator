@@ -1,7 +1,7 @@
 // Named, pure predicates used by the action table. A failed condition maps to
 // the refusal reason the caller sees: ownership failures answer "not found" so
 // that a refusal never reveals that a resource exists.
-import { allocatesOrganisationFiles } from './institution';
+import { allocatesOrganisationFiles, organisationReach } from './institution';
 import { holdsBarStanding } from './lifecycle';
 import { DEPUTY_ROLES } from './procedure/conditions';
 import type { AuthorizationContext, Resource, Subject } from './subject';
@@ -32,7 +32,8 @@ export type ConditionCode =
   | 'DELEGATION_NOT_ENDED'
   | 'ORGANIZATION_OF_SUBJECT'
   | 'TARGET_IS_UNIT_STAFF'
-  | 'ALLOCATES_ORGANISATION_FILES';
+  | 'ALLOCATES_ORGANISATION_FILES'
+  | 'REACHES_EVERY_ORGANISATION_FILE';
 
 export type ConditionFailure = 'NOT_FOUND' | 'CONDITION_NOT_MET' | 'MODE_NOT_PERMITTED';
 
@@ -194,5 +195,10 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
   ALLOCATES_ORGANISATION_FILES: {
     onFail: 'CONDITION_NOT_MET',
     test: (subject) => subject.kind === 'user' && allocatesOrganisationFiles(subject),
+  },
+  // Whoever reaches every file of the organisation (lot 8, F3-45): its supervisor, his deputy for service, the agent.
+  REACHES_EVERY_ORGANISATION_FILE: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (subject) => subject.kind === 'user' && organisationReach(subject).kind === 'ALL',
   },
 };
