@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS, DEMO_COURTS } from '@/cli/seed-data/accounts';
+import { DEMO_ADMINISTRATION_PARTIES, DEMO_NEW_LITIGANTS } from '@/cli/seed-data/institution';
 import { runBundled, type ProcessResult } from '../helpers/cli';
 import { WEB_ROOT } from '../helpers/env';
 import { count, events, one, sql } from '../helpers/db';
@@ -137,7 +138,10 @@ describe('the demo parties seeded before their quality and their place (review V
       `SELECT count(DISTINCT f.id)::text AS n FROM "CaseFile" f JOIN "CaseParty" p ON p."caseFileId" = f.id WHERE f."isDemo" AND NOT EXISTS (SELECT 1 FROM "FilingDraft" d WHERE d."caseFileId" = f.id)`,
     );
     expect(completed).toHaveLength(Number(files.n));
-    expect(completed.reduce((sum, e) => sum + Number(e.details.unmatched), 0)).toBe(1);
+    // The stranger, and the parties of lot 7 the fixture of their files does not hold (the seed of lot 7 completes them
+    // again itself: the comparison above).
+    const lot7Parties = DEMO_ADMINISTRATION_PARTIES.length + DEMO_NEW_LITIGANTS.filter((l) => l.add !== null).length;
+    expect(completed.reduce((sum, e) => sum + Number(e.details.unmatched), 0)).toBe(1 + lot7Parties);
 
     // Only once.
     await seed();

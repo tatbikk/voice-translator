@@ -63,11 +63,21 @@ async function linkNewLitigants(courtId: string): Promise<number> {
         },
       });
     }
+    if (party && spec.add) {
+      await repairPlace(party.id, spec.add.quality, 'DOMICILE', spec.add.locality, addressWithinDistrict({ districts, courtCode: file.court.code, address: { locality: spec.add.locality } }));
+    }
     if (!party || party.litigantUserId) continue;
     await db.caseParty.update({ where: { id: party.id }, data: { litigantUserId: user.id } });
     linked += 1;
   }
   return linked;
+}
+
+/** The quality and the place of a party this seed added, written again where an older run left them empty. */
+async function repairPlace(partyId: string, quality: string, kind: 'DOMICILE' | 'REGISTERED_OFFICE', locality: string, within: boolean | null): Promise<void> {
+  const db = getDb();
+  await db.caseParty.updateMany({ where: { id: partyId, quality: null }, data: { quality } });
+  await db.partyAddress.updateMany({ where: { partyId, kind, locality: null, country: null }, data: { locality, withinCourtDistrict: within } });
 }
 
 /** The administration as a party of a demo file, once. */
@@ -78,7 +88,12 @@ async function addAdministrationParties(courtId: string, organizationId: string)
   for (const spec of DEMO_ADMINISTRATION_PARTIES) {
     const file = await db.caseFile.findFirst({ where: { courtId, number: spec.file, isDemo: true }, select: { id: true, court: { select: { code: true } }, _count: { select: { parties: true } } } });
     if (!file || file._count.parties === 0) continue;
-    if (await db.caseParty.findFirst({ where: { caseFileId: file.id, organizationId }, select: { id: true } })) continue;
+    const existing = await db.caseParty.findFirst({ where: { caseFileId: file.id, organizationId }, select: { id: true } });
+    if (existing) {
+      // A party seeded before its quality and place (review V-03; seed-upgrade.test.ts) gets them again, as the fixture's do.
+      await repairPlace(existing.id, spec.quality, 'REGISTERED_OFFICE', DEMO_ADMINISTRATION_PARTY.locality, addressWithinDistrict({ districts, courtCode: file.court.code, address: { locality: DEMO_ADMINISTRATION_PARTY.locality } }));
+      continue;
+    }
     const last = await db.caseParty.findFirst({ where: { caseFileId: file.id }, orderBy: { position: 'desc' }, select: { position: true } });
     const id = randomUUID();
     await db.caseParty.create({
