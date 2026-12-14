@@ -15,6 +15,7 @@ import arMessages from './ar/messages.json';
 import arOffices from './ar/offices.json';
 import arPublic from './ar/public.json';
 import arRoles from './ar/roles.json';
+import arSpace from './ar/space.json';
 import frCommon from './fr/common.json';
 import zghCommon from './zgh/common.json';
 import type { Locale } from '../locales';
@@ -37,6 +38,7 @@ export const AR_FILES: Readonly<Record<string, Messages>> = {
   offices: arOffices,
   public: arPublic,
   roles: arRoles,
+  space: arSpace,
 };
 
 export const MESSAGES: Readonly<Record<Locale, Messages>> = {

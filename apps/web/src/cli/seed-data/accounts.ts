@@ -124,6 +124,11 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'lawyer.lifecycle', fullName: 'الأستاذ صاد عين', roles: [{ role: 'LAWYER' }], lifecycle: true },
   { key: 'lawyer.lifecycle.second', fullName: 'الأستاذة غين راء', roles: [{ role: 'LAWYER' }], lifecycle: true },
   { key: 'system-admin.second', fullName: 'السيدة غين نون', roles: [{ role: 'SYSTEM_ADMIN' }] },
+  // Phase 3, lot 7: a litigant who has verified nothing and accepted nothing, linked to a natural party without counsel
+  // (seed-data/institution.ts), so that «التحقق من البريد الإلكتروني والهاتف» and «قبول التبليغ الإلكتروني» can be tried.
+  { key: 'litigant.verifying', fullName: 'السيد خاء زاي', roles: [{ role: 'LITIGANT' }] },
+  // The same, for the phone project of the acceptance path (an acceptance is written once).
+  { key: 'litigant.verifying.second', fullName: 'السيدة ثاء راء', roles: [{ role: 'LITIGANT' }] },
 ];
 
 export function demoEmail(key: string): string {

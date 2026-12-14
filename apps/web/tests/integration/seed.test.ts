@@ -371,9 +371,47 @@ describe('seed (memo row 21)', () => {
     }
   });
 
+  it('lot 7: «السيد جيم» carries the acceptance of his party; two litigants have verified nothing; the administration has its units, its staff attached and its files allocated, so that its litigation staff still sees them', async () => {
+    const jim = await sql<{ at: Date | null; email: Date | null; phone: Date | null; party: Date | null }>(
+      `SELECT u."eServiceAcceptedAt" AS at, u."emailVerifiedAt" AS email, u."phoneVerifiedAt" AS phone, min(p."eServiceAcceptedAt") AS party
+         FROM "User" u JOIN "CaseParty" p ON p."litigantUserId" = u.id WHERE u.email = $1 GROUP BY u.id`,
+      [demoEmail('litigant')],
+    );
+    expect(jim).toHaveLength(1);
+    expect(jim[0]!.at).not.toBeNull();
+    expect(jim[0]!.at?.getTime()).toBe(jim[0]!.party?.getTime());
+    expect(jim[0]!.email?.getTime()).toBe(jim[0]!.at?.getTime());
+    expect(jim[0]!.phone?.getTime()).toBe(jim[0]!.at?.getTime());
+    for (const key of ['litigant.verifying', 'litigant.verifying.second']) {
+      const row = await one<{ id: string; at: Date | null; email: Date | null; phone: Date | null }>(
+        `SELECT id, "eServiceAcceptedAt" AS at, "emailVerifiedAt" AS email, "phoneVerifiedAt" AS phone FROM "User" WHERE email = $1`,
+        [demoEmail(key)],
+      );
+      expect({ at: row.at, email: row.email, phone: row.phone }, key).toEqual({ at: null, email: null, phone: null });
+      expect(await count(`SELECT count(*)::text AS n FROM "CaseParty" WHERE "litigantUserId" = $1 AND "personKind" = 'NATURAL' AND "eServiceAcceptedAt" IS NULL AND NOT EXISTS (SELECT 1 FROM "Representation" r WHERE r."partyId" = "CaseParty".id)`, [row.id]), key).toBe(1);
+    }
+    const units = await sql<{ name: string }>(`SELECT u.name FROM "OrganizationUnit" u JOIN "Organization" o ON o.id = u."organizationId" WHERE o.name = 'الإدارة العمومية النموذجية' ORDER BY u."createdAt"`);
+    expect(units.map((u) => u.name)).toEqual(['المصلحة القانونية', 'المديرية الجهوية']);
+    const staff = await one<{ unit: string | null }>(
+      `SELECT u.name AS unit FROM "RoleAssignment" r JOIN "User" x ON x.id = r."userId" LEFT JOIN "OrganizationUnit" u ON u.id = r."organizationUnitId" WHERE x.email = $1`,
+      [demoEmail('administration.litigation')],
+    );
+    expect(staff.unit).toBe('المصلحة القانونية');
+    const allocated = await sql<{ number: number; unit: string }>(
+      `SELECT f.number, u.name AS unit FROM "OrganizationCaseAllocation" a JOIN "CaseFile" f ON f.id = a."caseFileId" JOIN "OrganizationUnit" u ON u.id = a."unitId" ORDER BY f.number`,
+    );
+    expect(allocated).toEqual([
+      { number: 1103, unit: 'المصلحة القانونية' },
+      { number: 1150, unit: 'المصلحة القانونية' },
+    ]);
+  });
+
   it('row 21: running the seed again changes nothing', async () => {
     const before = {
       users: await users(),
+      units: await count('SELECT count(*)::text AS n FROM "OrganizationUnit"'),
+      allocations: await count('SELECT count(*)::text AS n FROM "OrganizationCaseAllocation"'),
+      parties: await count('SELECT count(*)::text AS n FROM "CaseParty"'),
       roles: await count('SELECT count(*)::text AS n FROM "RoleAssignment"'),
       cases: await count('SELECT count(*)::text AS n FROM "CaseFile"'),
       notifications: await count('SELECT count(*)::text AS n FROM "Notification"'),
@@ -386,6 +424,9 @@ describe('seed (memo row 21)', () => {
     expect(result.status, result.output.slice(-2000)).toBe(0);
     expect({
       users: await users(),
+      units: await count('SELECT count(*)::text AS n FROM "OrganizationUnit"'),
+      allocations: await count('SELECT count(*)::text AS n FROM "OrganizationCaseAllocation"'),
+      parties: await count('SELECT count(*)::text AS n FROM "CaseParty"'),
       roles: await count('SELECT count(*)::text AS n FROM "RoleAssignment"'),
       cases: await count('SELECT count(*)::text AS n FROM "CaseFile"'),
       notifications: await count('SELECT count(*)::text AS n FROM "Notification"'),

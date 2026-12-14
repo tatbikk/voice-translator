@@ -1,4 +1,4 @@
-import { authorize, roleLabelKey } from '@mahkama/core';
+import { authorize, roleLabelKey, type Resource } from '@mahkama/core';
 import { directionOf } from '@/i18n/locales';
 import { isTranslated, translator } from '@/i18n/translate';
 import { subjectCourt } from '@/server/assignment/delegations';
@@ -32,7 +32,10 @@ const SPACE_LINKS = [
   { href: '/admin/accounts', action: 'admin.accounts.list', labelKey: 'shell.nav.adminAccounts' },
   { href: '/admin/outages', action: 'admin.outages.list', labelKey: 'shell.nav.adminOutages' },
   { href: '/outage-files', action: 'court.outage-files.list', labelKey: 'shell.nav.outageFiles' },
-] as const satisfies readonly { href: string; action: string; labelKey: string; onCourt?: true }[];
+  // Phase 3, lot 7: the space of public-law persons, for the staff of an organisation (art. 626). The page asks the core
+  // for the subject's own organisation; the entry is shown where the core grants it.
+  { href: '/institution', action: 'organization.space.view', labelKey: 'shell.nav.institution', onOrganization: true },
+] as const satisfies readonly { href: string; action: string; labelKey: string; onCourt?: true; onOrganization?: true }[];
 
 function readingPreferences(req: Request): { size: number; contrast: number } {
   const match = /^s([0-2])c([01])$/.exec(readCookie(req, COOKIES.reading) ?? '');
@@ -58,8 +61,9 @@ export async function TopBar({ context }: { context: GateContext }) {
   const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled };
   // The entries of the user's space, each shown only when the core grants its page (on his court, for the court's pages).
   const court = subject ? await subjectCourt(subject) : null;
+  const organization: Resource | undefined = subject?.organizationId ? { kind: 'organization', organizationId: subject.organizationId } : undefined;
   const spaceLinks = subject
-    ? SPACE_LINKS.filter((l) => authorize(subject, l.action, 'onCourt' in l ? (court ?? undefined) : undefined, authContext).allowed)
+    ? SPACE_LINKS.filter((l) => authorize(subject, l.action, 'onCourt' in l ? (court ?? undefined) : 'onOrganization' in l ? organization : undefined, authContext).allowed)
     : [];
   const pathname = context.path.split(/[?#]/)[0];
   const current = (href: string) => (pathname === href ? ('page' as const) : undefined);

@@ -53,6 +53,7 @@ export const PAGE_TITLES = {
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: conception, line 291 («ليتحقق منها القاضي وفق المادة 639»)
   adminOutages: 'سجل الأعطال',
   outageFiles: 'ملفات صادف يومها الأخير عطبا',
+  institution: 'فضاء الإدارات والمؤسسات والجماعات الترابية',
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */
@@ -432,3 +433,49 @@ export const ROLE_CODES_E2E: readonly string[] = Object.keys(ROLE_LABELS).filter
 
 /** The language control, whatever the current language (fr «Langue», zgh «ⵜⵓⵜⵍⴰⵢⵜ»: proposed). */
 export const LANGUAGE_CONTROL = /اللغة|Langue|ⵜⵓⵜⵍⴰⵢⵜ/i;
+
+/** Phase 3, lot 7: the litigant's space of the account (art. 627), as the person reads it. */
+export const LITIGANT_SPACE = {
+  verify: 'التحقق من البريد الإلكتروني والهاتف',
+  accept: 'قبول التبليغ الإلكتروني',
+  change: 'تغيير العنوان أو الهاتف',
+  email: 'البريد الإلكتروني',
+  phone: 'الهاتف',
+  sendEmail: 'إرسال رمز التأكيد إلى بريدي الإلكتروني',
+  sendPhone: 'إرسال رمز التأكيد إلى هاتفي',
+  codeEmail: 'رمز التأكيد المرسل إلى البريد الإلكتروني',
+  codePhone: 'رمز التأكيد المرسل إلى الهاتف',
+  confirmEmail: 'تأكيد رمز البريد الإلكتروني',
+  confirmPhone: 'تأكيد رمز الهاتف',
+  verified: 'تم التحقق.',
+  checkbox: 'أصرح بقبول التبليغ الإلكتروني على النحو المبين أعلاه',
+  declarationRequired: 'تعذر القبول: يلزم التأشير على التصريح بقبول التبليغ الإلكتروني.',
+  accepted: 'قبلتم التبليغ الإلكتروني يوم',
+  changeChannel: 'ما تريدون تغييره',
+  newPhone: 'رقم الهاتف الجديد',
+  sendChange: 'إرسال رمز التأكيد إلى القيمة الجديدة',
+  changeCode: 'رمز التأكيد المرسل إلى القيمة الجديدة',
+  confirmChange: 'تأكيد التغيير',
+  receipt: 'وصل التغيير: غير رقم هاتفكم يوم',
+  ok: 'تأكيد',
+} as const;
+
+/** Phase 3, lot 7: the space of public-law persons (art. 626). */
+export const INSTITUTION = {
+  list: 'القائمة الموحدة',
+  units: 'الحسابات الفرعية',
+  contacts: 'العناوين الإلكترونية وأرقام الهاتف',
+  log: 'سجل الاطلاع',
+  createUnit: 'إنشاء حساب فرعي',
+  unitName: 'اسم الحساب الفرعي',
+  legalService: 'المصلحة القانونية',
+  staff: 'موظفو مصلحة المنازعات',
+  none: 'بلا مصلحة',
+  noUnit: 'غير موزع',
+  contactValue: 'العنوان الإلكتروني',
+  addContact: 'تسجيل وإرسال رمز التأكيد',
+  confirmContact: 'تأكيد الرمز',
+  pending: 'في انتظار تأكيد الرمز',
+  verified: 'تم التحقق منه يوم',
+  ok: 'تأكيد',
+} as const;

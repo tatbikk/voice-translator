@@ -1,5 +1,5 @@
 import 'server-only';
-import { authorize, isUnitStaffRole, lawArticles, type Resource, type UserSubject } from '@mahkama/core';
+import { authorize, isUnitStaffRole, lawArticles, organisationReach, type Resource, type UserSubject } from '@mahkama/core';
 import { getEnv } from '../config/env';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -8,6 +8,7 @@ import { scopesWhere } from '../cases/scope';
 import { caseSnapshot } from '../cases/snapshot';
 import type { SessionContext } from '../auth/sessions';
 import { checkContactCode, issueContactCode, normaliseContact, type ContactChannel, type IssueOutcome } from '../accounts/contact';
+import { emptyPage, PAGE_SIZE, readPage, type Page } from '../lists/paging';
 
 // «فضاء الإدارات والمؤسسات والجماعات الترابية» (art. 626; conception, line 405; study, «واجهة الإدارة العمومية والوكيل
 // القضائي للمملكة»; Phase 3, lot 7). The core decides who may act (actions.ts, conditions.ts) and who sees which file
@@ -21,6 +22,11 @@ export const ownOrganization = (_params: unknown, { session }: { session: Sessio
   const organizationId = session?.roleAssignment?.organizationId ?? null;
   return Promise.resolve(organizationId ? { kind: 'organization', organizationId } : null);
 };
+
+/** The subject's own organisation as the resource of a page of its space; none for a role without one. */
+export function organizationOfSubject(subject: UserSubject): Promise<Resource | null> {
+  return Promise.resolve(subject.organizationId ? { kind: 'organization', organizationId: subject.organizationId } : null);
+}
 
 /** A role assignment of an organisation's staff, which its supervisor attaches to a unit or names his deputy. */
 export async function organizationStaff(roleAssignmentId: string): Promise<Resource | null> {
@@ -140,7 +146,7 @@ const SUING_SIDES = new Set(['PLAINTIFF', 'APPELLANT', 'ENFORCEMENT_CREDITOR']);
 const LIST_CAP = 1000;
 
 /** The unified list of the subject's organisation, within his scope, decided row by row by the core. */
-export async function unifiedList(subject: UserSubject, page = 1, pageSize = 25): Promise<{ rows: UnifiedListRow[]; total: number; cut: boolean }> {
+export async function unifiedList(subject: UserSubject, page = 1, pageSize: number = PAGE_SIZE.institution): Promise<{ rows: UnifiedListRow[]; total: number; cut: boolean }> {
   const organizationId = subject.organizationId;
   if (!organizationId) return { rows: [], total: 0, cut: false };
   const now = clock.now();
@@ -225,4 +231,73 @@ export async function recordOpening(subject: UserSubject, documentId: string, ca
   const addressee = await db.caseParty.findFirst({ where: { id: doc.addresseePartyId, caseFileId }, select: { organizationId: true } });
   if (addressee?.organizationId !== subject.organizationId) return;
   await db.documentOpening.createMany({ data: [{ documentId, userId: subject.userId, openedAt: clock.now() }], skipDuplicates: true });
+}
+
+/** The units of an organisation, for the selector of whoever allocates its files (the core decided he may). */
+export async function organizationUnits(organizationId: string): Promise<{ id: string; name: string; kind: 'LEGAL_SERVICE' | 'REGIONAL_DIRECTORATE' }[]> {
+  const units = await getDb().organizationUnit.findMany({ where: { organizationId }, orderBy: { createdAt: 'asc' }, take: MAX_UNITS, select: { id: true, name: true, kind: true } });
+  return units.map((u) => ({ id: u.id, name: u.name, kind: u.kind === 'LEGAL_SERVICE' ? 'LEGAL_SERVICE' : 'REGIONAL_DIRECTORATE' }));
+}
+
+export interface OpeningLogRow {
+  readonly documentId: string;
+  readonly caseFileId: string;
+  readonly number: number;
+  readonly code: number;
+  readonly year: number;
+  readonly title: string | null;
+  readonly partyName: string;
+  readonly depositedAt: Date;
+  /** who opened it first, by name alone, and when; none while nobody has */
+  readonly firstOpenedBy: string | null;
+  readonly firstOpenedAt: Date | null;
+}
+
+/**
+ * «سجل الاطلاع» (conception, line 405): for each document served on a party of the organisation, who of its staff opened it
+ * first, and when. Read by whoever reaches every file of the organisation (its supervisor, his deputy for service and
+ * the state judicial agent), as the core decides (organisationReach); the staff are named, never their contacts.
+ */
+export async function openingLog(subject: UserSubject, asked = 1): Promise<Page<OpeningLogRow>> {
+  const reach = organisationReach(subject);
+  if (reach.kind !== 'ALL') return emptyPage(PAGE_SIZE.institution);
+  const db = getDb();
+  const parties = await db.caseParty.findMany({ where: { organizationId: reach.organizationId }, select: { id: true, caseFileId: true, displayName: true } });
+  if (parties.length === 0) return emptyPage(PAGE_SIZE.institution);
+  const where = { addresseePartyId: { in: parties.map((p) => p.id) }, withdrawnAt: null };
+  const page = await readPage(
+    PAGE_SIZE.institution,
+    asked,
+    () => db.document.count({ where }),
+    ({ skip, take }) =>
+      db.document.findMany({
+        where,
+        orderBy: [{ depositedAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take,
+        select: { id: true, caseFileId: true, title: true, depositedAt: true, addresseePartyId: true, caseFile: { select: { number: true, code: true, year: true } } },
+      }),
+  );
+  const openings = await db.documentOpening.findMany({ where: { documentId: { in: page.rows.map((d) => d.id) } }, orderBy: [{ openedAt: 'asc' }, { id: 'asc' }], select: { documentId: true, userId: true, openedAt: true } });
+  const first = new Map<string, { userId: string; openedAt: Date }>();
+  for (const o of openings) if (!first.has(o.documentId)) first.set(o.documentId, { userId: o.userId, openedAt: o.openedAt });
+  const users = await db.user.findMany({ where: { id: { in: [...new Set([...first.values()].map((f) => f.userId))] } }, select: { id: true, fullName: true } });
+  const names = new Map(users.map((u) => [u.id, u.fullName]));
+  const partyName = new Map(parties.map((p) => [p.id, p.displayName]));
+  const rows: OpeningLogRow[] = page.rows.map((d) => {
+    const opened = first.get(d.id);
+    return {
+      documentId: d.id,
+      caseFileId: d.caseFileId,
+      number: d.caseFile.number,
+      code: d.caseFile.code,
+      year: d.caseFile.year,
+      title: d.title,
+      partyName: partyName.get(d.addresseePartyId ?? '') ?? '',
+      depositedAt: d.depositedAt,
+      firstOpenedBy: opened ? (names.get(opened.userId) ?? null) : null,
+      firstOpenedAt: opened?.openedAt ?? null,
+    };
+  });
+  return { ...page, rows };
 }

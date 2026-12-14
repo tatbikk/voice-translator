@@ -24,7 +24,8 @@ import { clock } from '@/server/clock';
 import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { PreliminaryReview } from '@/components/case/PreliminaryReview';
 import { CertificatesToAssess } from '@/components/case/CertificatesToAssess';
-import { certificatesToAssess } from '@/server/cases/certificates-to-assess';
+import { assessedCertificateNotes, certificatesToAssess } from '@/server/cases/certificates-to-assess';
+import { CertificateNotes } from '@/components/case/CertificateNotes';
 import { FailedServiceParties } from '@/components/case/FailedServiceParties';
 import type { FailureActCode } from '@/components/case/FailedServiceActs';
 import { FAILURE_ACTS, failedServiceParties } from '@/server/cases/failed-service-parties';
@@ -183,6 +184,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const bailiffs = has('case.bailiff.designate') ? await bailiffsOf(resource.snapshot.courtId) : [];
   // «شهادات تنتظر ترتيب أثرها»: the certificates filed whose effect the rapporteur draws (شطر 6ب-2, decision 142).
   const certificates = await certificatesToAssess(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
+  // «ملاحظات المفوض القضائي في الشهادات»: the notes of the certificates whose effect was drawn, for the court's side alone (F3-34).
+  const certificateNotes = await assessedCertificateNotes(resource.snapshot.caseFileId, context.subject, resource.snapshot);
   const assessLines = (outcome: 'served' | 'refused' | 'failed') => {
     const a = actions.find((x) => x.code === `case.certificate.assess.${outcome}`);
     return a
@@ -330,6 +333,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       {assessAll.served && assessAll.refused && assessAll.failed ? (
         <CertificatesToAssess rows={certificates} caseFileId={resource.snapshot.caseFileId} lines={{ served: assessAll.served, refused: assessAll.refused, failed: assessAll.failed }} t={t} dict={actDict} />
       ) : null}
+      <CertificateNotes rows={certificateNotes} t={t} />
       <FailedServiceParties rows={failedParties} caseFileId={resource.snapshot.caseFileId} lines={failureLines} t={t} dict={actDict} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">

@@ -26,6 +26,7 @@ import { seedCaseContent } from './seed-cases';
 import { seedReferredFiling } from './seed-filings';
 import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './seed-lot4';
 import { resummonLegacyEnvelopes, seedClerkServedFiles, seedSummonedFiles } from './seed-lot5';
+import { seedLot7 } from './seed-lot7';
 import { seedBailiffFiles, seedFailedServiceFiles, seedNationalIdEntries } from './seed-lot6';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
@@ -350,10 +351,14 @@ async function main(): Promise<void> {
   await seedNationalIdEntries(env.MIGRATION_DATABASE_URL);
   const failedService = await seedFailedServiceFiles(courtIds, env.SEED_DEMO_PASSWORD);
 
+  // Phase 3, lot 7: the litigant's space (the account of «السيد جيم» carries his acceptance; a second litigant has verified
+  // nothing) and the space of the demo administration: its units, its staff attached, its files allocated (seed-lot7.ts).
+  const space = await seedLot7(courtIds);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space }));
   await closeDb();
 }
 

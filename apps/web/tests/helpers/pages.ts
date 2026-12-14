@@ -94,6 +94,8 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
     adminOnly: true,
   },
   { path: '/outage-files', guards: ['page'], actions: ['court.outage-files.list'], title: PAGE_TITLES.outageFiles, session: 'active' },
+  // Phase 3, lot 7: «فضاء الإدارات والمؤسسات والجماعات الترابية», for the staff of an organisation (art. 626).
+  { path: '/institution', guards: ['page'], actions: ['organization.space.view'], title: PAGE_TITLES.institution, session: 'active' },
   {
     path: '/demo/outbox',
     guards: ['demo'],

@@ -36,6 +36,8 @@ export const PAGE_SIZE = {
   tracking: 25,
   /** «شهادات ورقية منتظرة» and «طيات مرجوعة بتعذر» of the notification office, in envelopes (lot «سجل الأعطال والشهادة الورقية») */
   returns: 25,
+  /** «القائمة الموحدة» and «سجل الاطلاع» of the space of public-law persons (Phase 3, lot 7) */
+  institution: 25,
 } as const;
 
 const LAST_PAGE_ASKED = 10_000;
