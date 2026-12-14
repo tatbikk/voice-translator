@@ -238,6 +238,37 @@ describe('the tenth day of each refusal (review of the lot, R6C-2 and R6C-6)', (
   });
 });
 
+describe('the tenth day of one party (lot 7: F3-35 and F3-36)', () => {
+  it("meets the tenth day's limit of the party deemed served, never another party's (F3-35)", async () => {
+    const f = await freshFile();
+    await certified(f, 'refused', daysAgo(12));
+    // A second defendant of the same file, whose refusal is three days old.
+    const second = randomUUID();
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'LEGAL', 'شركة جيم', 7)`, [second, f.id]);
+    const envelope = await anotherSummons({ ...f, defendant: second }, 'DISPATCHED', 6);
+    await certified({ ...f, defendant: second, envelopeId: envelope }, 'refused', daysAgo(3));
+    await runDeemedServices(clock.now());
+    expect(await factsOf(f.defendant)).toContain('DEEMED_SERVED');
+    const limit = await one<{ status: string }>(
+      `SELECT status::text FROM "TimeLimit" WHERE "caseFileId" = $1 AND "partyId" = $2 AND "ruleCode" = 'DEEMED_SERVICE_AFTER_REFUSAL'`,
+      [f.id, second],
+    );
+    expect(limit.status).toBe('RUNNING');
+  });
+
+  it('deems not served a party served by a later envelope before its tenth day: no second time to appear (F3-36)', async () => {
+    const f = await freshFile();
+    await certified(f, 'refused', daysAgo(12));
+    const later = await anotherSummons(f, 'SERVED', 8);
+    await sql(`UPDATE "Envelope" SET "servedAt" = $2 WHERE id = $1`, [later, daysAgo(5)]);
+    const appearances = () => count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1 AND "partyId" = $2 AND "ruleCode" LIKE 'APPEARANCE_%'`, [f.id, f.defendant]);
+    const before = await appearances();
+    await runDeemedServices(clock.now());
+    expect((await one<{ deemedServedAt: Date | null }>(`SELECT "deemedServedAt" FROM "Envelope" WHERE id = $1`, [f.envelopeId])).deemedServedAt).toBeNull();
+    expect(await appearances()).toBe(before);
+  });
+});
+
 describe('«الاستعلام عن العنوان» (arts. 86 and 610; decision 105)', () => {
   it('nobody but the file’s rapporteur, and only for a party whose service failed: refused, nothing written', async () => {
     const f = await freshFile();
