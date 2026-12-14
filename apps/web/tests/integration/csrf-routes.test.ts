@@ -10,14 +10,14 @@
 // endpoint, and no other record), and no table of the platform changes. Sent
 // with the token, the same request passes that step; for the routes of Phases
 // 1 and 2 it succeeds and changes the database (the positive witness).
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { moroccoDay } from '@mahkama/core';
 import { accountDraft, adminSession, createAccount } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor } from '../helpers/auth';
 import { caseScenario } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
-import { createUser, theCourt, type TestUser } from '../helpers/factories';
+import { createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { Client, describeResponse, loadEndpoints, type ApiResponse, type EndpointEntry, type RequestOptions } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
@@ -133,7 +133,65 @@ const pdfBody = (note: string): RequestOptions => ({
   headers: { 'content-type': 'application/octet-stream' },
 });
 
+/** A litigant's session, re-authenticated when asked (lot 7). */
+async function litigantSession(reauthenticated = false): Promise<Client> {
+  const user = await createUser({ roles: ['LITIGANT'], label: 'csrf-litigant' });
+  const c = await login(user);
+  if (reauthenticated) await c.post('/api/v1/auth/reauth', { password: user.password });
+  return c;
+}
+/** A supervisor of an organisation's account, re-authenticated when asked, with a staff member of it (lot 7). */
+async function supervisorSession(reauthenticated = false): Promise<{ client: Client; staff: TestUser }> {
+  const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
+  const user = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_SUPERVISOR', organizationId }], label: 'csrf-supervisor' });
+  const staff = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_LITIGATION', organizationId }], label: 'csrf-staff' });
+  const client = await login(user);
+  if (reauthenticated) await client.post('/api/v1/auth/reauth', { password: user.password });
+  return { client, staff };
+}
+
 const PROBES: Readonly<Record<string, Probe>> = {
+  // Phase 3, lot 7: the litigant's space and the space of public-law persons.
+  'litigant.contact.verify': async () => {
+    const c = await litigantSession();
+    return { witness: 'changes', send: (o) => c.post('/api/v1/account/contact/verify', { channel: 'EMAIL' }, o) };
+  },
+  'litigant.contact.verify.confirm': async () => {
+    const c = await litigantSession();
+    return { witness: 'passes', send: (o) => c.post('/api/v1/account/contact/verify/confirm', { channel: 'EMAIL', code: '123456' }, o) };
+  },
+  'litigant.contact.change': async () => {
+    const c = await litigantSession(true);
+    return { witness: 'changes', send: (o) => c.post('/api/v1/account/contact/change', { channel: 'PHONE', value: '+212600000001' }, o) };
+  },
+  'litigant.contact.change.confirm': async () => {
+    const c = await litigantSession(true);
+    return { witness: 'passes', send: (o) => c.post('/api/v1/account/contact/change/confirm', { channel: 'PHONE', code: '123456' }, o) };
+  },
+  'litigant.e-service.accept': async () => {
+    const c = await litigantSession(true);
+    return { witness: 'passes', send: (o) => c.post('/api/v1/account/e-service', { accept: true }, o) };
+  },
+  'organization.units.create': async () => {
+    const { client } = await supervisorSession();
+    return { witness: 'changes', send: (o) => client.post('/api/v1/organization/units', { name: 'المصلحة القانونية', kind: 'LEGAL_SERVICE' }, o) };
+  },
+  'organization.staff.set': async () => {
+    const { client, staff } = await supervisorSession();
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/organization/staff/${staff.roleAssignmentId}`, { unitId: null, serviceDeputy: true }, o) };
+  },
+  'organization.allocations.set': async () => {
+    const { client } = await supervisorSession();
+    return { witness: 'passes', send: (o) => client.post('/api/v1/organization/allocations', { caseFileId: randomUUID(), unitId: null }, o) };
+  },
+  'organization.contacts.add': async () => {
+    const { client } = await supervisorSession(true);
+    return { witness: 'changes', send: (o) => client.post('/api/v1/organization/contacts', { channel: 'PHONE', value: '+212600000002' }, o) };
+  },
+  'organization.contacts.confirm': async () => {
+    const { client } = await supervisorSession();
+    return { witness: 'passes', send: (o) => client.post(`/api/v1/organization/contacts/${randomUUID()}/confirm`, { code: '123456' }, o) };
+  },
   // Phase 0
   'access.submit': () => {
     const c = new Client();
@@ -251,10 +309,12 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const filed = await fileCase(lawyer.client, lawyer.secret, { exhibits: 1 });
     const party = (await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 LIMIT 1`, [filed.caseFileId]))[0]?.id;
     await sql(
-      `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "acceptedAt", "startedAt", "createdAt")
-       VALUES (gen_random_uuid(), $1, $2, 'SUMMONS', 'BAILIFF', $3, 'IN_PROGRESS', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day', now() - interval '2 days')`,
+      `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "createdAt")
+       VALUES (gen_random_uuid(), $1, $2, 'SUMMONS', 'BAILIFF', $3, 'IN_PROGRESS', now() - interval '2 days', now() - interval '2 days')`,
       [filed.caseFileId, party, bailiff.id],
     );
+    // Accepted and started after it is written (Envelope_insert_guard, lot 7).
+    await sql(`UPDATE "Envelope" SET "acceptedAt" = now() - interval '1 day', "startedAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "agentUserId" = $2`, [filed.caseFileId, bailiff.id]);
     const created = (await sql<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND "agentUserId" = $2`, [filed.caseFileId, bailiff.id]))[0]?.id;
     const c = await login(bailiff);
     const header = Buffer.from(JSON.stringify({ actAt: new Date(Date.now() - 3_600_000).toISOString(), note: 'سلم الاستدعاء', secret }), 'utf8').toString('base64url');

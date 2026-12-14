@@ -99,7 +99,7 @@ const KEPT_FROM: readonly [string, UserSubject][] = [
   ['another counsel of the same plaintiff', holder('LAWYER', CO_COUNSEL, { courtId: null })],
   ['the counsel of the defendant', holder('LAWYER', DEFENCE_COUNSEL, { courtId: null })],
   ['a litigant of the file who accepted electronic service', holder('LITIGANT', LITIGANT, { courtId: null })],
-  ['the administration that is a party', holder('PUBLIC_ADMIN_LITIGATION', SOMEONE, { courtId: null, organizationId: ORGANIZATION })],
+  ['the administration that is a party', holder('PUBLIC_ADMIN_SUPERVISOR', SOMEONE, { courtId: null, organizationId: ORGANIZATION })],
 ];
 
 describe('the application as uploaded in Word: its depositor and the court only (independent review IR-06, decision 71)', () => {

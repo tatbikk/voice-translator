@@ -66,5 +66,20 @@
   "actions.admin.outages.end.notified": "القاضي المقرر في كل ملف مدد أجله.",
   "actions.admin.outages.bulletin.label": "تسجيل مرجع البلاغ",
   "actions.admin.outages.bulletin.effect": "يدون مرجع البلاغ الذي نشرته الإدارة المختصة بإثبات العطب ومدته (المادة 639)، مرة واحدة، فيصير التمديد الذي اعتمد هذا العطب وحده نهائيا.",
-  "actions.admin.outages.bulletin.notified": "لا أحد."
+  "actions.admin.outages.bulletin.notified": "لا أحد.",
+  "actions.organization.space.view.label": "فضاء الإدارات والمؤسسات والجماعات الترابية",
+  "actions.organization.space.view.effect": "يعرض ملفات الإدارة الجارية وتبليغاتها، كل موظف في حدود مصلحته.",
+  "actions.organization.space.view.notified": "لا أحد.",
+  "actions.organization.contacts.manage.label": "تسجيل العناوين الإلكترونية وأرقام الهاتف",
+  "actions.organization.contacts.manage.effect": "يسجل عنوانا إلكترونيا أو رقم هاتف للإدارة بعد تأكيد الرمز المرسل إليه، لاعتماده في المساطر الجارية أمام المحاكم (المادة 626).",
+  "actions.organization.contacts.manage.notified": "لا أحد.",
+  "actions.organization.units.manage.label": "إنشاء حساب فرعي",
+  "actions.organization.units.manage.effect": "ينشئ حسابا فرعيا لمصلحة قانونية أو مديرية جهوية داخل الإدارة.",
+  "actions.organization.units.manage.notified": "لا أحد.",
+  "actions.organization.staff.manage.label": "إلحاق الموظف بمصلحة",
+  "actions.organization.staff.manage.effect": "يلحق موظفا من مصلحة المنازعات بحساب فرعي أو يفصله عنه، ويعينه نائبا في تلقي التبليغ أو يرفع عنه ذلك.",
+  "actions.organization.staff.manage.notified": "لا أحد.",
+  "actions.organization.case.allocate.label": "توزيع الملف على مصلحة",
+  "actions.organization.case.allocate.effect": "يوزع ملفا تكون الإدارة طرفا فيه على إحدى مصالحها، فيطلع عليه موظفوها. ولا أثر للتوزيع في التبليغ، فقد تم بالإيداع في الحساب المؤسسي.",
+  "actions.organization.case.allocate.notified": "لا أحد؛ ويجده موظفو المصلحة في قائمتهم."
 }

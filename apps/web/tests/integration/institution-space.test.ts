@@ -29,7 +29,8 @@ function expectOk(res: ApiResponse): void {
 function expectStatusCode(res: ApiResponse, status: number, code: string): void {
   expect({ status: res.status, code: res.code }, describeResponse(res)).toEqual({ status, code });
 }
-const dataOf = <T>(res: ApiResponse): T => (res.body as { data: T }).data;
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the shape the caller expects of the answer
+const dataOf = <T,>(res: ApiResponse): T => res.data as T;
 
 let scenario!: CaseScenario;
 let orgA!: string;
@@ -65,7 +66,7 @@ const files = async (c: Client) => {
   expectOk(res);
   return dataOf<{ items: { caseFileId: string }[] }>(res).items.map((i) => i.caseFileId);
 };
-const casePage = (c: Client, caseId: string) => c.get(`/api/v1/cases/${caseId}`);
+const casePage = (c: Client, caseId: string) => c.get(`/api/v1/cases/${caseId}/available-actions`);
 const documentFile = (c: Client, caseId: string, documentId: string) => c.get(`/api/v1/cases/${caseId}/documents/${documentId}/file`);
 
 async function publicParty(caseFileId: string, organizationId: string): Promise<string> {

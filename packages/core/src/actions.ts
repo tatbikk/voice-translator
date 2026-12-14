@@ -71,6 +71,12 @@ export const ACTION_CODES = [
   // Phase 3, lot 6أ: «صندوق الطيات المسندة» and one envelope of the bailiff (art. 634; decision 140).
   'bailiff.envelopes.view',
   'envelope.view',
+  // Phase 3, lot 7: «فضاء الإدارات والمؤسسات والجماعات الترابية» (art. 626).
+  'organization.space.view',
+  'organization.contacts.manage',
+  'organization.units.manage',
+  'organization.staff.manage',
+  'organization.case.allocate',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -638,6 +644,51 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['CLERK_NOTIFICATION'],
     requires: ['COURT_OF_SUBJECT'],
     resourceKind: 'court',
+  }),
+  // «فضاء الإدارات والمؤسسات والجماعات الترابية» (art. 626; conception, line 405; study, «واجهة الإدارة العمومية»: «ويشرف
+  // عليه مسؤول تعينه الإدارة، ويمنح الصلاحيات لموظفي مصلحة المنازعات»; Phase 3, lot 7). Its staff read it, each within
+  // his scope (institution.ts); its supervisor alone records its contacts after a re-authentication, creates its units
+  // and attaches its staff to them; he or his deputy for service allocates its files. Never another organisation's.
+  'organization.space.view': rule('organization.space.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(626),
+    confirm: false,
+    button: false,
+    holders: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'],
+    requires: ['ORGANIZATION_OF_SUBJECT'],
+    resourceKind: 'organization',
+  }),
+  'organization.contacts.manage': rule('organization.contacts.manage', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(626),
+    confirm: true,
+    holders: ['PUBLIC_ADMIN_SUPERVISOR'],
+    requires: ['ORGANIZATION_OF_SUBJECT'],
+    resourceKind: 'organization',
+  }),
+  'organization.units.manage': rule('organization.units.manage', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(626),
+    confirm: true,
+    holders: ['PUBLIC_ADMIN_SUPERVISOR'],
+    requires: ['ORGANIZATION_OF_SUBJECT'],
+    resourceKind: 'organization',
+  }),
+  'organization.staff.manage': rule('organization.staff.manage', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(626),
+    confirm: true,
+    holders: ['PUBLIC_ADMIN_SUPERVISOR'],
+    requires: ['ORGANIZATION_OF_SUBJECT', 'TARGET_IS_UNIT_STAFF'],
+    resourceKind: 'organization-staff',
+  }),
+  'organization.case.allocate': rule('organization.case.allocate', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(626),
+    confirm: true,
+    holders: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION'],
+    requires: ['ORGANIZATION_OF_SUBJECT', 'ALLOCATES_ORGANISATION_FILES'],
+    resourceKind: 'organization',
   }),
   'court.delegation.end': rule('court.delegation.end', {
     level: 'HUMAN_DECISION',

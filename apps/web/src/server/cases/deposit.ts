@@ -9,6 +9,7 @@ import {
   formatMoroccoTime,
   moroccoDay,
   originalServiceChannel,
+  receivesInstitutionService,
   type DeadlineCode,
   type LegalBasis,
   type OriginalServiceChannel,
@@ -130,9 +131,19 @@ async function serviceAccounts(tx: Tx, caseFileId: string, partyId: string): Pro
   if (kind === 'COUNSEL_ACCOUNT') return { kind, userIds: [...new Set(party.counselUserIds)] };
   if (kind === 'LITIGANT_ACCOUNT' && party.litigantUserId) return { kind, userIds: [party.litigantUserId] };
   if (kind === 'INSTITUTION_ACCOUNT' && party.organizationId) {
-    // The staff of the organisation whose role stands and whose account is enabled (IR-42).
-    const staff = await tx.roleAssignment.findMany({ where: { ...USABLE_ROLE, organizationId: party.organizationId }, select: { userId: true } });
-    return { kind, userIds: [...new Set(staff.map((s) => s.userId))] };
+    // The staff of the organisation whose role stands and whose account is enabled (IR-42), within their scope: its
+    // supervisor, his deputy for service, and the staff of the unit the file is allocated to (Phase 3, lot 7). Service
+    // is the deposit in the institutional account itself (art. 629), whoever is informed of it.
+    const allocation = await tx.organizationCaseAllocation.findUnique({
+      where: { organizationId_caseFileId: { organizationId: party.organizationId, caseFileId } },
+      select: { unitId: true },
+    });
+    const staff = await tx.roleAssignment.findMany({
+      where: { ...USABLE_ROLE, organizationId: party.organizationId },
+      select: { userId: true, role: true, organizationUnitId: true, serviceDeputy: true },
+    });
+    const informed = staff.filter((s) => receivesInstitutionService(s, allocation?.unitId ?? null));
+    return { kind, userIds: [...new Set(informed.map((s) => s.userId))] };
   }
   return { kind: 'BAILIFF', userIds: [] };
 }
@@ -223,11 +234,16 @@ export async function depositElectronic(
 const t = translator('ar');
 
 /** Sends the text message telling the holder of an account of a deposit in it (art. 629): information only. */
-export async function sendDepositMessage(userId: string, caseFileId: string): Promise<void> {
+export async function sendDepositMessage(userId: string, caseFileId: string, context: { lastAttempt: boolean } = { lastAttempt: true }): Promise<void> {
   const db = getDb();
   const user = await db.user.findUnique({ where: { id: userId }, select: { phone: true, disabledAt: true } });
   const file = await db.caseFile.findUnique({ where: { id: caseFileId }, select: { number: true, code: true, year: true } });
-  if (!user || !file || user.disabledAt !== null || user.phone.trim() === '') return;
+  if (!user || !file) return;
+  // A message left unsent, for an account disabled or without a phone, is recorded too (lot 7, F3-40).
+  if (user.disabledAt !== null || user.phone.trim() === '') {
+    await appendStandaloneEvent({ action: 'case.deposit.sms.skipped', details: { caseFileId, userId, reason: user.disabledAt !== null ? 'ACCOUNT_DISABLED' : 'NO_PHONE' }, caseFileId });
+    return;
+  }
   // Its result is recorded (F3-21): the receipt notice does not say a message was sent before it was.
   try {
     await messaging().send({
@@ -239,7 +255,8 @@ export async function sendDepositMessage(userId: string, caseFileId: string): Pr
       holdsSecret: false,
     });
   } catch (error) {
-    await appendStandaloneEvent({ action: 'case.deposit.sms.failed', details: { caseFileId, userId }, caseFileId });
+    // One failure recorded, at the last attempt, not one per retry (F3-40).
+    if (context.lastAttempt) await appendStandaloneEvent({ action: 'case.deposit.sms.failed', details: { caseFileId, userId }, caseFileId });
     throw error;
   }
   await appendStandaloneEvent({ action: 'case.deposit.sms.sent', details: { caseFileId, userId }, caseFileId });

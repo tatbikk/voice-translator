@@ -1,5 +1,5 @@
 import 'server-only';
-import { authorize, type CaseSnapshot, type UserSubject } from '@mahkama/core';
+import { authorize, onCourtSide, type CaseSnapshot, type UserSubject } from '@mahkama/core';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 
@@ -70,4 +70,38 @@ export async function certificatesToAssess(caseFileId: string, subject: UserSubj
       },
     ];
   });
+}
+
+export interface AssessedCertificateNote {
+  readonly envelopeId: string;
+  readonly party: string;
+  readonly purpose: string;
+  readonly outcome: string;
+  /** the date and hour of the bailiff's act */
+  readonly actAt: Date | null;
+  readonly note: string;
+}
+
+/**
+ * The bailiff's notes of the certificates whose effect was drawn (review of lot 6ب-2, 6B2-R-4; lot 7, F3-34): read by
+ * the court's side of the file, as the core says (onCourtSide), so that the panel reads them at the hearing. Never by a
+ * party, counsel or the bailiff himself here; never in the event log.
+ */
+export async function assessedCertificateNotes(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot): Promise<AssessedCertificateNote[]> {
+  if (!onCourtSide(subject, snapshot)) return [];
+  const db = getDb();
+  const rows = await db.envelope.findMany({
+    where: { caseFileId, certificate: { is: { source: 'BAILIFF', outcome: { not: null }, note: { not: null } } } },
+    orderBy: { dispatchedAt: 'asc' },
+    take: 100,
+    select: { id: true, partyId: true, purpose: true, certificate: { select: { outcome: true, actAt: true, note: true } } },
+  });
+  if (rows.length === 0) return [];
+  const parties = await db.caseParty.findMany({ where: { caseFileId, id: { in: rows.map((r) => r.partyId) } }, select: { id: true, displayName: true } });
+  const partyName = new Map(parties.map((p) => [p.id, p.displayName]));
+  return rows.flatMap((r) =>
+    r.certificate?.note && r.certificate.outcome
+      ? [{ envelopeId: r.id, party: partyName.get(r.partyId) ?? '', purpose: r.purpose, outcome: r.certificate.outcome, actAt: r.certificate.actAt, note: r.certificate.note }]
+      : [],
+  );
 }

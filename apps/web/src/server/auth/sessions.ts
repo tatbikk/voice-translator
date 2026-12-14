@@ -184,6 +184,9 @@ export async function resolveSession(req: Request): Promise<SessionContext | nul
           courtId: roleAssignment.courtId,
           panelId: roleAssignment.panelId,
           organizationId: roleAssignment.organizationId,
+          // Phase 3, lot 7: the unit and the deputy for service of an organisation's staff (core institution.ts).
+          organizationUnitId: roleAssignment.organizationUnitId,
+          serviceDeputy: roleAssignment.serviceDeputy,
           isDemoAccount: user.isDemo,
           roleCount,
           verificationStatus: roleAssignment.verificationStatus,

@@ -104,6 +104,11 @@ export const SECURITY_POLICY = {
   session: { absoluteMs: 12 * HOUR, idleDefaultMinutes: 30, idleMinMinutes: 5, idleMaxMinutes: 60 },
   deviceCookie: { lifetimeMs: 180 * DAY },
   activation: { ttlMs: DAY },
+  /**
+   * The confirmation code that verifies an e-mail or a phone (conception, line 399; Phase 3, lot 7): valid for
+   * ten minutes, a few attempts per code, a few sends per hour and per day for the same account.
+   */
+  contactVerification: { ttlMs: 10 * MINUTE, maxAttempts: 5, sendsPerHour: 5, sendsPerDay: 20 },
 } as const;
 
 export interface Attempt {

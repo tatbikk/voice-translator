@@ -9,6 +9,7 @@
 // the file but may not act is answered ROLE_NOT_PERMITTED or CONDITION_NOT_MET.
 import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, PRESIDENT_DEPUTY_HOLDER, isActionCode, type ActionRule } from './actions';
 import { CONDITIONS } from './conditions';
+import { INSTITUTION_ROLES, seesOrganizationParty } from './institution';
 import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
 import type { CaseSnapshot } from './procedure/snapshot';
 import type { RoleCode } from './roles';
@@ -127,7 +128,8 @@ export function standsFor(subject: UserSubject, snapshot: CaseSnapshot, partyId:
   if (!party) return false;
   if (subject.role === 'LAWYER') return party.counselUserIds.includes(subject.userId);
   if (subject.role === 'LITIGANT') return party.litigantUserId === subject.userId;
-  return subject.organizationId !== null && party.organizationId === subject.organizationId && holdsRelation(subject, snapshot, 'ADMIN_PARTY');
+  // The staff of its organisation within their scope (Phase 3, lot 7): this party, not another of the organisation.
+  return INSTITUTION_ROLES.includes(subject.role) && seesOrganizationParty(subject, party);
 }
 
 /**

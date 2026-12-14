@@ -1,6 +1,7 @@
 // The vocabulary of the declarative action table (transitions.ts): who holds
 // an action in relation to the file, and under which conditions. Each term is
 // a pure predicate on the snapshot, the subject and the platform time.
+import { organisationReach, seesOrganizationParty } from '../institution';
 import type { RoleCode } from '../roles';
 import type { UserSubject } from '../subject';
 import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot, PartyFact, PartySide, PartySnapshot, RunningDeadline } from './snapshot';
@@ -153,6 +154,8 @@ export function subjectMayHold(subject: UserSubject, relation: Relation): boolea
     case 'COMMISSIONER':
       return subject.role === 'ROYAL_COMMISSIONER' && subject.courtId !== null;
     case 'ADMIN_PARTY':
+      // Within its scope in the organisation (Phase 3, lot 7): a unit's staff not attached to a unit reaches no file.
+      return organisationReach(subject).kind !== 'NONE';
     case 'GARNISHEE':
       return subject.organizationId !== null;
     case 'AGENT':
@@ -216,7 +219,8 @@ export function holdsRelation(subject: UserSubject, snapshot: CaseSnapshot, rela
     case 'LITIGANT':
       return snapshot.parties.some((p) => p.litigantUserId === user && p.facts.includes('E_SERVICE_ACCEPTED'));
     case 'ADMIN_PARTY':
-      return subject.organizationId !== null && snapshot.parties.some((p) => p.organizationId === subject.organizationId);
+      // The staff of the organisation within its scope: its unit's files, or all of them (Phase 3, lot 7; question 103).
+      return subject.organizationId !== null && snapshot.parties.some((p) => seesOrganizationParty(subject, p));
     case 'GARNISHEE':
       return subject.organizationId !== null && snapshot.garnisheeOrganizationIds.includes(subject.organizationId);
     case 'NEXT_SIGNER':

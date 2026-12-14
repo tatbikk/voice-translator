@@ -492,5 +492,7 @@
   "documents.serviceMinutes.result.FAILED_MOVED": "تعذر التبليغ: انتقل من العنوان",
   "documents.serviceMinutes.result.CERTIFICATE_FILED": "أودعت شهادة التسليم ولم يرتب أثرها بعد",
   "documents.serviceMinutes.result.PENDING": "لم ترجع شهادة التسليم بعد",
-  "documents.serviceMinutes.closing": "حرر هذا المحضر في المنصة ووقعه كاتب الضبط بمكتب التبليغ، ويضم إلى الملف."
+  "documents.serviceMinutes.closing": "حرر هذا المحضر في المنصة ووقعه كاتب الضبط بمكتب التبليغ، ويضم إلى الملف.",
+  "documents.serviceMinutes.simulatedSource": "مصدر محاكى",
+  "documents.serviceMinutes.signer": "كاتب الضبط الموقع"
 }

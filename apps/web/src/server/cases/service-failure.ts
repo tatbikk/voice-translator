@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { ACTIONS, caseConditionHolds, formatMoroccoDate, formatMoroccoTime, type CaseSnapshot, type LegalBasis } from '@mahkama/core';
+import { ACTIONS, addressWithinDistrict, caseConditionHolds, formatMoroccoDate, formatMoroccoTime, type CaseSnapshot, type LegalBasis } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { translator } from '@/i18n/translate';
 import { getDb } from '../db';
@@ -11,6 +11,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { enqueue } from '../jobs/queue';
 import { isCardNumber, nationalIdDatabase } from '../registers/national-id';
+import { districtRules } from '../rules/store';
 import { clock } from '../clock';
 import type { PrintContext } from './order-print';
 
@@ -55,8 +56,13 @@ export async function lookUpAddress(
   const card = party.personKind === 'NATURAL' && party.idNumber && isCardNumber(party.idNumber) ? party.idNumber : null;
   const found = card ? await nationalIdDatabase().lookup(card) : null;
   if (found) {
+    // Whether it lies within the district of the file's court, from the districts table in force, as at registration
+    // (IR-08; lot 7, F3-38): unknown when the table does not hold the locality.
+    const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { court: { select: { code: true } } } });
+    const districts = await districtRules(now);
+    const withinCourtDistrict = found.locality ? addressWithinDistrict({ districts, courtCode: file.court.code, address: { locality: found.locality } }) : null;
     await tx.partyAddress.create({
-      data: { id: randomUUID(), partyId, kind: 'DOMICILE', value: found.address, source: 'NATIONAL_ID_DATABASE', locality: found.locality, validFrom: now },
+      data: { id: randomUUID(), partyId, kind: 'DOMICILE', value: found.address, source: 'NATIONAL_ID_DATABASE', locality: found.locality, withinCourtDistrict, validFrom: now },
     });
   }
   const result: LookupResult = !card ? 'NO_CARD' : found ? 'FOUND' : 'NOT_FOUND';
@@ -109,6 +115,11 @@ export async function printServiceMinutes(caseFileId: string, partyId: string, c
     select: { purpose: true, channel: true, status: true, dispatchedAt: true, certificate: { select: { occurredAt: true } } },
   });
   const lookups = await db.event.findMany({ where: { caseFileId, action: 'case.address.looked-up', details: { path: ['partyId'], equals: partyId } }, orderBy: { occurredAt: 'asc' }, select: { occurredAt: true, details: true } });
+  // The minutes bear the date of their signature and the name of their signer, not the date of their printing (lot 7, F3-39).
+  const minuted = await db.event.findFirst({ where: { caseFileId, action: 'case.service.minuted', details: { path: ['partyId'], equals: partyId } }, orderBy: { occurredAt: 'desc' }, select: { occurredAt: true, actorUserId: true } });
+  const signer = minuted?.actorUserId ? await db.user.findUnique({ where: { id: minuted.actorUserId }, select: { fullName: true } }) : null;
+  // A look-up asked of the simulated database is marked so (F3-39).
+  const simulatedLookup = lookups.some((l) => (l.details as { result?: unknown } | null)?.result !== 'NO_CARD') && nationalIdDatabase().component.implementation === 'simulated';
   const at = (d: Date) => t('documents.signedAt', { date: formatMoroccoDate(d), time: formatMoroccoTime(d) });
   const rows: { label: string; value: string }[] = [{ label: t('documents.serviceMinutes.party'), value: party.displayName }];
   for (const e of envelopes) {
@@ -119,9 +130,11 @@ export async function printServiceMinutes(caseFileId: string, partyId: string, c
   }
   for (const lookup of lookups) {
     const result = (lookup.details as { result?: unknown } | null)?.result;
-    rows.push({ label: t('documents.serviceMinutes.lookup'), value: `${at(lookup.occurredAt)} — ${t(lookupResultKey(result))}` });
+    const marked = result !== 'NO_CARD' && simulatedLookup ? ` (${t('documents.serviceMinutes.simulatedSource')})` : '';
+    rows.push({ label: t('documents.serviceMinutes.lookup'), value: `${at(lookup.occurredAt)} — ${t(lookupResultKey(result))}${marked}` });
   }
-  const now = clock.now();
+  if (signer) rows.push({ label: t('documents.serviceMinutes.signer'), value: signer.fullName });
+  const signedAt = minuted?.occurredAt ?? clock.now();
   const title = t('documents.title.service-minutes');
   const generate: GenerateInput = {
     template: 'order-copy',
@@ -134,7 +147,7 @@ export async function printServiceMinutes(caseFileId: string, partyId: string, c
       nationalRefLabel: t('documents.nationalRef'),
       nationalRef: file.nationalRef,
       dateLabel: t('documents.date'),
-      date: formatMoroccoDate(now),
+      date: formatMoroccoDate(signedAt),
     },
     data: { intro: t('documents.serviceMinutes.intro'), paragraphs: [], rows, hashLabel: '', hash: '', closing: t('documents.serviceMinutes.closing') },
     signatures: [],
@@ -176,11 +189,43 @@ export async function printServiceMinutes(caseFileId: string, partyId: string, c
         depositedByPartyId: null,
         depositedAt: clock.now(),
         generated: true,
-        simulated: false,
+        simulated: simulatedLookup,
         visibility: 'CASE',
       },
       { legalBasis },
     );
     await appendEvent(tx, { action: 'case.service-minutes.printed', details: { caseFileId, partyId, documentId: id }, caseFileId, legalBasis });
   });
+}
+
+/**
+ * The minutes signed and never printed, after their printing failed for good (lot 7, F3-39): put back in the queue, once
+ * no job of theirs is waiting or running. The worker runs it on a slow period, so that a lasting failure is not retried
+ * every minute.
+ */
+export async function reprintMissingMinutes(limit = 25): Promise<number> {
+  const db = getDb();
+  const minuted = await db.event.findMany({
+    where: { action: 'case.service.minuted', occurredAt: { lt: new Date(clock.now().getTime() - 10 * 60_000) } },
+    orderBy: { seq: 'desc' },
+    take: 500,
+    select: { caseFileId: true, details: true, legalBasis: true },
+  });
+  let queued = 0;
+  for (const event of minuted) {
+    if (queued >= limit) break;
+    const partyId = (event.details as { partyId?: unknown } | null)?.partyId;
+    if (!event.caseFileId || typeof partyId !== 'string') continue;
+    const printed = await db.event.findFirst({ where: { caseFileId: event.caseFileId, action: 'case.service-minutes.printed', details: { path: ['partyId'], equals: partyId } }, select: { seq: true } });
+    if (printed) continue;
+    const live = await db.job.findFirst({
+      where: { type: 'case.service-minutes.print', status: { in: ['PENDING', 'RUNNING'] }, payload: { path: ['partyId'], equals: partyId } },
+      select: { id: true },
+    });
+    if (live) continue;
+    const legalBasis = (event.legalBasis as LegalBasis | null) ?? undefined;
+    await enqueue(null, 'case.service-minutes.print', { caseFileId: event.caseFileId, partyId, ...(legalBasis ? { legalBasis } : {}) });
+    queued += 1;
+  }
+  return queued;
 }

@@ -4,6 +4,7 @@ import { clock } from '@/server/clock';
 import { documentBytes, documentRow } from '@/server/documents/service';
 import { appendStandaloneEvent } from '@/server/events/append';
 import { defineEndpoint } from '@/server/http/endpoint';
+import { recordOpening } from '@/server/organizations/space';
 import { fail, notFound } from '@/server/http/responses';
 
 const SERVED_TYPES: Readonly<Record<string, string>> = {
@@ -43,6 +44,8 @@ export const GET = defineEndpoint({
       caseFileId: doc.caseFileId,
       actor: session?.actor ?? null,
     });
+    // «سجل الاطلاع» (Phase 3, lot 7): the first opening of a document served on a party of the reader's organisation.
+    if (session?.subject) await recordOpening(session.subject, doc.id, doc.caseFileId);
     return new Response(Buffer.from(stored.bytes), {
       status: 200,
       headers: {

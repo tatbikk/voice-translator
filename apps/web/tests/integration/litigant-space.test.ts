@@ -104,7 +104,7 @@ describe('the confirmation code verifies the e-mail and the phone (map row ت-28
       const sent = await sendVerify(client, 'PHONE');
       expectOk(sent);
       const code = await codeSentTo(user.phone, since);
-      expect(JSON.stringify(sent.body)).not.toContain(code);
+      expect(sent.text).not.toContain(code);
       const confirmed = await confirmVerify(client, 'PHONE', code);
       expectOk(confirmed);
       return code;
@@ -138,6 +138,8 @@ describe('the confirmation code verifies the e-mail and the phone (map row ت-28
     const second = await codeSentTo(user.email, since);
     if (first !== second) expectStatusCode(await confirmVerify(client, 'EMAIL', first), 422, 'CONTACT_CODE_INVALID');
     expect((await account(user.id)).emailVerifiedAt).toBeNull();
+    expectOk(await confirmVerify(client, 'EMAIL', second));
+    expectStatusCode(await confirmVerify(client, 'EMAIL', second), 422, 'CONTACT_CODE_INVALID');
 
     since = clock.now();
     expectOk(await sendVerify(client, 'PHONE'));
@@ -145,9 +147,6 @@ describe('the confirmation code verifies the e-mail and the phone (map row ت-28
     await advance(SECURITY_POLICY.contactVerification.ttlMs + 60_000);
     expectStatusCode(await confirmVerify(client, 'PHONE', late), 422, 'CONTACT_CODE_INVALID');
     expect((await account(user.id)).phoneVerifiedAt).toBeNull();
-
-    expectOk(await confirmVerify(client, 'EMAIL', second));
-    expectStatusCode(await confirmVerify(client, 'EMAIL', second), 422, 'CONTACT_CODE_INVALID');
   });
 
   it('no one but the litigant verifies the contact details of his account', async () => {
@@ -190,15 +189,17 @@ describe('«قبول التبليغ الإلكتروني» from the account (art
     const already = await linkedParty(user, earlier);
     await verified(user, client);
     expectOk(await reauthenticate(client, user.password!));
-    const { events } = await capturingEvents(async () => expectOk(await accept(client)));
+    const { events } = await capturingEvents(async () => {
+      expectOk(await accept(client));
+    });
     const event = events.find((e) => e.action === 'litigant.e-service.accepted');
     expect(event).toBeDefined();
     expect(JSON.stringify(event)).not.toContain(user.email);
     const first = (await account(user.id)).eServiceAcceptedAt;
     expect(first).not.toBeNull();
     const parties = await sql<{ id: string; at: Date }>(`SELECT id, "eServiceAcceptedAt" AS at FROM "CaseParty" WHERE id = ANY($1::uuid[])`, [[open, already]]);
-    expect(parties.find((p) => p.id === open)?.at?.getTime()).toBe(first!.getTime());
-    expect(parties.find((p) => p.id === already)?.at?.getTime()).toBe(earlier.getTime());
+    expect(parties.find((p) => p.id === open)?.at.getTime()).toBe(first?.getTime());
+    expect(parties.find((p) => p.id === already)?.at.getTime()).toBe(earlier.getTime());
 
     expectStatusCode(await accept(client), 409, 'E_SERVICE_ALREADY_ACCEPTED');
     expect((await account(user.id)).eServiceAcceptedAt?.getTime()).toBe(first!.getTime());
@@ -241,7 +242,7 @@ describe('«تغيير العنوان أو الهاتف» (art. 627, paragraph 2
     expectOk(await sendChange(client, 'EMAIL', target));
     const res = await confirmChange(client, 'EMAIL', await codeSentTo(target, since));
     expectOk(res);
-    expect((res.body as { data: { receipt: { changedAt: string } } }).data.receipt.changedAt).toBeTruthy();
+    expect((res.data as { receipt: { changedAt: string } }).receipt.changedAt).toBeTruthy();
     const row = await account(user.id);
     expect(row.email).toBe(target);
     expect(row.emailVerifiedAt).not.toBeNull();

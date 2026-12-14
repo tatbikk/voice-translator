@@ -25,6 +25,7 @@ const production: AuthorizationContext = { mode: 'production', demoToolsEnabled:
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ID = '22222222-2222-4222-8222-222222222222';
 const COURT_ID = '44444444-4444-4444-8444-444444444444';
+const ORGANIZATION_ID = '55555555-5555-4555-8555-555555555555';
 
 function userSubject(role: RoleCode, roleCount = 1): Subject {
   return {
@@ -117,12 +118,23 @@ const passingResource: Partial<Record<string, Resource>> = {
   'court.service-office.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [] },
   'case.file.open': rapporteurCase,
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
+  // Phase 3, lot 7: the subject's own organisation, and a staff member of its litigation service.
+  'organization.space.view': { kind: 'organization', organizationId: ORGANIZATION_ID },
+  'organization.contacts.manage': { kind: 'organization', organizationId: ORGANIZATION_ID },
+  'organization.units.manage': { kind: 'organization', organizationId: ORGANIZATION_ID },
+  'organization.staff.manage': { kind: 'organization-staff', organizationId: ORGANIZATION_ID, role: 'PUBLIC_ADMIN_LITIGATION', revoked: false },
+  'organization.case.allocate': { kind: 'organization', organizationId: ORGANIZATION_ID },
 };
 
 /** The subject of the matrix: of the court the court's actions name, of none otherwise. */
 const matrixSubject = (action: string, role: RoleCode): Subject =>
-  // A court's own actions, and the opening of a file by its rapporteur, are held in the subject's court.
-  action.startsWith('court.') || action === 'case.file.open' || action === 'envelope.view' ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID } : userSubject(role, 2);
+  // A court's own actions, and the opening of a file by its rapporteur, are held in the subject's court; an
+  // organisation's, by its staff, here the deputy for service (lot 7).
+  action.startsWith('organization.')
+    ? { ...(userSubject(role, 2) as UserSubject), organizationId: ORGANIZATION_ID, serviceDeputy: true }
+    : action.startsWith('court.') || action === 'case.file.open' || action === 'envelope.view'
+      ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID }
+      : userSubject(role, 2);
 
 // Independent statement of who may do what in Phase 0 (contract §4.2). It is
 // written out here on purpose, not derived from ACTIONS.
@@ -225,6 +237,13 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // Phase 3, lot 6أ: the bailiff's box, and his own envelope.
   'bailiff.envelopes.view': ['BAILIFF'],
   'envelope.view': ['BAILIFF'],
+  // Phase 3, lot 7: the space of the organisation (art. 626), its staff's; its management, its supervisor's; the
+  // allocation of its files, its supervisor's and his deputy's for service (study: «ويمنح الصلاحيات لموظفي مصلحة المنازعات»).
+  'organization.space.view': ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'],
+  'organization.contacts.manage': ['PUBLIC_ADMIN_SUPERVISOR'],
+  'organization.units.manage': ['PUBLIC_ADMIN_SUPERVISOR'],
+  'organization.staff.manage': ['PUBLIC_ADMIN_SUPERVISOR'],
+  'organization.case.allocate': ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION'],
 };
 
 describe('authorization matrix: every role against every action', () => {

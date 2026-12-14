@@ -1,7 +1,8 @@
 import 'server-only';
-import { AUTOMATIC_TRANSITIONS, automaticTransitionsAfter, deemedServiceDate, lawArticles, moroccoDay, type TimeLimitUncertainty } from '@mahkama/core';
+import { AUTOMATIC_TRANSITIONS, automaticTransitionsAfter, deemedServiceDue, lawArticles, type TimeLimitRule, type TimeLimitUncertainty } from '@mahkama/core';
+import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
-import { appendEvent, eventTransaction } from '../events/append';
+import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { log } from '../log';
 import { NoRuleInForceError, timeLimitRules } from '../rules/store';
 import { serviceStatements } from './deposit';
@@ -20,21 +21,29 @@ const TENTH_DAY = 'DEEMED_SERVICE_AFTER_REFUSAL';
 
 /** Applies the deemed service of every envelope whose tenth day has come; returns how many. */
 export async function runDeemedServices(now: Date): Promise<number> {
-  const today = moroccoDay(now);
   // The oldest refusals first, so that the due are never held back by the not yet due (review of lot 6ج, R6C-7); never
-  // for a party whose service was exhausted (R6C-3).
-  const due = await getDb().envelope.findMany({
-    where: {
-      status: 'REFUSED',
-      deemedServedAt: null,
-      purpose: { in: ['SUMMONS', 'CURE_DEFECTS'] },
-      certificate: { occurredAt: { not: null } },
-      party: { NOT: { facts: { has: 'SERVICE_EXHAUSTED' } } },
-    },
-    orderBy: [{ certificate: { occurredAt: 'asc' } }, { id: 'asc' }],
-    select: { id: true, caseFileId: true, certificate: { select: { occurredAt: true } } },
-    take: 200,
-  });
+  // for a party whose service was exhausted (R6C-3), nor one already served by an envelope of the same purpose, which
+  // the core would refuse each minute and which would hold back the others (lot 7, F3-36).
+  const due = [];
+  for (const purpose of ['SUMMONS', 'CURE_DEFECTS']) {
+    due.push(
+      ...(await getDb().envelope.findMany({
+        where: {
+          status: 'REFUSED',
+          deemedServedAt: null,
+          purpose,
+          certificate: { occurredAt: { not: null } },
+          party: {
+            NOT: { facts: { has: 'SERVICE_EXHAUSTED' } },
+            envelopes: { none: { purpose, OR: [{ servedAt: { not: null } }, { deemedServedAt: { not: null } }] } },
+          },
+        },
+        orderBy: [{ certificate: { occurredAt: 'asc' } }, { id: 'asc' }],
+        select: { id: true, caseFileId: true, partyId: true, purpose: true, certificate: { select: { occurredAt: true } } },
+        take: 200,
+      })),
+    );
+  }
   let done = 0;
   for (const envelope of due) {
     const refusedAt = envelope.certificate?.occurredAt;
@@ -44,21 +53,43 @@ export async function runDeemedServices(now: Date): Promise<number> {
       // of lot 6ج, R6C-2 and R6C-6).
       const rule = (await timeLimitRules(refusedAt)).rules.find((r) => r.code === TENTH_DAY);
       if (!rule) continue;
-      const tenth = deemedServiceDate(refusedAt, rule);
-      if (tenth.day > today) continue;
-      if (await deem(envelope.id, envelope.caseFileId, tenth, now)) done += 1;
+      // Whether it is due is the core's (F3-41): on the tenth day, never for a party served by a later envelope before
+      // it (F3-36), whose time to appear already runs from that service.
+      const servedAfterRefusal = await servedLater(getDb(), envelope.caseFileId, envelope.partyId, envelope.purpose, refusedAt);
+      if (!deemedServiceDue({ refusedAt, rule, now, partyFacts: [], servedAfterRefusal }).due) continue;
+      if (await deem(envelope.id, envelope.caseFileId, refusedAt, rule, now)) done += 1;
     } catch (error) {
-      // One file's failure never stops the others; it is logged with its class, never its content.
-      log.warn('deemed service failed', {
-        envelopeId: envelope.id,
-        errorClass: error instanceof DeclaredEffectError ? error.reason : error instanceof NoRuleInForceError ? 'NO_RULE_IN_FORCE' : (error as Error).name,
-      });
+      // One file's failure never stops the others; it is logged with its class, never its content, and recorded once
+      // in the event log of the file, so that the court sees it (F3-37).
+      const reason = error instanceof DeclaredEffectError ? error.reason : error instanceof NoRuleInForceError ? 'NO_RULE_IN_FORCE' : (error as Error).name;
+      log.warn('deemed service failed', { envelopeId: envelope.id, errorClass: reason });
+      await recordFailureOnce(envelope.caseFileId, envelope.id, reason);
     }
   }
   return done;
 }
 
-async function deem(envelopeId: string, caseFileId: string, tenth: ReturnType<typeof deemedServiceDate>, now: Date): Promise<boolean> {
+/** Whether the party was served by another envelope of the same purpose after the refusal (F3-36). */
+async function servedLater(db: Pick<Prisma.TransactionClient, 'envelope'>, caseFileId: string, partyId: string, purpose: string, refusedAt: Date): Promise<boolean> {
+  const later = await db.envelope.findFirst({
+    where: { caseFileId, partyId, purpose, OR: [{ servedAt: { gt: refusedAt } }, { deemedServedAt: { gt: refusedAt } }] },
+    select: { id: true },
+  });
+  return later !== null;
+}
+
+/** The failure of an envelope's deemed service, recorded once in the file's event log (F3-37). */
+async function recordFailureOnce(caseFileId: string, envelopeId: string, reason: string): Promise<void> {
+  try {
+    const already = await getDb().event.findFirst({ where: { action: 'case.service.deemed-failed', caseFileId, details: { path: ['envelopeId'], equals: envelopeId } }, select: { seq: true } });
+    if (already) return;
+    await appendStandaloneEvent({ action: 'case.service.deemed-failed', details: { caseFileId, envelopeId, reason: reason.slice(0, 96).replace(/[^A-Za-z0-9_.:\-/[\]]/g, '_') }, caseFileId });
+  } catch (error) {
+    log.warn('deemed service failure not recorded', { envelopeId, errorClass: (error as Error).name });
+  }
+}
+
+async function deem(envelopeId: string, caseFileId: string, refusedAt: Date, rule: TimeLimitRule, now: Date): Promise<boolean> {
   const transition = AUTOMATIC_TRANSITIONS.find((t) => t.code === DEEMED);
   if (!transition) throw new Error(`${DEEMED} is not a transition of the core`);
   const legalBasis = lawArticles(...transition.articles);
@@ -69,8 +100,13 @@ async function deem(envelopeId: string, caseFileId: string, tenth: ReturnType<ty
     if (!envelope || envelope.status !== 'REFUSED' || envelope.deemedServedAt !== null) return false;
     const snapshot = await caseSnapshot(caseFileId, now, { db: tx });
     if (!snapshot || !transition.statuses.includes(snapshot.status)) return false;
-    // Never a party whose service the rapporteur established exhausted (review of lot 6ج, R6C-3).
-    if (snapshot.parties.find((p) => p.partyId === envelope.partyId)?.facts.includes('SERVICE_EXHAUSTED')) return false;
+    // Never a party whose service the rapporteur established exhausted (review of lot 6ج, R6C-3), nor one served after
+    // the refusal (F3-36): read again under the lock, the core deciding.
+    const partyFacts = snapshot.parties.find((p) => p.partyId === envelope.partyId)?.facts ?? [];
+    const servedAfterRefusal = await servedLater(tx, caseFileId, envelope.partyId, envelope.purpose, refusedAt);
+    const due = deemedServiceDue({ refusedAt, rule, now, partyFacts, servedAfterRefusal });
+    if (!due.due) return false;
+    const tenth = due.tenth;
     const deemedAt = tenth.at;
     await tx.envelope.update({ where: { id: envelopeId }, data: { deemedServedAt: deemedAt } });
     await appendEvent(tx, { action: 'case.service.deemed', details: { caseFileId, envelopeId, partyId: envelope.partyId }, caseFileId, actor: null, legalBasis });
@@ -87,6 +123,8 @@ async function deem(envelopeId: string, caseFileId: string, tenth: ReturnType<ty
       now,
       legalBasis,
       party: envelope.purpose === 'SUMMONS' ? envelope.partyId : null,
+      // The tenth day of this party alone (F3-35).
+      endsLimitsOf: [envelope.partyId],
       ...(opened && opened.codes.length > 0 ? { onService: opened.codes, limits } : {}),
     });
     // The transitions that follow it, each applied and verified as after an act (effects.ts).

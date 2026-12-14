@@ -27,7 +27,7 @@ export const JOB_HANDLERS: JobHandlers = {
   'case.order.print': (payload, context) => printOrderCopy(payload.documentId, context, payload.legalBasis ?? null),
   'case.summons.print': (payload, context) => printSummons(payload.documentId, context, payload.legalBasis ?? null),
   // Phase 3, lot 5د (art. 629; L4D-S2).
-  'case.deposit.sms': (payload) => sendDepositMessage(payload.userId, payload.caseFileId),
+  'case.deposit.sms': (payload, context) => sendDepositMessage(payload.userId, payload.caseFileId, context),
   'case.receipt-notice.print': (payload, context) => printReceiptNotice(payload.receiptNoticeId, context, payload.legalBasis ?? null),
   'case.cure-defects.copy': (payload, context) => printCureDefectsCopy(payload.envelopeId, context, payload.legalBasis ?? null),
   // Phase 3, lot 6ب (art. 85).

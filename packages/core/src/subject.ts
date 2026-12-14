@@ -16,6 +16,10 @@ export type Subject =
       /** the panel of a judge's role assignment */
       readonly panelId: string | null;
       readonly organizationId: string | null;
+      /** the sub-account (unit) of the organisation a staff member is attached to (Phase 3, lot 7) */
+      readonly organizationUnitId?: string | null;
+      /** the staff member the supervisor named to receive service for the organisation (Phase 3, lot 7) */
+      readonly serviceDeputy?: boolean;
       readonly isDemoAccount: boolean;
       readonly roleCount: number;
       readonly verificationStatus: VerificationStatus;
@@ -109,7 +113,11 @@ export type Resource =
    */
   | { readonly kind: 'court'; readonly courtId: string; readonly presidentDeputyUserIds: readonly string[] }
   /** a delegation of the court's president to a judge (decision 87) */
-  | { readonly kind: 'court-delegation'; readonly courtId: string; readonly ended: boolean };
+  | { readonly kind: 'court-delegation'; readonly courtId: string; readonly ended: boolean }
+  /** an organisation, for what its supervisor and its deputy do in its space (art. 626; Phase 3, lot 7) */
+  | { readonly kind: 'organization'; readonly organizationId: string }
+  /** a role assignment of an organisation's staff, which its supervisor attaches to a unit (Phase 3, lot 7) */
+  | { readonly kind: 'organization-staff'; readonly organizationId: string | null; readonly role: RoleCode; readonly revoked: boolean };
 
 export type ResourceKind = Resource['kind'];
 

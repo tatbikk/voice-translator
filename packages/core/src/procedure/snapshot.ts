@@ -157,6 +157,8 @@ export interface PartySnapshot {
   readonly litigantUserId: string | null;
   /** the institutional account of a public-law party */
   readonly organizationId: string | null;
+  /** the unit of that organisation the file is allocated to (Phase 3, lot 7) */
+  readonly organizationUnitId?: string | null;
   readonly facts: readonly PartyFact[];
 }
 

@@ -941,6 +941,15 @@ export function requestBodyHash(body: unknown): string {
   return sha256Hex(new TextEncoder().encode(canonicalJson(withoutSecret(body ?? null))));
 }
 
+/**
+ * What identifies a request beside its key: its body, and for an upload the fields its header carries and the hash of
+ * its bytes, never the signing secret (lot 7, F3-33): the same key with another scan or another date is another
+ * request, answered as a reused key.
+ */
+function uploadShape(input: ExecutorInput): { body: unknown; query: unknown; bytes: string | null } {
+  return { body: input.body ?? null, query: input.query, bytes: input.bytes ? sha256Hex(input.bytes) : null };
+}
+
 /** The body without its signing secret, at whatever depth it sits (the envelope's route nests it: 6B-R-1). */
 function withoutSecret(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutSecret);
@@ -1015,7 +1024,8 @@ export async function executeCaseAction(
 
   const env = getEnv();
   const key = input.requestKey ?? null;
-  const bodyHash = requestBodyHash(input.body);
+  // A request without bytes keeps the fingerprint it had, so that a key sent before a deployment is read alike.
+  const bodyHash = requestBodyHash(input.bytes ? uploadShape(input) : input.body);
   const outcome: Outcome = await eventTransaction(async (tx): Promise<Outcome> => {
     await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
     const now = clock.now();
@@ -1071,7 +1081,7 @@ export async function executeEnvelopeAction(
   const env = getEnv();
   const key = input.requestKey ?? null;
   // The envelope is part of the request: the same key on another envelope of the file is another request (6A-R-5).
-  const bodyHash = requestBodyHash({ envelopeId, body: input.body ?? null });
+  const bodyHash = requestBodyHash(input.bytes ? { envelopeId, ...uploadShape(input) } : { envelopeId, body: input.body ?? null });
   const outcome: Outcome = await eventTransaction(async (tx): Promise<Outcome> => {
     await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${envelopeId}::uuid FOR UPDATE`;

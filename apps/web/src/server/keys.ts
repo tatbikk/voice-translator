@@ -5,7 +5,7 @@ import { getEnv } from './config/env';
 // One key per purpose, derived with HKDF-SHA256 from the two master secrets, so
 // that a value signed for one purpose can never be replayed for another.
 
-export type SessionKeyPurpose = 'access-cookie' | 'csrf' | 'client-id' | 'device-cookie' | 'second-factor' | 'identifier';
+export type SessionKeyPurpose = 'access-cookie' | 'csrf' | 'client-id' | 'device-cookie' | 'second-factor' | 'identifier' | 'contact-code';
 export type MasterKeyPurpose = 'secret-store-v1' | 'event-chain-v1' | 'signature-simulated-v1' | 'summons-code-v1';
 
 const cache = new Map<string, Buffer>();

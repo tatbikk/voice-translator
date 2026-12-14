@@ -18,6 +18,8 @@ export interface StoreDocumentInput {
   readonly docType: string;
   readonly title?: string | null;
   readonly visibility: DocumentVisibility;
+  /** the party a document of visibility ADDRESSEE is addressed to (lot 5د) */
+  readonly addresseePartyId?: string | null;
   readonly channel: 'ELECTRONIC' | 'PAPER';
   readonly declaredNature: 'ORIGINAL' | 'CERTIFIED_COPY' | 'PHOTOCOPY' | null;
   readonly generated: boolean;
@@ -124,6 +126,7 @@ export async function storeDocument(input: StoreDocumentInput): Promise<{ id: st
         generated: input.generated,
         simulated: input.simulated ?? false,
         visibility: input.visibility,
+        addresseePartyId: input.addresseePartyId ?? null,
       },
       { actor: input.actor ?? null },
     ),

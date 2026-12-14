@@ -339,6 +339,31 @@ export function deemedServiceDate(refusalAt: Date, rule: TimeLimitRule): { day: 
   return { day, at: startOfMoroccoDay(day), uncertainties: rule.uncertain ? [{ kind: 'DEEMED_SERVICE', rule: rule.code }] : [] };
 }
 
+/**
+ * Whether the tenth day after a refusal has come for a party (art. 85: «يعتبر الاستدعاء مسلما تسليما صحيحا… في اليوم العاشر
+ * الموالي لتاريخ الرفض»; review of lot 6ج, R6C-11 and R6C-5): on that day counted from the date of the refusal, never
+ * before; never for a party whose service the rapporteur established exhausted; never for a party served by a later
+ * envelope before that day, whose time to appear already runs from its service (lot 7, F3-36).
+ */
+export type DeemedServiceDue =
+  | { readonly due: true; readonly tenth: { day: string; at: Date; uncertainties: readonly TimeLimitUncertainty[] } }
+  | { readonly due: false; readonly reason: 'NOT_YET' | 'EXHAUSTED' | 'SERVED_LATER' };
+
+export function deemedServiceDue(input: {
+  readonly refusedAt: Date;
+  readonly rule: TimeLimitRule;
+  readonly now: Date;
+  readonly partyFacts: readonly string[];
+  /** the party was served by another envelope of the same purpose after this refusal */
+  readonly servedAfterRefusal: boolean;
+}): DeemedServiceDue {
+  if (input.partyFacts.includes('SERVICE_EXHAUSTED')) return { due: false, reason: 'EXHAUSTED' };
+  if (input.servedAfterRefusal) return { due: false, reason: 'SERVED_LATER' };
+  const tenth = deemedServiceDate(input.refusedAt, input.rule);
+  if (tenth.day > moroccoDay(input.now)) return { due: false, reason: 'NOT_YET' };
+  return { due: true, tenth };
+}
+
 export interface AppearanceCheck {
   /** the first day a hearing may be held: the day after the last whole day of the time to appear */
   readonly earliestHearingDay: string;

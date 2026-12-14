@@ -411,18 +411,22 @@ describe('the institutional account (art. 626; review of lot 5د)', () => {
 
   it('deposited in the account of the organisation: its staff told, the receipt notice provisional', async () => {
     const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
-    const officer = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_LITIGATION', organizationId }], label: 'institution-officer' });
+    // Its supervisor, who reaches every file of it; a staff member of a unit the file is not allocated to is not told
+    // (lot 7; core institution.ts).
+    const officer = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_SUPERVISOR', organizationId }], label: 'institution-officer' });
+    const unitStaff = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_LITIGATION', organizationId }], label: 'institution-unit-staff' });
     const f = await institutionFile(organizationId);
     await order(f.id, CURE, { grounds: ['STATEMENTS'], text: 'بيان الموطن الكامل للمدعى عليه', days: 10, partyIds: [f.plaintiff] });
     expect((await envelopesOf(f.id)).map((e) => e.channel)).toEqual(['ELECTRONIC']);
     expect((await dispatch(f.id)).status).toBe(200);
     expect((await receiptsOf(f.id)).map((r) => r.provisional)).toEqual([true]);
     expect(await legalNotices(officer.id, f.id)).toBe(1);
+    expect(await legalNotices(unitStaff.id, f.id)).toBe(0);
   });
 
   it('5D-R-1: an organisation with no usable staff left is no account: its warning goes to the bailiff, and the rest is dispatched', async () => {
     const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
-    const officer = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_LITIGATION', organizationId }], label: 'institution-officer-gone' });
+    const officer = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_SUPERVISOR', organizationId }], label: 'institution-officer-gone' });
     const f = await institutionFile(organizationId);
     await order(f.id, CURE, { grounds: ['STATEMENTS'], text: 'بيان الموطن الكامل للمدعى عليه', days: 10, partyIds: [f.plaintiff] });
     await disableUser(officer.id);

@@ -1,5 +1,5 @@
 import 'server-only';
-import { ROLES_WITH_BAR_STANDING, roleUsable, servedInAccount, type RoleInUse, type ServiceChannelParty } from '@mahkama/core';
+import { ROLES_WITH_BAR_STANDING, roleUsable, servedInAccount, WHOLE_ORGANISATION_ROLES, type RoleInUse, type ServiceChannelParty } from '@mahkama/core';
 import type { Prisma, RoleAssignment, User } from '@/generated/prisma/client';
 
 // Which role assignments may be used, and who is served in his account (Phase 3, شطر 5ب; decisions 130 and 131).
@@ -50,9 +50,16 @@ async function assignmentsOf(db: Db, userIds: readonly string[]): Promise<Map<st
  */
 export async function withServiceableAccounts(db: Db, party: ServiceChannelParty): Promise<ServiceChannelParty> {
   // The institutional account receives service only while its organisation has staff whose role stands and whose
-  // account is enabled (review of lot 5د, 5D-R-1): otherwise the party is served as one without it.
+  // account is enabled (review of lot 5د, 5D-R-1), and who reach every file of it: its supervisor, the state judicial
+  // agent, or the deputy for service (lot 7; core institution.ts), so that a deposit always informs someone. Otherwise
+  // the party is served as one without it.
   const organizationId =
-    party.organizationId !== null && (await db.roleAssignment.count({ where: { ...USABLE_ROLE, organizationId: party.organizationId } })) > 0 ? party.organizationId : null;
+    party.organizationId !== null &&
+    (await db.roleAssignment.count({
+      where: { ...USABLE_ROLE, organizationId: party.organizationId, OR: [{ role: { in: [...WHOLE_ORGANISATION_ROLES] } }, { serviceDeputy: true }] },
+    })) > 0
+      ? party.organizationId
+      : null;
   const ids = [...party.counselUserIds, ...(party.litigantUserId ? [party.litigantUserId] : [])];
   if (ids.length === 0) return { ...party, organizationId };
   const assignments = await assignmentsOf(db, ids);

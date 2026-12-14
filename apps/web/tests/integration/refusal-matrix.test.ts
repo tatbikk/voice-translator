@@ -940,10 +940,12 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const envelopeId = randomUUID();
         const partyId = (await sql<{ id: string }>(`SELECT id FROM "CaseParty" WHERE "caseFileId" = $1 LIMIT 1`, [fixtures.caseFile.id]))[0]?.id;
         await sql(
-          `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "acceptedAt", "startedAt", "createdAt")
-           VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', $4, 'IN_PROGRESS', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day', now() - interval '2 days')`,
+          `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, "agentUserId", status, "dispatchedAt", "createdAt")
+           VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', $4, 'IN_PROGRESS', now() - interval '2 days', now() - interval '2 days')`,
           [envelopeId, fixtures.caseFile.id, partyId, bailiff.id],
         );
+        // Accepted and started after it is written (Envelope_insert_guard, lot 7).
+        await sql(`UPDATE "Envelope" SET "acceptedAt" = now() - interval '1 day', "startedAt" = now() - interval '1 day' WHERE id = $1`, [envelopeId]);
         const client = await login(bailiff);
         await client.csrf();
         const header = Buffer.from(JSON.stringify({ actAt: new Date(Date.now() - 3_600_000).toISOString(), note: 'سلم الاستدعاء', secret }), 'utf8').toString('base64url');

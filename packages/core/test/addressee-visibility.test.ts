@@ -88,7 +88,7 @@ describe('a document addressed to one party (lot 5د)', () => {
 
   it('whoever stands for that party reads it: its counsel, the litigant himself, the staff of its organisation', () => {
     expect(read(holder('LAWYER', DEFENCE_COUNSEL, { courtId: null }), addressed(DEFENDANT))).toBe(true);
-    expect(read(holder('PUBLIC_ADMIN_LITIGATION', SOMEONE, { courtId: null, organizationId: ORGANIZATION }), addressed(DEFENDANT))).toBe(true);
+    expect(read(holder('PUBLIC_ADMIN_SUPERVISOR', SOMEONE, { courtId: null, organizationId: ORGANIZATION }), addressed(DEFENDANT))).toBe(true);
     expect(read(holder('LITIGANT', LITIGANT, { courtId: null }), addressed(GUARANTOR))).toBe(true);
   });
 
@@ -97,7 +97,7 @@ describe('a document addressed to one party (lot 5د)', () => {
     expect(read(holder('LITIGANT', LITIGANT, { courtId: null }), addressed(DEFENDANT))).toBe(false);
     expect(read(holder('LAWYER', DEFENCE_COUNSEL, { courtId: null }), addressed(PLAINTIFF))).toBe(false);
     expect(read(holder('PUBLIC_ADMIN_LITIGATION', SOMEONE, { courtId: null, organizationId: OTHER_ORGANIZATION }), addressed(DEFENDANT))).toBe(false);
-    expect(read(holder('PUBLIC_ADMIN_LITIGATION', SOMEONE, { courtId: null, organizationId: ORGANIZATION }), addressed(PLAINTIFF))).toBe(false);
+    expect(read(holder('PUBLIC_ADMIN_SUPERVISOR', SOMEONE, { courtId: null, organizationId: ORGANIZATION }), addressed(PLAINTIFF))).toBe(false);
     expect(read(holder('PUBLIC_PROSECUTOR'), addressed(DEFENDANT))).toBe(false);
     expect(read(holder('ROYAL_COMMISSIONER'), addressed(DEFENDANT))).toBe(false);
   });

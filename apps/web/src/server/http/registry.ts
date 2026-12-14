@@ -310,6 +310,19 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     access: { kind: 'action', action: 'court.delegation.end' },
     module: '@/app/api/v1/court/delegations/[delegationId]/end/route',
   },
+  // Phase 3, lot 7: the litigant's space (art. 627).
+  { id: 'litigant.contact.verify', method: 'POST', path: '/api/v1/account/contact/verify', access: { kind: 'action', action: 'litigant.verify-contact' }, module: '@/app/api/v1/account/contact/verify/route' },
+  { id: 'litigant.contact.verify.confirm', method: 'POST', path: '/api/v1/account/contact/verify/confirm', access: { kind: 'action', action: 'litigant.verify-contact' }, module: '@/app/api/v1/account/contact/verify/confirm/route' },
+  { id: 'litigant.contact.change', method: 'POST', path: '/api/v1/account/contact/change', access: { kind: 'action', action: 'litigant.change-contact' }, module: '@/app/api/v1/account/contact/change/route' },
+  { id: 'litigant.contact.change.confirm', method: 'POST', path: '/api/v1/account/contact/change/confirm', access: { kind: 'action', action: 'litigant.change-contact' }, module: '@/app/api/v1/account/contact/change/confirm/route' },
+  { id: 'litigant.e-service.accept', method: 'POST', path: '/api/v1/account/e-service', access: { kind: 'action', action: 'litigant.accept-e-service' }, module: '@/app/api/v1/account/e-service/route' },
+  // Phase 3, lot 7: the space of public-law persons (art. 626).
+  { id: 'organization.units.create', method: 'POST', path: '/api/v1/organization/units', access: { kind: 'action', action: 'organization.units.manage' }, module: '@/app/api/v1/organization/units/route' },
+  { id: 'organization.staff.set', method: 'POST', path: '/api/v1/organization/staff/:roleAssignmentId', access: { kind: 'action', action: 'organization.staff.manage' }, module: '@/app/api/v1/organization/staff/[roleAssignmentId]/route' },
+  { id: 'organization.allocations.set', method: 'POST', path: '/api/v1/organization/allocations', access: { kind: 'action', action: 'organization.case.allocate' }, module: '@/app/api/v1/organization/allocations/route' },
+  { id: 'organization.contacts.add', method: 'POST', path: '/api/v1/organization/contacts', access: { kind: 'action', action: 'organization.contacts.manage' }, module: '@/app/api/v1/organization/contacts/route' },
+  { id: 'organization.contacts.confirm', method: 'POST', path: '/api/v1/organization/contacts/:contactId/confirm', access: { kind: 'action', action: 'organization.contacts.manage' }, module: '@/app/api/v1/organization/contacts/[contactId]/confirm/route' },
+  { id: 'organization.files.list', method: 'GET', path: '/api/v1/organization/files', access: { kind: 'action', action: 'organization.space.view' }, module: '@/app/api/v1/organization/files/route' },
   {
     id: 'demo.outbox',
     method: 'GET',

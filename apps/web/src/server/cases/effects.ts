@@ -142,6 +142,11 @@ export interface ApplyInput {
    * (transitions.ts «opensOnService»: the warning's limit, art. 77): opened by this act as if it declared them
    */
   readonly onService?: readonly DeadlineCode[];
+  /**
+   * The parties whose limits the act meets and closes, when it ends one party's limit and not another's (the tenth day
+   * of one party, lot 7: F3-35); none given, every running limit of the code in the file.
+   */
+  readonly endsLimitsOf?: readonly string[];
 }
 
 export interface AppliedEffects {
@@ -226,7 +231,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   ];
   for (const { limit, status, event } of ending) {
     const running = await tx.timeLimit.findMany({
-      where: { caseFileId, ruleCode: limit, status: 'RUNNING', endsAt: { gt: now } },
+      where: { caseFileId, ruleCode: limit, status: 'RUNNING', endsAt: { gt: now }, ...(input.endsLimitsOf ? { partyId: { in: [...input.endsLimitsOf] } } : {}) },
       orderBy: { startsAt: 'asc' },
       select: { id: true },
     });
@@ -339,7 +344,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   // 5. Every declared effect holds in the snapshot rebuilt after the act, or nothing of it stays.
   const after = await caseSnapshot(caseFileId, now, { db: tx });
   if (!after) throw new DeclaredEffectError(code, 'NO_FILE');
-  const violations = effectViolations(action, before, after, opened, now);
+  const violations = effectViolations(action, before, after, opened, now, input.endsLimitsOf);
   if (violations.length > 0) throw new DeclaredEffectError(code, 'NOT_HELD', violations);
   // 6. What a transition records outside the file holds too: the roll of every hearing still to come the
   // file is or was listed in is, in its latest version, the hearing's list now (lot 4هـ, plan decision 4;

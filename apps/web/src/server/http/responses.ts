@@ -78,7 +78,12 @@ export type ErrorCode =
   | 'OUTAGE_NOT_ENDED'
   | 'ENVELOPE_NOT_AWAITING_CERTIFICATE'
   // Phase 3, lot 5د (L4D-C7)
-  | 'IDEMPOTENCY_KEY_REUSED';
+  | 'IDEMPOTENCY_KEY_REUSED'
+  // Phase 3, lot 7: the litigant's space (art. 627)
+  | 'CONTACT_CODE_INVALID'
+  | 'CONTACT_NOT_VERIFIED'
+  | 'DECLARATION_REQUIRED'
+  | 'E_SERVICE_ALREADY_ACCEPTED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

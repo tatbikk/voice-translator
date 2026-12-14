@@ -546,6 +546,8 @@ export const EVENT_TYPES = {
   },
   // The tenth day after a refusal: the envelope deemed served (art. 85; lot 6ج).
   'case.service.deemed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id }) },
+  // Its failure, recorded once for the envelope (lot 7, F3-37): the class of the failure, never its content.
+  'case.service.deemed-failed': { outcome: 'FAILED', details: detailsOf({ caseFileId: id, envelopeId: id, reason: code }) },
   // The address of a party looked up in the national identity card's database (arts. 86 and 610): whether one came, or
   // that there was no card number to look up (a legal person, none, or malformed; review of lot 6ج, R6C-1); never the
   // address nor the card's number.
@@ -558,6 +560,8 @@ export const EVENT_TYPES = {
   // The result of the text message telling of a deposit (F3-21): sent, or not.
   'case.deposit.sms.sent': { outcome: 'DONE', details: detailsOf({ caseFileId: id, userId: id }) },
   'case.deposit.sms.failed': { outcome: 'FAILED', details: detailsOf({ caseFileId: id, userId: id }) },
+  // Left unsent: the account disabled or without a phone (lot 7, F3-40).
+  'case.deposit.sms.skipped': { outcome: 'DONE', details: detailsOf({ caseFileId: id, userId: id, reason: z.enum(['ACCOUNT_DISABLED', 'NO_PHONE']) }) },
   // An envelope released from a bailiff whose account was disabled or whose capacity was withdrawn before he accepted
   // it (F3-25; lot 6ب); one he accepted is kept, and told (open question 98).
   'envelope.released': {
@@ -682,6 +686,18 @@ export const EVENT_TYPES = {
     details: detailsOf({ brokenAtSeq: count, reason: code }),
   },
   /** a rule table loaded open-ended receives its end date, nothing else changed (load-rules, review P1-A-18) */
+  // Phase 3, lot 7: the confirmation code sent and checked (conception, line 399), the acceptance of electronic
+  // service (art. 627), the change of a contact with its receipt, and the space of public-law persons (art. 626):
+  // identifiers, channels and counts only; never an address, a phone, a code nor a unit's name.
+  'account.contact.code-sent': { outcome: 'DONE', details: detailsOf({ userId: id, purpose: z.enum(['VERIFY', 'CHANGE', 'ORGANIZATION']), channel: z.enum(['EMAIL', 'PHONE']) }) },
+  'account.contact.code-refused': { outcome: 'DENIED', details: detailsOf({ userId: id, purpose: z.enum(['VERIFY', 'CHANGE', 'ORGANIZATION']), channel: z.enum(['EMAIL', 'PHONE']), attempts: count }) },
+  'account.contact.verified': { outcome: 'DONE', details: detailsOf({ userId: id, channel: z.enum(['EMAIL', 'PHONE']) }) },
+  'account.contact.changed': { outcome: 'DONE', details: detailsOf({ userId: id, channel: z.enum(['EMAIL', 'PHONE']), parties: count }) },
+  'litigant.e-service.accepted': { outcome: 'DONE', details: detailsOf({ userId: id, parties: count }) },
+  'organization.contact.verified': { outcome: 'DONE', details: detailsOf({ organizationId: id, contactId: id, channel: z.enum(['EMAIL', 'PHONE']) }) },
+  'organization.unit.created': { outcome: 'DONE', details: detailsOf({ organizationId: id, unitId: id, kind: z.enum(['LEGAL_SERVICE', 'REGIONAL_DIRECTORATE']) }) },
+  'organization.staff.set': { outcome: 'DONE', details: detailsOf({ organizationId: id, roleAssignmentId: id, unitId: id.nullable(), serviceDeputy: z.boolean() }) },
+  'organization.case.allocated': { outcome: 'DONE', details: detailsOf({ organizationId: id, caseFileId: id, unitId: id.nullable() }) },
   'rules.closed': {
     outcome: 'DONE',
     details: detailsOf({ kind: code, version: code, validTo: z.iso.date(), previousSha256: hash, contentSha256: hash }),

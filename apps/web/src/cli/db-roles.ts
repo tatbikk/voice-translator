@@ -134,6 +134,10 @@ async function main(): Promise<void> {
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "ActRequest" FROM ${ident}`);
     // A designation of the bailiff is never erased, its end written once (BailiffDesignation_guard; lot 6أ).
     await client.query(`REVOKE DELETE, TRUNCATE ON "BailiffDesignation" FROM ${ident}`);
+    // Phase 3, lot 7: an organisation's units, contacts and allocations are never erased (an allocation changes by its
+    // unit, recorded in the event log); the first opening of a served document is written once («سجل الاطلاع»).
+    await client.query(`REVOKE DELETE, TRUNCATE ON "OrganizationUnit", "OrganizationContact", "OrganizationCaseAllocation" FROM ${ident}`);
+    await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "DocumentOpening" FROM ${ident}`);
     await client.query(`REVOKE ALL ON "_prisma_migrations" FROM ${ident}`);
     // Read only: the boot check compares the applied migrations with the code.
     await client.query(`GRANT SELECT ON "_prisma_migrations" TO ${ident}`);

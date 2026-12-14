@@ -760,6 +760,8 @@ at(0, 'case.litigant.pay', {
 // The litigant files for himself without a lawyer (decision 120): «موقعا من قبل المدعي» (art. 76).
 at(1, 'filing.new', { resource: 'new-filing', statuses: [], holders: [h(['LAWYER', 'LITIGANT'])], articles: [76, 77, 628], signature: true, level: 'HUMAN_DECISION', });
 at(1, 'filing.paper', { resource: 'new-filing', statuses: [], holders: [h(['CLERK_REGISTRATION'])], articles: [76, 631], level: 'HUMAN_DECISION', });
+// The confirmation code that verifies the account's e-mail and phone (conception, line 399; lot 7).
+at(0, 'litigant.verify-contact', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'SCRIPT', });
 at(0, 'litigant.accept-e-service', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });
 at(0, 'litigant.change-contact', { resource: 'own-contact', statuses: [], holders: [h(['LITIGANT'])], articles: [627], level: 'HUMAN_DECISION', });
 

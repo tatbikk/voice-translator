@@ -320,11 +320,11 @@
   "actions.filing.paper.effect": "يرقمن مقال أو مذكرة أودعت على الورق، ويسجل مكان حفظ الأصل.",
   "actions.filing.paper.notified": "القاضي المقرر، إن كان قد عين.",
   "actions.litigant.accept-e-service.label": "قبول التبليغ الإلكتروني",
-  "actions.litigant.accept-e-service.effect": "يحفظ تصريحكم بقبول التبليغ الإلكتروني وتاريخه، ويصير حسابكم محل التبليغ.",
-  "actions.litigant.accept-e-service.notified": "كتابة الضبط في ملفاتكم الجارية.",
+  "actions.litigant.accept-e-service.effect": "يحفظ تصريحكم بقبول التبليغ الإلكتروني بتاريخه وساعته، مرة واحدة، في حسابكم وفي ملفاتكم المرتبطة به، فيصير حسابكم محل تبليغ ما يوجه إليكم بعد اليوم من مساطر الدعوى وإجراءاتها ووثائقها (المادة 627).",
+  "actions.litigant.accept-e-service.notified": "لا أحد؛ ويظهر قبولكم لمن يطلع على ملفاتكم.",
   "actions.litigant.change-contact.label": "تغيير العنوان أو الهاتف",
-  "actions.litigant.change-contact.effect": "يحين عنوانكم أو هاتفكم، ولا يعتد بالتغيير إلا إذا تم على المنصة.",
-  "actions.litigant.change-contact.notified": "كتابة الضبط في ملفاتكم الجارية.",
+  "actions.litigant.change-contact.effect": "يغير بريدكم الإلكتروني أو رقم هاتفكم بعد تأكيد الرمز المرسل إلى القيمة الجديدة، ويصدر وصلا بتاريخ التغيير وساعته. ولا يعتد بالتغيير إلا إذا تم على المنصة (المادة 627).",
+  "actions.litigant.change-contact.notified": "أنتم، بوصل في الإشعارات، وبرسالة إلى القيمة السابقة.",
   "actions.case.time-limit.confirm-extension.label": "تأكيد التمديد",
   "actions.case.time-limit.confirm-extension.effect": "يؤكد تمديد الأجل الذي مرره سجل الأعطال لأن يومه الأخير صادف تعذر الولوج إلى المنصة (المادة 639)، فيصير نهائيا في هذا الملف. ويوقع برمزكم السري.",
   "actions.case.time-limit.confirm-extension.notified": "لا أحد.",
@@ -343,5 +343,8 @@
   "actions.case.certificate.assess.failed.label": "ترتيب أثر الشهادة: تعذر التبليغ",
   "actions.case.certificate.assess.failed.effect": "يثبت تعذر تبليغ الطرف بسببه، مجهول بالعنوان أو انتقل منه (المادة 86)، ويظهر الطي في «طيات مرجوعة بتعذر».",
   "actions.case.certificate.assess.failed.notified": "لا يبلغ به أحد، ويظهر في الخط الزمني للملف.",
-  "actions.auto.service.deemed.label": "اعتبار الاستدعاء مسلما في اليوم العاشر الموالي لتاريخ الرفض"
+  "actions.auto.service.deemed.label": "اعتبار الاستدعاء مسلما في اليوم العاشر الموالي لتاريخ الرفض",
+  "actions.litigant.verify-contact.label": "التحقق من البريد الإلكتروني والهاتف",
+  "actions.litigant.verify-contact.effect": "يرسل رمز التأكيد إلى بريدكم الإلكتروني أو هاتفكم، ويثبت التحقق منه متى أدخلتموه في أجله.",
+  "actions.litigant.verify-contact.notified": "لا أحد."
 }

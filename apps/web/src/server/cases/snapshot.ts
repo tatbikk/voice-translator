@@ -145,6 +145,8 @@ export async function caseSnapshot(
       decisions: { select: { kind: true, pronouncedAt: true, final: true, provisionalEnforcement: true, signatureCircleId: true } },
       documents: { where: { generated: false, channel: 'ELECTRONIC' }, take: 1, select: { id: true } },
       enforcement: { where: { kind: 'GARNISHMENT' }, select: { organizationId: true } },
+      // Phase 3, lot 7: the unit of each organisation party the file is allocated to (core institution.ts).
+      organizationAllocations: { select: { organizationId: true, unitId: true } },
     },
   });
   if (!file) return null;
@@ -237,6 +239,7 @@ export async function caseSnapshot(
         counselUserIds: p.representations.map((r) => r.lawyerUserId),
         litigantUserId: p.litigantUserId,
         organizationId: p.organizationId,
+        organizationUnitId: p.organizationId ? (file.organizationAllocations.find((a) => a.organizationId === p.organizationId)?.unitId ?? null) : null,
         facts: [...partyFacts],
       };
     }),

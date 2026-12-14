@@ -129,7 +129,104 @@ model Organization {
   isDemo    Boolean          @default(false)
   createdAt DateTime         @default(now()) @db.Timestamptz(3)
 
-  roles RoleAssignment[]
+  roles       RoleAssignment[]
+  // Phase 3, lot 7 (art. 626)
+  units       OrganizationUnit[]
+  contacts    OrganizationContact[]
+  allocations OrganizationCaseAllocation[]
+}
+
+/// Phase 3, lot 7: the kind of a sub-account of an organisation (conception, line 405: «حسابات فرعية للمصالح القانونية
+/// والمديريات الجهوية»).
+enum OrganizationUnitKind {
+  LEGAL_SERVICE
+  REGIONAL_DIRECTORATE
+}
+
+/// A sub-account (unit) of an organisation, created by its supervisor; never erased.
+model OrganizationUnit {
+  id              String               @id @default(uuid()) @db.Uuid
+  organizationId  String               @db.Uuid
+  organization    Organization         @relation(fields: [organizationId], references: [id])
+  name            String
+  kind            OrganizationUnitKind
+  createdByUserId String               @db.Uuid
+  createdAt       DateTime             @db.Timestamptz(3)
+
+  staff       RoleAssignment[]
+  allocations OrganizationCaseAllocation[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+}
+
+/// An electronic address or a phone of an organisation (art. 626), recorded by its supervisor, verified by a code.
+model OrganizationContact {
+  id              String         @id @default(uuid()) @db.Uuid
+  organizationId  String         @db.Uuid
+  organization    Organization   @relation(fields: [organizationId], references: [id])
+  channel         MessageChannel
+  value           String
+  createdByUserId String         @db.Uuid
+  createdAt       DateTime       @db.Timestamptz(3)
+  verifiedAt      DateTime?      @db.Timestamptz(3)
+
+  @@index([organizationId])
+}
+
+/// The unit of an organisation a file it is a party to is allocated to (study: «وتوزيعها الداخلي على المصلحة المعنية»);
+/// one per organisation and file; a null unit is a file taken back from its unit. The event log keeps every change.
+model OrganizationCaseAllocation {
+  id                String            @id @default(uuid()) @db.Uuid
+  organizationId    String            @db.Uuid
+  organization      Organization      @relation(fields: [organizationId], references: [id])
+  caseFileId        String            @db.Uuid
+  caseFile          CaseFile          @relation(fields: [caseFileId], references: [id])
+  unitId            String?           @db.Uuid
+  unit              OrganizationUnit? @relation(fields: [unitId], references: [id])
+  allocatedByUserId String            @db.Uuid
+  allocatedAt       DateTime          @db.Timestamptz(3)
+
+  @@unique([organizationId, caseFileId])
+  @@index([caseFileId])
+}
+
+/// Phase 3, lot 7: what a confirmation code verifies (conception, line 399): the account's e-mail or phone, a new
+/// value of either, or a contact of an organisation. The code is kept as its MAC only.
+enum ContactVerificationPurpose {
+  VERIFY
+  CHANGE
+  ORGANIZATION
+}
+
+model ContactVerification {
+  id                    String                     @id @default(uuid()) @db.Uuid
+  userId                String                     @db.Uuid
+  purpose               ContactVerificationPurpose
+  channel               MessageChannel
+  /// the value the code was sent to (personal data: never in an event or a log)
+  value                 String
+  organizationContactId String?                    @db.Uuid
+  codeMac               String                     @db.Char(64)
+  attempts              Int                        @default(0)
+  createdAt             DateTime                   @db.Timestamptz(3)
+  expiresAt             DateTime                   @db.Timestamptz(3)
+  consumedAt            DateTime?                  @db.Timestamptz(3)
+  voidedAt              DateTime?                  @db.Timestamptz(3)
+
+  @@index([userId, purpose, channel])
+  @@index([organizationContactId])
+}
+
+/// The first opening of a served document by a staff member of an organisation («سجل الاطلاع»; study: «وسجل من فتحها
+/// ومتى فتحها»). Written once, never changed.
+model DocumentOpening {
+  id         String   @id @default(uuid()) @db.Uuid
+  documentId String   @db.Uuid
+  userId     String   @db.Uuid
+  openedAt   DateTime @db.Timestamptz(3)
+
+  @@unique([documentId, userId])
 }
 
 model User {
@@ -155,6 +252,11 @@ model User {
   /// system administrator (fictitious in the demo); the server writes it into the plaintiff the
   /// litigant files as. Personal data: never in an event or a log.
   nationalIdNumber   String?   @unique
+  /// Phase 3, lot 7: the e-mail and the phone verified by a confirmation code (conception, line 399)
+  emailVerifiedAt    DateTime? @db.Timestamptz(3)
+  phoneVerifiedAt    DateTime? @db.Timestamptz(3)
+  /// Phase 3, lot 7: «قبول التبليغ الإلكتروني» from the account, once (art. 627; decision 120)
+  eServiceAcceptedAt DateTime? @db.Timestamptz(3)
 
   roles                   RoleAssignment[]
   sessions                Session[]
@@ -205,6 +307,10 @@ model RoleAssignment {
   /// شطر 5ب (decision 130): a lawyer's standing on his bar's roll; a lawyer who does not practise uses no role (core roleUsable)
   barStanding        BarStanding        @default(PRACTISING)
   barStandingSince   DateTime?          @db.Timestamptz(3)
+  /// Phase 3, lot 7: the unit of its organisation a staff member is attached to, and whether he receives service for it
+  organizationUnitId String?            @db.Uuid
+  organizationUnit   OrganizationUnit?  @relation(fields: [organizationUnitId], references: [id])
+  serviceDeputy      Boolean            @default(false)
 
   sessions Session[]
 
@@ -538,30 +644,31 @@ model CaseFile {
   classificationCorrectedAt DateTime?      @db.Timestamptz(3)
   referredToCommissionerAt  DateTime?      @db.Timestamptz(3)
 
-  parties             CaseParty[]
-  claims              Claim[]
-  documents           Document[]
-  timeLimits          TimeLimit[]
-  envelopes           Envelope[]
-  actRequests         ActRequest[]
-  bailiffDesignations BailiffDesignation[]
-  listings            HearingListing[]
-  decisions           Decision[]
-  investigations      Investigation[]
-  fees                FeeAssessment[]
-  payments            Payment[]
-  treasury            TreasuryEntry[]
-  enforcement         EnforcementStep[]
-  appealsFrom         Appeal[]               @relation("AppealLower")
-  appealsTo           Appeal[]               @relation("AppealUpper")
-  filingDraft         FilingDraft?
-  referrals           CaseReferral[]
-  notes               CaseNote[]
-  assignments         RapporteurAssignment[]
-  openings            CaseOpening[]
-  rollsCaused         HearingRoll[]
-  channelOrders       ServiceChannelOrder[]
-  draftSignatures     FilingSignature[]
+  parties                 CaseParty[]
+  claims                  Claim[]
+  documents               Document[]
+  timeLimits              TimeLimit[]
+  envelopes               Envelope[]
+  actRequests             ActRequest[]
+  bailiffDesignations     BailiffDesignation[]
+  listings                HearingListing[]
+  decisions               Decision[]
+  investigations          Investigation[]
+  fees                    FeeAssessment[]
+  payments                Payment[]
+  treasury                TreasuryEntry[]
+  enforcement             EnforcementStep[]
+  appealsFrom             Appeal[]                     @relation("AppealLower")
+  appealsTo               Appeal[]                     @relation("AppealUpper")
+  filingDraft             FilingDraft?
+  referrals               CaseReferral[]
+  notes                   CaseNote[]
+  assignments             RapporteurAssignment[]
+  openings                CaseOpening[]
+  rollsCaused             HearingRoll[]
+  channelOrders           ServiceChannelOrder[]
+  draftSignatures         FilingSignature[]
+  organizationAllocations OrganizationCaseAllocation[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -995,24 +1102,24 @@ model ServiceChannelOrder {
 }
 
 model DeliveryCertificate {
-  id                String    @id @default(uuid()) @db.Uuid
-  envelopeId        String    @unique @db.Uuid
-  envelope          Envelope  @relation(fields: [envelopeId], references: [id])
-  recipientName     String?
-  recipientIdNumber String?
-  recipientCapacity String?
+  id                 String    @id @default(uuid()) @db.Uuid
+  envelopeId         String    @unique @db.Uuid
+  envelope           Envelope  @relation(fields: [envelopeId], references: [id])
+  recipientName      String?
+  recipientIdNumber  String?
+  recipientCapacity  String?
   /// when the act was done, not when it was sent (prompt, «عمل المفوض القضائي في الميدان»)
-  occurredAt        DateTime? @db.Timestamptz(3)
-  signature         String?
-  outcome           String?
-  recordedByUserId  String    @db.Uuid
-  source            String
+  occurredAt         DateTime? @db.Timestamptz(3)
+  signature          String?
+  outcome            String?
+  recordedByUserId   String    @db.Uuid
+  source             String
   /// the scan of the paper certificate it transcribes (art. 85: «وتضم إلى الملف»; lot «سجل الأعطال والشهادة الورقية»)
-  documentId        String?   @unique @db.Uuid
-  document          Document? @relation("DeliveryCertificateScan", fields: [documentId], references: [id])
-  recordedAt        DateTime? @db.Timestamptz(3)
+  documentId         String?   @unique @db.Uuid
+  document           Document? @relation("DeliveryCertificateScan", fields: [documentId], references: [id])
+  recordedAt         DateTime? @db.Timestamptz(3)
   /// the person refused to state his identity (art. 85, fourth paragraph)
-  identityRefused   Boolean   @default(false)
+  identityRefused    Boolean   @default(false)
   /// the visa of a territorial collectivity served (art. 84, third paragraph; lot 6ب)
   localAuthorityVisa String?
   /// the note the bailiff wrote on the certificate, as he wrote it (decision 142); never in the event log

@@ -1,6 +1,7 @@
 import 'server-only';
 import {
   moroccoDay,
+  organisationReach,
   startOfMoroccoDay,
   subjectMayHold,
   viewScope,
@@ -173,7 +174,15 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
   COMMISSIONER: ({ courtId }) => (courtId ? { courtId, referredToCommissionerAt: { not: null }, court: { specialty: 'ADMINISTRATIVE' } } : NOTHING),
   EXPERT: ({ userId }) => ({ investigations: { some: { latest: true, expertUserId: userId } } }),
   LITIGANT: ({ userId }) => ({ parties: { some: { litigantUserId: userId, OR: [{ eServiceAcceptedAt: { not: null } }, { facts: { has: 'E_SERVICE_ACCEPTED' } }] } } }),
-  ADMIN_PARTY: ({ organizationId }) => (organizationId ? { parties: { some: { organizationId } } } : NOTHING),
+  // Within the subject's scope in its organisation, as the core reads it (institution.ts; Phase 3, lot 7).
+  ADMIN_PARTY: (subject) => {
+    const reach = organisationReach(subject);
+    if (reach.kind === 'NONE') return NOTHING;
+    const party: Where = { parties: { some: { organizationId: reach.organizationId } } };
+    return reach.kind === 'ALL'
+      ? party
+      : { AND: [party, { organizationAllocations: { some: { organizationId: reach.organizationId, unitId: reach.unitId } } }] };
+  },
   GARNISHEE: ({ organizationId }) => (organizationId ? { enforcement: { some: { kind: 'GARNISHMENT', organizationId } } } : NOTHING),
   NEXT_SIGNER: ({ userId }) => ({
     decisions: { some: { kind: { in: [...JUDGMENT_DECISION_KINDS] }, signatureCircleId: { not: null }, signatureCircle: { is: nextSignerCircle(userId) } } },

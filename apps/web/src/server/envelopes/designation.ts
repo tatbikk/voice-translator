@@ -166,30 +166,70 @@ export async function releaseUnavailableBailiff(
 ): Promise<void> {
   const { userId, reason, actor, now } = input;
   const legalBasis = lawArticles(87);
-  const envelopes = await tx.envelope.findMany({
-    where: { agentUserId: userId, status: { in: ['DISPATCHED', 'IN_PROGRESS'] }, ...(input.courtId ? { caseFile: { courtId: input.courtId } } : {}) },
-    select: { id: true, caseFileId: true, acceptedAt: true, designationId: true, caseFile: { select: { courtId: true, rapporteurUserId: true } }, designation: { select: { designatedByUserId: true } } },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: 1000,
-  });
   const stands = new Map<string, boolean>();
   const told = new Set<string>();
-  for (const envelope of envelopes) {
-    const court = envelope.caseFile.courtId;
-    if (!stands.has(court)) stands.set(court, await standingBailiff(tx, court, userId));
-    if (stands.get(court)) continue;
-    const designator = envelope.designation?.designatedByUserId ?? null;
-    if (envelope.acceptedAt === null) {
-      await tx.envelope.update({ where: { id: envelope.id }, data: { agentUserId: null, designationId: null } });
-      await appendEvent(tx, { action: 'envelope.released', details: { caseFileId: envelope.caseFileId, envelopeId: envelope.id, designationId: envelope.designationId, reason }, caseFileId: envelope.caseFileId, actor, legalBasis });
-      await endCurrent(tx, envelope.caseFileId, 'UNAVAILABLE', now, actor, legalBasis, userId);
-      if (designator) await tellOnce(tx, told, designator, envelope.caseFileId, 'notifications.bailiff.released');
-    } else {
-      for (const who of [envelope.caseFile.rapporteurUserId, designator]) {
-        if (who) await tellOnce(tx, told, who, envelope.caseFileId, 'notifications.bailiff.unavailable');
+  // Every page of his envelopes, to the end (lot 7, F3-30): none left given to him unseen.
+  let after: string | null = null;
+  for (;;) {
+    const envelopes: ReleasableEnvelope[] = await tx.envelope.findMany({
+      where: {
+        agentUserId: userId,
+        status: { in: ['DISPATCHED', 'IN_PROGRESS'] },
+        ...(input.courtId ? { caseFile: { courtId: input.courtId } } : {}),
+        ...(after ? { id: { gt: after } } : {}),
+      },
+      select: { id: true, caseFileId: true, acceptedAt: true, designationId: true, caseFile: { select: { courtId: true, rapporteurUserId: true } }, designation: { select: { designatedByUserId: true } } },
+      orderBy: { id: 'asc' },
+      take: RELEASE_PAGE,
+    });
+    if (envelopes.length === 0) break;
+    after = envelopes.at(-1)?.id ?? null;
+    for (const envelope of envelopes) {
+      const court = envelope.caseFile.courtId;
+      if (!stands.has(court)) stands.set(court, await standingBailiff(tx, court, userId));
+      if (stands.get(court)) continue;
+      // Whoever designated him while he still stands for the plaintiff, otherwise the plaintiff's counsel now, as the
+      // notification target DESIGNATOR reads it (lot 7, F3-31).
+      const designators = await designatorsNow(tx, envelope.caseFileId, envelope.designation?.designatedByUserId ?? null);
+      // Released only if still not accepted, read with the write itself: an acceptance at the same instant keeps the
+      // envelope his, and the act goes on (lot 7, F3-29).
+      const released =
+        envelope.acceptedAt === null &&
+        (await tx.envelope.updateMany({ where: { id: envelope.id, agentUserId: userId, acceptedAt: null }, data: { agentUserId: null, designationId: null } })).count === 1;
+      if (released) {
+        await appendEvent(tx, { action: 'envelope.released', details: { caseFileId: envelope.caseFileId, envelopeId: envelope.id, designationId: envelope.designationId, reason }, caseFileId: envelope.caseFileId, actor, legalBasis });
+        await endCurrent(tx, envelope.caseFileId, 'UNAVAILABLE', now, actor, legalBasis, userId);
+        for (const who of designators) await tellOnce(tx, told, who, envelope.caseFileId, 'notifications.bailiff.released');
+      } else {
+        for (const who of [envelope.caseFile.rapporteurUserId, ...designators]) {
+          if (who) await tellOnce(tx, told, who, envelope.caseFileId, 'notifications.bailiff.unavailable');
+        }
       }
     }
   }
+}
+
+const RELEASE_PAGE = 500;
+
+interface ReleasableEnvelope {
+  readonly id: string;
+  readonly caseFileId: string;
+  readonly acceptedAt: Date | null;
+  readonly designationId: string | null;
+  readonly caseFile: { readonly courtId: string; readonly rapporteurUserId: string | null };
+  readonly designation: { readonly designatedByUserId: string | null } | null;
+}
+
+/** Who designated the bailiff, while he still stands for the plaintiff; otherwise the plaintiff's counsel now (F3-31). */
+async function designatorsNow(tx: Tx, caseFileId: string, designator: string | null): Promise<string[]> {
+  if (!designator) return [];
+  const plaintiffs = await tx.caseParty.findMany({
+    where: { caseFileId, side: 'PLAINTIFF' },
+    select: { litigantUserId: true, representations: { where: { endedAt: null }, select: { lawyerUserId: true } } },
+  });
+  const counsel = plaintiffs.flatMap((p) => p.representations.map((r) => r.lawyerUserId));
+  const side = new Set([...counsel, ...plaintiffs.flatMap((p) => (p.litigantUserId ? [p.litigantUserId] : []))]);
+  return side.has(designator) ? [designator] : [...new Set(counsel)];
 }
 
 /** One notice per person, file and kind, to an enabled account, pointing at the file. */

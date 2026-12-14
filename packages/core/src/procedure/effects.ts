@@ -39,6 +39,8 @@ export function effectViolations(
   after: CaseSnapshot,
   opened: readonly OpenedLimit[],
   now: Date,
+  /** the parties whose limits the act ends, when it names them; none: every limit of the code */
+  endsLimitsOf?: readonly string[],
 ): EffectViolation[] {
   const out: EffectViolation[] = [];
   const expected = action.nextStatus ?? before.status;
@@ -62,7 +64,10 @@ export function effectViolations(
   // What the act meets or closes is open no more, save what it opened itself.
   for (const code of [...action.meets, ...action.closes]) {
     const reopened = opened.filter((o) => o.code === code);
-    const stillOpen = after.deadlines.filter((d) => d.code === code && deadlineState([d], code, d.partyId, now) === 'OPEN');
+    // Of the parties the act ends limits of, when it names them (the tenth day of one party: lot 7, F3-35).
+    const stillOpen = after.deadlines.filter(
+      (d) => d.code === code && (endsLimitsOf === undefined || (d.partyId !== null && endsLimitsOf.includes(d.partyId))) && deadlineState([d], code, d.partyId, now) === 'OPEN',
+    );
     for (const deadline of stillOpen.slice(reopened.length)) out.push({ kind: 'NOT_CLOSED', code, partyId: deadline.partyId });
   }
   return out;
