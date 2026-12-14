@@ -14,7 +14,7 @@ export const POST = defineEndpoint({
   body: CodeBody,
   handler: async ({ body, session, clientIdHash }) => {
     if (!session) return fail(401, 'SESSION_REQUIRED');
-    const outcome = await confirmChange(session.user.id, body.channel, body.code, session.actor, clientIdHash);
+    const outcome = await confirmChange(session.user.id, body.channel, body.code, session.actor, clientIdHash, session.session.id);
     return outcome.ok ? ok({ receipt: { changedAt: outcome.changedAt.toISOString() } }) : contactRefusal(outcome.refusal);
   },
 });

@@ -56,7 +56,7 @@ export async function withServiceableAccounts(db: Db, party: ServiceChannelParty
   const organizationId =
     party.organizationId !== null &&
     (await db.roleAssignment.count({
-      where: { ...USABLE_ROLE, organizationId: party.organizationId, OR: [{ role: { in: [...WHOLE_ORGANISATION_ROLES] } }, { serviceDeputy: true }] },
+      where: { AND: [USABLE_ROLE, { organizationId: party.organizationId, OR: [{ role: { in: [...WHOLE_ORGANISATION_ROLES] } }, { serviceDeputy: true }] }] },
     })) > 0
       ? party.organizationId
       : null;

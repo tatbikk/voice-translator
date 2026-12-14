@@ -100,6 +100,8 @@ export const EVENT_TYPES = {
         'LOGOUT',
         // a lawyer who no longer practises (شطر 5ب, decision 130)
         'BAR_STANDING',
+        // Phase 3, lot 7 (review R7-2): the account's e-mail or phone changed; its other sessions end.
+        'CONTACT_CHANGED',
       ]),
     }),
   },

@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { SECURITY_POLICY, formatMoroccoDate, formatMoroccoTime, lawArticles } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
+import { revokeSession } from '../auth/sessions';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import { hmacHex, sessionKey } from '../keys';
@@ -121,7 +122,9 @@ export async function checkContactCode(
   await tx.$queryRaw`SELECT id FROM "ContactVerification" WHERE id = ${pending.id}::uuid FOR UPDATE`;
   const row = await tx.contactVerification.findUniqueOrThrow({ where: { id: pending.id } });
   const usable = row.consumedAt === null && row.voidedAt === null && row.expiresAt.getTime() > now.getTime() && row.attempts < P.maxAttempts;
-  if (!usable || !safeEqualHex(codeMac(row.id, input.code), row.codeMac)) {
+  // A code spent, expired or voided is refused without a write nor an event: a flood of guesses fills nothing (R7-3).
+  if (!usable) return { ok: false, refusal: 'CONTACT_CODE_INVALID' };
+  if (!safeEqualHex(codeMac(row.id, input.code), row.codeMac)) {
     const attempts = row.attempts + 1;
     await tx.contactVerification.update({ where: { id: row.id }, data: { attempts } });
     await appendEvent(tx, {
@@ -133,6 +136,27 @@ export async function checkContactCode(
   }
   await tx.contactVerification.update({ where: { id: row.id }, data: { consumedAt: now } });
   return { ok: true, value: row.value, organizationContactId: row.organizationContactId };
+}
+
+/**
+ * Whether a code of the account, purpose and channel can still be tried, read before the transaction: a request that
+ * cannot succeed takes no lock of the event log (review of lot 7, R7-3).
+ */
+export async function codeOpen(userId: string, purpose: Purpose, channel: ContactChannel, organizationContactId?: string): Promise<boolean> {
+  const row = await getDb().contactVerification.findFirst({
+    where: {
+      userId,
+      purpose,
+      channel: messageChannel(channel),
+      consumedAt: null,
+      voidedAt: null,
+      expiresAt: { gt: clock.now() },
+      attempts: { lt: P.maxAttempts },
+      ...(organizationContactId ? { organizationContactId } : {}),
+    },
+    select: { id: true },
+  });
+  return row !== null;
 }
 
 function safeEqualHex(a: string, b: string): boolean {
@@ -153,6 +177,7 @@ export async function sendVerification(userId: string, channel: ContactChannel, 
 
 /** Confirms the code of the account's current e-mail or phone: it is verified, unless it changed in between. */
 export async function confirmVerification(userId: string, channel: ContactChannel, code: string, actor: EventActor): Promise<{ ok: true } | { ok: false; refusal: 'CONTACT_CODE_INVALID' }> {
+  if (!(await codeOpen(userId, 'VERIFY', channel))) return { ok: false, refusal: 'CONTACT_CODE_INVALID' };
   return eventTransaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
     const checked = await checkContactCode(tx, { userId, purpose: 'VERIFY', channel, code, actor });
@@ -197,7 +222,8 @@ export async function sendChange(userId: string, channel: ContactChannel, value:
 export type ChangeOutcome = { readonly ok: true; readonly changedAt: Date } | { readonly ok: false; readonly refusal: 'CONTACT_CODE_INVALID' | 'EMAIL_TAKEN' };
 
 /** Confirms the code of the new value: the change, its receipt, the parties' platform address, the former value told. */
-export async function confirmChange(userId: string, channel: ContactChannel, code: string, actor: EventActor, clientIdHash: string): Promise<ChangeOutcome> {
+export async function confirmChange(userId: string, channel: ContactChannel, code: string, actor: EventActor, clientIdHash: string, sessionId: string): Promise<ChangeOutcome> {
+  if (!(await codeOpen(userId, 'CHANGE', channel))) return { ok: false, refusal: 'CONTACT_CODE_INVALID' };
   const outcome = await eventTransaction(async (tx): Promise<ChangeOutcome & { former?: string }> => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
     const checked = await checkContactCode(tx, { userId, purpose: 'CHANGE', channel, code, actor });
@@ -228,6 +254,10 @@ export async function confirmChange(userId: string, channel: ContactChannel, cod
       targetPath: '/account',
     });
     await appendEvent(tx, { action: 'account.contact.changed', details: { userId, channel, parties: parties.length }, actor, clientIdHash, legalBasis: lawArticles(627) });
+    // Every other session of the account ends: whoever changed the second factor or the login from a session left open
+    // elsewhere does not keep the others (review of lot 7, R7-2).
+    const others = await tx.session.findMany({ where: { userId, revokedAt: null, NOT: { id: sessionId } }, select: { id: true } });
+    for (const other of others) await revokeSession(tx, other.id, 'CONTACT_CHANGED');
     return { ok: true, changedAt: now, former };
   });
   if (outcome.ok && outcome.former) {

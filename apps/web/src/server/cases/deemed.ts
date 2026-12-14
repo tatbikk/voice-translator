@@ -22,32 +22,33 @@ const TENTH_DAY = 'DEEMED_SERVICE_AFTER_REFUSAL';
 /** Applies the deemed service of every envelope whose tenth day has come; returns how many. */
 export async function runDeemedServices(now: Date): Promise<number> {
   // The oldest refusals first, so that the due are never held back by the not yet due (review of lot 6ج, R6C-7); never
-  // for a party whose service was exhausted (R6C-3), nor one already served by an envelope of the same purpose, which
-  // the core would refuse each minute and which would hold back the others (lot 7, F3-36).
-  const due = [];
-  for (const purpose of ['SUMMONS', 'CURE_DEFECTS']) {
-    due.push(
-      ...(await getDb().envelope.findMany({
-        where: {
-          status: 'REFUSED',
-          deemedServedAt: null,
-          purpose,
-          certificate: { occurredAt: { not: null } },
-          party: {
-            NOT: { facts: { has: 'SERVICE_EXHAUSTED' } },
-            envelopes: { none: { purpose, OR: [{ servedAt: { not: null } }, { deemedServedAt: { not: null } }] } },
-          },
-        },
-        orderBy: [{ certificate: { occurredAt: 'asc' } }, { id: 'asc' }],
-        select: { id: true, caseFileId: true, partyId: true, purpose: true, certificate: { select: { occurredAt: true } } },
-        take: 200,
-      })),
-    );
-  }
+  // for a party whose service was exhausted (R6C-3), nor one served by an envelope of the same purpose AFTER this
+  // refusal (lot 7, F3-36; a service before it holds nothing back: review of lot 7, R7-1), nor in a file whose status
+  // the transition does not take (R7-4): the core would refuse them each minute, and they would hold back the others.
+  const transition = AUTOMATIC_TRANSITIONS.find((t) => t.code === DEEMED);
+  if (!transition) throw new Error(`${DEEMED} is not a transition of the core`);
+  const statuses = [...transition.statuses];
+  const rows = await getDb().$queryRaw<{ id: string; caseFileId: string; partyId: string; purpose: string; occurredAt: Date }[]>`
+    SELECT e."id", e."caseFileId", e."partyId", e."purpose", c."occurredAt"
+      FROM "Envelope" e
+      JOIN "DeliveryCertificate" c ON c."envelopeId" = e."id"
+      JOIN "CaseParty" p ON p."id" = e."partyId"
+      JOIN "CaseFile" f ON f."id" = e."caseFileId"
+     WHERE e."status" = 'REFUSED'
+       AND e."deemedServedAt" IS NULL
+       AND e."purpose" IN ('SUMMONS', 'CURE_DEFECTS')
+       AND c."occurredAt" IS NOT NULL
+       AND NOT ('SERVICE_EXHAUSTED' = ANY(p."facts"))
+       AND f."status"::text = ANY(${statuses}::text[])
+       AND NOT EXISTS (
+         SELECT 1 FROM "Envelope" later
+          WHERE later."partyId" = e."partyId" AND later."purpose" = e."purpose"
+            AND (later."servedAt" > c."occurredAt" OR later."deemedServedAt" > c."occurredAt"))
+     ORDER BY c."occurredAt" ASC, e."id" ASC
+     LIMIT 200`;
   let done = 0;
-  for (const envelope of due) {
-    const refusedAt = envelope.certificate?.occurredAt;
-    if (!refusedAt) continue;
+  for (const envelope of rows) {
+    const refusedAt = envelope.occurredAt;
     try {
       // The tenth day from the date of this refusal, by the rule in force on it, never extended (decision 78; review
       // of lot 6ج, R6C-2 and R6C-6).

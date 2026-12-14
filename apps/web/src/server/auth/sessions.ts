@@ -95,7 +95,8 @@ export type RevokeCause =
   | 'REAUTH_LOCK'
   | 'SECOND_FACTOR_LOCK'
   | 'LOGOUT'
-  | 'BAR_STANDING';
+  | 'BAR_STANDING'
+  | 'CONTACT_CHANGED';
 
 /**
  * Ends a session and writes it to the event log in the same transaction, once:

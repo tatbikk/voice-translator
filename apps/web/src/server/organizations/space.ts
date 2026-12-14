@@ -7,7 +7,7 @@ import { appendEvent, eventTransaction, type EventActor } from '../events/append
 import { scopesWhere } from '../cases/scope';
 import { caseSnapshot } from '../cases/snapshot';
 import type { SessionContext } from '../auth/sessions';
-import { checkContactCode, issueContactCode, normaliseContact, type ContactChannel, type IssueOutcome } from '../accounts/contact';
+import { checkContactCode, codeOpen, issueContactCode, normaliseContact, type ContactChannel, type IssueOutcome } from '../accounts/contact';
 import { emptyPage, PAGE_SIZE, readPage, type Page } from '../lists/paging';
 
 // «فضاء الإدارات والمؤسسات والجماعات الترابية» (art. 626; conception, line 405; study, «واجهة الإدارة العمومية والوكيل
@@ -112,6 +112,10 @@ export async function confirmContact(
   code: string,
   actor: EventActor,
 ): Promise<{ ok: true } | { ok: false; refusal: 'NOT_FOUND' | 'CONTACT_CODE_INVALID' }> {
+  if (!(await codeOpen(actor.userId, 'ORGANIZATION', 'EMAIL', contactId)) && !(await codeOpen(actor.userId, 'ORGANIZATION', 'PHONE', contactId))) {
+    const exists = await getDb().organizationContact.findFirst({ where: { id: contactId, organizationId }, select: { id: true } });
+    return { ok: false, refusal: exists ? 'CONTACT_CODE_INVALID' : 'NOT_FOUND' };
+  }
   return eventTransaction(async (tx) => {
     const contact = await tx.organizationContact.findFirst({ where: { id: contactId, organizationId }, select: { id: true, channel: true, verifiedAt: true } });
     if (!contact) return { ok: false, refusal: 'NOT_FOUND' };
