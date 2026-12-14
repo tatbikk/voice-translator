@@ -175,8 +175,9 @@ describe('seed (memo row 21)', () => {
     expect(places.filter((p) => p.quality === null)).toEqual([]);
     expect(places.filter((p) => p.locality === null)).toEqual([]);
     // Rabat is a locality of the table outside the district of the appeal court: the appellant of
-    // file 312 is not within it, which the seed no longer assumes; every other demo address is.
-    expect(places.filter((p) => p.locality === 'rabat').map((p) => p.within)).toEqual([false]);
+    // file 312 is not within it, which the seed no longer assumes, nor the seat of the demo administration, party to files
+    // 1103 and 1150 (lot 7); every other demo address is.
+    expect(places.filter((p) => p.locality === 'rabat').map((p) => p.within)).toEqual([false, false, false]);
     expect(places.filter((p) => p.locality !== 'rabat').map((p) => p.within)).not.toContain(false);
     expect(places.filter((p) => p.locality !== 'rabat').map((p) => p.within)).not.toContain(null);
   });
