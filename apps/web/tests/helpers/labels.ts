@@ -280,6 +280,19 @@ export const RAPPORTEUR_PATH = {
   ok: 'تأكيد',
 } as const;
 
+/** The acts of impossible service on the case page (Phase 3, lot 6ج; art. 86): case.serviceFailure.* and actions.case.*. */
+export const SERVICE_FAILURE = {
+  title: 'الأطراف الذين تعذر تبليغهم',
+  lookup: 'الاستعلام عن العنوان', // actions.case.address.lookup.label
+  minutes: 'تحرير محضر تعذر التبليغ', // actions.case.service.failure-minutes.label
+  exhausted: 'إثبات استنفاد إجراءات التبليغ', // actions.case.service.exhausted.label
+  notYet: 'لم يستعلم بعد عن عنوانه.',
+  found: 'فورد عنوان من قاعدة المعطيات المتعلقة بالبطاقة الوطنية للتعريف الإلكترونية (مصدر محاكى)',
+  minutesDone: 'حرر محضر تعذر التبليغ.',
+  secret: 'الرمز السري للتوقيع',
+  ok: 'تأكيد',
+} as const;
+
 export const CASE_PAGE = {
   tabs: ['الخط الزمني', 'الوثائق', 'الأطراف', 'الطلبات', 'التبليغات', 'الآجال', 'الأداءات', 'المقررات', 'الإشعارات'] as const, // study, the eight tabs, and «الإشعارات» of the conception (line 164; decision 119)
   actionsTitle: 'شريط الإجراءات', // study «شريط للإجراءات», glossary case.actionBar

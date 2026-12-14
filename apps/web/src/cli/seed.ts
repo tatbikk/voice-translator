@@ -26,7 +26,7 @@ import { seedCaseContent } from './seed-cases';
 import { seedReferredFiling } from './seed-filings';
 import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './seed-lot4';
 import { resummonLegacyEnvelopes, seedClerkServedFiles, seedSummonedFiles } from './seed-lot5';
-import { seedBailiffFiles } from './seed-lot6';
+import { seedBailiffFiles, seedFailedServiceFiles, seedNationalIdEntries } from './seed-lot6';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
 import {
@@ -345,11 +345,15 @@ async function main(): Promise<void> {
   // Phase 3, شطر 6أ: two files dispatched whose defendant a bailiff serves: one waits for its bailiff, the other is in the
   // box of the bailiff designated at filing (seed-lot6.ts).
   const bailiffFiles = await seedBailiffFiles(courtIds, env.SEED_DEMO_PASSWORD);
+  // Phase 3, شطر 6ج: two files whose defendant's service failed, the card number of each in the simulated database of the
+  // national card, so that «الاستعلام عن العنوان» can be tried (seed-lot6.ts).
+  await seedNationalIdEntries(env.MIGRATION_DATABASE_URL);
+  const failedService = await seedFailedServiceFiles(courtIds, env.SEED_DEMO_PASSWORD);
 
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService }));
   await closeDb();
 }
 

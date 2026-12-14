@@ -19,6 +19,8 @@ export interface DemoParty {
   /** the locality code of the address in the districts table (rules/districts.json) */
   readonly locality: string;
   readonly addressSource: 'DECLARED' | 'COMMERCIAL_REGISTER';
+  /** the number of the party's national identity card, which the simulated database of the card answers (lot 6ج) */
+  readonly idNumber?: string;
   readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating';
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
@@ -314,6 +316,41 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
+  // Phase 3, شطر 6ج: summoned by the clerk's channel, its paper certificate filed and drawn as «تعذر التبليغ» by the
+  // rapporteur: the defendant's service failed, and its card number has an entry in the simulated database of the card
+  // (DEMO_FAILED_SERVICE_FILES). 1222 is the demo rapporteur's; 1223 is the browser spec's, another rapporteur's.
+  {
+    number: 1222,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن لوازم مكتبية',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة تاء ميم للتوريدات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 81', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد جيم واو', quality: 'مدعى عليه', address: 'الدار البيضاء، حي النموذج، رقم 40', locality: 'casablanca', addressSource: 'DECLARED', idNumber: 'DM100222' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 18_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1223,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن مواد تنظيف',
+    rapporteur: 'judge.rapporteur.third',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة خاء دال للتجهيز', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة المثال، رقم 62', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيدة زاي نون', quality: 'مدعى عليها', address: 'الدار البيضاء، حي المثال، رقم 17', locality: 'casablanca', addressSource: 'DECLARED', idNumber: 'DM100223' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 12_500 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
   {
     number: 312,
     kind: 'APPEAL',
@@ -403,6 +440,27 @@ export const DEMO_BAILIFF_FILES = {
   /** the file whose defendant is a territorial collectivity (art. 84), its bailiff designated at filing as well */
   localAuthority: { number: 1221, bailiff: 'bailiff.second', filedBy: 'lawyer.designating' },
   reason: 'تخصص القاضية في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
+} as const;
+
+/**
+ * The files of شطر 6ج whose defendant's service failed (seed-lot6.ts): summoned by the clerk's channel, dispatched, its
+ * paper certificate filed by the notification clerk and drawn «تعذر التبليغ» by the rapporteur, so that «الاستعلام عن
+ * العنوان» is open to him. The card number of each defendant has an entry in the simulated database of the card
+ * (address), fictitious like every datum. 1223 is the browser spec's file, held by another rapporteur than the demo one.
+ */
+export const DEMO_FAILED_SERVICE_FILES = {
+  clerk: 'clerk.notification',
+  files: [
+    { number: 1222, judge: 'judge.rapporteur' },
+    { number: 1223, judge: 'judge.rapporteur.third' },
+  ],
+  reason: 'تخصص القاضي في نزاعات التوريد التجاري المعروضة على الهيئة التجارية الأولى (تعليل مفترض لبيئة العرض)',
+  channelReason: 'تعذر تبليغ المدعى عليه بالوسيلة العادية، فيبلغ بواسطة كتابة الضبط (تعليل مفترض لبيئة العرض)',
+  /** the entries of the simulated database of the national card, by card number */
+  cards: [
+    { key: 'DM100222', data: { address: 'الدار البيضاء، زنقة العنوان الاحتياطي، رقم 7', locality: 'casablanca' } },
+    { key: 'DM100223', data: { address: 'الدار البيضاء، شارع العنوان الاحتياطي، رقم 11', locality: 'casablanca' } },
+  ],
 } as const;
 
 /**

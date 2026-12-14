@@ -25,6 +25,9 @@ import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { PreliminaryReview } from '@/components/case/PreliminaryReview';
 import { CertificatesToAssess } from '@/components/case/CertificatesToAssess';
 import { certificatesToAssess } from '@/server/cases/certificates-to-assess';
+import { FailedServiceParties } from '@/components/case/FailedServiceParties';
+import type { FailureActCode } from '@/components/case/FailedServiceActs';
+import { FAILURE_ACTS, failedServiceParties } from '@/server/cases/failed-service-parties';
 import { reviewOf } from '@/server/cases/review';
 import { cureDraftOf } from '@/server/cases/cure-defects';
 import { hearingChoicesOf } from '@/server/cases/hearing';
@@ -130,7 +133,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.hearing.proposal.title']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title']);
   // The judges the acts of station 3 offer, read only when the subject holds one of them.
   const has = (code: string) => actions.some((a) => a.code === code);
   const choices =
@@ -197,7 +200,26 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       : null;
   };
   // The three acts of the effect are taken in that section, not in the bar.
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.'));
+  // «الأطراف الذين تعذر تبليغهم» (lot 6ج): the three acts of impossible service name a party, so they are taken in that section.
+  const failedParties = await failedServiceParties(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
+  const failureLines: Partial<Record<FailureActCode, NonNullable<ReturnType<typeof assessLines>>>> = {};
+  for (const code of FAILURE_ACTS) {
+    const a = actions.find((x) => x.code === code);
+    if (a) {
+      failureLines[code] = {
+        title: a.label,
+        effectLabel: t('actions.confirm.effect'),
+        effect: a.effect,
+        notifiedLabel: t('actions.confirm.notified'),
+        notified: a.notified,
+        basisLabel: t('actions.confirm.legalBasis'),
+        basis: a.legalBasis,
+        confirm: t('common.confirm'),
+        cancel: t('common.cancel'),
+      };
+    }
+  }
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code));
   const assessAll = { served: assessLines('served'), refused: assessLines('refused'), failed: assessLines('failed') };
   const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
     effectLabel: t('actions.confirm.effect'),
@@ -308,6 +330,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       {assessAll.served && assessAll.refused && assessAll.failed ? (
         <CertificatesToAssess rows={certificates} caseFileId={resource.snapshot.caseFileId} lines={{ served: assessAll.served, refused: assessAll.refused, failed: assessAll.failed }} t={t} dict={actDict} />
       ) : null}
+      <FailedServiceParties rows={failedParties} caseFileId={resource.snapshot.caseFileId} lines={failureLines} t={t} dict={actDict} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
           <Tabs items={tabs} label={t('case.tabs.label')} />
@@ -557,6 +580,7 @@ function Parties({
               </ul>
             </Fact>
           </dl>
+          {p.deemedServed ? <p className="mt-2 text-sm font-semibold">{t('case.parties.deemedServed')}</p> : null}
           <p className="mt-2 text-sm">
             {p.eServiceAcceptedAt ? t('case.parties.eService.accepted', { date: formatMoroccoDate(p.eServiceAcceptedAt) }) : t('case.parties.eService.not')}
           </p>

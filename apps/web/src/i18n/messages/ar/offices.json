@@ -506,5 +506,15 @@
   "case.certificates.error.ENVELOPE_NOT_AWAITING_CERTIFICATE": "تعذر ترتيب الأثر: رتب أثر هذه الشهادة من قبل، أو لم تعد تنتظره. يرجى تحديث الصفحة.",
   "notifications.case.address-looked-up": "استعلم القاضي المقرر عن عنوان طرف تعذر تبليغه في الملف رقم {number}.",
   "notifications.case.service-minuted": "حرر محضر تعذر التبليغ في الملف رقم {number}، ويضم إلى وثائقه.",
-  "notifications.case.service-exhausted": "أثبت القاضي المقرر استنفاد إجراءات تبليغ طرف في الملف رقم {number}، فتبت المحكمة."
+  "notifications.case.service-exhausted": "أثبت القاضي المقرر استنفاد إجراءات تبليغ طرف في الملف رقم {number}، فتبت المحكمة.",
+  "case.serviceFailure.title": "الأطراف الذين تعذر تبليغهم",
+  "case.serviceFailure.intro": "تعذر تبليغ هؤلاء الأطراف. تتخذ هنا إجراءات المادة 86 على ترتيبها: الاستعلام عن العنوان بأمر القاضي المقرر، ثم محضر تعذر التبليغ يحرره مكتب التبليغ، ثم إثبات استنفاد إجراءات التبليغ.",
+  "case.serviceFailure.actsOf": "إجراءات تعذر التبليغ",
+  "case.serviceFailure.secretHint": "يوقع المحضر وإثبات الاستنفاد بالرمز السري للتوقيع، ولا يحفظ الرمز في المتصفح.",
+  "case.serviceFailure.missingSecret": "أدخلوا رمزكم السري للتوقيع.",
+  "case.serviceFailure.lookup.not": "لم يستعلم بعد عن عنوانه.",
+  "case.serviceFailure.lookup.found": "استعلم عن عنوانه فورد عنوان من قاعدة المعطيات المتعلقة بالبطاقة الوطنية للتعريف الإلكترونية (مصدر محاكى)، وأضيف إلى عناوينه.",
+  "case.serviceFailure.lookup.notFound": "استعلم عن عنوانه فلم يرد أي عنوان من قاعدة المعطيات المتعلقة بالبطاقة الوطنية للتعريف الإلكترونية (مصدر محاكى).",
+  "case.serviceFailure.minutes.not": "لم يحرر بعد محضر تعذر التبليغ.",
+  "case.serviceFailure.minutes.done": "حرر محضر تعذر التبليغ."
 }

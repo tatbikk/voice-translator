@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, ROLE_CODES, type CaseFact } from '@mahkama/core';
 import { DEMO_ACCOUNTS, DEMO_COURTS, DEMO_PANELS, demoEmail } from '@/cli/seed-data/accounts';
-import { DEMO_BAILIFF_FILES, DEMO_CLERK_SERVED_FILES, DEMO_NEW_FILES, DEMO_SUMMONED_FILES } from '@/cli/seed-data/cases';
+import { DEMO_BAILIFF_FILES, DEMO_CLERK_SERVED_FILES, DEMO_FAILED_SERVICE_FILES, DEMO_NEW_FILES, DEMO_SUMMONED_FILES } from '@/cli/seed-data/cases';
 import { judicialMapInForce } from '@/server/courts/judicial-map';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 import { runBundled, type ProcessResult } from '../helpers/cli';
@@ -215,7 +215,7 @@ describe('seed (memo row 21)', () => {
               extract(isodow FROM h."startsAt" AT TIME ZONE 'Africa/Casablanca')::int AS dow
          FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id AND NOT f.number = ANY($1::int[]))`,
       // The files summoned by the seed (شطر 5أ, and the clerk-served file) take a hearing of the schedule, the proposed one.
-      [[...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers, DEMO_BAILIFF_FILES.undesignated, DEMO_BAILIFF_FILES.designatedAtFiling.number, DEMO_BAILIFF_FILES.localAuthority.number]],
+      [[...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers, DEMO_BAILIFF_FILES.undesignated, DEMO_BAILIFF_FILES.designatedAtFiling.number, DEMO_BAILIFF_FILES.localAuthority.number, ...DEMO_FAILED_SERVICE_FILES.files.map((f) => f.number)]],
     );
     const now = Date.now();
     for (const panel of panels) {
@@ -351,6 +351,23 @@ describe('seed (memo row 21)', () => {
         expect(file.designated).toBe(demoEmail(config.designatedAtFiling.bailiff));
         expect(await count(`SELECT count(*)::text AS n FROM "BailiffDesignation" WHERE "caseFileId" = $1 AND source = 'FILING' AND "endedAt" IS NULL`, [file.id])).toBe(1);
       }
+    }
+  });
+
+  it('شطر 6ج: two files whose defendant\'s service failed, its card number in the simulated database, so that the address look-up can be tried', async () => {
+    for (const { number, judge } of DEMO_FAILED_SERVICE_FILES.files) {
+      const file = await sql<{ id: string; status: string; rapporteur: string | null }>(
+        `SELECT f.id, f.status::text AS status, u.email AS rapporteur FROM "CaseFile" f LEFT JOIN "User" u ON u.id = f."rapporteurUserId" WHERE f."isDemo" AND f.number = $1`,
+        [number],
+      );
+      expect(file, String(number)).toHaveLength(1);
+      expect(file[0]).toMatchObject({ status: 'IN_NOTIFICATION', rapporteur: demoEmail(judge) });
+      const defendant = await sql<{ facts: string[]; idNumber: string | null }>(`SELECT facts, "idNumber" FROM "CaseParty" WHERE "caseFileId" = $1 AND side = 'DEFENDANT'`, [file[0]!.id]);
+      expect(defendant).toHaveLength(1);
+      expect(defendant[0]!.facts, String(number)).toContain('SERVICE_FAILED');
+      expect(defendant[0]!.facts, String(number)).not.toContain('ADDRESS_LOOKED_UP');
+      const entry = await count(`SELECT count(*)::text AS n FROM "SimulatedRegistryEntry" WHERE registry = 'NATIONAL_ID' AND key = $1`, [defendant[0]!.idNumber ?? '']);
+      expect(entry, 'an entry in the simulated database of the card').toBe(1);
     }
   });
 

@@ -300,6 +300,7 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
         displayName: p.name,
         quality: p.quality,
         legalForm: p.legalForm ?? null,
+        idNumber: p.idNumber ?? null,
         litigantUserId,
         eServiceAcceptedAt: p.litigant ? registeredAt : null,
         position: index + 1,

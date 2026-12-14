@@ -85,6 +85,8 @@ export interface CaseView {
     counsel: readonly string[];
     addresses: readonly { kind: string; value: string; source: string }[];
     eServiceAcceptedAt: Date | null;
+    /** the party is deemed served on the tenth day after a refusal (art. 85) */
+    deemedServed: boolean;
   }[];
   /** the notes of the registry office to the judge (core procedure/notes.ts): never shown to a party or its counsel */
   readonly notes: readonly { id: string; reason: string; text: string; createdAt: Date; authorRole: string }[];
@@ -264,6 +266,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         .filter((a) => restricted(p).includes('PRIVATE_CONTACTS') || !PRIVATE_ADDRESS_KINDS.has(a.kind))
         .map((a) => ({ kind: a.kind, value: a.value, source: a.source })),
       eServiceAcceptedAt: p.eServiceAcceptedAt,
+      deemedServed: snapshot.parties.some((sp) => sp.partyId === p.id && (sp.facts as readonly string[]).includes('DEEMED_SERVED')),
     })),
     notes: file.notes.filter(notesVisible).map((n) => ({ id: n.id, reason: n.reason, text: n.text, createdAt: n.createdAt, authorRole: n.authorRole })),
     claims: file.claims.map((c) => ({

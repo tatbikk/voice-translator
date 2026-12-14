@@ -182,6 +182,7 @@
   "case.services.proof.CERTIFICATE": "شهادة التسليم",
   "case.services.proof.RECEIPT_NOTICE": "الإشعار بالتوصل",
   "case.services.proof.none": "لم يرد بعد",
+  "case.parties.deemedServed": "مسلم حكما في اليوم العاشر",
   "case.services.deemed": "يعتبر مسلما تسليما صحيحا بتاريخ {date}",
   "case.services.empty": "لم يوجه في هذا الملف طي بعد.",
   "case.deadlines.columns.deadline": "الأجل",

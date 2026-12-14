@@ -192,4 +192,7 @@ export const DEMO_CASES: readonly DemoCase[] = [
   { court: 'firstInstance', number: 1220, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
   // Phase 3, شطر 6ب: like 1220, its defendant a territorial collectivity (art. 84), the envelope in the same box.
   { court: 'firstInstance', number: 1221, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 3, شطر 6ج: two files whose defendant's service failed (seed-lot6.ts, DEMO_FAILED_SERVICE_FILES).
+  { court: 'firstInstance', number: 1222, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1223, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
 ];
