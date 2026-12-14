@@ -149,6 +149,19 @@ async function castOf(status: Status): Promise<Cast> {
      VALUES ($1, $2, 'GUARANTOR', 'PUBLIC', 'الإدارة النموذجية', 3, $3)`,
     [randomUUID(), scenario.caseFileId, organizationId],
   );
+  // The staff member of the litigation service reaches the file through his unit, to which the file is allocated (lot 7,
+  // question 103); the supervisor reaches every file of the organisation.
+  const unitId = randomUUID();
+  await sql(`INSERT INTO "OrganizationUnit" (id, "organizationId", name, kind, "createdByUserId", "createdAt") VALUES ($1, $2, 'المصلحة القانونية', 'LEGAL_SERVICE', $3, now())`, [
+    unitId,
+    organizationId,
+    users.adminSupervisor.id,
+  ]);
+  await sql(`UPDATE "RoleAssignment" SET "organizationUnitId" = $2 WHERE id = $1`, [users.publicAdmin.roleAssignmentId, unitId]);
+  await sql(
+    `INSERT INTO "OrganizationCaseAllocation" (id, "organizationId", "caseFileId", "unitId", "allocatedByUserId", "allocatedAt") VALUES ($1, $2, $3, $4, $5, now())`,
+    [randomUUID(), organizationId, scenario.caseFileId, unitId, users.adminSupervisor.id],
+  );
   return { caseFileId: scenario.caseFileId, users };
 }
 

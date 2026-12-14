@@ -36,6 +36,7 @@ import {
 } from '../helpers/factories';
 import { Client, describeResponse, loadEndpoints, routePattern, type ApiResponse, type EndpointEntry } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
+import { trackSensitive } from '../helpers/sensitive';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { MODEL_CASE, COMMERCIAL_PAYMENT, PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acceptance/model-case-filing.fixture';
@@ -146,6 +147,15 @@ const someoneElses = (holders: readonly RoleCode[]) => (s: Subject): Expectation
 // Decision 120: the litigant without a lawyer files from his own account; the register lookup stays
 // the lawyer's and the registry office's (phase-2 memo, row 40).
 const FILERS: readonly RoleCode[] = ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'];
+// Phase 3, lot 7: the litigant's space, and the space of public-law persons (decision 144).
+const holds = (s: Subject, roles: readonly RoleCode[]) => s.is.kind === 'active' && s.is.roleCount === 1 && roles.includes(s.is.role);
+/** an act of these roles after a recent re-authentication (the matrix sessions have none) */
+const rolesWithReauth = (roles: readonly RoleCode[]) => (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : holds(s, roles) ? REAUTH : FORBIDDEN);
+/** an act of these roles on a resource the probe names at random: unknown to them, refused to the others */
+const unknownTo = (roles: readonly RoleCode[]) => (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : holds(s, roles) ? UNRELATED : FORBIDDEN);
+const ORGANISATION_STAFF: readonly RoleCode[] = ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'];
+/** the allocation of a file: unknown to the supervisor (the probe names none of his), refused to the staff without the deputy's capacity and to the others */
+const allocation = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : holds(s, ['PUBLIC_ADMIN_SUPERVISOR']) ? UNRELATED : FORBIDDEN);
 const REGISTER_READERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
 
 const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
@@ -181,6 +191,17 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/admin/outages/:id/bulletin': adminWithReauth,
   'GET /api/v1/public/case-status': gateLevel,
   'GET /api/v1/public/hearings': gateLevel,
+  'POST /api/v1/account/contact/verify': rolesOnly(['LITIGANT']),
+  'POST /api/v1/account/contact/verify/confirm': rolesOnly(['LITIGANT']),
+  'POST /api/v1/account/contact/change': rolesWithReauth(['LITIGANT']),
+  'POST /api/v1/account/contact/change/confirm': rolesWithReauth(['LITIGANT']),
+  'POST /api/v1/account/e-service': rolesWithReauth(['LITIGANT']),
+  'POST /api/v1/organization/units': rolesOnly(['PUBLIC_ADMIN_SUPERVISOR']),
+  'POST /api/v1/organization/staff/:roleAssignmentId': unknownTo(['PUBLIC_ADMIN_SUPERVISOR']),
+  'POST /api/v1/organization/allocations': allocation,
+  'POST /api/v1/organization/contacts': rolesWithReauth(['PUBLIC_ADMIN_SUPERVISOR']),
+  'POST /api/v1/organization/contacts/:contactId/confirm': unknownTo(['PUBLIC_ADMIN_SUPERVISOR']),
+  'GET /api/v1/organization/files': rolesOnly(ORGANISATION_STAFF),
   'GET /api/v1/cases/:caseId/available-actions': caseRead,
   'POST /api/v1/cases/:caseId/actions/:action': caseStamp,
   // Phase 3, lot 6أ: an envelope exists only for its bailiff; for every other subject, the bailiff of the matrix
@@ -262,6 +283,17 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/admin/outages/:id/end': { kinds: ['action'], action: 'admin.outages.end' },
   'POST /api/v1/admin/outages/:id/bulletin': { kinds: ['action'], action: 'admin.outages.bulletin' },
   'GET /api/v1/public/case-status': { kinds: ['gate'] },
+  'POST /api/v1/account/contact/verify': { kinds: ['action'], action: 'litigant.verify-contact' },
+  'POST /api/v1/account/contact/verify/confirm': { kinds: ['action'], action: 'litigant.verify-contact' },
+  'POST /api/v1/account/contact/change': { kinds: ['action'], action: 'litigant.change-contact' },
+  'POST /api/v1/account/contact/change/confirm': { kinds: ['action'], action: 'litigant.change-contact' },
+  'POST /api/v1/account/e-service': { kinds: ['action'], action: 'litigant.accept-e-service' },
+  'POST /api/v1/organization/units': { kinds: ['action'], action: 'organization.units.manage' },
+  'POST /api/v1/organization/staff/:roleAssignmentId': { kinds: ['action'], action: 'organization.staff.manage' },
+  'POST /api/v1/organization/allocations': { kinds: ['action'], action: 'organization.case.allocate' },
+  'POST /api/v1/organization/contacts': { kinds: ['action'], action: 'organization.contacts.manage' },
+  'POST /api/v1/organization/contacts/:contactId/confirm': { kinds: ['action'], action: 'organization.contacts.manage' },
+  'GET /api/v1/organization/files': { kinds: ['action'], action: 'organization.space.view' },
   'GET /api/v1/public/hearings': { kinds: ['gate'] },
   'GET /api/v1/cases/:caseId/available-actions': { kinds: ['action'], action: 'case.actions.list' },
   'POST /api/v1/cases/:caseId/actions/:action': { kinds: ['named-action'] },
@@ -340,6 +372,15 @@ interface SubjectState {
 
 type Probe = (state: SubjectState) => Promise<ApiResponse>;
 
+/** The newest confirmation code sent to the address given (lot 7). */
+async function sentCode(address: string): Promise<string> {
+  const rows = await sql<{ body: string }>(`SELECT body FROM "OutboundMessage" WHERE "recipientAddress" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [address]);
+  const code = /(?<!\d)\d{6}(?!\d)/.exec(rows[0]?.body ?? '')?.[0];
+  if (!code) throw new Error('no code sent');
+  trackSensitive('code', code);
+  return code;
+}
+
 const randomToken = () => randomBytes(32).toString('base64url');
 
 const PROBES: Readonly<Record<string, Probe>> = {
@@ -398,6 +439,17 @@ const PROBES: Readonly<Record<string, Probe>> = {
       headers: { 'content-type': 'application/octet-stream' },
     }),
   'GET /api/v1/envelopes/:envelopeId/document': ({ client }) => client.get(`/api/v1/envelopes/${fixtures.envelopeId}/document`),
+  'POST /api/v1/account/contact/verify': ({ client }) => client.post('/api/v1/account/contact/verify', { channel: 'EMAIL' }),
+  'POST /api/v1/account/contact/verify/confirm': ({ client }) => client.post('/api/v1/account/contact/verify/confirm', { channel: 'EMAIL', code: '000000' }),
+  'POST /api/v1/account/contact/change': ({ client }) => client.post('/api/v1/account/contact/change', { channel: 'PHONE', value: '+212600000009' }),
+  'POST /api/v1/account/contact/change/confirm': ({ client }) => client.post('/api/v1/account/contact/change/confirm', { channel: 'PHONE', code: '000000' }),
+  'POST /api/v1/account/e-service': ({ client }) => client.post('/api/v1/account/e-service', { accept: true }),
+  'POST /api/v1/organization/units': ({ client }) => client.post('/api/v1/organization/units', { name: 'مصلحة المصفوفة', kind: 'LEGAL_SERVICE' }),
+  'POST /api/v1/organization/staff/:roleAssignmentId': ({ client }) => client.post(`/api/v1/organization/staff/${randomUUID()}`, { unitId: null, serviceDeputy: false }),
+  'POST /api/v1/organization/allocations': ({ client }) => client.post('/api/v1/organization/allocations', { caseFileId: randomUUID(), unitId: null }),
+  'POST /api/v1/organization/contacts': ({ client }) => client.post('/api/v1/organization/contacts', { channel: 'PHONE', value: '+212600000008' }),
+  'POST /api/v1/organization/contacts/:contactId/confirm': ({ client }) => client.post(`/api/v1/organization/contacts/${randomUUID()}/confirm`, { code: '000000' }),
+  'GET /api/v1/organization/files': ({ client }) => client.get('/api/v1/organization/files'),
   'GET /api/v1/cases/:caseId/documents/:documentId/file': ({ client }) =>
     client.get(`/api/v1/cases/${fixtures.caseFile.id}/documents/${fixtures.documentId}/file`),
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': ({ client }) =>
@@ -748,6 +800,81 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
           run: () => client.post('/api/v1/auth/role', { roleAssignmentId: user.roles[1]!.id }),
           actions: ['auth.role.selected'],
         };
+      },
+      // Phase 3, lot 7 (decision 144).
+      'POST /api/v1/account/contact/verify': async () => {
+        const client = await login(await createUser({ roles: ['LITIGANT'] }));
+        await client.csrf();
+        return { run: () => client.post('/api/v1/account/contact/verify', { channel: 'EMAIL' }), actions: ['account.contact.code-sent'] };
+      },
+      'POST /api/v1/account/contact/verify/confirm': async () => {
+        const user = await createUser({ roles: ['LITIGANT'] });
+        const client = await login(user);
+        await client.csrf();
+        expect((await client.post('/api/v1/account/contact/verify', { channel: 'EMAIL' })).status).toBe(200);
+        const code = await sentCode(user.email);
+        return { run: () => client.post('/api/v1/account/contact/verify/confirm', { channel: 'EMAIL', code }), actions: ['account.contact.verified'] };
+      },
+      'POST /api/v1/account/contact/change': async () => {
+        const user = await createUser({ roles: ['LITIGANT'] });
+        const client = await login(user);
+        await client.csrf();
+        await client.post('/api/v1/auth/reauth', { password: user.password });
+        return { run: () => client.post('/api/v1/account/contact/change', { channel: 'PHONE', value: '+212611111111' }), actions: ['account.contact.code-sent'] };
+      },
+      'POST /api/v1/account/contact/change/confirm': async () => {
+        const user = await createUser({ roles: ['LITIGANT'] });
+        const client = await login(user);
+        await client.csrf();
+        await client.post('/api/v1/auth/reauth', { password: user.password });
+        expect((await client.post('/api/v1/account/contact/change', { channel: 'PHONE', value: '+212622222222' })).status).toBe(200);
+        const code = await sentCode('+212622222222');
+        return { run: () => client.post('/api/v1/account/contact/change/confirm', { channel: 'PHONE', code }), actions: ['account.contact.changed'] };
+      },
+      'POST /api/v1/account/e-service': async () => {
+        const user = await createUser({ roles: ['LITIGANT'] });
+        await sql(`UPDATE "User" SET "emailVerifiedAt" = now(), "phoneVerifiedAt" = now() WHERE id = $1`, [user.id]);
+        const client = await login(user);
+        await client.csrf();
+        await client.post('/api/v1/auth/reauth', { password: user.password });
+        return { run: () => client.post('/api/v1/account/e-service', { accept: true }), actions: ['litigant.e-service.accepted'] };
+      },
+      'POST /api/v1/organization/units': async () => {
+        const client = await login(await createUser({ roles: ['PUBLIC_ADMIN_SUPERVISOR'] }));
+        await client.csrf();
+        return { run: () => client.post('/api/v1/organization/units', { name: 'المصلحة القانونية', kind: 'LEGAL_SERVICE' }), actions: ['organization.unit.created'] };
+      },
+      'POST /api/v1/organization/staff/:roleAssignmentId': async () => {
+        const client = await login(await createUser({ roles: ['PUBLIC_ADMIN_SUPERVISOR'] }));
+        const staffMember = await createUser({ roles: ['PUBLIC_ADMIN_LITIGATION'] });
+        await client.csrf();
+        return { run: () => client.post(`/api/v1/organization/staff/${staffMember.roleAssignmentId}`, { unitId: null, serviceDeputy: true }), actions: ['organization.staff.set'] };
+      },
+      'POST /api/v1/organization/allocations': async () => {
+        const supervisor = await createUser({ roles: ['PUBLIC_ADMIN_SUPERVISOR'] });
+        const organizationId = (await sql<{ organizationId: string }>(`SELECT "organizationId" FROM "RoleAssignment" WHERE id = $1`, [supervisor.roleAssignmentId]))[0]?.organizationId;
+        const file = await createCaseFile({ courtId: (await theCourt()).id });
+        await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", "organizationId", "publicEntityKind") VALUES ($1, $2, 'DEFENDANT', 'PUBLIC', 'الإدارة', $3, 'STATE')`, [randomUUID(), file.id, organizationId]);
+        const client = await login(supervisor);
+        await client.csrf();
+        return { run: () => client.post('/api/v1/organization/allocations', { caseFileId: file.id, unitId: null }), actions: ['organization.case.allocated'] };
+      },
+      'POST /api/v1/organization/contacts': async () => {
+        const user = await createUser({ roles: ['PUBLIC_ADMIN_SUPERVISOR'] });
+        const client = await login(user);
+        await client.csrf();
+        await client.post('/api/v1/auth/reauth', { password: user.password });
+        return { run: () => client.post('/api/v1/organization/contacts', { channel: 'PHONE', value: '+212633333333' }), actions: ['account.contact.code-sent'] };
+      },
+      'POST /api/v1/organization/contacts/:contactId/confirm': async () => {
+        const user = await createUser({ roles: ['PUBLIC_ADMIN_SUPERVISOR'] });
+        const client = await login(user);
+        await client.csrf();
+        await client.post('/api/v1/auth/reauth', { password: user.password });
+        const added = await client.post('/api/v1/organization/contacts', { channel: 'PHONE', value: '+212644444444' });
+        const id = (added.data as { id: string } | undefined)?.id ?? '';
+        const code = await sentCode('+212644444444');
+        return { run: () => client.post(`/api/v1/organization/contacts/${id}/confirm`, { code }), actions: ['organization.contact.verified'] };
       },
       'POST /api/v1/auth/logout': async () => {
         const user = await createUser({ roles: ['LAWYER'] });
