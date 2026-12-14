@@ -269,6 +269,20 @@ describe('the tenth day of one party (lot 7: F3-35 and F3-36)', () => {
   });
 });
 
+describe('a party served before its refusal (review of lot 7, R7-1)', () => {
+  it('is deemed served on the tenth day of a later refusal: only a service after the refusal holds it back', async () => {
+    const f = await freshFile(30);
+    // The first summons served twenty days ago; the summons now refused is a later one.
+    await sql(`UPDATE "Envelope" SET status = 'SERVED', "servedAt" = $2 WHERE id = $1`, [f.envelopeId, daysAgo(20)]);
+    const later = await anotherSummons(f, 'DISPATCHED', 14);
+    await certified({ ...f, envelopeId: later }, 'refused', daysAgo(12));
+    await runDeemedServices(clock.now());
+    const deemed = await one<{ deemedServedAt: Date | null }>(`SELECT "deemedServedAt" FROM "Envelope" WHERE id = $1`, [later]);
+    expect(deemed.deemedServedAt).not.toBeNull();
+    expect(await factsOf(f.defendant)).toContain('DEEMED_SERVED');
+  });
+});
+
 describe('«الاستعلام عن العنوان» (arts. 86 and 610; decision 105)', () => {
   it('nobody but the file’s rapporteur, and only for a party whose service failed: refused, nothing written', async () => {
     const f = await freshFile();

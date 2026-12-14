@@ -155,6 +155,36 @@ describe('the confirmation code verifies the e-mail and the phone (map row ت-28
   });
 });
 
+describe('a flood of wrong codes (review of lot 7, R7-3)', () => {
+  it('records no refusal and writes nothing once the attempts of the code are spent', async () => {
+    const { user, client } = await litigant();
+    const since = clock.now();
+    expectOk(await sendVerify(client, 'EMAIL'));
+    const code = await codeSentTo(user.email, since);
+    for (let i = 0; i < SECURITY_POLICY.contactVerification.maxAttempts + 10; i += 1) {
+      expectStatusCode(await confirmVerify(client, 'EMAIL', wrong(code)), 422, 'CONTACT_CODE_INVALID');
+    }
+    const refused = await count(`SELECT count(*) FROM "Event" WHERE action = 'account.contact.code-refused' AND details->>'userId' = $1`, [user.id]);
+    expect(refused).toBe(SECURITY_POLICY.contactVerification.maxAttempts);
+    expect((await one<{ attempts: number }>(`SELECT attempts FROM "ContactVerification" WHERE "userId" = $1`, [user.id])).attempts).toBe(SECURITY_POLICY.contactVerification.maxAttempts);
+  });
+});
+
+describe('a change of contact ends the other sessions of the account (review of lot 7, R7-2)', () => {
+  it('revokes every other live session, and keeps the one that made the change', async () => {
+    const { user, client } = await litigant();
+    const other = await login(user);
+    expectOk(await reauthenticate(client, user.password!));
+    const target = `+2126${String(Date.now()).slice(-8)}`;
+    trackSensitive('phone', target);
+    const since = clock.now();
+    expectOk(await sendChange(client, 'PHONE', target));
+    expectOk(await confirmChange(client, 'PHONE', await codeSentTo(target, since)));
+    expectStatusCode(await other.get('/api/v1/notifications'), 401, 'SESSION_REQUIRED');
+    expectOk(await client.get('/api/v1/notifications'));
+  });
+});
+
 describe('«قبول التبليغ الإلكتروني» from the account (art. 627; map row ت-283)', () => {
   it('is refused before both channels are verified, and writes nothing', async () => {
     const { user, client } = await litigant();
