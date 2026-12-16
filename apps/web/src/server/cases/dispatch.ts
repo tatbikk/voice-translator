@@ -253,6 +253,7 @@ export async function filesWithStaleSummons(caseFileIds: readonly string[], now:
  * locked, so that two refusals at once tell him once.
  */
 export async function tellRapporteurOfStaleSummons(caseFileId: string): Promise<void> {
+  // A failure here never hides the refusal's reason from the clerk: it is logged by its class (review R4A-6).
   await eventTransaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
     const file = await tx.caseFile.findUnique({ where: { id: caseFileId }, select: { number: true, code: true, year: true, rapporteurUserId: true, nextHearingId: true } });
@@ -270,6 +271,10 @@ export async function tellRapporteurOfStaleSummons(caseFileId: string): Promise<
       targetPath: `/cases/${caseFileId}`,
       caseFileId,
     });
+    // Recorded, by identifiers (review R4A-6).
+    await appendEvent(tx, { action: 'case.summons.stale-told', details: { caseFileId, hearingId: file.nextHearingId, rapporteurUserId: file.rapporteurUserId }, caseFileId });
+  }).catch((error: unknown) => {
+    log.warn('stale summons not told', { caseFileId, errorClass: (error as Error).name });
   });
 }
 

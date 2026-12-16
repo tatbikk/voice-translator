@@ -70,6 +70,14 @@ export function BailiffBox({ envelopes, now, t, dict }: { envelopes: readonly Bo
                 {t(`bailiff.kind.${e.purpose}`)} — {e.party.name}
               </h3>
               <p className="mt-1 text-sm text-text-muted">{t(`bailiff.status.${state}`)}</p>
+              {e.superseded ? (
+                <div className="mt-4" data-superseded>
+                  <Notice tone="warning">
+                    <p className="font-semibold">{t('bailiff.superseded.title')}</p>
+                    <p className="mt-1 text-sm">{t('bailiff.superseded.body')}</p>
+                  </Notice>
+                </div>
+              ) : null}
               {e.localAuthority ? (
                 <div className="mt-4" data-local-authority>
                   <Notice tone="warning">

@@ -154,6 +154,38 @@ export async function releaseOnDecline(
 }
 
 /**
+ * The envelopes «إعادة الاستدعاء» superseded (lot 4أ, F3-47; review R4A-1), inside the act, under their locks: one no
+ * bailiff accepted is released, recorded, and its bailiff told, so that it waits for nobody and is in nobody's box; one he
+ * accepted stays his (Envelope_agent_guard), his box marks it superseded, and he is told. The file's designation stands:
+ * the new summons goes to the same bailiff.
+ */
+export async function releaseSuperseded(
+  tx: Tx,
+  input: { readonly caseFileId: string; readonly envelopeIds: readonly string[]; readonly actor: EventActor; readonly legalBasis: LegalBasis },
+): Promise<void> {
+  const { caseFileId, actor, legalBasis } = input;
+  if (input.envelopeIds.length === 0) return;
+  const envelopes = await tx.envelope.findMany({
+    where: { id: { in: [...input.envelopeIds] }, caseFileId, agentUserId: { not: null } },
+    select: { id: true, agentUserId: true, acceptedAt: true, designationId: true },
+    orderBy: { id: 'asc' },
+  });
+  const told = new Map<string, number>();
+  for (const envelope of envelopes) {
+    const bailiffUserId = envelope.agentUserId;
+    if (bailiffUserId === null) continue;
+    if (envelope.acceptedAt === null) {
+      const released = await tx.envelope.updateMany({ where: { id: envelope.id, agentUserId: bailiffUserId, acceptedAt: null }, data: { agentUserId: null, designationId: null } });
+      if (released.count === 1) {
+        await appendEvent(tx, { action: 'envelope.released', details: { caseFileId, envelopeId: envelope.id, designationId: envelope.designationId, reason: 'SUPERSEDED' }, caseFileId, actor, legalBasis });
+      }
+    }
+    told.set(bailiffUserId, (told.get(bailiffUserId) ?? 0) + 1);
+  }
+  for (const [bailiffUserId, count] of told) await informBailiff(tx, bailiffUserId, caseFileId, 'notifications.bailiff.superseded', count);
+}
+
+/**
  * The bailiff whose account is disabled or whose capacity is withdrawn (F3-25; lot 6ب), inside the administrator's act:
  * in the files of the court given (every court when null) where he no longer stands, each envelope given to him and not
  * accepted is released, and his current designation ended, so that the file waits for a bailiff and the plaintiff

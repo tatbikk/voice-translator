@@ -568,7 +568,8 @@ export const EVENT_TYPES = {
   // it (F3-25; lot 6ب); one he accepted is kept, and told (open question 98).
   'envelope.released': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, envelopeId: id, designationId: id.nullable(), reason: z.enum(['ACCOUNT_DISABLED', 'ROLE_REVOKED']) }),
+    // SUPERSEDED: «إعادة الاستدعاء» of its party before any bailiff accepted it (lot 4أ, review R4A-1).
+    details: detailsOf({ caseFileId: id, envelopeId: id, designationId: id.nullable(), reason: z.enum(['ACCOUNT_DISABLED', 'ROLE_REVOKED', 'SUPERSEDED']) }),
   },
   // A request whose key was already used (L4D-C7): answered with the first result, or refused.
   'case.action.replayed': {
@@ -584,6 +585,11 @@ export const EVENT_TYPES = {
   'case.envelope.superseded': {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id }),
+  },
+  /** «تنفيذ» refused for a summons to a hearing no longer the file's: its rapporteur told, once per hearing (lot 4أ, F3-02) */
+  'case.summons.stale-told': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, hearingId: id.nullable(), rapporteurUserId: id }),
   },
   /**
    * a summons on its way (dispatched, its effect not drawn), superseded by a new summons of its party (lot 4أ, F3-47):

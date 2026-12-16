@@ -101,6 +101,11 @@ export interface EndpointDefinition<P, B> {
     /** an upload's bytes, read within the route's absolute limit only when a replay is asked (F3-49); null otherwise */
     readonly bytes: Uint8Array | null;
   }) => Promise<Response | null>;
+  /**
+   * binary named-action endpoints: whether the key was used by this user for this action, asked before the bytes of a
+   * replay are read (review R4A-5). Without it no upload is replayed.
+   */
+  readonly replayKeyKnown?: (key: string, session: SessionContext, action: string) => Promise<boolean>;
   /** false for /healthz, which must answer 503 by itself when the database is down */
   readonly platformClock?: boolean;
   /** a JSON body above the default limit, read after authorization (Phase 2) */
@@ -153,6 +158,9 @@ function pathParams(pattern: string, pathname: string): Record<string, string> |
 }
 
 /** The request body as bytes, cut at `max`: a body beyond it is never read to its end. */
+/** The form of a request key (Idempotency-Key, L4D-C7): a UUID. */
+const REQUEST_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function readBytes(req: Request, max: number): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; code: 'PAYLOAD_TOO_LARGE' | 'INVALID_INPUT' }> {
   const declared = Number(req.headers.get('content-length') ?? '0');
   if (Number.isFinite(declared) && declared > max) return { ok: false, code: 'PAYLOAD_TOO_LARGE' };
@@ -334,7 +342,9 @@ export function defineEndpoint<P = Record<string, never>, B = Record<string, nev
           // only for a request that carries a key (F3-49). The body is read once: a refusal follows when none is replayed.
           let bytes: Uint8Array | null = null;
           if (definition.binary) {
-            if (req.headers.get('idempotency-key') === null) return null;
+            // Never read for a key that is not one, or that this user never used for this action (review R4A-5).
+            const key = req.headers.get('idempotency-key');
+            if (key === null || !REQUEST_KEY.test(key) || !definition.replayKeyKnown || !(await definition.replayKeyKnown(key, session, action))) return null;
             const read = await readBytes(req, definition.binary.absoluteMaxBytes);
             if (!read.ok) return null;
             bytes = read.bytes;

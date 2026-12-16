@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ACTIONS, SECURITY_POLICY } from '@mahkama/core';
-import { envelopeExecutorKind, executeEnvelopeAction, replayedUpload } from '@/server/cases/executors';
+import { envelopeExecutorKind, executeEnvelopeAction, replayedUpload, requestKeyKnown } from '@/server/cases/executors';
 import { envelopeResource } from '@/server/cases/resources';
 import { defineEndpoint } from '@/server/http/endpoint';
 import { fail, ok } from '@/server/http/responses';
@@ -42,6 +42,7 @@ export const POST = defineEndpoint({
   binary: { absoluteMaxBytes: SECURITY_POLICY.uploads.conclusionsMaxBytes, maxBytes: () => SECURITY_POLICY.uploads.conclusionsMaxBytes },
   // A retry of a certificate filed, refused now that it is filed, is answered with its first result to its author alone,
   // for the same fields and the same bytes (F3-49).
+  replayKeyKnown: (key, session, action) => (session.subject ? requestKeyKnown(key, session.subject.userId, action) : Promise.resolve(false)),
   replay: async ({ req, params, session, action, bytes }) => {
     const key = req.headers.get('idempotency-key');
     const fields = certificateFields(req);

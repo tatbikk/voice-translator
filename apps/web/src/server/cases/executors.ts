@@ -1015,6 +1015,12 @@ export async function replayedEnvelopeRequest(input: {
   return replayedRequest({ key: input.key, code: input.code, caseFileId: envelope.caseFileId, userId: input.userId, bodyHash: envelopeBodyHash(input.envelopeId, input.body), actor: input.actor });
 }
 
+/** Whether this user used the key for this act: asked before the bytes of a replay are read (review R4A-5). */
+export async function requestKeyKnown(key: string, userId: string, code: string): Promise<boolean> {
+  const row = await getDb().actRequest.findUnique({ where: { key }, select: { userId: true, action: true } });
+  return row !== null && row.userId === userId && row.action === code;
+}
+
 /**
  * The first result of an upload already answered (F3-49): the same key, author, act and file, and the same request, read
  * as the act's transaction reads it (the fields of its header without the secret, its name, the hash of its bytes); null

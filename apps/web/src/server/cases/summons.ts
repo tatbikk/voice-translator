@@ -37,6 +37,7 @@ import { enqueue } from '../jobs/queue';
 import { hmacHex, masterKey } from '../keys';
 import { signAloneInTransaction } from '../signature/service';
 import { withServiceableAccounts } from '../accounts/usable';
+import { releaseSuperseded } from '../envelopes/designation';
 import { orderBytes } from './cure-defects';
 
 // «استدعاء الأطراف وتبليغ المقال الافتتاحي» (case.summons.order, arts. 81, 101 and 629), «إعادة الاستدعاء»
@@ -440,6 +441,8 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
       legalBasis,
     });
   }
+  // The bailiff of a superseded envelope: released if he has not accepted it, told either way (review R4A-1).
+  await releaseSuperseded(tx, { caseFileId, envelopeIds: onTheirWay.map((e) => e.id), actor, legalBasis });
   if (reissue) {
     await appendEvent(tx, {
       action: 'case.summons.reissued',

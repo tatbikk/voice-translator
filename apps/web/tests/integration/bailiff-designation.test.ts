@@ -434,12 +434,13 @@ describe('review of lot 6أ: who is told, and the key per envelope', () => {
     const f = await fileOf({ filingBailiff: bailiff });
     await summonAndDispatch(f.id);
     const first = await bailiffEnvelope(f.id);
+    const key = randomUUID();
+    // Accepted before «إعادة الاستدعاء», it stays his (an envelope not accepted is released: lot 4أ, review R4A-1).
+    expect((await (await as(bailiff)).post(envelopePath(first.id, 'envelope.accept'), {}, { headers: { 'Idempotency-Key': key } })).status).toBe(200);
     await summonAndDispatch(f.id, REISSUE, { partyIds: [f.defendant] });
     const second = await bailiffEnvelope(f.id);
     expect(second.id).not.toBe(first.id);
     expect(second.agentUserId).toBe(bailiff.id);
-    const key = randomUUID();
-    expect((await (await as(bailiff)).post(envelopePath(first.id, 'envelope.accept'), {}, { headers: { 'Idempotency-Key': key } })).status).toBe(200);
     const other = await (await as(bailiff)).post(envelopePath(second.id, 'envelope.accept'), {}, { headers: { 'Idempotency-Key': key } });
     expect(other.status, describeResponse(other)).toBe(409);
     expect((await one<{ acceptedAt: Date | null }>(`SELECT "acceptedAt" FROM "Envelope" WHERE id = $1`, [second.id])).acceptedAt).toBeNull();

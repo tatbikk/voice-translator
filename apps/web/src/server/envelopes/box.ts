@@ -21,6 +21,8 @@ export interface BoxEnvelope {
   readonly purpose: string;
   readonly status: 'DISPATCHED' | 'IN_PROGRESS';
   readonly accepted: boolean;
+  /** superseded by «إعادة الاستدعاء» of its party: no effect will be drawn from it (lot 4أ, F3-47; review R4A-1) */
+  readonly superseded: boolean;
   readonly fileNumber: string;
   readonly court: string;
   readonly party: { readonly name: string; readonly side: string; readonly personKind: string; readonly publicEntityKind: string | null };
@@ -91,6 +93,7 @@ const SELECT = {
   purpose: true,
   status: true,
   acceptedAt: true,
+  supersededAt: true,
   dispatchedAt: true,
   partyId: true,
   caseFile: { select: { number: true, code: true, year: true, court: { select: { name: true } } } },
@@ -116,6 +119,7 @@ async function boxEnvelope(subject: UserSubject, row: Awaited<ReturnType<typeof 
     purpose: row.purpose,
     status: row.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'DISPATCHED',
     accepted: row.acceptedAt !== null,
+    superseded: row.supersededAt !== null,
     fileNumber: `${String(row.caseFile.number)}/${String(row.caseFile.code)}/${String(row.caseFile.year)}`,
     court: row.caseFile.court.name,
     party: { name: row.party.displayName, side: row.party.side, personKind: row.party.personKind, publicEntityKind: row.party.publicEntityKind },

@@ -26,7 +26,7 @@ export interface ReceiptRow {
 
 /**
  * The most receipts one register reads before the core's check (F3-50): the files a lawyer or a litigant may open hold
- * far fewer. Beyond it the oldest are left out, and the register says it holds the latest.
+ * far fewer. Beyond it the oldest are left out, without notice yet (review R4A-2, in docs/security/findings.md).
  */
 export const RECEIPTS_READ_MAX = 2000;
 
