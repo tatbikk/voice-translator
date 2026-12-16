@@ -379,7 +379,7 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     rapporteur: 'judge.rapporteur.fifth',
     panel: 'fiFirst',
     parties: [
-      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ثاء كاف للتكييف', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 95', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ثاء كاف للتكييف', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 95', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.opposing' },
       { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة غين نون للتجهيز', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 33', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.defendants' },
     ],
     claims: [
@@ -397,7 +397,7 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     rapporteur: 'judge.rapporteur.fifth',
     panel: 'fiFirst',
     parties: [
-      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة صاد لام للتبريد', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 77', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة صاد لام للتبريد', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 77', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.opposing' },
       { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة عين ميم للتجهيز', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 54', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.defendants' },
     ],
     claims: [

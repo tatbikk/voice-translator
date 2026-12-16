@@ -15,7 +15,7 @@ import { BRIEFS, EXCHANGE } from '../helpers/labels';
 desktopOnly();
 
 const RAPPORTEUR = 'judge.rapporteur.fifth';
-const PLAINTIFF_COUNSEL = 'lawyer.plaintiff';
+const PLAINTIFF_COUNSEL = 'lawyer.opposing';
 
 const account = (key: string) => {
   const found = DEMO_ACCOUNTS.find((a) => a.email === demoEmail(key));

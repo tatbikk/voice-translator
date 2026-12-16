@@ -15,7 +15,7 @@ export const DEMO_APPEARANCE = {
 
 /**
  * File 1225: the defendant's counsel «الأستاذ هاء» (`lawyer.defendants`) has filed a reply brief, with one exhibit, which the
- * rapporteur has not served: «القاضي ياء ضاد» reads it «لم تبلغ بعد»; «الأستاذة دال» (`lawyer.plaintiff`), counsel of the
+ * rapporteur has not served: «القاضي ياء ضاد» reads it «لم تبلغ بعد»; «الأستاذة ظاء لام» (`lawyer.opposing`), counsel of the
  * plaintiff, does not read it.
  */
 export const DEMO_BRIEF = {
