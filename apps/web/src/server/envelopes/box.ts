@@ -61,10 +61,13 @@ export async function envelopeCopy(envelopeId: string): Promise<StoredDocument |
   const db = getDb();
   const envelope = await db.envelope.findUnique({ where: { id: envelopeId }, select: { caseFileId: true, partyId: true, purpose: true, documentId: true } });
   if (!envelope?.documentId) return null;
+  // A brief served and the notice that the case is ready (lot 4ج): the printed copy of the rapporteur's order.
   const where =
     envelope.purpose === SUMMONS
       ? { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'SUMMONS_COPY' as const }
-      : { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'CURE_DEFECTS_COPY' as const, addresseePartyId: envelope.partyId };
+      : envelope.purpose === 'BRIEF' || envelope.purpose === 'READY_NOTICE'
+        ? { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'ORDER_COPY' as const }
+        : { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'CURE_DEFECTS_COPY' as const, addresseePartyId: envelope.partyId };
   return db.document.findFirst({
     where,
     orderBy: { depositedAt: 'asc' },

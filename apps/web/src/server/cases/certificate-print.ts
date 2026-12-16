@@ -9,6 +9,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { clock } from '../clock';
 import type { PrintContext } from './order-print';
+import { depositedLabelKey } from './deposit';
 
 // The bailiff's certificate printed and joined to the file (art. 85: «يجب أن يرجع المكلف بالتبليغ شهادة التسليم إلى كتابة
 // الضبط بعد توقيعه عليها وتضم إلى الملف»; conception, «تلقي شواهد التسليم»; lot 6ب). From the certificate's row: what art. 85
@@ -64,7 +65,7 @@ export async function printBailiffCertificate(certificateId: string, context: Pr
   const at = (d: Date) => t('documents.signedAt', { date: formatMoroccoDate(d), time: formatMoroccoTime(d) });
   const rows: { label: string; value: string }[] = [
     { label: t('documents.deliveryCertificate.party'), value: envelope.party.displayName },
-    { label: t('documents.deliveryCertificate.kind'), value: t(`documents.receiptNotice.purpose.${envelope.purpose === 'SUMMONS' ? 'SUMMONS' : 'CURE_DEFECTS'}`) },
+    { label: t('documents.deliveryCertificate.kind'), value: t(depositedLabelKey(envelope.purpose)) },
     { label: t('documents.deliveryCertificate.outcome'), value: t(OUTCOME_KEY[outcome] ?? 'case.certificate.outcome.failed') },
     { label: t(row.outcome === 'REFUSED' ? 'documents.deliveryCertificate.refusedAt' : row.outcome === 'SERVED' ? 'documents.deliveryCertificate.servedAt' : 'documents.deliveryCertificate.attemptedAt'), value: at(occurredAt) },
   ];

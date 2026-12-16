@@ -517,5 +517,7 @@
   "documents.orderCopy.replyDeadline.closing": "يسري الأجل من تاريخ هذا الأمر، ومدته {days}.",
   "documents.orderCopy.caseReady.intro": "نحن {judge}، {role} في الملف المشار إلى مراجعه أعلاه، بناء على {basis}، نعتبر القضية جاهزة، وندرجها في جلسة يوم {date} على الساعة {time} بـ{room}، ويستدعى لها الأطراف.",
   "documents.orderCopy.caseReady.unserved": "سبب عدم تبليغ ما بقي من المذكرات: {reason}",
-  "documents.orderCopy.caseReady.closing": "لا تعتد المحكمة بالمستنتجات والطلبات المقدمة بعد هذا الأمر ولا بالمستندات المرفقة بها، باستثناء الطلبات الرامية إلى التنازل (المادة 106)."
+  "documents.orderCopy.caseReady.closing": "لا تعتد المحكمة بالمستنتجات والطلبات المقدمة بعد هذا الأمر ولا بالمستندات المرفقة بها، باستثناء الطلبات الرامية إلى التنازل (المادة 106).",
+  "case.services.purpose.BRIEF": "تبليغ مذكرة",
+  "case.services.purpose.READY_NOTICE": "إشعار باعتبار القضية جاهزة"
 }
