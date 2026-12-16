@@ -151,6 +151,10 @@
     {
       "name": "20261216120000_appearance_and_briefs",
       "sha256": "c18fe0d136bca58298d8be1c6b48ba71cd1fc0b8c5683afa3b68783e53c7246d"
+    },
+    {
+      "name": "20261216130000_brief_review",
+      "sha256": "b169e853e2dc2228909f50aa03cc0e57bcdb7ec6b684db8f56789cb25d0cf990"
     }
   ]
 }

@@ -46,7 +46,7 @@ export function normalizeIdNumber(value: string): string {
 
 const NO_MATCH = { ok: false, status: 404, code: 'APPEARANCE_NO_MATCH' } as const;
 
-async function refused(actor: EventActor, reason: 'NO_MATCH' | 'ALREADY_COUNSEL'): Promise<void> {
+async function refused(actor: EventActor, reason: 'NO_MATCH' | 'ALREADY_COUNSEL' | 'OPPOSING_COUNSEL' | 'REPRESENTATION_ENDED'): Promise<void> {
   await appendStandaloneEvent({ action: 'case.counsel.appearance-refused', details: { reason }, actor, legalBasis: lawArticles(102, 628) });
 }
 
@@ -118,6 +118,17 @@ export async function fileAppearance(subject: UserSubject, actor: EventActor, in
     if (!APPEARANCE_STATUSES.includes(file.status)) return NO_MATCH;
     const already = await tx.representation.count({ where: { partyId, lawyerUserId: subject.userId, endedAt: null } });
     if (already > 0) return { ok: false, status: 409, code: 'ALREADY_COUNSEL' } as const;
+    // Counsel of a party never appears for a party of another side of the file (review R4B-1; س74): he would read the
+    // briefs of his client's opponent before they are served. He knows the file already, so the answer is his own.
+    const parties = await tx.caseParty.findMany({
+      where: { caseFileId },
+      select: { id: true, side: true, representations: { where: { lawyerUserId: subject.userId, endedAt: null }, select: { id: true } } },
+    });
+    const side = parties.find((p) => p.id === partyId)?.side;
+    if (parties.some((p) => p.side !== side && p.representations.length > 0)) return { ok: false, status: 409, code: 'OPPOSING_COUNSEL' } as const;
+    // A representation the rapporteur ended is not taken up again by appearing (review R4B-2; decision 100).
+    const ended = await tx.representation.count({ where: { partyId, lawyerUserId: subject.userId, endedByUserId: { not: null } } });
+    if (ended > 0) return { ok: false, status: 409, code: 'REPRESENTATION_ENDED' } as const;
     const representationId = randomUUID();
     await tx.representation.create({ data: { id: representationId, partyId, lawyerUserId: subject.userId, startedAt: now } });
     await tx.counselAppearance.create({
@@ -153,6 +164,8 @@ export async function fileAppearance(subject: UserSubject, actor: EventActor, in
     return { ok: true, caseFileId, representationId, filedAt: now } as const;
   });
   if (!outcome.ok && outcome.code === 'ALREADY_COUNSEL') await refused(actor, 'ALREADY_COUNSEL');
+  if (!outcome.ok && outcome.code === 'OPPOSING_COUNSEL') await refused(actor, 'OPPOSING_COUNSEL');
+  if (!outcome.ok && outcome.code === 'REPRESENTATION_ENDED') await refused(actor, 'REPRESENTATION_ENDED');
   if (!outcome.ok && outcome.code === 'APPEARANCE_NO_MATCH') await refused(actor, 'NO_MATCH');
   return outcome;
 }

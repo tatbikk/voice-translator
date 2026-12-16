@@ -498,5 +498,8 @@
   "documents.serviceMinutes.signer": "كاتب الضبط الموقع",
   "case.timeline.event.case.counsel.appeared": "الإدلاء بالنيابة",
   "case.timeline.event.case.counsel.ended": "إنهاء النيابة",
-  "case.timeline.event.case.brief.filed": "إيداع مذكرة"
+  "case.timeline.event.case.brief.filed": "إيداع مذكرة",
+  "case.appearances.title": "نصوص النيابات المدلى بها",
+  "case.appearances.by": "أدلى بها {lawyer} بتاريخ {date}",
+  "case.appearances.ended": "أنهى القاضي المقرر هذه النيابة"
 }

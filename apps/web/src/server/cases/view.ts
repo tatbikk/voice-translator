@@ -134,6 +134,11 @@ export interface CaseView {
   readonly decisions: readonly { id: string; kind: string; subjectCode: string; issuedAt: Date; pronouncedAt: Date | null; final: boolean }[];
   /** the briefs the viewer reads (lot 4ب): until served, the court and the side that filed them (core briefVisible, س74) */
   readonly briefs: readonly BriefView[];
+  /**
+   * the powers filed by «الإدلاء بالنيابة» with their text (decision 100; review R4B-3): to the court's side, who ends a
+   * representation, and to whoever stands for the party represented; never to the other parties nor the prosecution
+   */
+  readonly appearances: readonly { representationId: string; partyId: string; lawyer: string; filedAt: Date; powerText: string; ended: boolean }[];
 }
 
 export async function caseView(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot): Promise<CaseView | null> {
@@ -194,6 +199,15 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   const visibleDocumentIds = new Set(visible.map((d) => d.id));
   // The briefs the viewer reads (lot 4ب, س74): a brief he may not read stays off his timeline too.
   const briefs = await briefsOf(subject, snapshot);
+  const appearances = (
+    await db.counselAppearance.findMany({
+      where: { caseFileId },
+      orderBy: { filedAt: 'asc' },
+      select: { representationId: true, partyId: true, filedAt: true, powerText: true, representation: { select: { endedAt: true, lawyer: { select: { fullName: true } } } } },
+    })
+  )
+    .filter((a) => courtSide || standsFor(subject, snapshot, a.partyId))
+    .map((a) => ({ representationId: a.representationId, partyId: a.partyId, lawyer: a.representation.lawyer.fullName, filedAt: a.filedAt, powerText: a.powerText, ended: a.representation.endedAt !== null }));
   const visibleBriefIds = new Set(briefs.map((b) => b.id));
   // The warnings whose envelope to a party the viewer stands for left «جاهز» (C-8; lot 5د): its addressee reads the
   // act in the timeline, not its order, which stays the court's.
@@ -354,6 +368,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       .filter((d) => d.pronouncedAt !== null || !['JUDGMENT', 'APPELLATE_DECISION'].includes(d.kind) || panelSide)
       .map((d) => ({ id: d.id, kind: d.kind, subjectCode: d.subjectCode, issuedAt: d.issuedAt, pronouncedAt: d.pronouncedAt, final: d.final })),
     briefs,
+    appearances,
   });
 }
 
@@ -372,6 +387,7 @@ function onlyTabs(tabs: readonly CaseTab[], view: Omit<CaseView, 'tabs'>): CaseV
     payments: shows('payments') ? view.payments : { fees: [], payments: [], treasury: [] },
     decisions: shows('decisions') ? view.decisions : [],
     briefs: shows('documents') ? view.briefs : [],
+    appearances: shows('parties') ? view.appearances : [],
     notifications: shows('notifications') ? view.notifications : emptyPage<NotificationView>(PAGE_SIZE.notifications),
   };
 }

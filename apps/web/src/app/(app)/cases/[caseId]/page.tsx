@@ -616,6 +616,24 @@ function Parties({
           <p className="mt-2 text-sm">
             {p.eServiceAcceptedAt ? t('case.parties.eService.accepted', { date: formatMoroccoDate(p.eServiceAcceptedAt) }) : t('case.parties.eService.not')}
           </p>
+          {view.appearances.some((a) => a.partyId === p.id) ? (
+            <details className="mt-3 border-t border-line pt-3 text-sm">
+              <summary className="cursor-pointer font-semibold">{t('case.appearances.title')}</summary>
+              <ul className="mt-2 space-y-3">
+                {view.appearances
+                  .filter((a) => a.partyId === p.id)
+                  .map((a) => (
+                    <li key={a.representationId}>
+                      <p className="text-text-muted">
+                        {t('case.appearances.by', { lawyer: a.lawyer, date: formatMoroccoDate(a.filedAt) })}
+                        {a.ended ? ` — ${t('case.appearances.ended')}` : ''}
+                      </p>
+                      <p className="mt-1 whitespace-pre-line">{a.powerText}</p>
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          ) : null}
           {endCounsel && p.representations.length > 0 ? (
             <div role="group" aria-label={`${t('case.counselEnd.group')}: ${p.displayName}`} className="mt-3 flex flex-wrap gap-3 border-t border-line pt-3">
               {p.representations.map((r) => (

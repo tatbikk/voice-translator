@@ -480,7 +480,7 @@ describe('review of lot 4ب: R4B-4, what a draft stores is bounded', () => {
     const client = await as(scenario.users.defenseLawyer);
     const draftId = await draftOf(scenario.users.defenseLawyer, scenario.defendantPartyId);
     let refused: ApiResponse | null = null;
-    for (let i = 0; i < 60 && !refused; i += 1) {
+    for (let i = 0; i < 60; i += 1) {
       const added = await addExhibit(client, draftId, { name: `p${String(i)}.pdf`, title: 'مستند', nature: 'PHOTOCOPY' });
       if (added.status !== 200) {
         refused = added;

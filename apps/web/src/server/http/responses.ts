@@ -90,7 +90,10 @@ export type ErrorCode =
   | 'E_SERVICE_ALREADY_ACCEPTED'
   // Phase 4, lot 4ب: one answer for an appearance that names nothing that matches (decision 100); a second appearance.
   | 'APPEARANCE_NO_MATCH'
-  | 'ALREADY_COUNSEL';
+  | 'ALREADY_COUNSEL'
+  // Review of lot 4ب: counsel of another side (R4B-1); a representation the rapporteur ended (R4B-2).
+  | 'OPPOSING_COUNSEL'
+  | 'REPRESENTATION_ENDED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

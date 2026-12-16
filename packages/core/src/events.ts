@@ -723,7 +723,7 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, partyId: id, representationId: id, partyKey: z.enum(['SUMMONS_CODE', 'ID_NUMBER']), characters: count }),
   },
   /** an appearance refused for what it named: the same answer whatever did not match; the reason is the court's to read */
-  'case.counsel.appearance-refused': { outcome: 'DENIED', details: detailsOf({ reason: z.enum(['NO_MATCH', 'ALREADY_COUNSEL']) }) },
+  'case.counsel.appearance-refused': { outcome: 'DENIED', details: detailsOf({ reason: z.enum(['NO_MATCH', 'ALREADY_COUNSEL', 'OPPOSING_COUNSEL', 'REPRESENTATION_ENDED']) }) },
   'case.counsel.ended': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, representationId: id }) },
   'brief.draft.created': { outcome: 'DONE', details: detailsOf({ caseFileId: id, draftId: id, channel }) },
   'brief.draft.updated': {

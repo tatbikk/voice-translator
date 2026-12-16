@@ -1828,6 +1828,9 @@ model BriefDraft {
   mainSha256     String?             @db.Char(64)
   mainByteSize   Int?
   mainMediaType  String?
+  /// what the draft ever stored, removed and replaced files included, reserved before the bytes (review R4B-4)
+  storedBytes    BigInt              @default(0)
+  storedExhibits Int                 @default(0)
   createdAt      DateTime            @db.Timestamptz(3)
   updatedAt      DateTime            @db.Timestamptz(3)
   filedAt        DateTime?           @db.Timestamptz(3)

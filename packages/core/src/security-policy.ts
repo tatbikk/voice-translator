@@ -114,7 +114,14 @@ export const SECURITY_POLICY = {
    * «إيداع مذكرة» (lot 4ب): the drafts a user keeps open in one file, the exhibits of one draft, and the writes of a
    * session on drafts (a platform parameter, not law).
    */
-  briefs: { maxOpenDraftsPerCase: 10, maxExhibitsPerDraft: 50, writesPerSession: { max: 300, windowMs: HOUR } },
+  briefs: {
+    maxOpenDraftsPerCase: 10,
+    /** every exhibit the draft ever stored, removed ones included (review R4B-4) */
+    maxExhibitsPerDraft: 50,
+    /** every byte the draft ever stored, removed and replaced files included (review R4B-4; as draftMaxStoredBytes) */
+    maxStoredBytesPerDraft: 300 * MIB,
+    writesPerSession: { max: 300, windowMs: HOUR },
+  },
   fields: { passwordMin: 12, passwordMax: 128, email: 254, name: 120, phone: 32, requestReferenceMin: 8, requestReferenceMax: 64 },
   /** maxWaiting: hashing calls queued behind the running ones; past it the call fails (503, review S-03) */
   argon2: { concurrency: 4, maxWaiting: 32, memoryCost: 19456, timeCost: 2, parallelism: 1, outputLen: 32 },

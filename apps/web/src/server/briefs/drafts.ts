@@ -160,6 +160,21 @@ export async function pasteBriefText(draft: BriefDraftRow, actor: EventActor, te
   return fresh ? { ok: true, value: briefDraftView(fresh) } : refuse(404, 'NOT_FOUND');
 }
 
+/**
+ * Reserves what an upload stores in the draft, in one statement, before any byte is stored (review R4B-4): every byte
+ * and every exhibit the draft ever stored counts, removed and replaced ones included, so that adding and removing, or
+ * replacing a file, never stores more than the limits; requests racing on the draft cannot pass them together.
+ */
+async function reserve(draftId: string, byteSize: number, exhibit: boolean): Promise<boolean> {
+  const exhibits = exhibit ? 1 : 0;
+  const { maxStoredBytesPerDraft, maxExhibitsPerDraft } = SECURITY_POLICY.briefs;
+  const updated = await getDb().$executeRaw`
+    UPDATE "BriefDraft" SET "storedBytes" = "storedBytes" + ${byteSize}, "storedExhibits" = "storedExhibits" + ${exhibits}
+    WHERE id = ${draftId}::uuid AND "filedAt" IS NULL
+      AND "storedBytes" + ${byteSize} <= ${maxStoredBytesPerDraft} AND "storedExhibits" + ${exhibits} <= ${maxExhibitsPerDraft}`;
+  return updated === 1;
+}
+
 function inspected(bytes: Uint8Array, name: string, accept: readonly ('pdf' | 'docx' | 'jpeg' | 'png')[]): Outcome<{ type: 'pdf' | 'docx' | 'jpeg' | 'png'; mediaType: string }> {
   if (bytes.byteLength === 0) return refuse(415, 'FILE_TYPE_MISMATCH');
   const result = inspectUpload(bytes, { declaredName: name, accept });
@@ -189,6 +204,7 @@ export async function uploadBriefMain(draft: BriefDraftRow, actor: EventActor, n
       await recordUpdate(tx, draft, actor, 'MAIN', paragraphs.length, now, sha256Hex(bytes));
     });
   } else {
+    if (!(await reserve(draft.id, bytes.byteLength, false))) return refuse(409, 'DRAFT_DOCUMENT_LIMIT');
     const storageKey = `brief-drafts/${draft.id}/${randomUUID()}`;
     const sha256 = sha256Hex(bytes);
     // The bytes first: a row never points at a missing object.
@@ -213,9 +229,9 @@ export async function addBriefExhibit(
   bytes: Uint8Array,
   now: Date,
 ): Promise<Outcome<{ exhibitId: string }>> {
-  if (draft.exhibits.length >= SECURITY_POLICY.briefs.maxExhibitsPerDraft) return refuse(409, 'DRAFT_DOCUMENT_LIMIT');
   const type = inspected(bytes, query.name, ['pdf', 'jpeg', 'png']);
   if (!type.ok) return type;
+  if (!(await reserve(draft.id, bytes.byteLength, true))) return refuse(409, 'DRAFT_DOCUMENT_LIMIT');
   const exhibitId = randomUUID();
   const storageKey = `brief-drafts/${draft.id}/${exhibitId}`;
   const sha256 = sha256Hex(bytes);
