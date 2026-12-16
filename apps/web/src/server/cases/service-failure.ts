@@ -14,6 +14,7 @@ import { isCardNumber, nationalIdDatabase } from '../registers/national-id';
 import { districtRules } from '../rules/store';
 import { clock } from '../clock';
 import type { PrintContext } from './order-print';
+import { depositedLabelKey } from './deposit';
 
 // Impossible service (art. 86; Phase 3, lot 6ج; decision 105):
 //   - «الاستعلام عن العنوان»: at the rapporteur's order, the address of a party whose service failed is looked up in the
@@ -124,7 +125,7 @@ export async function printServiceMinutes(caseFileId: string, partyId: string, c
   const rows: { label: string; value: string }[] = [{ label: t('documents.serviceMinutes.party'), value: party.displayName }];
   for (const e of envelopes) {
     rows.push({
-      label: `${t(`documents.receiptNotice.purpose.${e.purpose === 'SUMMONS' ? 'SUMMONS' : 'CURE_DEFECTS'}`)} — ${t(`documents.serviceMinutes.channel.${e.channel}`)}`,
+      label: `${t(depositedLabelKey(e.purpose))} — ${t(`documents.serviceMinutes.channel.${e.channel}`)}`,
       value: `${e.dispatchedAt ? at(e.dispatchedAt) : ''} — ${t(RESULT_KEY[e.status] ?? 'documents.serviceMinutes.result.PENDING')}${e.certificate?.occurredAt ? ` (${at(e.certificate.occurredAt)})` : ''}`,
     });
   }

@@ -5,6 +5,7 @@ import { APPEARANCE_STATUSES, lawArticles, moroccoDay, normalizeSummonsCode, SEC
 import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
+import { powerTextSha256 } from '../briefs/text-hash';
 import type { ErrorCode } from '../http/responses';
 import { createNotification } from '../notifications/service';
 import { checkSigningSecret } from '../signature/service';
@@ -36,7 +37,7 @@ export const AppearanceBody = z.strictObject({
 export type AppearanceInput = z.infer<typeof AppearanceBody>;
 
 export type AppearanceOutcome =
-  | { readonly ok: true; readonly caseFileId: string; readonly representationId: string; readonly filedAt: Date }
+  | { readonly ok: true; readonly caseFileId: string; readonly representationId: string; readonly filedAt: Date; readonly textSha256: string }
   | { readonly ok: false; readonly status: number; readonly code: ErrorCode };
 
 /** An identity number as the case card states it, compared without case, spaces or separators. */
@@ -145,7 +146,15 @@ export async function fileAppearance(subject: UserSubject, actor: EventActor, in
     });
     await appendEvent(tx, {
       action: 'case.counsel.appeared',
-      details: { caseFileId, partyId, representationId, partyKey: 'summonsCode' in input.party ? 'SUMMONS_CODE' : 'ID_NUMBER', characters: input.powerText.length },
+      details: {
+        caseFileId,
+        partyId,
+        representationId,
+        partyKey: 'summonsCode' in input.party ? 'SUMMONS_CODE' : 'ID_NUMBER',
+        characters: input.powerText.length,
+        // F4-07: the text bound to the chained log.
+        textSha256: powerTextSha256(input.powerText),
+      },
       caseFileId,
       actor,
       legalBasis,
@@ -161,7 +170,7 @@ export async function fileAppearance(subject: UserSubject, actor: EventActor, in
         caseFileId,
       });
     }
-    return { ok: true, caseFileId, representationId, filedAt: now } as const;
+    return { ok: true, caseFileId, representationId, filedAt: now, textSha256: powerTextSha256(input.powerText) } as const;
   });
   if (!outcome.ok && outcome.code === 'ALREADY_COUNSEL') await refused(actor, 'ALREADY_COUNSEL');
   if (!outcome.ok && outcome.code === 'OPPOSING_COUNSEL') await refused(actor, 'OPPOSING_COUNSEL');

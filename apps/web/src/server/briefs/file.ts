@@ -8,6 +8,7 @@ import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
 import { createNotification } from '../notifications/service';
 import { paragraphsOf } from './drafts';
+import { textSha256 } from './text-hash';
 
 // The acts that file a brief (Phase 4, lot 4ب; arts. 103, 628 and 631): «إيداع مذكرة» by counsel from his draft, and
 // «إيداع ورقي» by the registration clerk from the scan of a paper brief, the place of its original stated (س63). Each
@@ -35,6 +36,10 @@ export interface FiledBrief {
   readonly briefId: string;
   readonly partyId: string;
   readonly filedAt: Date;
+  /** the hash of its numbered paragraphs (F4-07), when it has a text */
+  readonly textSha256: string | null;
+  /** filed once the case was declared ready: kept, marked, never served (art. 106, paras. 2 and 3) */
+  readonly afterReady: boolean;
   readonly documents: readonly { readonly id: string; readonly sha256: string; readonly title: string | null }[];
 }
 
@@ -105,6 +110,8 @@ export async function fileBrief(
     documents.push({ id: mainDocumentId, sha256: draft.mainSha256 as string, title: null });
   }
   const briefId = randomUUID();
+  const hash = paragraphs.length > 0 ? textSha256(paragraphs) : null;
+  const afterReady = input.snapshot.status === 'READY';
   await tx.brief.create({
     data: {
       id: briefId,
@@ -118,6 +125,7 @@ export async function fileBrief(
       filedByUserId: subject.userId,
       filedAt: now,
       paperOriginalLocation: input.originalLocation,
+      filedAfterReady: afterReady,
     },
   });
   for (const exhibit of draft.exhibits) {
@@ -143,12 +151,21 @@ export async function fileBrief(
   await tx.briefDraft.update({ where: { id: draft.id }, data: { filedAt: now, updatedAt: now } });
   await appendEvent(tx, {
     action: 'case.brief.filed',
-    details: { caseFileId, briefId, partyId: draft.partyId, channel: input.channel, paragraphs: paragraphs.length, documents: documents.length },
+    details: {
+      caseFileId,
+      briefId,
+      partyId: draft.partyId,
+      channel: input.channel,
+      paragraphs: paragraphs.length,
+      documents: documents.length,
+      ...(hash !== null ? { textSha256: hash } : {}),
+      ...(afterReady ? { afterReady } : {}),
+    },
     caseFileId,
     actor,
     legalBasis,
   });
-  return { ok: true, value: { briefId, partyId: draft.partyId, filedAt: now, documents } };
+  return { ok: true, value: { briefId, partyId: draft.partyId, filedAt: now, textSha256: hash, afterReady, documents } };
 }
 
 /** «إنهاء النيابة» (decision 100): the rapporteur ends a representation of the file, with its reason; the lawyer is told. */

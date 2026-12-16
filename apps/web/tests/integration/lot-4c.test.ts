@@ -24,6 +24,7 @@ import type { TestUser } from '../helpers/factories';
 import { giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
+import { loadRuleTables } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
 
 useFreshDatabase();
@@ -81,6 +82,8 @@ const notifications = (userId: string, templateKey: string) =>
 const statusOf = async () => (await one<{ status: string }>(`SELECT status::text AS status FROM "CaseFile" WHERE id = $1`, [scenario.caseFileId])).status;
 
 beforeAll(async () => {
+  // The month counter and the reply limits are computed with the time-limit table in force.
+  loadRuleTables();
   scenario = await caseScenario({ status: 'IN_PREPARATION' });
   guarantorPartyId = randomUUID();
   await sql(
@@ -166,8 +169,9 @@ describe('lot 4ج: «تبليغ المذكرة» is the rapporteur’s alone, on
   });
 
   it('is refused a second time, without a second envelope', async () => {
+    // No brief waits any more: the core refuses the act itself (403); with another waiting, the brief served is 409.
     const again = await serve(scenario.users.rapporteur, { briefId, partyIds: [scenario.plaintiffPartyId] });
-    expect(again.status, describeResponse(again)).toBe(409);
+    expect([403, 409], describeResponse(again)).toContain(again.status);
     expect(await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'BRIEF'`, [scenario.caseFileId])).toBe(2);
     expect(await events('case.brief.served')).toBe(1);
   });
@@ -277,7 +281,10 @@ describe('lot 4ج: «اعتبار القضية جاهزة» only under art. 106'
     expect(await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'READY_NOTICE'`, [scenario.caseFileId])).toBe(3);
     expect((await servedAt(unserved)).servedAt).toBeNull();
     const reason = await one<{ details: string }>(`SELECT details::text AS details FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.declared-ready'`, [scenario.caseFileId]);
-    expect(reason.details).toContain('"unservedBriefs":1');
+    // Every brief not served stays so, counted in the event; the reason is in the order, never in the event.
+    const unservedNow = await count(`SELECT count(*) FROM "Brief" WHERE "caseFileId" = $1 AND "servedAt" IS NULL AND NOT "filedAfterReady"`, [scenario.caseFileId]);
+    expect(unservedNow).toBeGreaterThan(0);
+    expect((JSON.parse(reason.details) as { unservedBriefs: number }).unservedBriefs).toBe(unservedNow);
     expect(reason.details).not.toContain('مذكرة مكررة');
   });
 

@@ -45,6 +45,7 @@ import {
 } from './paper-certificate';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import { EndRepresentationBody, endRepresentation, FileBriefBody, fileBrief, FilePaperBriefBody } from '../briefs/file';
+import { DeclareReadyBody, declareReady, grantReplyDeadline, ReplyDeadlineBody, ServeBriefBody, serveBrief } from '../briefs/serve';
 import {
   actExecutors,
   DeclaredEffectError,
@@ -869,9 +870,13 @@ function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: st
         data: {
           briefId: filed.value.briefId,
           filedAt: filed.value.filedAt.toISOString(),
+          textSha256: filed.value.textSha256,
+          afterReady: filed.value.afterReady,
           documents: filed.value.documents.map((d) => ({ id: d.id, sha256: d.sha256, title: d.title })),
         },
         party: filed.value.partyId,
+        // It meets the reply limit of its party alone (art. 6; lot 4ج).
+        endsLimitsOf: [filed.value.partyId],
       };
     },
   };
@@ -891,6 +896,72 @@ const counselEnd: ActExecutor<{ representationId: string; reason: string }> = {
     const ended = await endRepresentation(tx, { caseFileId, subject, actor, now, representationId: value.representationId, reason: value.reason, legalBasis: basisOfAct('case.counsel.end', context) });
     if (!ended.ok) throw new InputRefused(ended.reason, ended.status, ended.code);
     return { data: { representationId: value.representationId }, party: ended.value.partyId };
+  },
+};
+
+// Station 5 (Phase 4, lot 4ج): «تبليغ المذكرة», «منح أجل للتعقيب» and «اعتبار القضية جاهزة», the rapporteur's, each signed with
+// his secret, checked here before the transaction; what they write is server/briefs/serve.ts's (decision 103; arts. 6,
+// 103, 106 and 630).
+
+const briefServe: ActExecutor<{ briefId: string; partyIds: string[] }> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ServeBriefBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refusedSigning) return refusedSigning;
+    return { ok: true, value: { briefId: parsed.data.briefId, partyIds: parsed.data.partyIds } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const served = await serveBrief(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.brief.serve', context) });
+    if (!served.ok) throw new InputRefused(served.reason, served.status, served.code);
+    return { data: { documentId: served.value.documentId, envelopes: served.value.envelopes } };
+  },
+};
+
+const replyDeadline: ActExecutor<{ partyIds: string[]; days: number }> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ReplyDeadlineBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refusedSigning) return refusedSigning;
+    return { ok: true, value: { partyIds: parsed.data.partyIds, days: parsed.data.days } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const granted = await grantReplyDeadline(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.order.reply-deadline', context) });
+    if (!granted.ok) throw new InputRefused(granted.reason, granted.status, granted.code);
+    return { data: { documentId: granted.value.documentId }, limits: granted.value.limits };
+  },
+};
+
+const caseReady: ActExecutor<{ hearingId: string; unservedReason: string | null }> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = DeclareReadyBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refusedSigning) return refusedSigning;
+    return { ok: true, value: { hearingId: parsed.data.hearingId, unservedReason: parsed.data.unservedReason ?? null } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const ready = await declareReady(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.declare-ready', context) });
+    if (!ready.ok) throw new InputRefused(ready.reason, ready.status, ready.code);
+    return { data: { documentId: ready.value.documentId, hearingId: ready.value.hearingId, envelopes: ready.value.envelopes } };
+  },
+};
+
+// auto.preparation.month (art. 104, para. 3; س105): the month runs for the file from the brief that opened it.
+const preparationMonth: TransitionExecutor = {
+  // Nothing beyond what the table declares: the limit, opened by the applier.
+  run: () => Promise.resolve(),
+  async limits(context) {
+    const { tx, caseFileId, now } = context;
+    const brief = await tx.brief.findFirst({ where: { caseFileId }, orderBy: { filedAt: 'desc' }, select: { channel: true } });
+    return { RETURN_TO_HEARING: [{ partyId: null, trigger: now, electronic: brief?.channel !== 'PAPER' }] };
   },
 };
 
@@ -944,8 +1015,12 @@ const EXECUTORS = actExecutors({
   'case.brief.file': briefFiling('ELECTRONIC') as ActExecutor<never>,
   'case.brief.file-paper': briefFiling('PAPER') as ActExecutor<never>,
   'case.counsel.end': counselEnd as ActExecutor<never>,
+  'case.brief.serve': briefServe as ActExecutor<never>,
+  'case.order.reply-deadline': replyDeadline as ActExecutor<never>,
+  'case.declare-ready': caseReady as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
+  'auto.preparation.month': preparationMonth,
 });
 
 const ENVELOPE_EXECUTORS = envelopeActExecutors({

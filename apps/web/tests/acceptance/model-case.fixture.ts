@@ -218,6 +218,9 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   // The delegation ended: the deputy holds nothing (decision 87).
   D01: snapshot({ status: 'REGISTERED', rapporteur: false }),
   S07: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT'], ...defenseServed, deputy: true }),
+  // Phase 4, lot 4ج: a reply brief waiting for its service; then the replies' limits run out (art. 106).
+  B01: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'BRIEF_UNSERVED', 'DEFENDANT_CONCLUDED', 'PREPARATION_MONTH_OPENED'], ...defenseServed }),
+  B02: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REPLIES_LAPSED', 'DEFENDANT_CONCLUDED', 'PREPARATION_MONTH_OPENED'], ...defenseServed }),
   S08: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,

@@ -648,6 +648,7 @@ model CaseFile {
   parties                 CaseParty[]
   claims                  Claim[]
   documents               Document[]
+  briefs                  Brief[]
   timeLimits              TimeLimit[]
   envelopes               Envelope[]
   actRequests             ActRequest[]
@@ -767,6 +768,7 @@ model CaseParty {
   claims          Claim[]
   claimsMade      ClaimParty[]
   envelopes       Envelope[]
+  briefs          Brief[]
   timeLimits      TimeLimit[]
   channelOrders   ServiceChannelOrder[]
 
@@ -939,6 +941,7 @@ model Document {
   brief                 Brief?             @relation("BriefExhibits", fields: [briefId], references: [id], onDelete: Restrict)
 
   briefFiledAs     Brief?                 @relation("BriefDocument")
+  briefServedBy    Brief?                 @relation("BriefServiceOrder")
   circles          SignatureCircle[]
   paragraphs       DocumentParagraph[]
   certificateOf    DeliveryCertificate?   @relation("DeliveryCertificateScan")
@@ -984,6 +987,8 @@ model TimeLimit {
   extensionConfirmedAt       DateTime?       @db.Timestamptz(3)
   extensionConfirmedByUserId String?         @db.Uuid
   extensionConfirmedBy       User?           @relation("TimeLimitExtensionConfirmedBy", fields: [extensionConfirmedByUserId], references: [id])
+  /// the lapse of the month counter (RETURN_TO_HEARING, art. 104) was told to the rapporteur and the president (lot 4ج), once
+  lapseToldAt                DateTime?       @db.Timestamptz(3)
 
   @@index([caseFileId])
   @@index([status, endsAt])
@@ -1816,24 +1821,24 @@ enum BriefKind {
 /// A brief being drafted, its author's alone: counsel for his party (ELECTRONIC), or the registration clerk for the
 /// party that filed it on paper (PAPER). Its text pasted or in Word kept as numbered paragraphs, or its PDF.
 model BriefDraft {
-  id             String              @id @default(uuid()) @db.Uuid
-  caseFileId     String              @db.Uuid
-  partyId        String              @db.Uuid
-  ownerUserId    String              @db.Uuid
-  owner          User                @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  id             String          @id @default(uuid()) @db.Uuid
+  caseFileId     String          @db.Uuid
+  partyId        String          @db.Uuid
+  ownerUserId    String          @db.Uuid
+  owner          User            @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   channel        DocumentChannel
   kind           BriefKind
   paragraphs     Json?
-  mainStorageKey String?             @unique
-  mainSha256     String?             @db.Char(64)
+  mainStorageKey String?         @unique
+  mainSha256     String?         @db.Char(64)
   mainByteSize   Int?
   mainMediaType  String?
   /// what the draft ever stored, removed and replaced files included, reserved before the bytes (review R4B-4)
-  storedBytes    BigInt              @default(0)
-  storedExhibits Int                 @default(0)
-  createdAt      DateTime            @db.Timestamptz(3)
-  updatedAt      DateTime            @db.Timestamptz(3)
-  filedAt        DateTime?           @db.Timestamptz(3)
+  storedBytes    BigInt          @default(0)
+  storedExhibits Int             @default(0)
+  createdAt      DateTime        @db.Timestamptz(3)
+  updatedAt      DateTime        @db.Timestamptz(3)
+  filedAt        DateTime?       @db.Timestamptz(3)
 
   exhibits BriefDraftExhibit[]
   brief    Brief?
@@ -1866,7 +1871,10 @@ model BriefDraftExhibit {
 model Brief {
   id                    String          @id @default(uuid()) @db.Uuid
   caseFileId            String          @db.Uuid
+  caseFile              CaseFile        @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
   partyId               String          @db.Uuid
+  /// the party that filed it, of this very file (key Brief_partyId_caseFileId_fkey)
+  party                 CaseParty       @relation(fields: [partyId, caseFileId], references: [id, caseFileId], onDelete: Restrict)
   draftId               String          @unique @db.Uuid
   draft                 BriefDraft      @relation(fields: [draftId], references: [id], onDelete: Restrict)
   kind                  BriefKind
@@ -1880,6 +1888,11 @@ model Brief {
   filedAt               DateTime        @db.Timestamptz(3)
   paperOriginalLocation String?
   servedAt              DateTime?       @db.Timestamptz(3)
+  /// the rapporteur's signed order «تبليغ المذكرة» (lot 4ج), written with servedAt, once (trigger Brief_guard)
+  serviceDocumentId     String?         @unique @db.Uuid
+  serviceDocument       Document?       @relation("BriefServiceOrder", fields: [serviceDocumentId], references: [id], onDelete: Restrict)
+  /// filed once the case was declared ready: kept, marked, never served (art. 106, paras. 2 and 3; lot 4ج)
+  filedAfterReady       Boolean         @default(false)
 
   exhibits Document[] @relation("BriefExhibits")
 

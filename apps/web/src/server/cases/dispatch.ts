@@ -50,7 +50,8 @@ export const CLERK_SUMMONS_SIGNATURE = 'CLERK_SUMMONS';
 /** The purpose of the warning's envelopes (lot 4d). */
 const CURE_PURPOSE = 'CURE_DEFECTS';
 /** The envelopes «تنفيذ» dispatches; any other ready envelope is refused. */
-const DISPATCHED_PURPOSES = [SUMMONS_PURPOSE, CURE_PURPOSE] as const;
+// A brief served and the notice that the case is ready (lot 4ج) are dispatched as a warning is: their order is their document.
+const DISPATCHED_PURPOSES = [SUMMONS_PURPOSE, CURE_PURPOSE, 'BRIEF', 'READY_NOTICE'] as const;
 type DispatchedPurpose = (typeof DISPATCHED_PURPOSES)[number];
 const isDispatchedPurpose = (purpose: string): purpose is DispatchedPurpose => (DISPATCHED_PURPOSES as readonly string[]).includes(purpose);
 

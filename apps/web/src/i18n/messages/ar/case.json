@@ -501,5 +501,21 @@
   "case.timeline.event.case.brief.filed": "إيداع مذكرة",
   "case.appearances.title": "نصوص النيابات المدلى بها",
   "case.appearances.by": "أدلى بها {lawyer} بتاريخ {date}",
-  "case.appearances.ended": "أنهى القاضي المقرر هذه النيابة"
+  "case.appearances.ended": "أنهى القاضي المقرر هذه النيابة",
+  "documents.receiptNotice.purpose.BRIEF": "مذكرة بأمر القاضي المقرر",
+  "documents.receiptNotice.purpose.READY_NOTICE": "إشعار باعتبار القضية جاهزة",
+  "case.timeline.event.case.brief.served": "تبليغ المذكرة",
+  "case.timeline.event.case.reply-deadline.granted": "منح أجل للتعقيب",
+  "case.timeline.event.case.declared-ready": "اعتبار القضية جاهزة",
+  "documents.title.order-copy.BRIEF_SERVICE": "أمر بتبليغ مذكرة",
+  "documents.title.order-copy.REPLY_DEADLINE": "أمر بمنح أجل للتعقيب",
+  "documents.title.order-copy.CASE_READY": "أمر باعتبار القضية جاهزة",
+  "documents.orderCopy.briefService.intro": "نحن {judge}، {role} في الملف المشار إلى مراجعه أعلاه، بناء على {basis}، نأمر بتبليغ {kind} أدلى بها {filer} بتاريخ {day}، مع مستنداتها، إلى: {addressees}.",
+  "documents.orderCopy.briefService.hash": "بصمة نص المذكرة: {hash}",
+  "documents.orderCopy.briefService.closing": "يبلغ هذا الأمر والمذكرة ومستنداتها وفق المادة 83 وما بعدها.",
+  "documents.orderCopy.replyDeadline.intro": "نحن {judge}، {role} في الملف المشار إلى مراجعه أعلاه، بناء على {basis}، نمنح أجلا للتعقيب إلى: {addressees}.",
+  "documents.orderCopy.replyDeadline.closing": "يسري الأجل من تاريخ هذا الأمر، ومدته {days}.",
+  "documents.orderCopy.caseReady.intro": "نحن {judge}، {role} في الملف المشار إلى مراجعه أعلاه، بناء على {basis}، نعتبر القضية جاهزة، وندرجها في جلسة يوم {date} على الساعة {time} بـ{room}، ويستدعى لها الأطراف.",
+  "documents.orderCopy.caseReady.unserved": "سبب عدم تبليغ ما بقي من المذكرات: {reason}",
+  "documents.orderCopy.caseReady.closing": "لا تعتد المحكمة بالمستنتجات والطلبات المقدمة بعد هذا الأمر ولا بالمستندات المرفقة بها، باستثناء الطلبات الرامية إلى التنازل (المادة 106)."
 }

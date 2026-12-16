@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { stripInvisible, type DeadlineCode, type LegalBasis } from '@mahkama/core';
+import { SERVICE_ENVELOPE_PURPOSES, stripInvisible, type ServiceEnvelopePurpose, type DeadlineCode, type LegalBasis } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
@@ -109,7 +109,7 @@ export async function fileCertificate(
   });
   const notAwaiting = refused('NOT_AWAITING', 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
   if (!envelope || envelope.certificate !== null || !envelope.dispatchedAt) return notAwaiting;
-  if (envelope.purpose !== 'SUMMONS' && envelope.purpose !== 'CURE_DEFECTS') return notAwaiting;
+  if (!(SERVICE_ENVELOPE_PURPOSES as readonly string[]).includes(envelope.purpose)) return notAwaiting;
   const awaiting =
     source === 'PAPER'
       ? (PAPER_CHANNELS as readonly string[]).includes(envelope.channel) && envelope.status === 'DISPATCHED'
@@ -148,7 +148,7 @@ export async function fileCertificate(
   if (changed.count !== 1) return notAwaiting;
   await appendEvent(tx, {
     action: 'case.certificate.filed',
-    details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId, purpose: envelope.purpose, source, documentId: value.scan.documentId },
+    details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId, purpose: envelope.purpose as ServiceEnvelopePurpose, source, documentId: value.scan.documentId },
     caseFileId,
     actor,
     legalBasis,

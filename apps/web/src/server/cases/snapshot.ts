@@ -47,6 +47,11 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'REFERRED_TO_COMMISSIONER',
   'ELECTRONIC_DOCUMENT',
   'ENVELOPES_READY',
+  // Phase 4, lot 4ج: from the briefs and the limits of the file (decision 103; arts. 104 and 106).
+  'BRIEF_UNSERVED',
+  'REPLIES_LAPSED',
+  'DEFENDANT_CONCLUDED',
+  'PREPARATION_MONTH_OPENED',
   // an envelope of service dispatched by the bailiff that has no bailiff (art. 87; lot 6أ, decision 140)
   'BAILIFF_TO_DESIGNATE',
   'OUTAGE_EXTENSION_PROVISIONAL',
@@ -176,6 +181,18 @@ export async function caseSnapshot(
   // A limit an outage extended whose extension is still «قيمة مؤقتة غير مؤكدة» (decision 111): the register keeps
   // the mark in its computation until the judge confirms it or the bulletin is recorded.
   if (file.timeLimits.some((t) => t.outageIds.length > 0 && provisionalExtension(t.computation))) facts.add('OUTAGE_EXTENSION_PROVISIONAL');
+  // Lot 4ج. A brief waits for its service: filed, not served, not filed after the case was declared ready (decision 103).
+  if (await db.brief.findFirst({ where: { caseFileId, servedAt: null, filedAfterReady: false }, select: { id: true } })) facts.add('BRIEF_UNSERVED');
+  // «انقضت آجال تقديم الردود» (art. 106): a reply limit was granted, and none runs any more.
+  const replies = file.timeLimits.filter((t) => t.ruleCode === 'REPLY');
+  if (replies.length > 0 && !replies.some((t) => t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime())) facts.add('REPLIES_LAPSED');
+  // The defendant's side filed its conclusions with the rapporteur (art. 104; س105), and the month counter was opened.
+  const concluded = await db.brief.findFirst({
+    where: { caseFileId, filedAfterReady: false, partyId: { in: file.parties.filter((p) => ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'].includes(p.side)).map((p) => p.id) } },
+    select: { id: true },
+  });
+  if (concluded) facts.add('DEFENDANT_CONCLUDED');
+  if (file.timeLimits.some((t) => t.ruleCode === 'RETURN_TO_HEARING')) facts.add('PREPARATION_MONTH_OPENED');
   const investigation = file.investigations[0];
   if (investigation) {
     for (const [fact, column] of Object.entries(INVESTIGATION_FACT_COLUMNS) as [CaseFact, keyof typeof investigation][]) {

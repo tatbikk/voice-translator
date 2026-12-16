@@ -22,6 +22,13 @@ export const CASE_FACTS = [
   // a limit of the file was extended by a recorded outage, provisionally (art. 639; decision 111)
   'OUTAGE_EXTENSION_PROVISIONAL',
   'ELECTRONIC_DOCUMENT',
+  // Phase 4, lot 4ج (derived, never written): a brief filed and not served, nor filed after the case was declared ready
+  // (decision 103; س74); the reply limits granted have all run out (art. 106, «انقضت آجال تقديم الردود»); a party of the
+  // defendant's side filed a brief; the month counter of the file was opened (art. 104, para. 3; س105).
+  'BRIEF_UNSERVED',
+  'REPLIES_LAPSED',
+  'DEFENDANT_CONCLUDED',
+  'PREPARATION_MONTH_OPENED',
   'INVESTIGATION_ONGOING',
   'INVESTIGATION_HELD',
   'DEPOSIT_MADE',

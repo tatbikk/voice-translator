@@ -3,6 +3,7 @@
 import { enforceBuild } from '@/server/boot/build-info';
 import { closeDb } from '@/server/db';
 import { verifyEventChain } from '@/server/events/verify';
+import { verifyRecordedTexts } from '@/server/briefs/text-hash';
 
 // The build marker first, like every process (review A-15).
 enforceBuild('verify-events');
@@ -24,5 +25,9 @@ if (report.result.ok) {
     JSON.stringify({ level: 'error', msg: 'event chain broken', brokenAtSeq: report.result.brokenAtSeq, reason: report.result.reason }),
   );
 }
+// F4-07: the texts of the powers and briefs kept outside the chain, against the hash their event carries.
+const texts = await verifyRecordedTexts();
+if (texts.mismatches.length === 0) console.log(JSON.stringify({ level: 'info', msg: 'recorded texts intact', checked: texts.checked }));
+else console.error(JSON.stringify({ level: 'error', msg: 'recorded texts changed', checked: texts.checked, records: texts.mismatches }));
 await closeDb();
-process.exit(report.result.ok ? 0 : 1);
+process.exit(report.result.ok && texts.mismatches.length === 0 ? 0 : 1);

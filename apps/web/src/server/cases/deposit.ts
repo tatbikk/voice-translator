@@ -53,6 +53,20 @@ const CURE_PURPOSE = 'CURE_DEFECTS';
 /** The order whose service opens the limits of an envelope, by its purpose (both summons orders declare the same). */
 const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = { [SUMMONS_PURPOSE]: 'case.summons.order', [CURE_PURPOSE]: 'case.order.cure-defects' };
 
+/** The legal notification of a deposit, by the purpose of its envelope (lot 4ج: a brief, the notice that the case is ready). */
+const DEPOSITED_TEMPLATE: Readonly<Record<string, string>> = {
+  [SUMMONS_PURPOSE]: 'notifications.case.deposited.summons',
+  [CURE_PURPOSE]: 'notifications.case.deposited.warning',
+  BRIEF: 'notifications.case.deposited.brief',
+  READY_NOTICE: 'notifications.case.deposited.ready',
+};
+
+/** What a receipt notice or minutes say was deposited, by the purpose of its envelope. */
+export function depositedLabelKey(purpose: string): string {
+  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE'];
+  return `documents.receiptNotice.purpose.${known.includes(purpose) ? purpose : 'CURE_DEFECTS'}`;
+}
+
 /** The limits the service of an envelope of this purpose opens, as its order declares them. */
 export function opensOnServiceOf(purpose: string): readonly DeadlineCode[] {
   const order = ORDER_OF_PURPOSE[purpose];
@@ -199,7 +213,7 @@ export async function depositElectronic(
       await createNotification(tx, {
         userId,
         kind: 'LEGAL_NOTIFICATION',
-        templateKey: envelope.purpose === SUMMONS_PURPOSE ? 'notifications.case.deposited.summons' : 'notifications.case.deposited.warning',
+        templateKey: DEPOSITED_TEMPLATE[envelope.purpose] ?? 'notifications.case.deposited.warning',
         params: { number },
         targetPath: `/cases/${caseFileId}`,
         caseFileId,
@@ -324,7 +338,7 @@ export async function printReceiptNotice(receiptNoticeId: string, context: Print
       paragraphs: notice.provisional ? [{ text: t('documents.receiptNotice.provisional', { mark: t('common.provisionalValue') }) }] : [],
       rows: [
         { label: t('documents.receiptNotice.party'), value: envelope.party.displayName },
-        { label: t('documents.receiptNotice.deposited'), value: t(`documents.receiptNotice.purpose.${envelope.purpose === SUMMONS_PURPOSE ? 'SUMMONS' : 'CURE_DEFECTS'}`) },
+        { label: t('documents.receiptNotice.deposited'), value: t(depositedLabelKey(envelope.purpose)) },
         { label: t('documents.receiptNotice.account'), value: t(ACCOUNT_KIND[kind] ?? 'documents.receiptNotice.account.COUNSEL_ACCOUNT') },
         { label: t('documents.receiptNotice.at'), value: when },
       ],

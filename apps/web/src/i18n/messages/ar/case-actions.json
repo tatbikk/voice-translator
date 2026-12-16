@@ -82,7 +82,7 @@
   "actions.case.address.change-notice.notified": "القاضي المقرر وكتابة الضبط.",
   "actions.case.order.reply-deadline.label": "منح أجل للتعقيب",
   "actions.case.order.reply-deadline.effect": "يفتح أجل للتعقيب ينتهي في التاريخ الذي يحدده القاضي.",
-  "actions.case.order.reply-deadline.notified": "الطرف المعني أو محاميه، مع تذكير قبل انصرام الأجل.",
+  "actions.case.order.reply-deadline.notified": "الطرف المعني ومحاميه.",
   "actions.case.order.produce-document.label": "الأمر بالإدلاء بمستند",
   "actions.case.order.produce-document.effect": "يصدر أمر بالإدلاء بمستند إلى طرف أو إلى الغير.",
   "actions.case.order.produce-document.notified": "من وجه إليه الأمر، ومحامو الأطراف.",
@@ -91,7 +91,7 @@
   "actions.case.order.produce-original.notified": "الطرف الذي أودعها أو محاميه.",
   "actions.case.declare-ready.label": "اعتبار القضية جاهزة",
   "actions.case.declare-ready.effect": "تعتبر القضية جاهزة وتحدد جلستها، وتصير حالة الملف «جاهز»، ولا تعتد المحكمة بما يقدم بعد ذلك إلا الطلبات الرامية إلى التنازل.",
-  "actions.case.declare-ready.notified": "الأطراف بالاستدعاء إلى الجلسة، والهيئة.",
+  "actions.case.declare-ready.notified": "الأطراف، بإشعار الجاهزية في حساباتهم أو بالطي.",
   "actions.case.investigation.order.label": "الأمر بإجراء تحقيق",
   "actions.case.investigation.order.effect": "يصدر الأمر بإجراء التحقيق بمهمته وخبيره ومبلغه وأجله، وتصير حالة الملف «في الخبرة».",
   "actions.case.investigation.order.notified": "محامو الأطراف والخبير.",
@@ -349,5 +349,8 @@
   "actions.case.counsel.end.notified": "المحامي الذي انتهت نيابته.",
   "actions.case.brief.file-paper.label": "إيداع ورقي",
   "actions.case.brief.file-paper.effect": "تودع المذكرة الممسوحة ومستنداتها في الملف موسومة «وردت ورقيا»، مع مكان حفظ أصلها، وتعرض على القاضي المقرر، وهو الذي يقرر تبليغها. ولا تتحقق المنصة من التوقيع الخطي.",
-  "actions.case.brief.file-paper.notified": "القاضي المقرر."
+  "actions.case.brief.file-paper.notified": "القاضي المقرر.",
+  "actions.case.brief.serve.label": "تبليغ المذكرة",
+  "actions.case.brief.serve.effect": "تبلغ المذكرة ومستنداتها إلى الأطراف المؤشر عليها، وتصير ضمن وثائق الملف. من يبلغ في حسابه يبلغ في الحين بإشعار بالتوصل، وغيره يوجه طيه إلى مكتب التبليغ.",
+  "actions.case.brief.serve.notified": "الأطراف المؤشر عليها، في حساباتهم أو بالطي."
 }

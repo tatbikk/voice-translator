@@ -392,6 +392,33 @@ const RUNS: Readonly<Record<string, ActRun>> = {
       return json('case.counsel.end', { representationId, reason: 'سبب الإنهاء', secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId);
     },
   },
+  // Lot 4ج: «تبليغ المذكرة», «منح أجل للتعقيب» and «اعتبار القضية جاهزة», the rapporteur's, signed.
+  'case.brief.serve': {
+    file: async () => exchangeFile({ brief: true }),
+    as: async () => login(await briefJudge()),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.brief.serve', { briefId: briefOf.get(caseFileId), partyIds: [opponentOf.get(caseFileId)], secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId),
+  },
+  'case.order.reply-deadline': {
+    file: async () => exchangeFile({ brief: false }),
+    as: async () => login(await briefJudge()),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.order.reply-deadline', { partyIds: [opponentOf.get(caseFileId)], days: 10, secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId),
+  },
+  'case.declare-ready': {
+    file: async () => {
+      const caseFileId = await exchangeFile({ brief: false });
+      // A reply limit granted, then run out: «انقضت آجال تقديم الردود» (art. 106).
+      const judge = await login(await briefJudge());
+      const granted = await json('case.order.reply-deadline', { partyIds: [opponentOf.get(caseFileId)], days: 5, secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(judge, caseFileId);
+      if (granted.status !== 200) throw new Error(describeResponse(granted));
+      await sql(`UPDATE "TimeLimit" SET "endsAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "ruleCode" = 'REPLY'`, [caseFileId]);
+      return caseFileId;
+    },
+    as: async () => login(await briefJudge()),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.declare-ready', { hearingId: readyHearingOf.get(caseFileId), secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId),
+  },
   // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(
     (['served', 'refused', 'failed'] as const).map((outcome) => [
@@ -481,6 +508,33 @@ async function briefFile(): Promise<string> {
   await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), partyId, lawyerUser.id]);
   partyOf.set(file.id, partyId);
   return file.id;
+}
+const briefOf = new Map<string, string>();
+const opponentOf = new Map<string, string>();
+const readyHearingOf = new Map<string, string>();
+/** Lot 4ج: a brief file with a panel, a hearing to come, a plaintiff without counsel, and a reply brief of the defendant. */
+async function exchangeFile(options: { brief: boolean }): Promise<string> {
+  const caseFileId = await briefFile();
+  const court = await theCourt();
+  const panelId = await createPanel(court.id);
+  const hearingId = randomUUID();
+  await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt") VALUES ($1, $2, $3, 'القاعة 1', now() + interval '40 days')`, [hearingId, court.id, panelId]);
+  await sql(`UPDATE "CaseFile" SET "panelId" = $2 WHERE id = $1`, [caseFileId, panelId]);
+  readyHearingOf.set(caseFileId, hearingId);
+  const plaintiff = randomUUID();
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'PLAINTIFF', 'LEGAL', 'شركة ألف للتوريدات', 0)`, [plaintiff, caseFileId]);
+  opponentOf.set(caseFileId, plaintiff);
+  if (options.brief) {
+    const client = await login(lawyerUser);
+    const created = await client.post<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId: partyOf.get(caseFileId), kind: 'REPLY' });
+    const draftId = created.data?.draftId ?? '';
+    await client.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: في الشكل.\nثانيا: في الموضوع.' });
+    const filed = await json('case.brief.file', { draftId, secret })(client, caseFileId);
+    const briefId = (filed.data as { briefId?: string } | undefined)?.briefId;
+    if (!briefId) throw new Error(describeResponse(filed));
+    briefOf.set(caseFileId, briefId);
+  }
+  return caseFileId;
 }
 const rapporteurSecret = async () => giveSigningSecret((await assigners()).judges[1].id, 'Summons-secret-2026');
 /** A file of the rapporteur in the given status, a hearing of its panel set, and one defendant (lot 4و). */

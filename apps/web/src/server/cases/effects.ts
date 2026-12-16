@@ -442,6 +442,8 @@ export interface TransitionContext {
 /** The executor of an automatic transition: what is particular to it (what it records, whom it tells). */
 export interface TransitionExecutor {
   run(context: TransitionContext): Promise<void>;
+  /** how the limits the transition declares it opens run (the month counter, lot 4ج), stated after run */
+  limits?(context: TransitionContext): Promise<LimitStatements>;
 }
 
 /**
@@ -515,8 +517,10 @@ async function applyActResult(
     const legalBasis = lawArticles(...transition.articles);
     await appendEvent(tx, { action: 'case.transition.automatic', details: { caseFileId, transition: transition.code, after: code }, caseFileId, actor: null, legalBasis });
     const run = automatic[transition.code];
-    if (run) await run.run({ tx, caseFileId, snapshot: left, after: code, now, legalBasis });
-    await applyDeclaredEffects(tx, { caseFileId, action: transition, before: left, actor: null, now, legalBasis });
+    const transitionContext: TransitionContext = { tx, caseFileId, snapshot: left, after: code, now, legalBasis };
+    if (run) await run.run(transitionContext);
+    const limits = run?.limits ? await run.limits(transitionContext) : undefined;
+    await applyDeclaredEffects(tx, { caseFileId, action: transition, before: left, actor: null, now, legalBasis, ...(limits ? { limits } : {}) });
     left = await caseSnapshot(caseFileId, now, { db: tx });
     if (!left) throw new DeclaredEffectError(transition.code, 'NO_FILE');
   }

@@ -109,6 +109,24 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     const where: Where = { envelopes: { some: { status: 'DISPATCHED', channel: 'BAILIFF', agentUserId: null, supersededAt: null, purpose: { in: [...SERVICE_ENVELOPE_PURPOSES] } } } };
     return { holds: where, not: { NOT: where } };
   },
+  // Lot 4ج (decision 103; arts. 104 and 106): as snapshot.ts derives them.
+  BRIEF_UNSERVED: () => {
+    const where: Where = { briefs: { some: { servedAt: null, filedAfterReady: false } } };
+    return { holds: where, not: { NOT: where } };
+  },
+  REPLIES_LAPSED: (t) => {
+    const granted: Where = { timeLimits: { some: { ruleCode: 'REPLY' } } };
+    const running: Where = { timeLimits: { some: { ruleCode: 'REPLY', status: 'RUNNING', endsAt: { gt: t.now } } } };
+    return { holds: { AND: [granted, { NOT: running }] }, not: { OR: [{ NOT: granted }, running] } };
+  },
+  DEFENDANT_CONCLUDED: () => {
+    const where: Where = { briefs: { some: { filedAfterReady: false, party: { is: { side: { in: ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'] } } } } } };
+    return { holds: where, not: { NOT: where } };
+  },
+  PREPARATION_MONTH_OPENED: () => {
+    const where: Where = { timeLimits: { some: { ruleCode: 'RETURN_TO_HEARING' } } };
+    return { holds: where, not: { NOT: where } };
+  },
   // A limit extended by recorded outages, still provisional (decision 111): its computation keeps the mark.
   OUTAGE_EXTENSION_PROVISIONAL: () => {
     const where: Where = { timeLimits: { some: { NOT: { outageIds: { isEmpty: true } }, computation: { path: ['uncertainties'], array_contains: [{ kind: 'OUTAGE' }] } } } };

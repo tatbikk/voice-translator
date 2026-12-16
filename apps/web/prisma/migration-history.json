@@ -155,6 +155,10 @@
     {
       "name": "20261216130000_brief_review",
       "sha256": "b169e853e2dc2228909f50aa03cc0e57bcdb7ec6b684db8f56789cb25d0cf990"
+    },
+    {
+      "name": "20261216150000_brief_service",
+      "sha256": "ca154bbf6df0d1c8e8438379c5ea9a5e5c620d3c4f92d188f017c26fa71ad586"
     }
   ]
 }

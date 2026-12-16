@@ -66,7 +66,8 @@ const action = (code: string) => {
 
 describe('lot 4ج: «تبليغ المذكرة»', () => {
   it('is the rapporteur’s, signed, a human decision, only while a brief waits for its service', () => {
-    expect(action('case.brief.serve')).toMatchObject({ signature: true, level: 'HUMAN_DECISION', articles: expect.arrayContaining([103, 630]) });
+    const serve = action('case.brief.serve');
+    expect([serve.signature, serve.level, serve.articles]).toEqual([true, 'HUMAN_DECISION', [103, 630]]);
     expect(allowed(rapporteur, 'case.brief.serve', snapshot(['BRIEF_UNSERVED']))).toBe(true);
     expect(allowed(rapporteur, 'case.brief.serve', snapshot([]))).toBe(false);
     expect(allowed(counsel, 'case.brief.serve', snapshot(['BRIEF_UNSERVED']))).toBe(false);
@@ -84,7 +85,8 @@ describe('lot 4ج: «تبليغ المذكرة»', () => {
 
 describe('lot 4ج: «منح أجل للتعقيب»', () => {
   it('is the rapporteur’s, signed, and opens REPLY', () => {
-    expect(action('case.order.reply-deadline')).toMatchObject({ signature: true, opens: ['REPLY'], holders: [{ roles: expect.arrayContaining(['JUDGE_RAPPORTEUR']) }] });
+    const reply = action('case.order.reply-deadline');
+    expect([reply.signature, reply.opens, reply.holders.map((h) => h.relations)]).toEqual([true, ['REPLY'], [['RAPPORTEUR']]]);
     expect(allowed(counsel, 'case.order.reply-deadline', snapshot([]))).toBe(false);
   });
 
@@ -99,12 +101,14 @@ describe('lot 4ج: «اعتبار القضية جاهزة» (art. 106)', () => {
     expect(allowed(rapporteur, 'case.declare-ready', snapshot([]))).toBe(false);
     expect(allowed(rapporteur, 'case.declare-ready', snapshot(['REPLIES_LAPSED']))).toBe(true);
     expect(allowed(rapporteur, 'case.declare-ready', snapshot(['INVESTIGATION_HELD']))).toBe(true);
+    expect(allowed(rapporteur, 'case.declare-ready', snapshot(['REPORT_DEPOSITED']))).toBe(true);
     expect(allowed(rapporteur, 'case.declare-ready', snapshot(['REPLIES_LAPSED', 'INVESTIGATION_ONGOING']))).toBe(false);
     expect(allowed(counsel, 'case.declare-ready', snapshot(['REPLIES_LAPSED']))).toBe(false);
   });
 
   it('is signed, makes the file ready and meets the month counter', () => {
-    expect(action('case.declare-ready')).toMatchObject({ signature: true, nextStatus: 'READY', meets: expect.arrayContaining(['RETURN_TO_HEARING']) });
+    const ready = action('case.declare-ready');
+    expect([ready.signature, ready.nextStatus, ready.meets]).toEqual([true, 'READY', ['RETURN_TO_HEARING']]);
   });
 });
 
@@ -119,11 +123,11 @@ describe('lot 4ج: the month counter (art. 104, para. 3; س105)', () => {
 
 describe('lot 4ج: the events', () => {
   it('name identifiers, counts and hashes, never a text', () => {
-    expect(validateEventDetails('case.brief.served', { caseFileId: FILE, briefId: ID, documentId: ID, parties: 2, electronic: 1 }).ok).toBe(true);
-    expect(validateEventDetails('case.brief.served', { caseFileId: FILE, briefId: ID, documentId: ID, parties: 2, electronic: 1, text: 'نص' }).ok).toBe(false);
-    expect(validateEventDetails('case.declared-ready', { caseFileId: FILE, documentId: ID, hearingId: ID, unservedBriefs: 1, envelopes: 3 }).ok).toBe(true);
-    expect(validateEventDetails('case.declared-ready', { caseFileId: FILE, documentId: ID, hearingId: ID, unservedBriefs: 1, envelopes: 3, reason: 'سبب' }).ok).toBe(false);
-    expect(validateEventDetails('case.brief.filed', { caseFileId: FILE, briefId: ID, partyId: PARTY, channel: 'ELECTRONIC', paragraphs: 2, documents: 1, textSha256: HASH }).ok).toBe(true);
-    expect(validateEventDetails('case.counsel.appeared', { caseFileId: FILE, partyId: PARTY, representationId: ID, partyKey: 'ID_NUMBER', characters: 40, textSha256: HASH }).ok).toBe(true);
+    expect(() => validateEventDetails('case.brief.served', { caseFileId: FILE, briefId: ID, documentId: ID, parties: 2, electronic: 1 })).not.toThrow();
+    expect(() => validateEventDetails('case.brief.served', { caseFileId: FILE, briefId: ID, documentId: ID, parties: 2, electronic: 1, text: 'نص' })).toThrow();
+    expect(() => validateEventDetails('case.declared-ready', { caseFileId: FILE, documentId: ID, hearingId: ID, unservedBriefs: 1, envelopes: 3 })).not.toThrow();
+    expect(() => validateEventDetails('case.declared-ready', { caseFileId: FILE, documentId: ID, hearingId: ID, unservedBriefs: 1, envelopes: 3, reason: 'سبب' })).toThrow();
+    expect(() => validateEventDetails('case.brief.filed', { caseFileId: FILE, briefId: ID, partyId: PARTY, channel: 'ELECTRONIC', paragraphs: 2, documents: 1, textSha256: HASH })).not.toThrow();
+    expect(() => validateEventDetails('case.counsel.appeared', { caseFileId: FILE, partyId: PARTY, representationId: ID, partyKey: 'ID_NUMBER', characters: 40, textSha256: HASH })).not.toThrow();
   });
 });

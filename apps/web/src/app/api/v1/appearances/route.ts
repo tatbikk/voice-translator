@@ -19,6 +19,6 @@ export const POST = defineEndpoint({
     if (!session || subject.kind !== 'user') return fail(401, 'SESSION_REQUIRED');
     const outcome = await fileAppearance(subject, session.actor, body, clock.now());
     if (!outcome.ok) return fail(outcome.status, outcome.code);
-    return ok({ caseFileId: outcome.caseFileId, representationId: outcome.representationId, filedAt: outcome.filedAt.toISOString() });
+    return ok({ caseFileId: outcome.caseFileId, representationId: outcome.representationId, filedAt: outcome.filedAt.toISOString(), textSha256: outcome.textSha256 });
   },
 });

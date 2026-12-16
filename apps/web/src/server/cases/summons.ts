@@ -150,6 +150,18 @@ async function channelParty(db: Db, snapshot: CaseSnapshot, row: PartyRow): Prom
   });
 }
 
+/**
+ * The channel each party named is served by now, as a summons would be (art. 83; decision 86): its account when it has
+ * one that receives service, else the channel the rapporteur ordered for it, else the bailiff (lot 4ج).
+ */
+export async function serviceChannelsOf(db: Db, caseFileId: string, snapshot: CaseSnapshot, partyIds: readonly string[]): Promise<Map<string, EnvelopeChannel>> {
+  const rows = (await partyRows(db, caseFileId)).filter((r) => partyIds.includes(r.id));
+  const ordered = await orderedChannels(db, caseFileId);
+  const out = new Map<string, EnvelopeChannel>();
+  for (const row of rows) out.set(row.id, summonsChannel(await channelParty(db, snapshot, row), ordered.get(row.id) ?? null));
+  return out;
+}
+
 /** A party a summons calls, as the windows and the parties' tab show it. */
 export interface SummonsParty {
   readonly id: string;
@@ -253,7 +265,7 @@ export interface Order {
 }
 
 /** Stores a fixed record and files it as a generated document of the file, for the court alone. */
-async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS', content: Readonly<Record<string, unknown>>): Promise<string> {
+async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS', content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
   const { tx, caseFileId, subject, actor, now, legalBasis } = order;
   const bytes = orderBytes(content);
   // A summons holds its code: deposited by nobody, it is the court's side's alone, never a rapporteur's
@@ -281,7 +293,7 @@ async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS'
       depositedAt: now,
       generated: true,
       simulated: false,
-      visibility: 'DEPOSITOR_AND_COURT',
+      visibility,
     },
     { actor, legalBasis },
   );
@@ -289,9 +301,9 @@ async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS'
 }
 
 /** Files the order and signs it by the rapporteur alone, in the act's transaction; its copy is printed by the worker. */
-export async function fileSignedOrder(order: Order, content: Readonly<Record<string, unknown>>): Promise<string> {
+export async function fileSignedOrder(order: Order, content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
   const documentId = randomUUID();
-  const sha256 = await fileRecord(order, documentId, 'ORDER', content);
+  const sha256 = await fileRecord(order, documentId, 'ORDER', content, visibility);
   const { tx, caseFileId, subject, actor, legalBasis } = order;
   await signAloneInTransaction(tx, {
     documentId,

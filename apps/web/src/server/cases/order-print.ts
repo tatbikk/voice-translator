@@ -46,7 +46,7 @@ export interface PrintContext {
 
 const ASSIGNMENT_ACTS = ['CONFIRM', 'OTHER', 'CHANGE'] as const;
 /** The orders of the rapporteur (lots 4d, 4و and 4ز). */
-const RAPPORTEUR_ACTS = ['CURE_DEFECTS', 'SUMMONS', 'SUMMONS_REISSUE', 'SERVICE_CHANNEL', 'PROSECUTION_REFERRAL'] as const;
+const RAPPORTEUR_ACTS = ['CURE_DEFECTS', 'SUMMONS', 'SUMMONS_REISSUE', 'SERVICE_CHANNEL', 'PROSECUTION_REFERRAL', 'BRIEF_SERVICE', 'REPLY_DEADLINE', 'CASE_READY'] as const;
 type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | (typeof RAPPORTEUR_ACTS)[number];
 
 interface OrderRecord {
@@ -175,7 +175,53 @@ function referralBody(record: OrderRecord, signer: string, signerRole: string, b
   };
 }
 
+/** The orders of lot 4ج: «تبليغ المذكرة» (arts. 103 and 630), «منح أجل للتعقيب» (art. 6), «اعتبار القضية جاهزة» (art. 106). */
+function exchangeBody(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Body {
+  const names = texts(record.partyNames).join(t('documents.orderCopy.separator'));
+  if (record.act === 'BRIEF_SERVICE') {
+    const kind = text(record.kind);
+    return {
+      title: t('documents.title.order-copy.BRIEF_SERVICE'),
+      intro: t('documents.orderCopy.briefService.intro', {
+        judge: signer,
+        role: signerRole,
+        basis: basisText(basis, [103, 630]),
+        kind: t(`briefs.kind.${['REPLY', 'REJOINDER', 'POST_EXPERTISE'].includes(kind) ? kind : 'REPLY'}`),
+        filer: text(record.filerName),
+        day: formatMoroccoDate(new Date(text(record.filedAt))),
+        addressees: names,
+      }),
+      paragraphs: text(record.textSha256) !== '' ? [t('documents.orderCopy.briefService.hash', { hash: text(record.textSha256) })] : [],
+      closing: t('documents.orderCopy.briefService.closing'),
+    };
+  }
+  if (record.act === 'REPLY_DEADLINE') {
+    const days = typeof record.days === 'number' ? record.days : 0;
+    return {
+      title: t('documents.title.order-copy.REPLY_DEADLINE'),
+      intro: t('documents.orderCopy.replyDeadline.intro', { judge: signer, role: signerRole, basis: basisText(basis, [6]), addressees: names }),
+      paragraphs: [],
+      closing: t('documents.orderCopy.replyDeadline.closing', { days: daysText(days) }),
+    };
+  }
+  const startsAt = new Date(text(record.hearingStartsAt));
+  return {
+    title: t('documents.title.order-copy.CASE_READY'),
+    intro: t('documents.orderCopy.caseReady.intro', {
+      judge: signer,
+      role: signerRole,
+      basis: basisText(basis, [106]),
+      date: formatMoroccoDate(startsAt),
+      time: formatMoroccoTime(startsAt),
+      room: text(record.room),
+    }),
+    paragraphs: text(record.unservedReason) !== '' ? [t('documents.orderCopy.caseReady.unserved', { reason: text(record.unservedReason) })] : [],
+    closing: t('documents.orderCopy.caseReady.closing'),
+  };
+}
+
 async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind, addressee: string | null = null): Promise<Body> {
+  if (record.act === 'BRIEF_SERVICE' || record.act === 'REPLY_DEADLINE' || record.act === 'CASE_READY') return exchangeBody(record, signer, signerRole, basis);
   if (record.act === 'SUMMONS' || record.act === 'SUMMONS_REISSUE' || record.act === 'SERVICE_CHANNEL') return summonsBody(record, signer, signerRole, basis);
   if (record.act === 'PROSECUTION_REFERRAL') return referralBody(record, signer, signerRole, basis);
   if (record.act === 'CURE_DEFECTS') {

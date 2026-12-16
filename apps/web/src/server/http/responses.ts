@@ -73,6 +73,10 @@ export type ErrorCode =
   // Phase 3, lot 6أ: a bailiff who does not stand in the district of the file's court (art. 87).
   | 'BAILIFF_NOT_ELIGIBLE'
   | 'NO_CHANGE'
+  // Phase 4, lot 4ج: a brief filed after the case was declared ready is never served (art. 106); a case declared ready
+  // with a brief not served states why (س74).
+  | 'BRIEF_FILED_AFTER_READY'
+  | 'UNSERVED_REASON_REQUIRED'
   | 'LAST_ADMINISTRATOR'
   | 'NO_SERVICE_ACCOUNT'
   | 'UNKNOWN_REFERRAL_GROUND'

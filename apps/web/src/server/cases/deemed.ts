@@ -38,7 +38,7 @@ export async function runDeemedServices(now: Date): Promise<number> {
       JOIN "CaseFile" f ON f."id" = e."caseFileId"
      WHERE e."status" = 'REFUSED'
        AND e."deemedServedAt" IS NULL
-       AND e."purpose" IN ('SUMMONS', 'CURE_DEFECTS')
+       AND e."purpose" IN ('SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE')
        AND c."occurredAt" IS NOT NULL
        AND NOT ('SERVICE_EXHAUSTED' = ANY(p."facts"))
        AND e."supersededAt" IS NULL

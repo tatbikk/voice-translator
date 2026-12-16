@@ -373,19 +373,34 @@ at(5, 'case.counsel.end', {
 // «إيداع مذكرة» (arts. 103, 628 and 631; lot 4ب): counsel for his party, from a draft of his own, signed. Until the
 // rapporteur serves it (lot 4ج) the brief is the court's and its filer's (س74): the rapporteur is told, never the
 // opponent. «إيداع ورقي»: the registration clerk files the scan of a paper brief, the place of its original stated (س63).
+// A brief meets the reply limit of the party that filed it (art. 6; lot 4ج): its executor names the party. One filed
+// once the case is declared ready is kept, marked, and never served (art. 106, paras. 2 and 3).
 at(5, 'case.brief.file', {
   statuses: preparation, holders: [counsel], articles: [103, 106, 628, 630, 631], signature: true, level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'],
+  meets: ['REPLY'],
 });
 at(5, 'case.brief.file-paper', {
   statuses: preparation, holders: [staff('CLERK_REGISTRATION')], articles: [103, 631], signature: true, level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'],
+  meets: ['REPLY'],
+});
+// «تبليغ المذكرة» (decision 103; arts. 103 and 630; lot 4ج): the rapporteur serves a brief not served to the parties he
+// ticks, signed. The brief opens to the file; a party served in an account is served at once (art. 629), any other by an
+// envelope «تنفيذ» dispatches (art. 83). Never once the case is declared ready (art. 106, para. 2).
+/** The statuses in which the rapporteur prepares the file: serves a brief, grants a time to reply. */
+const preparing: readonly CaseStatus[] = ['IN_NOTIFICATION', 'IN_PREPARATION', 'IN_EXPERTISE'];
+at(5, 'case.brief.serve', {
+  statuses: preparing, holders: [rapporteur], when: [{ fact: 'BRIEF_UNSERVED' }], articles: [103, 630],
+  signature: true, awaited: true, level: 'HUMAN_DECISION',
 });
 at(5, 'case.exhibit.file', { statuses: preparation, holders: [counsel], articles: [631], signature: true, level: 'HUMAN_DECISION', });
 at(5, 'case.extension.request', { statuses: preparation, holders: [counsel], articles: [6, 104], level: 'HUMAN_DECISION', });
 at(5, 'case.address.change-notice', {
   kinds: ['FIRST_INSTANCE', 'APPEAL', 'ENFORCEMENT'], statuses: between('REGISTERED', 'IN_ENFORCEMENT'), holders: [counsel], articles: [77], level: 'HUMAN_DECISION',
 });
+// «منح أجل للتعقيب» (art. 6; lot 4ج): the rapporteur fixes the days, signed; the limit runs from the order against each
+// party he names, and a brief of that party meets it.
 at(5, 'case.order.reply-deadline', {
-  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], articles: [6], opens: ['REPLY'], level: 'HUMAN_DECISION',
+  statuses: preparing, holders: [rapporteur], articles: [6], signature: true, opens: ['REPLY'], level: 'HUMAN_DECISION',
 });
 at(5, 'case.order.produce-document', {
   statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], articles: [105, 122], signature: true, level: 'HUMAN_DECISION',
@@ -393,9 +408,14 @@ at(5, 'case.order.produce-document', {
 at(5, 'case.order.produce-original', {
   statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], when: [{ fact: 'ELECTRONIC_DOCUMENT' }], articles: [631], level: 'HUMAN_DECISION',
 });
+// «اعتبار القضية جاهزة» (art. 106; decision 103; lot 4ج): «إذا تم تحقيق الدعوى، أو إذا انقضت آجال تقديم الردود»: the
+// button is not there before one of the two. The rapporteur chooses the hearing, states a reason when a brief was not
+// served (س74), signed; its notice is served to every party as a brief is. It meets the month counter (art. 104).
 at(5, 'case.declare-ready', {
-  statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }], articles: [106],
-  signature: true, awaited: true, nextStatus: 'READY', level: 'HUMAN_DECISION',
+  statuses: ['IN_PREPARATION'], holders: [rapporteur],
+  // «تم تحقيق الدعوى»: an investigation held, or the expert's report deposited (art. 124), none ongoing.
+  when: [{ notFact: 'INVESTIGATION_ONGOING' }, { anyOf: [{ fact: 'REPLIES_LAPSED' }, { fact: 'INVESTIGATION_HELD' }, { fact: 'REPORT_DEPOSITED' }] }], articles: [106],
+  signature: true, awaited: true, nextStatus: 'READY', meets: ['RETURN_TO_HEARING'], level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------
@@ -901,11 +921,21 @@ export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
   // of the roll of each hearing the act changed, told to the prosecution of the court (decision 61:
   // information, not legal service). The roll is the hearing's, not a document of the file (lot 4هـ).
   automatic('auto.hearing.roll', 4, {
-    statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'],
-    after: ['case.hearing.set'],
+    statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION', 'READY'],
+    after: ['case.hearing.set', 'case.declare-ready'],
     articles: [90],
     notifies: ['PROSECUTION_OF_COURT'],
     records: ['HEARING_ROLL'],
+  }),
+  // The month counter (art. 104, para. 3; س105; lot 4ج): «يتعين على القاضي المقرر أن يحيل القضية من جديد إلى الجلسة داخل
+  // أجل لا يتعدى شهرا واحدا»: opened by the first brief of the defendant's side filed with the rapporteur, once (a return
+  // from the panel opens it again, Phase 5). Its lapse is told, and closes nothing.
+  automatic('auto.preparation.month', 5, {
+    statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'IN_EXPERTISE'],
+    after: ['case.brief.file', 'case.brief.file-paper'],
+    when: [{ fact: 'DEFENDANT_CONCLUDED' }, { notFact: 'PREPARATION_MONTH_OPENED' }],
+    articles: [104],
+    opens: ['RETURN_TO_HEARING'],
   }),
 ];
 

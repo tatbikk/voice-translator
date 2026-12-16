@@ -25,6 +25,7 @@ import { createCaseFile, createCourt, createUser, type TestUser } from '../helpe
 import { giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
+import { loadRuleTables } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
 
 useFreshDatabase();
@@ -91,6 +92,8 @@ const notifications = (userId: string, templateKey: string) =>
   count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = $3`, [userId, scenario.caseFileId, templateKey]);
 
 beforeAll(async () => {
+  // The defendant's first brief opens the month counter (lot 4ج), computed with the time-limit table in force.
+  loadRuleTables();
   scenario = await caseScenario({ status: 'IN_PREPARATION' });
   const row = await one<{ number: number; code: number; year: number }>(`SELECT number, code, year FROM "CaseFile" WHERE id = $1`, [scenario.caseFileId]);
   file = { number: row.number, code: row.code, year: row.year };

@@ -7,7 +7,7 @@ import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './p
 import { COURT_REFERRAL_GROUNDS } from './filing/referrals';
 import { NOTE_REASONS } from './procedure/notes';
 import { ORDERED_CHANNELS } from './procedure/summons';
-import { BAILIFF_DECLINE_REASONS } from './procedure/bailiff';
+import { BAILIFF_DECLINE_REASONS, SERVICE_ENVELOPE_PURPOSES } from './procedure/bailiff';
 import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
 
 export type EventOutcome = 'DONE' | 'DENIED' | 'FAILED';
@@ -439,7 +439,7 @@ export const EVENT_TYPES = {
   // «تنفيذ» (شطر 5أ): each envelope dispatched on its channel, then the act; never a code, a name or an address.
   'case.envelope.dispatched': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']), channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']), documentId: id }),
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE']), channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']), documentId: id }),
   },
   // The paper certificate the notification office recorded (art. 85; lot «سجل الأعطال والشهادة الورقية»): its envelope,
   // outcome and scan; never the name or identity number of whoever received or refused it.
@@ -449,7 +449,7 @@ export const EVENT_TYPES = {
       caseFileId: id,
       envelopeId: id,
       partyId: id,
-      purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']),
+      purpose: z.enum(SERVICE_ENVELOPE_PURPOSES),
       channel: z.enum(['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']),
       outcome: z.enum(['SERVED', 'REFUSED', 'FAILED_UNKNOWN', 'FAILED_MOVED']),
       documentId: id,
@@ -531,7 +531,7 @@ export const EVENT_TYPES = {
       caseFileId: id,
       envelopeId: id,
       partyId: id,
-      purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']),
+      purpose: z.enum(SERVICE_ENVELOPE_PURPOSES),
       outcome: z.enum(['SERVED', 'REFUSED', 'FAILED_UNKNOWN', 'FAILED_MOVED']),
       localAuthorityVisa: z.enum(['COUNCIL_PRESIDENT', 'DIRECTOR_GENERAL', 'SERVICES_DIRECTOR', 'REGISTRY_OFFICE']).nullable(),
     }),
@@ -539,7 +539,7 @@ export const EVENT_TYPES = {
   // A certificate of delivery filed, the bailiff's or on paper (art. 85; decision 142): its scan; never the note.
   'case.certificate.filed': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(['SUMMONS', 'CURE_DEFECTS']), source: z.enum(['BAILIFF', 'PAPER']), documentId: id }),
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(SERVICE_ENVELOPE_PURPOSES), source: z.enum(['BAILIFF', 'PAPER']), documentId: id }),
   },
   // Its effect drawn by the rapporteur (decision 142).
   'case.certificate.assessed': {
@@ -720,7 +720,7 @@ export const EVENT_TYPES = {
   // never the text of a power, of a brief or the name of an exhibit (memo row 25), nor the identity number named.
   'case.counsel.appeared': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, partyId: id, representationId: id, partyKey: z.enum(['SUMMONS_CODE', 'ID_NUMBER']), characters: count }),
+    details: detailsOf({ caseFileId: id, partyId: id, representationId: id, partyKey: z.enum(['SUMMONS_CODE', 'ID_NUMBER']), characters: count, textSha256: hash.exactOptional() }),
   },
   /** an appearance refused for what it named: the same answer whatever did not match; the reason is the court's to read */
   'case.counsel.appearance-refused': { outcome: 'DENIED', details: detailsOf({ reason: z.enum(['NO_MATCH', 'ALREADY_COUNSEL', 'OPPOSING_COUNSEL', 'REPRESENTATION_ENDED']) }) },
@@ -732,8 +732,17 @@ export const EVENT_TYPES = {
   },
   'case.brief.filed': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, briefId: id, partyId: id, channel, paragraphs: count, documents: count }),
+    // textSha256: the hash of the canonical JSON of its numbered paragraphs (F4-07), when it has a text.
+    details: detailsOf({ caseFileId: id, briefId: id, partyId: id, channel, paragraphs: count, documents: count, textSha256: hash.exactOptional(), afterReady: z.boolean().exactOptional() }),
   },
+  // Phase 4, lot 4ج (decision 103; arts. 6, 103, 104 and 106): identifiers, counts and hashes, never a text or a reason.
+  /** a brief served opens to the whole file, its documents with it (art. 102; lot 4ج) */
+  'case.document.opened': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documentId: id, briefId: id }) },
+  'case.brief.served': { outcome: 'DONE', details: detailsOf({ caseFileId: id, briefId: id, documentId: id, parties: count, electronic: count }) },
+  'case.reply-deadline.granted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documentId: id, parties: count, days: count }) },
+  'case.declared-ready': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documentId: id, hearingId: id, unservedBriefs: count, envelopes: count }) },
+  /** the month counter of art. 104 ran out: told once to the rapporteur and the president (س105) */
+  'case.month-counter.lapsed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, timeLimitId: id }) },
   'rules.closed': {
     outcome: 'DONE',
     details: detailsOf({ kind: code, version: code, validTo: z.iso.date(), previousSha256: hash, contentSha256: hash }),

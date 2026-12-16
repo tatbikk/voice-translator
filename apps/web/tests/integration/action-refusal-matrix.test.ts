@@ -85,7 +85,8 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     // A new hearing may be set once in notification (IR-46); the seeded file has none yet, so neither
     // new summons nor another channel (both ask a hearing set). The referral to the prosecution stays his (lot 4ز).
-    rapporteur: ['case.counsel.end', 'case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
+    // «منح أجل للتعقيب» once briefs may be filed (lot 4ج); «تبليغ المذكرة» only while one waits for its service.
+    rapporteur: ['case.counsel.end', 'case.hearing.set', 'case.order.cure-defects', 'case.order.reply-deadline', 'case.prosecution.refer'],
     // «إيداع ورقي» of a brief (س63; lot 4ب), once the file is in notification.
     registrationClerk: ['case.brief.file-paper', 'case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],
@@ -94,10 +95,10 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
   IN_PREPARATION: {
     plaintiffLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
-    // The rapporteur prepares the file: orders, an inquiry, and «اعتبار القضية جاهزة».
+    // The rapporteur prepares the file: orders, an inquiry. «اعتبار القضية جاهزة» only once the replies' limits ran out
+    // or the case was investigated (art. 106; lot 4ج), which the seeded file is not.
     rapporteur: [
       'case.counsel.end',
-      'case.declare-ready',
       'case.hearing.set',
       'case.investigation.order',
       'case.order.cure-defects',
@@ -212,8 +213,9 @@ describe('the hand-written table of what each member may do (IR-21)', () => {
         if (refusedIn.length > 0) witnesses.push(`${member} ${code}`);
       }
     }
-    // Among them «تأشير» once the file left the registry, «تعيين الجلسة» once set, «اعتبار القضية جاهزة» in deliberation.
-    expect(witnesses).toEqual(expect.arrayContaining(['registrationClerk case.registration.stamp', 'rapporteur case.hearing.set', 'rapporteur case.declare-ready', 'panelPresident case.hearing.reopen']));
+    // Among them «تأشير» once the file left the registry, «تعيين الجلسة» once set, «منح أجل للتعقيب» once the file is ready
+    // (lot 4ج: «اعتبار القضية جاهزة» is held in no seeded state, its condition being the replies' limits run out).
+    expect(witnesses).toEqual(expect.arrayContaining(['registrationClerk case.registration.stamp', 'rapporteur case.hearing.set', 'rapporteur case.order.reply-deadline', 'panelPresident case.hearing.reopen']));
   });
 });
 
