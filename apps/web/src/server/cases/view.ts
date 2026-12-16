@@ -314,7 +314,9 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       proof: e.certificate ? 'CERTIFICATE' : e.receipt ? 'RECEIPT_NOTICE' : null,
       receiptProvisional: e.receipt?.provisional === true,
     })),
-    deadlines: file.timeLimits.map((t) => {
+    // A party's side reads its own reply limits, never the month counter nor another party's reply limit, whose state
+    // («استوفي» by a brief) would tell of a brief it may not read yet (lot 4ج, review R4C-1; س74).
+    deadlines: file.timeLimits.filter((t) => courtSide || exchangeLimitVisible(t, (partyId) => standsFor(subject, snapshot, partyId))).map((t) => {
       const rule = tables.get(t.ruleSetId)?.rules.find((r) => r.code === t.ruleCode);
       const uncertain = computationUncertain(t.computation);
       return {
@@ -476,6 +478,9 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   // brief's own event (case.brief.filed), which the timeline shows to whoever reads the brief.
   'case.brief.file',
   'case.brief.file-paper',
+  // The month counter (lot 4ج, review R4C-1): opened by a brief of the defendant's side, which the other side may not
+  // read yet; it is the rapporteur's limit (art. 104, para. 3), the court's to follow.
+  'auto.preparation.month',
   'case.order.cure-defects',
   // The summons, its reissue and another channel (lot 4و): the party learns of them by its summons, at «تنفيذ».
   'case.summons.order',
@@ -525,7 +530,16 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   // The rapporteur opening a file from «ملفات جديدة» (lot 4a): the court's own work, which would
   // date the assignment kept from the parties (decision 113; review of lot 4, L4-R-01).
   'case.file.opened',
+  // The lapse of the month counter (lot 4ج, R4C-1): the rapporteur's and the president's.
+  'case.month-counter.lapsed',
 ]);
+
+/** Whether a party's side reads a limit of the exchange of briefs (lot 4ج, R4C-1); any other limit, as before. */
+export function exchangeLimitVisible(limit: { readonly ruleCode: string; readonly partyId: string | null }, standsForParty: (partyId: string) => boolean): boolean {
+  if (limit.ruleCode === 'RETURN_TO_HEARING') return false;
+  if (limit.ruleCode === 'REPLY') return limit.partyId !== null && standsForParty(limit.partyId);
+  return true;
+}
 
 export function timelineVisible(
   action: string,

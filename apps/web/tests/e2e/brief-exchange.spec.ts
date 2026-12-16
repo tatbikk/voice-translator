@@ -95,9 +95,8 @@ test.describe('exchange of briefs (Phase 4, lot 4ج)', () => {
       await plaintiff.check();
       const served = page.waitForResponse((r) => r.url().includes('/actions/case.brief.serve') && r.request().method() === 'POST');
       await dialog.getByRole('button', { name: EXCHANGE.ok, exact: true }).click();
-      const answer = (await (await served).json()) as { ok: boolean; data: { envelopes: { served: boolean }[] } };
-      expect(answer.ok).toBe(true);
-      expect(answer.data.envelopes.length).toBe(1);
+      // The page refreshes after the act: its status, not its body, which is gone with the navigation.
+      expect((await served).status()).toBe(200);
       await expect(page.getByRole('alertdialog')).toHaveCount(0, { timeout: 30_000 });
       await documentsTab(page);
       await expect(page.getByTestId('exchange-brief').first()).toContainText(EXCHANGE.served);
@@ -135,7 +134,7 @@ test.describe('exchange of briefs (Phase 4, lot 4ج)', () => {
       const readyUrl = await openFile(page, numberOf(DEMO_EXCHANGE.file));
       await documentsTab(page);
       await expect(page.getByTestId('exchange-brief').first()).toContainText(EXCHANGE.served);
-      await expect(page.getByTestId('exchange-limits')).toContainText(EXCHANGE.plaintiff);
+      await expect(page.getByTestId('exchange-limits')).toContainText(/أجل انصرم/);
       await page.getByRole('complementary').getByRole('button', { name: EXCHANGE.declareReady, exact: true }).click();
       const readyDialog = page.getByRole('alertdialog');
       await expect(readyDialog).toBeVisible();
@@ -145,7 +144,7 @@ test.describe('exchange of briefs (Phase 4, lot 4ج)', () => {
       await readyDialog.getByRole('radio').first().check();
       const ready = page.waitForResponse((r) => r.url().includes('/actions/case.declare-ready') && r.request().method() === 'POST');
       await confirmWindow(page, seedPassword);
-      expect(((await (await ready).json()) as { ok: boolean }).ok).toBe(true);
+      expect((await ready).status()).toBe(200);
       await expect(page.getByRole('alertdialog')).toHaveCount(0, { timeout: 30_000 });
       await page.goto(readyUrl);
       await expect(page.getByRole('main')).toContainText(EXCHANGE.readyState);

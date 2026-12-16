@@ -20,6 +20,7 @@ export async function runMonthCounterLapses(now: Date): Promise<number> {
   const due = await getDb().$queryRaw<{ id: string }[]>`
     SELECT t."id" FROM "TimeLimit" t
      WHERE t."ruleCode" = ${MONTH} AND t."status" = 'RUNNING' AND t."endsAt" <= ${now}
+       AND EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."id" = t."caseFileId" AND f."status"::text IN ('IN_NOTIFICATION', 'IN_PREPARATION', 'IN_EXPERTISE'))
        AND NOT EXISTS (SELECT 1 FROM "Event" e WHERE e."action" = ${LAPSED} AND e."details"->>'timeLimitId' = t."id"::text)
      ORDER BY t."endsAt" ASC LIMIT ${BATCH}`;
   let told = 0;
@@ -59,11 +60,13 @@ export interface LapsedMonthCounter {
   readonly lastDay: string;
 }
 
-/** The files of the court whose month counter ran out and still runs (the case not declared ready), oldest first. */
+/** The files of the court in preparation whose month counter ran out (the case not declared ready), latest first. */
 export async function lapsedMonthCounters(courtId: string, now: Date): Promise<readonly LapsedMonthCounter[]> {
   const rows = await getDb().timeLimit.findMany({
-    where: { ruleCode: MONTH, status: 'RUNNING', endsAt: { lte: now }, caseFile: { courtId } },
-    orderBy: { endsAt: 'asc' },
+    // A file declared ready since (or further on) no longer waits for the rapporteur: a counter that lapsed stays elapsed,
+    // the act meeting only a running one (review R4C-4). The latest lapses first.
+    where: { ruleCode: MONTH, status: 'RUNNING', endsAt: { lte: now }, caseFile: { courtId, status: { in: ['IN_NOTIFICATION', 'IN_PREPARATION', 'IN_EXPERTISE'] } } },
+    orderBy: { endsAt: 'desc' },
     take: BATCH,
     select: { lastDay: true, caseFile: { select: { id: true, number: true, code: true, year: true } } },
   });

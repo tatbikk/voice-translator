@@ -562,7 +562,7 @@ export const EXCHANGE = {
   reply: 'منح أجل للتعقيب', // actions.case.order.reply-deadline.label
   declareReady: 'اعتبار القضية جاهزة', // actions.case.declare-ready.label
   notServed: 'لم تبلغ بعد', // س74
-  served: /^بلغت /,
+  served: /بلغت \d/,
   afterReady: 'أدلي به بعد اعتبار القضية جاهزة',
   electronic: 'يبلغ في حسابه في الحين',
   paper: 'يبلغ بطي يوجه إلى مكتب التبليغ',

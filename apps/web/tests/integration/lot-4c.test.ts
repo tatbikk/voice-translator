@@ -14,7 +14,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalJson } from '@mahkama/core';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { runMonthCounterLapses } from '@/server/briefs/month-counter';
+import { lapsedMonthCounters, runMonthCounterLapses } from '@/server/briefs/month-counter';
+import { caseSnapshot } from '@/server/cases/snapshot';
+import { caseView } from '@/server/cases/view';
+import type { RoleCode, UserSubject } from '@mahkama/core';
 import { verifyRecordedTexts } from '@/server/briefs/text-hash';
 import { clock } from '@/server/clock';
 import { login } from '../helpers/auth';
@@ -81,6 +84,19 @@ const notifications = (userId: string, templateKey: string) =>
   count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = $3`, [userId, scenario.caseFileId, templateKey]);
 const statusOf = async () => (await one<{ status: string }>(`SELECT status::text AS status FROM "CaseFile" WHERE id = $1`, [scenario.caseFileId])).status;
 
+async function viewOf(user: TestUser) {
+  const row = await one<{ role: RoleCode; courtId: string | null; panelId: string | null; organizationId: string | null }>(
+    `SELECT role, "courtId", "panelId", "organizationId" FROM "RoleAssignment" WHERE id = $1`,
+    [user.roleAssignmentId],
+  );
+  const subject: UserSubject = { kind: 'user', userId: user.id, role: row.role, roleAssignmentId: user.roleAssignmentId, courtId: row.courtId, panelId: row.panelId, organizationId: row.organizationId, isDemoAccount: false, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' };
+  const snapshot = await caseSnapshot(scenario.caseFileId, clock.now());
+  if (!snapshot) throw new Error('no snapshot');
+  const view = await caseView(scenario.caseFileId, subject, snapshot);
+  if (!view) throw new Error('no view');
+  return view;
+}
+
 beforeAll(async () => {
   // The month counter and the reply limits are computed with the time-limit table in force.
   loadRuleTables();
@@ -110,6 +126,16 @@ describe('lot 4ج: «تبليغ المذكرة» is the rapporteur’s alone, on
 
   beforeAll(async () => {
     briefId = await briefOf(scenario.users.defenseLawyer, scenario.defendantPartyId, ['أولا: في الشكل.', 'ثانيا: في الموضوع.']);
+  });
+
+  it('leaves no trace of the brief not served with the opponent: not the month counter it opened, nor its events (review R4C-1)', async () => {
+    const opponent = await viewOf(scenario.users.plaintiffLawyer);
+    expect(opponent.deadlines.map((d) => d.ruleCode)).not.toContain('RETURN_TO_HEARING');
+    const text = JSON.stringify(opponent.timeline);
+    expect(text).not.toContain('auto.preparation.month');
+    expect(text).not.toContain('RETURN_TO_HEARING');
+    // The court follows it.
+    expect((await viewOf(scenario.users.rapporteur)).deadlines.map((d) => d.ruleCode)).toContain('RETURN_TO_HEARING');
   });
 
   it('is refused to counsel, the registry and another judge, without effect', async () => {
@@ -213,6 +239,9 @@ describe('lot 4ج: «منح أجل للتعقيب» (art. 6)', () => {
     expect(limit).toEqual({ status: 'RUNNING', partyId: scenario.plaintiffPartyId });
     await briefOf(scenario.users.plaintiffLawyer, scenario.plaintiffPartyId, ['تعقيب على المذكرة الجوابية.']);
     expect((await one<{ status: string }>(`SELECT status::text AS status FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = 'REPLY'`, [scenario.caseFileId])).status).toBe('MET');
+    // The other side never reads that limit, whose state «استوفي» tells of a brief (review R4C-1); its own side does.
+    expect((await viewOf(scenario.users.defenseLawyer)).deadlines.map((d) => d.ruleCode)).not.toContain('REPLY');
+    expect((await viewOf(scenario.users.plaintiffLawyer)).deadlines.map((d) => d.ruleCode)).toContain('REPLY');
   });
 });
 
@@ -286,6 +315,12 @@ describe('lot 4ج: «اعتبار القضية جاهزة» only under art. 106'
     expect(unservedNow).toBeGreaterThan(0);
     expect((JSON.parse(reason.details) as { unservedBriefs: number }).unservedBriefs).toBe(unservedNow);
     expect(reason.details).not.toContain('مذكرة مكررة');
+  });
+
+  it('drops a ready file from the president’s lapsed counters, a counter lapsed before staying elapsed (review R4C-4)', async () => {
+    await sql(`UPDATE "TimeLimit" SET status = 'RUNNING', "endsAt" = now() - interval '2 days' WHERE "caseFileId" = $1 AND "ruleCode" = 'RETURN_TO_HEARING'`, [scenario.caseFileId]);
+    expect((await lapsedMonthCounters(scenario.courtId, clock.now())).map((l) => l.caseFileId)).not.toContain(scenario.caseFileId);
+    expect(await runMonthCounterLapses(clock.now())).toBe(0);
   });
 
   it('marks a brief filed after it, never serves it, and keeps it from the opponent', async () => {
