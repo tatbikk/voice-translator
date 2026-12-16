@@ -35,6 +35,7 @@ interface Receipt {
   readonly briefId: string;
   readonly filedAt: Date;
   readonly documents: readonly { id: string; sha256: string; title: string | null }[];
+  readonly textSha256: string | null;
 }
 
 export function BriefEditor({ caseFileId, numberText, channel, parties, initialDraft, lines, title, dict }: BriefEditorProps) {
@@ -173,7 +174,7 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
     setBusy(true);
     setDialogError(null);
     const body: Record<string, unknown> = { draftId: draft.id, secret, ...(paper ? { originalLocation: location.trim() } : {}) };
-    const res = await apiPost<{ briefId: string; filedAt: string; documents: Receipt['documents'] }>(`/api/v1/cases/${caseFileId}/actions/${code}`, body, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, `${code}:${draft.id}`) });
+    const res = await apiPost<{ briefId: string; filedAt: string; textSha256: string | null; documents: Receipt['documents'] }>(`/api/v1/cases/${caseFileId}/actions/${code}`, body, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, `${code}:${draft.id}`) });
     setBusy(false);
     setSecret('');
     if (!res.ok) {
@@ -183,7 +184,7 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
     clearRequestKey(caseFileId, `${code}:${draft.id}`);
     requestKey.current = '';
     setOpen(false);
-    setReceipt({ briefId: res.data.briefId, filedAt: new Date(res.data.filedAt), documents: res.data.documents });
+    setReceipt({ briefId: res.data.briefId, filedAt: new Date(res.data.filedAt), textSha256: res.data.textSha256, documents: res.data.documents });
   };
 
   const partyName = (id: string) => parties.find((p) => p.id === id)?.name ?? '';
@@ -204,6 +205,11 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
           <dt className="text-sm font-semibold text-text-muted">{t('briefs.receipt.at')}</dt>
           <dd>{t('common.dateTime', { date: formatMoroccoDate(receipt.filedAt), time: formatMoroccoTime(receipt.filedAt) })}</dd>
         </dl>
+        {receipt.textSha256 ? (
+          <p className="mt-4 text-sm" data-testid="receipt-text-sha">
+            <span className="font-semibold">{t('exchange.receipt.textSha')}</span>: <bdi dir="ltr" className="ltr-run break-all">{receipt.textSha256}</bdi>
+          </p>
+        ) : null}
         <h3 className="mt-5 text-base font-semibold">{t('briefs.receipt.documents')}</h3>
         <ul className="mt-2 space-y-2">
           {receipt.documents.map((d) => (

@@ -2,7 +2,6 @@
 -- 103, 104 and 106; س74 and س105).
 --   - Brief: the signed order that served it, written with its service, once; and whether it was filed after the case
 --     was declared ready (art. 106, paras. 2 and 3), written on its insertion only.
---   - TimeLimit: the moment the lapse of the month counter was told (art. 104, para. 3), once.
 --
 -- Expands only: columns with defaults or nullable that the running version never reads, and a guard replaced.
 
@@ -14,8 +13,6 @@ CREATE UNIQUE INDEX "Brief_serviceDocumentId_key" ON "Brief"("serviceDocumentId"
 ALTER TABLE "Brief" ADD CONSTRAINT "Brief_after_ready_never_served" CHECK (NOT ("filedAfterReady" AND "servedAt" IS NOT NULL));
 -- Its service and its order are written together.
 ALTER TABLE "Brief" ADD CONSTRAINT "Brief_service_with_order" CHECK (("servedAt" IS NULL) = ("serviceDocumentId" IS NULL));
-
-ALTER TABLE "TimeLimit" ADD COLUMN "lapseToldAt" TIMESTAMPTZ(3);
 
 -- The file of a brief, by its own key besides the party's of the same file (the lists read the briefs of a file).
 ALTER TABLE "Brief" ADD CONSTRAINT "Brief_caseFileId_fkey" FOREIGN KEY ("caseFileId") REFERENCES "CaseFile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

@@ -24,6 +24,7 @@ import { ListCut, type ListCutLines } from '@/components/ui/ListCut';
 import { emptyKeyOf, listCutLines } from '@/components/shell/list-cut-lines';
 import { screenMetadata } from '@/server/page-metadata';
 import { recentOutages } from '@/server/outages/notice';
+import { lapsedMonthCounters } from '@/server/briefs/month-counter';
 import { pageHref, pagesFrom, type Page } from '@/server/lists/paging';
 
 export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens.dashboard');
@@ -44,12 +45,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const { subject, session } = context;
   const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() };
   const asked = pagesFrom(await searchParams, LISTS);
-  const [data, referrals, newFiles, outages] = await Promise.all([
+  const [data, referrals, newFiles, outages, lapsedMonths] = await Promise.all([
     dashboardFor(subject, session.session.previousLoginAt, authContext, asked),
     prosecutionReferrals(subject, authContext, asked),
     newFilesOf(subject, authContext, asked.newFiles),
     // The platform's outage, told to the judges, the clerks and the lawyers (conception, line 291).
     OUTAGE_NOTICE_SPACES.includes(ROLES[subject.role].space) ? recentOutages(authContext.now) : Promise.resolve([]),
+    // «ملفات انصرم فيها أجل الشهر» (art. 104; lot 4ج): the court's president reads those of his court.
+    ROLES[subject.role].space === 'court_president' && subject.courtId ? lapsedMonthCounters(subject.courtId, authContext.now) : Promise.resolve(null),
   ]);
   // The pages shown, so that a link to another page of one list keeps the others where they are.
   const shown: Record<(typeof LISTS)[number], number> = {
@@ -198,6 +201,27 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </ul>
         </Box>
       </div>
+      {lapsedMonths ? (
+        <div className="mt-10" data-testid="lapsed-month">
+          <p className="mb-4 max-w-3xl text-sm text-text-muted">{t('dashboard.lapsedMonth.intro')}</p>
+          <Box
+            id="lapsed-month"
+            title={t('dashboard.lapsedMonth.title')}
+            count={lapsedMonths.length}
+            headingLabel={t('dashboard.box.headingLabel', { title: t('dashboard.lapsedMonth.title'), count: lapsedMonths.length })}
+            emptyText={t('dashboard.lapsedMonth.empty')}
+          >
+            <ul className="space-y-3">
+              {lapsedMonths.map((m) => (
+                <li key={m.caseFileId} className="text-sm">
+                  <a href={`/cases/${m.caseFileId}`} className="font-semibold">{m.number}</a>
+                  <span className="block text-text-muted">{t('dashboard.lapsedMonth.lastDay', { day: longDay(m.lastDay) })}</span>
+                </li>
+              ))}
+            </ul>
+          </Box>
+        </div>
+      ) : null}
       {referrals ? (
         <section aria-labelledby="referrals-title" className="mt-10">
           <h2 id="referrals-title" className="mb-4 text-2xl">

@@ -987,8 +987,6 @@ model TimeLimit {
   extensionConfirmedAt       DateTime?       @db.Timestamptz(3)
   extensionConfirmedByUserId String?         @db.Uuid
   extensionConfirmedBy       User?           @relation("TimeLimitExtensionConfirmedBy", fields: [extensionConfirmedByUserId], references: [id])
-  /// the lapse of the month counter (RETURN_TO_HEARING, art. 104) was told to the rapporteur and the president (lot 4ج), once
-  lapseToldAt                DateTime?       @db.Timestamptz(3)
 
   @@index([caseFileId])
   @@index([status, endsAt])

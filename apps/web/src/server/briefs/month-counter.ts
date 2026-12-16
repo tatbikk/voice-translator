@@ -6,21 +6,22 @@ import { createNotification } from '../notifications/service';
 
 // The month counter (art. 104, para. 3: «يتعين على القاضي المقرر أن يحيل القضية من جديد إلى الجلسة داخل أجل لا يتعدى شهرا
 // واحدا، إذا لم تكن جاهزة»; Phase 4, lot 4ج; س105, provisional). At its lapse the worker tells the rapporteur of the file
-// and the president of its court, once (TimeLimit.lapseToldAt); the president sees it among his indicators. Nothing else:
+// and the president of its court, once: its event, written under the lock of the limit, is the mark (the limit itself is
+// written by the applier alone, review IR-10); the president sees it among his indicators. Nothing else:
 // the law attaches no effect to the lapse, and the file is not closed.
 
 const MONTH = 'RETURN_TO_HEARING';
+const LAPSED = 'case.month-counter.lapsed';
 /** The most counters one tick tells of: the rest wait for the next. */
 const BATCH = 100;
 
 /** Tells of every month counter run out and not told yet; returns how many. */
 export async function runMonthCounterLapses(now: Date): Promise<number> {
-  const due = await getDb().timeLimit.findMany({
-    where: { ruleCode: MONTH, status: 'RUNNING', endsAt: { lte: now }, lapseToldAt: null },
-    orderBy: { endsAt: 'asc' },
-    take: BATCH,
-    select: { id: true },
-  });
+  const due = await getDb().$queryRaw<{ id: string }[]>`
+    SELECT t."id" FROM "TimeLimit" t
+     WHERE t."ruleCode" = ${MONTH} AND t."status" = 'RUNNING' AND t."endsAt" <= ${now}
+       AND NOT EXISTS (SELECT 1 FROM "Event" e WHERE e."action" = ${LAPSED} AND e."details"->>'timeLimitId' = t."id"::text)
+     ORDER BY t."endsAt" ASC LIMIT ${BATCH}`;
   let told = 0;
   for (const { id } of due) {
     const done = await eventTransaction(async (tx) => {
@@ -31,14 +32,14 @@ export async function runMonthCounterLapses(now: Date): Promise<number> {
         select: {
           status: true,
           endsAt: true,
-          lapseToldAt: true,
           caseFile: { select: { id: true, number: true, code: true, year: true, courtId: true, rapporteurUserId: true } },
         },
       });
-      if (!limit || limit.status !== 'RUNNING' || limit.lapseToldAt !== null || limit.endsAt.getTime() > now.getTime()) return false;
+      if (!limit || limit.status !== 'RUNNING' || limit.endsAt.getTime() > now.getTime()) return false;
+      const told = await tx.event.findFirst({ where: { action: LAPSED, details: { path: ['timeLimitId'], equals: id } }, select: { seq: true } });
+      if (told) return false;
       const file = limit.caseFile;
-      await tx.timeLimit.update({ where: { id }, data: { lapseToldAt: now } });
-      await appendEvent(tx, { action: 'case.month-counter.lapsed', details: { caseFileId: file.id, timeLimitId: id }, caseFileId: file.id, actor: null, legalBasis: lawArticles(104) });
+      await appendEvent(tx, { action: LAPSED, details: { caseFileId: file.id, timeLimitId: id }, caseFileId: file.id, actor: null, legalBasis: lawArticles(104) });
       const president = await tx.roleAssignment.findFirst({ where: { role: 'COURT_PRESIDENT', courtId: file.courtId, revokedAt: null }, orderBy: { createdAt: 'asc' }, select: { userId: true } });
       const params = { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}`, day: moroccoDay(limit.endsAt) };
       for (const userId of new Set([file.rapporteurUserId, president?.userId].filter((u): u is string => typeof u === 'string'))) {

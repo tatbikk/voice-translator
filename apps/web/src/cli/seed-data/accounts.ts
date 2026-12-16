@@ -220,4 +220,7 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // the defendant's counsel not served.
   { court: 'firstInstance', number: 1224, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 8, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1225, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 9, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4ج: like 1225, but its brief was served to the plaintiff and the reply limit granted to her has run out, so that
+  // «اعتبار القضية جاهزة» shows to its rapporteur (seed-briefs.ts, DEMO_EXCHANGE).
+  { court: 'firstInstance', number: 1226, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 10, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

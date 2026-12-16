@@ -29,3 +29,24 @@ export const DEMO_BRIEF = {
   ],
   exhibit: { name: 'return-note.pdf', title: 'سند إرجاع الأجهزة', nature: 'CERTIFIED_COPY' },
 } as const;
+
+/**
+ * File 1226 (lot 4ج): the defendant's counsel «الأستاذ هاء» filed a reply brief, which «القاضي ياء ضاد» served to the plaintiff, then
+ * he granted her a reply limit that has run out. The reply limit is written as the act writes it and then dated back, so that
+ * it has run out the day the data are seeded: «اعتبار القضية جاهزة» shows to its rapporteur.
+ */
+export const DEMO_EXCHANGE = {
+  file: 1226,
+  lawyer: 'lawyer.defendants',
+  rapporteur: 'judge.rapporteur.fifth',
+  kind: 'REPLY',
+  paragraphs: [
+    'تدفع المدعى عليها بأن المعدات سلمت ناقصة، وبأن محضر التسليم لا يحمل توقيع ممثلها.',
+    'وتلتمس رفض الطلب، واحتياطيا إجراء خبرة (نص مفترض لبيئة العرض).',
+  ],
+  exhibit: { name: 'delivery-report.pdf', title: 'محضر التسليم', nature: 'CERTIFIED_COPY' },
+  replyDays: 5,
+  /** the reply limit began this many days ago and ended this many days ago */
+  replyBeganDaysAgo: 12,
+  replyEndedDaysAgo: 6,
+} as const;

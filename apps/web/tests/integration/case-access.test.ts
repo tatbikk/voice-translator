@@ -70,7 +70,9 @@ describe('the case file and its available actions', () => {
     // still registered (the hand-written table of action-refusal-matrix.test.ts).
     const rapporteur = await as('rapporteur');
     const listed = (await rapporteur.get(`${casePath()}/available-actions`)).data as { actions: { code: string }[] };
-    expect(listed.actions.map((a) => a.code), 'its own list holds what the state allows').toContain('case.declare-ready');
+    expect(listed.actions.map((a) => a.code), 'its own list holds what the state allows').toContain('case.order.reply-deadline');
+    // «اعتبار القضية جاهزة» only once the replies' limits ran out (art. 106; lot 4ج).
+    expect(listed.actions.map((a) => a.code)).not.toContain('case.declare-ready');
     for (const code of ['case.summons.order', 'case.deliberation.open', 'case.judgment.draft']) {
       expect(listed.actions.map((a) => a.code)).not.toContain(code);
       await expectDenied(() => rapporteur.post(`${casePath()}/actions/${code}`, {}), 403);

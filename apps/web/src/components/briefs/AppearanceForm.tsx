@@ -34,6 +34,7 @@ type Key = 'summonsCode' | 'idNumber';
 interface Receipt {
   readonly caseFileId: string;
   readonly filedAt: Date;
+  readonly textSha256: string;
 }
 
 export function AppearanceForm({ courtId, courtName, numberText, number, code, year, lines, title, dict, changeHref }: AppearanceFormProps) {
@@ -62,7 +63,7 @@ export function AppearanceForm({ courtId, courtName, numberText, number, code, y
   const act = async () => {
     setBusy(true);
     setError(null);
-    const res = await apiPost<{ caseFileId: string; filedAt: string }>('/api/v1/appearances', {
+    const res = await apiPost<{ caseFileId: string; filedAt: string; textSha256: string }>('/api/v1/appearances', {
       courtId,
       number,
       code,
@@ -78,7 +79,7 @@ export function AppearanceForm({ courtId, courtName, numberText, number, code, y
       return;
     }
     setOpen(false);
-    setReceipt({ caseFileId: res.data.caseFileId, filedAt: new Date(res.data.filedAt) });
+    setReceipt({ caseFileId: res.data.caseFileId, filedAt: new Date(res.data.filedAt), textSha256: res.data.textSha256 });
   };
 
   if (receipt) {
@@ -93,6 +94,9 @@ export function AppearanceForm({ courtId, courtName, numberText, number, code, y
           <dt className="text-sm font-semibold text-text-muted">{t('appearance.receipt.at')}</dt>
           <dd>{t('common.dateTime', { date: formatMoroccoDate(receipt.filedAt), time: formatMoroccoTime(receipt.filedAt) })}</dd>
         </dl>
+        <p className="mt-4 text-sm" data-testid="receipt-text-sha">
+          <span className="font-semibold">{t('exchange.receipt.powerSha')}</span>: <bdi dir="ltr" className="ltr-run break-all">{receipt.textSha256}</bdi>
+        </p>
         <p className="mt-4 text-text-muted">{t('appearance.receipt.note')}</p>
         <div className="mt-5">
           <ButtonLink href={`/cases/${receipt.caseFileId}`} variant="primary">{t('appearance.receipt.open')}</ButtonLink>

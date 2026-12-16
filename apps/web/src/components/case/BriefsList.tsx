@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { formatMoroccoDate, formatMoroccoTime } from '@mahkama/core';
 import type { Translator } from '@/i18n/translate';
 import type { BriefView } from '@/server/briefs/view';
@@ -9,7 +10,20 @@ import { cx } from '@/components/ui/cx';
 
 const TAG = 'inline-block rounded border-2 px-2 text-sm font-semibold';
 
-export function BriefsList({ t, caseId, briefs, courtSide }: { t: Translator; caseId: string; briefs: readonly BriefView[]; courtSide: boolean }) {
+export function BriefsList({
+  t,
+  caseId,
+  briefs,
+  courtSide,
+  serve,
+}: {
+  t: Translator;
+  caseId: string;
+  briefs: readonly BriefView[];
+  courtSide: boolean;
+  /** «تبليغ المذكرة» beside a brief waiting for it (lot 4ج), when the server listed the act */
+  serve?: (brief: BriefView) => ReactNode;
+}) {
   if (briefs.length === 0) return null;
   const file = (documentId: string) => `/api/v1/cases/${caseId}/documents/${documentId}/file`;
   return (
@@ -20,12 +34,14 @@ export function BriefsList({ t, caseId, briefs, courtSide }: { t: Translator; ca
           <li key={b.id} className="card px-5 py-4" data-testid="brief">
             <h4 className="text-base font-semibold">
               {t(`briefs.kind.${b.kind}`)}
-              {!b.served ? <span className={cx(TAG, 'ms-2 border-approaching text-approaching')}>{t('case.briefs.notServed')}</span> : null}
+              {!b.served && !b.afterReady ? <span className={cx(TAG, 'ms-2 border-approaching text-approaching')}>{t('case.briefs.notServed')}</span> : null}
+              {b.afterReady ? <span className={cx(TAG, 'ms-2 border-approaching text-approaching')}>{t('exchange.timeline.afterReady')}</span> : null}
               {b.channel === 'PAPER' ? <span className={cx(TAG, 'ms-2 border-line-strong text-ink-800')}>{t('case.briefs.paper')}</span> : null}
             </h4>
             <p className="mt-1 text-sm text-text-muted">
               {t('case.briefs.party', { party: b.partyName })} — {t('case.briefs.filedAt', { date: t('common.dateTime', { date: formatMoroccoDate(b.filedAt), time: formatMoroccoTime(b.filedAt) }) })}
             </p>
+            {serve && !b.served && !b.afterReady ? <div className="mt-3">{serve(b)}</div> : null}
             {b.paperOriginalLocation && courtSide ? <p className="mt-1 text-sm">{t('case.briefs.originalLocation', { place: b.paperOriginalLocation })}</p> : null}
             {b.paragraphs.length > 0 ? (
               <>

@@ -554,3 +554,30 @@ export const BRIEFS = {
   endReason: 'التعليل',
   endReasonText: 'انتهاء الوكالة بإعلام من الطرف المنوب عنه (تعليل مفترض لبيئة العرض).',
 } as const;
+
+/** «تبليغ المذكرة» and «اعتبار القضية جاهزة» (Phase 4, lot 4ج; arts. 103, 104 and 106): exchange.*, actions.case.* and dashboard.lapsedMonth.*. */
+export const EXCHANGE = {
+  timeline: 'الخط الزمني للتبادل',
+  serve: 'تبليغ المذكرة', // actions.case.brief.serve.label
+  reply: 'منح أجل للتعقيب', // actions.case.order.reply-deadline.label
+  declareReady: 'اعتبار القضية جاهزة', // actions.case.declare-ready.label
+  notServed: 'لم تبلغ بعد', // س74
+  served: /^بلغت /,
+  afterReady: 'أدلي به بعد اعتبار القضية جاهزة',
+  electronic: 'يبلغ في حسابه في الحين',
+  paper: 'يبلغ بطي يوجه إلى مكتب التبليغ',
+  days: 'عدد الأيام',
+  reasonUnserved: 'سبب عدم تبليغ المذكرة',
+  current: 'الجلسة المحددة الآن',
+  legalNotice: /تبليغ قانوني.*مذكرة/,
+  monthRunning: /يجري إلى يوم/,
+  limitsTitle: 'آجال التعقيب',
+  noLimits: 'لم يمنح أجل للتعقيب بعد.',
+  textSha: 'بصمة النص',
+  readyState: 'جاهز', // states.READY
+  secret: 'الرمز السري للتوقيع',
+  ok: 'تأكيد',
+  plaintiff: 'شركة ثاء كاف للتكييف', // seed-data/cases.ts, file 1225
+  defendant: 'شركة غين نون للتجهيز',
+  lapsedMonth: 'ملفات انصرم فيها أجل الشهر', // dashboard.lapsedMonth.title
+} as const;

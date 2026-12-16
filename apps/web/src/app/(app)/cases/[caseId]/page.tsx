@@ -14,6 +14,10 @@ import { Frame } from '@/components/shell/Frames';
 import { VerifySignatures } from '@/components/case/VerifySignatures';
 import { BriefsList } from '@/components/case/BriefsList';
 import { EndCounselButton } from '@/components/case/EndCounselButton';
+import { ExchangeActButton, type ExchangePartyChoice } from '@/components/case/ExchangeActs';
+import { ExchangeTimeline, type ExchangeLimit } from '@/components/case/ExchangeTimeline';
+import { exchangePartiesOf, type BriefView } from '@/server/briefs/view';
+import { readyHearingsOf } from '@/server/briefs/ready-hearings';
 import { buttonClass } from '@/components/ui/Button';
 import { dateTime, dirhams, longDay } from '@/components/case/format';
 import { CaseActionButton, type ActButtonProps, type ActKind, type SummonsPartyChoice } from '@/components/case/CaseActionButton';
@@ -143,7 +147,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'exchange.']);
   // The judges the acts of station 3 offer, read only when the subject holds one of them.
   const has = (code: string) => actions.some((a) => a.code === code);
   const choices =
@@ -232,9 +236,17 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     }
   }
   // «إنهاء النيابة» is taken beside each counsel of a party (lot 4ب), not in the bar.
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end');
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve');
   const endCounselAct = actions.find((a) => a.code === 'case.counsel.end');
   const courtSide = onCourtSide(context.subject, resource.snapshot);
+  // The three acts of the exchange of briefs (lot 4ج), each only when the core listed it for this subject.
+  const serveAct = actions.find((a) => a.code === 'case.brief.serve');
+  const replyAct = actions.find((a) => a.code === 'case.order.reply-deadline');
+  const readyAct = actions.find((a) => a.code === 'case.declare-ready');
+  const exchangeParties = serveAct || replyAct ? await exchangePartiesOf(context.subject, resource.snapshot) : null;
+  const partyChoices: ExchangePartyChoice[] = (exchangeParties ?? []).map((p) => ({ id: p.id, name: p.name, sideLabel: t(`case.parties.side.${p.side}`), electronic: p.electronic }));
+  const readyHearings = readyAct ? await readyHearingsOf(resource.snapshot, clock.now()) : [];
+  const unservedBriefs = view.briefs.some((b) => !b.served && !b.afterReady);
   const assessAll = { served: assessLines('served'), refused: assessLines('refused'), failed: assessLines('failed') };
   const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
     effectLabel: t('actions.confirm.effect'),
@@ -271,6 +283,18 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
           ? { judges: changeJudges }
           : {};
 
+  // «الخط الزمني للتبادل» (lot 4ج): the reply limits and the month counter, as the file's limits state them.
+  const now = clock.now();
+  const exchangeLimits: ExchangeLimit[] = view.deadlines
+    .filter((d) => d.ruleCode === 'REPLY')
+    .map((d) => {
+      const { key } = deadlineState(d.status, d.endsAt, now);
+      return { id: d.id, party: d.party, untilText: t('exchange.timeline.until', { day: longDay(d.lastDay) }), stateText: t(`case.deadlines.state.${key}`), elapsed: key === 'elapsed' };
+    });
+  const monthLimit = view.deadlines.find((d) => d.ruleCode === 'RETURN_TO_HEARING');
+  const exchangeMonth = monthLimit ? { day: longDay(monthLimit.lastDay), lapsed: monthLimit.endsAt.getTime() <= now.getTime() } : null;
+  const showExchange = view.briefs.length > 0 || exchangeLimits.length > 0 || exchangeMonth !== null;
+
   // The tabs of the subject's row in the table of the core (decision 93).
   const all: (TabItem & { id: CaseTab })[] = [
     { id: 'timeline', label: t('case.tabs.timeline'), content: <Timeline t={t} view={view} courtDegree={h.courtDegree} /> },
@@ -279,7 +303,29 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       label: t('case.tabs.documents'),
       content: (
         <>
-          <BriefsList t={t} caseId={view.header.id} briefs={view.briefs} courtSide={courtSide} />
+          {showExchange ? <ExchangeTimeline t={t} briefs={view.briefs} courtSide={courtSide} limits={exchangeLimits} month={exchangeMonth} /> : null}
+          <BriefsList
+            t={t}
+            caseId={view.header.id}
+            briefs={view.briefs}
+            courtSide={courtSide}
+            {...(serveAct
+              ? {
+                  serve: (b: BriefView) => (
+                    <ExchangeActButton
+                      kind="serve"
+                      caseFileId={resource.snapshot.caseFileId}
+                      label={serveAct.label}
+                      lines={linesOf(serveAct)}
+                      dict={actDict}
+                      briefId={b.id}
+                      briefLine={t('exchange.serve.brief', { kind: t(`briefs.kind.${b.kind}`), party: b.partyName })}
+                      parties={partyChoices.filter((p) => p.id !== b.partyId)}
+                    />
+                  ),
+                }
+              : {})}
+          />
           {view.documents.length === 0 && view.briefs.length > 0 ? null : <Documents t={t} view={view} />}
         </>
       ),
@@ -373,6 +419,18 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                     <div>
                       <a href={`/cases/${resource.snapshot.caseFileId}/${ACT_PAGES[a.code] ?? ''}`} className={buttonClass('secondary', 'no-underline')}>{a.label}</a>
                     </div>
+                  ) : a.code === 'case.order.reply-deadline' ? (
+                    <ExchangeActButton kind="reply" caseFileId={resource.snapshot.caseFileId} label={a.label} lines={linesOf(a)} dict={actDict} parties={partyChoices} />
+                  ) : a.code === 'case.declare-ready' ? (
+                    <ExchangeActButton
+                      kind="ready"
+                      caseFileId={resource.snapshot.caseFileId}
+                      label={a.label}
+                      lines={linesOf(a)}
+                      dict={actDict}
+                      unserved={unservedBriefs}
+                      hearings={readyHearings.map((h) => ({ id: h.id, label: dateTime(t, h.startsAt), room: h.room, current: h.current }))}
+                    />
                   ) : ACT_KINDS[a.code] && executorKind(a.code) && (a.code !== 'case.rapporteur.confirm' || choices.proposedUserId) ? (
                     <CaseActionButton
                       caseFileId={resource.snapshot.caseFileId}

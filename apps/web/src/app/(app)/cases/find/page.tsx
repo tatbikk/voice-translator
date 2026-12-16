@@ -39,7 +39,7 @@ export default async function FindCasePage({ searchParams }: { searchParams: Pro
   const court = courts.find((c) => c.id === query.courtId);
   const uncertain = judicialMapInForce(moroccoDay(now))?.uncertain === true;
   const opened = submitted && number && court ? await openableFile(context.subject, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now }, court.id, number) : null;
-  const dict = dictionary(context.locale, ['errors.', 'common.', 'appearance.', 'case.act.secret']);
+  const dict = dictionary(context.locale, ['errors.', 'common.', 'appearance.', 'case.act.secret', 'exchange.receipt.']);
   return (
     <Frame context={context}>
       <PageHeader title={t('screens.cases-find')} intro={t('find.intro')} />

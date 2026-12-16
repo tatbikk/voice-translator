@@ -43,7 +43,7 @@ export default async function NewBriefPage({ params }: { params: Promise<{ caseI
   const parties = view.parties.filter((p) => paper || represented.has(p.id)).map((p) => ({ id: p.id, name: p.displayName }));
   const drafts = (await openBriefDrafts(subject, caseFileId)).filter((d) => d.channel === (paper ? 'PAPER' : 'ELECTRONIC'));
   const numberText = formatCaseNumber(view.header.number);
-  const dict = dictionary(context.locale, ['errors.', 'common.', 'briefs.', 'case.nature.', 'case.docType.BRIEF', 'filing.choose', 'filing.documents.add', 'filing.documents.remove', 'terms.documentNature', 'case.act.secret']);
+  const dict = dictionary(context.locale, ['errors.', 'common.', 'briefs.', 'case.nature.', 'case.docType.BRIEF', 'filing.choose', 'filing.documents.add', 'filing.documents.remove', 'terms.documentNature', 'case.act.secret', 'exchange.receipt.']);
   return (
     <Frame context={context}>
       <PageHeader title={t(paper ? 'briefs.title.paper' : 'briefs.title.electronic')} intro={t(paper ? 'briefs.intro.paper' : 'briefs.intro.electronic')}>
