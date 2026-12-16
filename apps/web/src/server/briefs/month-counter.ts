@@ -50,3 +50,21 @@ export async function runMonthCounterLapses(now: Date): Promise<number> {
   }
   return told;
 }
+
+/** A file of the court whose month counter ran out, for the president's indicators (س105). */
+export interface LapsedMonthCounter {
+  readonly caseFileId: string;
+  readonly number: string;
+  readonly lastDay: string;
+}
+
+/** The files of the court whose month counter ran out and still runs (the case not declared ready), oldest first. */
+export async function lapsedMonthCounters(courtId: string, now: Date): Promise<readonly LapsedMonthCounter[]> {
+  const rows = await getDb().timeLimit.findMany({
+    where: { ruleCode: MONTH, status: 'RUNNING', endsAt: { lte: now }, caseFile: { courtId } },
+    orderBy: { endsAt: 'asc' },
+    take: BATCH,
+    select: { lastDay: true, caseFile: { select: { id: true, number: true, code: true, year: true } } },
+  });
+  return rows.map((r) => ({ caseFileId: r.caseFile.id, number: `${String(r.caseFile.number)}/${String(r.caseFile.code)}/${String(r.caseFile.year)}`, lastDay: r.lastDay }));
+}
