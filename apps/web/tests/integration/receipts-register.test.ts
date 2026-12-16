@@ -12,7 +12,7 @@ import { storeDocument } from '@/server/documents/service';
 import { receiptsOf } from '@/server/filings/receipts';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { sql } from '../helpers/db';
-import type { TestUser } from '../helpers/factories';
+import { createUser, type TestUser } from '../helpers/factories';
 import { useFreshDatabase } from '../helpers/reset';
 
 useFreshDatabase();
@@ -77,5 +77,38 @@ describe('«سجل الوصولات» (lot 8)', () => {
   it('a judge or a clerk does not hold the register: an empty list', async () => {
     expect(await listed(scenario.users.rapporteur)).toEqual([]);
     expect(await listed(scenario.users.registrationClerk)).toEqual([]);
+  });
+});
+
+// F3-50 (consolidated review, PH3-R-4), written before the code:
+//   - the total and the pages count what is shown, after the core's read of each receipt;
+//   - the receipt notice is joined to the file as the platform prints it (deposit.ts: visibility CASE), so that the
+//     register is tried on the receipts the platform makes;
+//   - a litigant not a party of the file sees none; a litigant party who has not accepted electronic service sees the
+//     receipts of his file as its page shows them.
+describe('«سجل الوصولات»: what it counts and whom it shows (F3-50)', () => {
+  it('the total counts the receipts shown, never one the core hides', async () => {
+    for (const user of [scenario.users.plaintiffLawyer, scenario.users.defenseLawyer]) {
+      const page = await receiptsOf(await subjectOf(user), context());
+      expect(page.total).toBe(page.rows.length);
+    }
+  });
+
+  it('a receipt notice as the platform prints it (visibility CASE) is in the register of both lawyers', async () => {
+    const printed = await receipt('RECEIPT_NOTICE', 'CASE');
+    expect(await listed(scenario.users.plaintiffLawyer)).toContain(printed);
+    expect(await listed(scenario.users.defenseLawyer)).toContain(printed);
+  });
+
+  it('a litigant: none when not a party; his file’s receipts when a party, whether or not he accepted electronic service', async () => {
+    const stranger = await createUser({ roles: ['LITIGANT'], label: 'receipts-stranger' });
+    expect(await listed(stranger)).toEqual([]);
+    const party = await createUser({ roles: ['LITIGANT'], label: 'receipts-party' });
+    await sql(`UPDATE "CaseParty" SET "litigantUserId" = $2 WHERE id = $1`, [scenario.plaintiffPartyId, party.id]);
+    const notAccepted = await listed(party);
+    expect(notAccepted).toContain(filingReceipt);
+    expect(notAccepted).not.toContain(noticeToDefendant);
+    const page = await receiptsOf(await subjectOf(party), context());
+    expect(page.total).toBe(page.rows.length);
   });
 });

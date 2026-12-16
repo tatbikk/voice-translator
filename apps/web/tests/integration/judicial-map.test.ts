@@ -217,3 +217,19 @@ describe('the filing screen and the courts of the map (decision 134)', () => {
     expect(file).toEqual({ courtId: court.id, status: 'REGISTERED', number: filed.number });
   }, 120_000);
 });
+
+// F3-10 (review of the courts list, F3-R-14), written before the code: the loading function takes the versions as a
+// parameter, so that its two refusals are tried: a file with a problem, and no version in force. Nothing is written.
+describe('the two refusals of the loading itself (F3-10)', () => {
+  it('a map with a problem, or no version in force on the day: refused by its code, no court and no event written', async () => {
+    const { loadJudicialMap, JudicialMapRefused } = await import('@/server/courts/load');
+    const before = { courts: await courtRows(), events: await courtEvents() };
+    const owner = process.env.MIGRATION_DATABASE_URL!;
+    const invalid = [{ version: 'broken' }];
+    await expect(loadJudicialMap(owner, invalid)).rejects.toMatchObject({ code: 'JUDICIAL_MAP_INVALID' });
+    const future = { ...map, version: `${map.version}-future`, validFrom: '2999-01-01', validTo: null };
+    await expect(loadJudicialMap(owner, [future])).rejects.toMatchObject({ code: 'NO_JUDICIAL_MAP_IN_FORCE' });
+    await expect(loadJudicialMap(owner, [])).rejects.toBeInstanceOf(JudicialMapRefused);
+    expect({ courts: await courtRows(), events: await courtEvents() }).toEqual(before);
+  });
+});
