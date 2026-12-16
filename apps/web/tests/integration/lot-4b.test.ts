@@ -414,3 +414,96 @@ describe('lot 4ب: «إيداع ورقي» by the registry (س63)', () => {
     expect((await (await as(scenario.users.defenseLawyer)).get(`/api/v1/cases/${scenario.caseFileId}/briefs/${filed.data.briefId}`)).status).toBe(404);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Review of lot 4ب (docs/security/phase-4-review.md), written before the fixes.
+
+describe('review of lot 4ب: R4B-1, counsel of a party never appears for a party of the other side', () => {
+  it('refuses the plaintiff’s counsel appearing for the defendant, by its identity number or its summons code', async () => {
+    const opponent = scenario.users.plaintiffLawyer;
+    const client = await as(opponent);
+    const byNumber = await appear(client, { party: { idNumber: 'RC778899' } });
+    expect(byNumber.status, describeResponse(byNumber)).toBe(409);
+    expect(byNumber.code).toBe('OPPOSING_COUNSEL');
+    const code = formatSummonsCode(randomBytes(SUMMONS_CODE_BYTES));
+    await sql(
+      `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "summonsCodeHash", "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'DISPATCHED', $4, now())`,
+      [randomUUID(), scenario.caseFileId, scenario.defendantPartyId, summonsCodeHash(code)],
+    );
+    const byCode = await appear(client, { party: { summonsCode: code } });
+    expect(byCode.status, describeResponse(byCode)).toBe(409);
+    expect(await count(`SELECT count(*) FROM "Representation" r WHERE r."lawyerUserId" = $1 AND r."partyId" = $2`, [opponent.id, scenario.defendantPartyId])).toBe(0);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE action = 'case.counsel.appeared' AND "actorUserId" = $1`, [opponent.id])).toBe(0);
+  });
+
+  it('lets counsel of a party appear for another party of the same side', async () => {
+    const second = randomUUID();
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", "idNumber", position) VALUES ($1, $2, 'DEFENDANT', 'NATURAL', 'السيد جيم المفترض', 'BJ445566', 3)`, [second, scenario.caseFileId]);
+    const res = await appear(await as(scenario.users.defenseLawyer), { party: { idNumber: 'BJ445566' } });
+    expect(res.status, describeResponse(res)).toBe(200);
+  });
+});
+
+describe('review of lot 4ب: R4B-2, a representation the rapporteur ended is not taken up again by appearing', () => {
+  it('refuses the lawyer whose representation of the party the rapporteur ended', async () => {
+    const lawyerEnded = await lawyer('ended-by-rapporteur');
+    const client = await as(lawyerEnded);
+    expect((await appear(client, { party: { idNumber: 'RC778899' } })).status).toBe(200);
+    const representationId = (await one<{ id: string }>(`SELECT id FROM "Representation" WHERE "lawyerUserId" = $1 AND "endedAt" IS NULL`, [lawyerEnded.id])).id;
+    const ended = await (await as(scenario.users.rapporteur)).post(casePath(scenario.caseFileId, 'case.counsel.end'), { representationId, reason: 'نيابة لم تثبت', secret: SECRET });
+    expect(ended.status, describeResponse(ended)).toBe(200);
+    const again = await appear(client, { party: { idNumber: 'RC778899' } });
+    expect(again.status, describeResponse(again)).toBe(409);
+    expect(again.code).toBe('REPRESENTATION_ENDED');
+    expect(await representations(lawyerEnded.id)).toBe(0);
+  });
+});
+
+describe('review of lot 4ب: R4B-3, the text of a power is read by the court and the party’s side', () => {
+  it('shows it to the rapporteur and the registry, not to the opponent nor the prosecution', async () => {
+    const text = 'نيابة خاصة مؤرخة في 12 دجنبر 2026 للمراجعة.';
+    const appearing = await lawyer('power-reader');
+    const second = randomUUID();
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", "idNumber", position) VALUES ($1, $2, 'DEFENDANT', 'NATURAL', 'السيد دال', 'BD998877', 4)`, [second, scenario.caseFileId]);
+    expect((await appear(await as(appearing), { party: { idNumber: 'BD998877' }, powerText: text })).status).toBe(200);
+    const powers = async (user: TestUser) => JSON.stringify((await viewOf(user) as unknown as { appearances?: unknown }).appearances ?? []);
+    expect(await powers(scenario.users.rapporteur)).toContain(text);
+    expect(await powers(scenario.users.registrationClerk)).toContain(text);
+    expect(await powers(appearing)).toContain(text);
+    expect(await powers(scenario.users.plaintiffLawyer)).not.toContain(text);
+    expect(await powers(scenario.users.prosecutor)).not.toContain(text);
+  });
+});
+
+describe('review of lot 4ب: R4B-4, what a draft stores is bounded', () => {
+  it('counts the exhibits removed, so that adding and removing never stores more than the limit', async () => {
+    const client = await as(scenario.users.defenseLawyer);
+    const draftId = await draftOf(scenario.users.defenseLawyer, scenario.defendantPartyId);
+    let refused: ApiResponse | null = null;
+    for (let i = 0; i < 60 && !refused; i += 1) {
+      const added = await addExhibit(client, draftId, { name: `p${String(i)}.pdf`, title: 'مستند', nature: 'PHOTOCOPY' });
+      if (added.status !== 200) {
+        refused = added;
+        break;
+      }
+      await client.post(`/api/v1/brief-drafts/${draftId}/exhibits/${added.data?.exhibitId ?? ''}/remove`, {});
+    }
+    expect(refused?.status, refused ? describeResponse(refused) : 'never refused').toBe(409);
+    expect(await count(`SELECT count(*) FROM "BriefDraftExhibit" WHERE "draftId" = $1`, [draftId])).toBeLessThanOrEqual(50);
+  });
+});
+
+describe('review of lot 4ب: R4B-6, the guards of the database', () => {
+  it('never changes the party that filed a document not yet served, nor sets the brief of a document after it', async () => {
+    const doc = await one<{ id: string }>(`SELECT id FROM "Document" WHERE visibility::text = 'PARTY_AND_COURT' LIMIT 1`);
+    await expect(sql(`UPDATE "Document" SET "depositedByPartyId" = $2 WHERE id = $1`, [doc.id, scenario.plaintiffPartyId])).rejects.toThrow(/Document_brief_guard/);
+    const plain = await one<{ id: string }>(`SELECT id FROM "Document" WHERE "briefId" IS NULL AND visibility::text = 'CASE' LIMIT 1`);
+    const brief = await one<{ id: string }>(`SELECT id FROM "Brief" LIMIT 1`);
+    await expect(sql(`UPDATE "Document" SET "briefId" = $2 WHERE id = $1`, [plain.id, brief.id])).rejects.toThrow(/Document_brief_guard/);
+  });
+
+  it('writes the reason of an end only with the end', async () => {
+    const r = await one<{ id: string }>(`SELECT id FROM "Representation" WHERE "endedAt" IS NULL LIMIT 1`);
+    await expect(sql(`UPDATE "Representation" SET "endReason" = 'سبب' WHERE id = $1`, [r.id])).rejects.toThrow(/Representation_end_guard/);
+  });
+});
