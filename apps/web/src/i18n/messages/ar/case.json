@@ -495,5 +495,8 @@
   "documents.serviceMinutes.result.PENDING": "لم ترجع شهادة التسليم بعد",
   "documents.serviceMinutes.closing": "حرر هذا المحضر في المنصة ووقعه كاتب الضبط بمكتب التبليغ، ويضم إلى الملف.",
   "documents.serviceMinutes.simulatedSource": "مصدر محاكى",
-  "documents.serviceMinutes.signer": "كاتب الضبط الموقع"
+  "documents.serviceMinutes.signer": "كاتب الضبط الموقع",
+  "case.timeline.event.case.counsel.appeared": "الإدلاء بالنيابة",
+  "case.timeline.event.case.counsel.ended": "إنهاء النيابة",
+  "case.timeline.event.case.brief.filed": "إيداع مذكرة"
 }

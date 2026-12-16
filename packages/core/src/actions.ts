@@ -81,6 +81,11 @@ export const ACTION_CODES = [
   'organization.opening-log.view',
   // Phase 3, lot 8: «سجل الوصولات» (conception, line 191; arts. 628 and 629).
   'receipts.list',
+  // Phase 4, lot 4ب: «الإدلاء بالنيابة», from the lawyer's own space (decision 100; art. 102).
+  'counsel.appearance.file',
+  // «إيداع مذكرة» (lot 4ب): a brief drafted, then filed by its act (case.brief.file or case.brief.file-paper).
+  'brief.draft.create',
+  'brief.draft.edit',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -716,6 +721,39 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['LAWYER', 'LITIGANT'],
     requires: [],
     resourceKind: null,
+  }),
+  // «الإدلاء بالنيابة» (decision 100; arts. 102 and 628; lot 4ب): a lawyer names a file he does not know by its court and
+  // number, and its party by the summons code or the identity number of the case card; the server answers one way for
+  // whatever does not match (server/appearances). The file opens to him by the representation it records.
+  'counsel.appearance.file': rule('counsel.appearance.file', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(102, 628),
+    confirm: true,
+    button: false,
+    holders: ['LAWYER'],
+    requires: [],
+    resourceKind: null,
+  }),
+  // A brief is drafted by whoever may file it in the file (lot 4ب): counsel for his party, the registration clerk on
+  // paper. The core decides the filing act on the file too (authorize, briefActOf), so that the draft is written only
+  // while it may be filed; a draft is its author's alone.
+  'brief.draft.create': rule('brief.draft.create', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(103, 631),
+    confirm: false,
+    button: false,
+    holders: ['LAWYER', 'CLERK_REGISTRATION'],
+    requires: [],
+    resourceKind: 'case',
+  }),
+  'brief.draft.edit': rule('brief.draft.edit', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(103, 631),
+    confirm: false,
+    button: false,
+    holders: ['LAWYER', 'CLERK_REGISTRATION'],
+    requires: ['BRIEF_DRAFT_OWNED'],
+    resourceKind: 'brief-draft',
   }),
   'court.delegation.end': rule('court.delegation.end', {
     level: 'HUMAN_DECISION',

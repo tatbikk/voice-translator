@@ -54,6 +54,8 @@ export interface CaseDocumentRow {
   readonly attestsDocumentId?: string | null;
   /** the party a document of visibility ADDRESSEE is addressed to (lot 5د) */
   readonly addresseePartyId?: string | null;
+  /** the brief this document is an exhibit of (lot 4ب) */
+  readonly briefId?: string | null;
 }
 
 /**
@@ -88,6 +90,7 @@ export async function createCaseDocument(
       visibility: row.visibility,
       attestsDocumentId: row.attestsDocumentId ?? null,
       addresseePartyId: row.addresseePartyId ?? null,
+      briefId: row.briefId ?? null,
     },
   });
   await appendEvent(tx, {

@@ -87,5 +87,14 @@
   "actions.organization.opening-log.view.notified": "لا أحد.",
   "actions.receipts.list.label": "سجل الوصولات",
   "actions.receipts.list.effect": "يعرض وصولات الإيداع والأداء والإشعارات بالتوصل في ملفاتكم، مرتبة بالملف ثم بالتاريخ.",
-  "actions.receipts.list.notified": "لا أحد."
+  "actions.receipts.list.notified": "لا أحد.",
+  "actions.counsel.appearance.file.label": "الإدلاء بالنيابة",
+  "actions.counsel.appearance.file.effect": "تسجل نيابتكم عن الطرف بنصها الموقع، وتتوصلون بوصل، ويفتح لكم الملف، ويصير حسابكم المهني محل المخابرة فيه.",
+  "actions.counsel.appearance.file.notified": "القاضي المقرر وكتابة الضبط ومحامو الأطراف والطرف المنوب عنه.",
+  "actions.brief.draft.create.label": "إيداع مذكرة",
+  "actions.brief.draft.create.effect": "تنشأ مسودة مذكرة لا يطلع عليها غيركم حتى تودع.",
+  "actions.brief.draft.create.notified": "لا أحد.",
+  "actions.brief.draft.edit.label": "تحرير مسودة المذكرة",
+  "actions.brief.draft.edit.effect": "يحفظ نص المذكرة أو ملفها ومستنداتها في المسودة، ولا يطلع عليها غيركم حتى تودع.",
+  "actions.brief.draft.edit.notified": "لا أحد."
 }

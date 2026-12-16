@@ -44,6 +44,7 @@ import {
   type ScanFiling,
 } from './paper-certificate';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
+import { EndRepresentationBody, endRepresentation, FileBriefBody, fileBrief, FilePaperBriefBody } from '../briefs/file';
 import {
   actExecutors,
   DeclaredEffectError,
@@ -842,6 +843,57 @@ const bailiffFiling: EnvelopeActExecutor<ScanFiling> = {
 // auto.hearing.roll (art. 90, plan decision 4): a new version of the roll of each hearing the act changed,
 // told to the prosecution of the court as information, not legal service (decision 61, س39), pointing at
 // «جدول الجلسة», not at a file it may not open.
+// ---------------------------------------------------------------------------
+// Station 5 (Phase 4, lot 4ب): «إيداع مذكرة» by counsel, «إيداع ورقي» by the registration clerk, each from a draft of its
+// own, signed with its author's secret; what they write is server/briefs/file.ts's. The rapporteur is told; the
+// opponent is not, and does not read the brief until it is served (س74). «إنهاء النيابة» by the rapporteur (decision 100).
+
+function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: string; originalLocation: string | null }> {
+  const code = channel === 'ELECTRONIC' ? 'case.brief.file' : 'case.brief.file-paper';
+  return {
+    input: 'json',
+    async prepare(input, _caseFileId, _now, subject) {
+      const parsed = (channel === 'ELECTRONIC' ? FileBriefBody : FilePaperBriefBody).safeParse(input.body ?? {});
+      if (!parsed.success) return invalid('BODY');
+      const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+      if (refusedSigning) return refusedSigning;
+      const originalLocation = 'originalLocation' in parsed.data ? (parsed.data as { originalLocation: string }).originalLocation : null;
+      return { ok: true, value: { draftId: parsed.data.draftId, originalLocation } };
+    },
+    async run(context) {
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+      const filed = await fileBrief(tx, { caseFileId, snapshot, subject, actor, now, draftId: value.draftId, channel, originalLocation: value.originalLocation, legalBasis: basisOfAct(code, context) });
+      if (!filed.ok) throw new InputRefused(filed.reason, filed.status, filed.code);
+      await inform(tx, context, code, 'notifications.case.brief-filed', { day: moroccoDay(now) });
+      return {
+        data: {
+          briefId: filed.value.briefId,
+          filedAt: filed.value.filedAt.toISOString(),
+          documents: filed.value.documents.map((d) => ({ id: d.id, sha256: d.sha256, title: d.title })),
+        },
+        party: filed.value.partyId,
+      };
+    },
+  };
+}
+
+const counselEnd: ActExecutor<{ representationId: string; reason: string }> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = EndRepresentationBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refusedSigning) return refusedSigning;
+    return { ok: true, value: { representationId: parsed.data.representationId, reason: parsed.data.reason } };
+  },
+  async run(context) {
+    const { tx, caseFileId, subject, actor, now, value } = context;
+    const ended = await endRepresentation(tx, { caseFileId, subject, actor, now, representationId: value.representationId, reason: value.reason, legalBasis: basisOfAct('case.counsel.end', context) });
+    if (!ended.ok) throw new InputRefused(ended.reason, ended.status, ended.code);
+    return { data: { representationId: value.representationId }, party: ended.value.partyId };
+  },
+};
+
 const hearingRoll: TransitionExecutor = {
   async run(context) {
     const { tx, caseFileId, snapshot, now, legalBasis } = context;
@@ -889,6 +941,9 @@ const EXECUTORS = actExecutors({
   'case.address.lookup': addressLookup as ActExecutor<never>,
   'case.service.failure-minutes': failureMinutes as ActExecutor<never>,
   'case.service.exhausted': serviceExhausted as ActExecutor<never>,
+  'case.brief.file': briefFiling('ELECTRONIC') as ActExecutor<never>,
+  'case.brief.file-paper': briefFiling('PAPER') as ActExecutor<never>,
+  'case.counsel.end': counselEnd as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
 });

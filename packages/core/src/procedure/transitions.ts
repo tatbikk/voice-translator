@@ -361,11 +361,24 @@ for (const outcome of ['served', 'refused', 'failed'] as const) {
 // Station 5: preparation and exchange of briefs
 
 const preparation = between('IN_NOTIFICATION', 'READY');
-at(5, 'case.counsel.appear', {
-  statuses: between('IN_NOTIFICATION', 'IN_DELIBERATION'), holders: [h(['LAWYER'], 'SUMMONS_HOLDER')], articles: [102, 630],
-  signature: true, level: 'HUMAN_DECISION',
+// «الإدلاء بالنيابة» (decision 100; art. 102) is not an act of this table: the lawyer does not know the file before it,
+// so it is filed from his own space (counsel.appearance.file, server/appearances). «إنهاء النيابة» is the rapporteur's,
+// signed, with its reason kept (decision 100): the lawyer is told, and the file closes to him.
+/** The statuses of a file in which a lawyer may appear (decision 100), and the rapporteur end a representation. */
+export const APPEARANCE_STATUSES: readonly CaseStatus[] = between('RAPPORTEUR_ASSIGNED', 'IN_DELIBERATION');
+at(5, 'case.counsel.end', {
+  statuses: APPEARANCE_STATUSES, holders: [rapporteur], articles: [102],
+  signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
 });
-at(5, 'case.brief.file', { statuses: preparation, holders: [counsel], articles: [103, 106, 630, 631], signature: true, level: 'HUMAN_DECISION', });
+// «إيداع مذكرة» (arts. 103, 628 and 631; lot 4ب): counsel for his party, from a draft of his own, signed. Until the
+// rapporteur serves it (lot 4ج) the brief is the court's and its filer's (س74): the rapporteur is told, never the
+// opponent. «إيداع ورقي»: the registration clerk files the scan of a paper brief, the place of its original stated (س63).
+at(5, 'case.brief.file', {
+  statuses: preparation, holders: [counsel], articles: [103, 106, 628, 630, 631], signature: true, level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'],
+});
+at(5, 'case.brief.file-paper', {
+  statuses: preparation, holders: [staff('CLERK_REGISTRATION')], articles: [103, 631], signature: true, level: 'HUMAN_DECISION', notifies: ['RAPPORTEUR'],
+});
 at(5, 'case.exhibit.file', { statuses: preparation, holders: [counsel], articles: [631], signature: true, level: 'HUMAN_DECISION', });
 at(5, 'case.extension.request', { statuses: preparation, holders: [counsel], articles: [6, 104], level: 'HUMAN_DECISION', });
 at(5, 'case.address.change-notice', {

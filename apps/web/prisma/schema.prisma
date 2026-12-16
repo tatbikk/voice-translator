@@ -272,6 +272,7 @@ model User {
   representations         Representation[]
   signingCredential       SigningCredential?
   drafts                  FilingDraft[]
+  briefDrafts             BriefDraft[]
   caseOpenings            CaseOpening[]
   hearingListings         HearingListing[]        @relation("HearingListingBy")
   draftSignatures         FilingSignature[]
@@ -823,6 +824,11 @@ model Representation {
   endedAt                 DateTime? @db.Timestamptz(3)
   /// consent to service of decisions through the professional account (art. 633)
   accountServiceConsentAt DateTime? @db.Timestamptz(3)
+  /// «إنهاء النيابة» by the rapporteur, with its reason, once (decision 100; trigger Representation_end_guard)
+  endedByUserId           String?   @db.Uuid
+  endReason               String?
+
+  appearance CounselAppearance?
 
   @@index([partyId])
   @@index([lawyerUserId])
@@ -894,6 +900,8 @@ enum DocumentVisibility {
   PANEL
   /// the judge alone
   JUDGE
+  /// the party that filed it (depositedByPartyId) and the court: a brief and its exhibits not yet served (lot 4ب, س74)
+  PARTY_AND_COURT
 }
 
 model Document {
@@ -926,7 +934,11 @@ model Document {
   /// the party a document of visibility ADDRESSEE is addressed to; written once (trigger Document_addressee_guard).
   /// Also tied to its own file by the key (addresseePartyId, caseFileId) -> CaseParty (id, caseFileId), in the migration.
   addresseePartyId      String?            @db.Uuid
+  /// the brief this document is an exhibit of (lot 4ب); set once (trigger Document_brief_guard)
+  briefId               String?            @db.Uuid
+  brief                 Brief?             @relation("BriefExhibits", fields: [briefId], references: [id], onDelete: Restrict)
 
+  briefFiledAs     Brief?                 @relation("BriefDocument")
   circles          SignatureCircle[]
   paragraphs       DocumentParagraph[]
   certificateOf    DeliveryCertificate?   @relation("DeliveryCertificateScan")
@@ -938,6 +950,7 @@ model Document {
   @@index([caseFileId])
   @@index([attestsDocumentId])
   @@index([addresseePartyId])
+  @@index([briefId])
 }
 
 enum TimeLimitStatus {
@@ -1769,4 +1782,103 @@ model CaseOpening {
   openedAt   DateTime @db.Timestamptz(3)
 
   @@index([caseFileId, userId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4, lot 4ب: the appearance of counsel and the briefs (decision 100; س74 and س63; arts. 102, 103, 628 and 631)
+
+/// The text of the power a lawyer filed, signed, with the representation it opened (decision 100). Written once
+/// (trigger CounselAppearance_guard).
+model CounselAppearance {
+  id               String         @id @default(uuid()) @db.Uuid
+  representationId String         @unique @db.Uuid
+  representation   Representation @relation(fields: [representationId], references: [id], onDelete: Restrict)
+  caseFileId       String         @db.Uuid
+  partyId          String         @db.Uuid
+  lawyerUserId     String         @db.Uuid
+  powerText        String
+  /// how the lawyer named the party: SUMMONS_CODE or ID_NUMBER
+  partyKey         String
+  filedAt          DateTime       @db.Timestamptz(3)
+
+  @@index([caseFileId])
+}
+
+enum BriefKind {
+  /// «مذكرة جوابية»
+  REPLY
+  /// «مذكرة تعقيبية»
+  REJOINDER
+  /// «مستنتجات بعد الخبرة»
+  POST_EXPERTISE
+}
+
+/// A brief being drafted, its author's alone: counsel for his party (ELECTRONIC), or the registration clerk for the
+/// party that filed it on paper (PAPER). Its text pasted or in Word kept as numbered paragraphs, or its PDF.
+model BriefDraft {
+  id             String              @id @default(uuid()) @db.Uuid
+  caseFileId     String              @db.Uuid
+  partyId        String              @db.Uuid
+  ownerUserId    String              @db.Uuid
+  owner          User                @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  channel        DocumentChannel
+  kind           BriefKind
+  paragraphs     Json?
+  mainStorageKey String?             @unique
+  mainSha256     String?             @db.Char(64)
+  mainByteSize   Int?
+  mainMediaType  String?
+  createdAt      DateTime            @db.Timestamptz(3)
+  updatedAt      DateTime            @db.Timestamptz(3)
+  filedAt        DateTime?           @db.Timestamptz(3)
+
+  exhibits BriefDraftExhibit[]
+  brief    Brief?
+
+  @@index([ownerUserId, caseFileId])
+}
+
+model BriefDraftExhibit {
+  id             String         @id @default(uuid()) @db.Uuid
+  draftId        String         @db.Uuid
+  draft          BriefDraft     @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  /// generated name in the document bucket, never chosen by the depositor
+  storageKey     String         @unique
+  sha256         String         @db.Char(64)
+  byteSize       Int
+  mediaType      String
+  /// the type of the exhibit, as its depositor names it
+  title          String
+  /// art. 631: original, certified copy or photocopy
+  declaredNature DocumentNature
+  position       Int
+  uploadedAt     DateTime       @db.Timestamptz(3)
+  removedAt      DateTime?      @db.Timestamptz(3)
+
+  @@index([draftId])
+}
+
+/// A brief filed (lot 4ب). Until served (lot 4ج) it is read by the court and by whoever stands for its party (س74).
+/// Written once; its service alone is set, once (trigger Brief_guard).
+model Brief {
+  id                    String          @id @default(uuid()) @db.Uuid
+  caseFileId            String          @db.Uuid
+  partyId               String          @db.Uuid
+  draftId               String          @unique @db.Uuid
+  draft                 BriefDraft      @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  kind                  BriefKind
+  channel               DocumentChannel
+  /// the numbered paragraphs of a brief pasted or filed in Word; null for a PDF or a scan
+  paragraphs            Json?
+  /// the PDF or the scan it was filed as
+  documentId            String?         @unique @db.Uuid
+  document              Document?       @relation("BriefDocument", fields: [documentId], references: [id], onDelete: Restrict)
+  filedByUserId         String          @db.Uuid
+  filedAt               DateTime        @db.Timestamptz(3)
+  paperOriginalLocation String?
+  servedAt              DateTime?       @db.Timestamptz(3)
+
+  exhibits Document[] @relation("BriefExhibits")
+
+  @@index([caseFileId])
 }

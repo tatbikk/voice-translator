@@ -87,7 +87,10 @@ export type ErrorCode =
   | 'CONTACT_CODE_INVALID'
   | 'CONTACT_NOT_VERIFIED'
   | 'DECLARATION_REQUIRED'
-  | 'E_SERVICE_ALREADY_ACCEPTED';
+  | 'E_SERVICE_ALREADY_ACCEPTED'
+  // Phase 4, lot 4ب: one answer for an appearance that names nothing that matches (decision 100); a second appearance.
+  | 'APPEARANCE_NO_MATCH'
+  | 'ALREADY_COUNSEL';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

@@ -109,6 +109,10 @@ async function main(): Promise<void> {
     await client.query(`REVOKE DELETE, TRUNCATE ON "CourtDelegation" FROM ${ident}`);
     // Phase 3, lot 4a: an opening of a file by its rapporteur is written once, never changed nor deleted.
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "CaseOpening" FROM ${ident}`);
+    // Phase 4, lot 4ب: the text of a power is written once; a brief, its draft and the exhibits of a draft are never
+    // deleted (an exhibit is marked removed; a brief changes only by its service, trigger Brief_guard).
+    await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "CounselAppearance" FROM ${ident}`);
+    await client.query(`REVOKE DELETE, TRUNCATE ON "Brief", "BriefDraft", "BriefDraftExhibit" FROM ${ident}`);
     // Phase 3, lot 4هـ: a version of a hearing's roll is written once; a listing is never deleted (a move keeps it, IR-46).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "HearingRoll" FROM ${ident}`);
     await client.query(`REVOKE DELETE, TRUNCATE ON "HearingListing" FROM ${ident}`);

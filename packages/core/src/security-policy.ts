@@ -104,6 +104,17 @@ export const SECURITY_POLICY = {
    * event log. Above what a clerk dispatching his ready files one by one sends in ten minutes.
    */
   actions: { perSession: { max: 120, windowMs: 10 * MINUTE } },
+  /**
+   * «الإدلاء بالنيابة» (Phase 4, lot 4ب; decision 100): every attempt of a lawyer counts, a right one included, before
+   * the secret is checked and the file looked up, so that numbers of files are not guessed one after the other. A
+   * lawyer appears in a few files a day; the text of a power is a short act.
+   */
+  appearance: { perUser: { max: 10, windowMs: HOUR }, powerTextMaxChars: 20_000 },
+  /**
+   * «إيداع مذكرة» (lot 4ب): the drafts a user keeps open in one file, the exhibits of one draft, and the writes of a
+   * session on drafts (a platform parameter, not law).
+   */
+  briefs: { maxOpenDraftsPerCase: 10, maxExhibitsPerDraft: 50, writesPerSession: { max: 300, windowMs: HOUR } },
   fields: { passwordMin: 12, passwordMax: 128, email: 254, name: 120, phone: 32, requestReferenceMin: 8, requestReferenceMax: 64 },
   /** maxWaiting: hashing calls queued behind the running ones; past it the call fails (503, review S-03) */
   argon2: { concurrency: 4, maxWaiting: 32, memoryCost: 19456, timeCost: 2, parallelism: 1, outputLen: 32 },

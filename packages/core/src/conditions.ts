@@ -20,6 +20,7 @@ export type ConditionCode =
   | 'DEMO_TARGET_OPEN_TO_LIFECYCLE'
   | 'DEMO_MODE'
   | 'DRAFT_OWNED_BY_SUBJECT'
+  | 'BRIEF_DRAFT_OWNED'
   | 'DRAFT_OPEN'
   | 'PAPER_DRAFT_PAID'
   | 'DRAFT_NOT_PAID'
@@ -114,6 +115,17 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
       if (resource.channel === 'ELECTRONIC') return subject.role === 'LAWYER' || subject.role === 'LITIGANT';
       return subject.role === 'CLERK_REGISTRATION' && subject.courtId !== null && subject.courtId === resource.courtId;
     },
+  },
+  BRIEF_DRAFT_OWNED: {
+    // A brief being drafted is its author's alone, not yet filed (lot 4ب): counsel's electronic draft, the registration
+    // clerk's paper draft. Anyone else meets a draft that does not exist.
+    onFail: 'NOT_FOUND',
+    test: (subject, resource) =>
+      subject.kind === 'user' &&
+      resource?.kind === 'brief-draft' &&
+      resource.ownerUserId === subject.userId &&
+      !resource.filed &&
+      (resource.channel === 'ELECTRONIC' ? subject.role === 'LAWYER' : subject.role === 'CLERK_REGISTRATION'),
   },
   DRAFT_OPEN: {
     onFail: 'CONDITION_NOT_MET',

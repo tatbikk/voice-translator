@@ -11,6 +11,7 @@ import {
   knowsCase,
   resolveLegalBasis,
   type AuthorizationContext,
+  type CaseSnapshot,
   type Resource,
   type RoleCode,
   type Subject,
@@ -117,6 +118,9 @@ const passingResource: Partial<Record<string, Resource>> = {
   'court.hearing-roll.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [] },
   'court.service-office.view': { kind: 'court', courtId: COURT_ID, presidentDeputyUserIds: [] },
   'case.file.open': rapporteurCase,
+  // Lot 4ب: a file the subject is counsel in, in preparation; a draft of his own there.
+  'brief.draft.create': counselledCase,
+  'brief.draft.edit': { kind: 'brief-draft', snapshot: (counselledCase as { snapshot: CaseSnapshot }).snapshot, ownerUserId: USER_ID, channel: 'ELECTRONIC', filed: false },
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
   // Phase 3, lot 7: the subject's own organisation, and a staff member of its litigation service.
   'organization.space.view': { kind: 'organization', organizationId: ORGANIZATION_ID },
@@ -250,6 +254,11 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'organization.opening-log.view': ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'],
   // Lot 8: «سجل الوصولات», the lawyer's and the litigant's.
   'receipts.list': ['LAWYER', 'LITIGANT'],
+  'counsel.appearance.file': ['LAWYER'],
+  // Lot 4ب: on a file the subject is counsel in; the registration clerk drafts on paper in his court's files
+  // (test/brief-visibility.test.ts).
+  'brief.draft.create': ['LAWYER'],
+  'brief.draft.edit': ['LAWYER'],
 };
 
 describe('authorization matrix: every role against every action', () => {

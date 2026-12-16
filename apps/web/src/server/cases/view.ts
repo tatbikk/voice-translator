@@ -1,4 +1,5 @@
 import 'server-only';
+import { briefsOf, type BriefView } from '../briefs/view';
 import {
   documentVisible,
   standsFor,
@@ -129,6 +130,8 @@ export interface CaseView {
     readonly treasury: readonly { id: string; direction: string; purpose: string; amountCents: bigint; at: Date; uncertain: boolean }[];
   };
   readonly decisions: readonly { id: string; kind: string; subjectCode: string; issuedAt: Date; pronouncedAt: Date | null; final: boolean }[];
+  /** the briefs the viewer reads (lot 4ب): until served, the court and the side that filed them (core briefVisible, س74) */
+  readonly briefs: readonly BriefView[];
 }
 
 export async function caseView(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot): Promise<CaseView | null> {
@@ -185,8 +188,11 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   for (const t of file.timeLimits) if (!tables.has(t.ruleSetId)) tables.set(t.ruleSetId, await timeLimitRulesById(t.ruleSetId));
   // The timeline shows only what the viewer may know (review P1-S-01): nothing
   // about a document hidden from them, and nothing of the deliberation outside the panel.
-  const visible = file.documents.filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId, d.addresseePartyId));
+  const visible = file.documents.filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId, d.addresseePartyId, d.depositedByPartyId));
   const visibleDocumentIds = new Set(visible.map((d) => d.id));
+  // The briefs the viewer reads (lot 4ب, س74): a brief he may not read stays off his timeline too.
+  const briefs = await briefsOf(subject, snapshot);
+  const visibleBriefIds = new Set(briefs.map((b) => b.id));
   // The warnings whose envelope to a party the viewer stands for left «جاهز» (C-8; lot 5د): its addressee reads the
   // act in the timeline, not its order, which stays the court's.
   const addressedOrderIds = courtSide
@@ -223,7 +229,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       indicative: courtSide ? await indicativeOf(file, clock.now()) : null,
     },
     timeline: events
-      .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide, addressedOrderIds))
+      .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide, addressedOrderIds, visibleBriefIds))
       .filter((e) => e.action !== 'case.note.added' || notesKnown)
       .map((e) => ({
       seq: e.seq.toString(),
@@ -344,6 +350,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
     decisions: file.decisions
       .filter((d) => d.pronouncedAt !== null || !['JUDGMENT', 'APPELLATE_DECISION'].includes(d.kind) || panelSide)
       .map((d) => ({ id: d.id, kind: d.kind, subjectCode: d.subjectCode, issuedAt: d.issuedAt, pronouncedAt: d.pronouncedAt, final: d.final })),
+    briefs,
   });
 }
 
@@ -361,6 +368,7 @@ function onlyTabs(tabs: readonly CaseTab[], view: Omit<CaseView, 'tabs'>): CaseV
     deadlines: shows('deadlines') ? view.deadlines : [],
     payments: shows('payments') ? view.payments : { fees: [], payments: [], treasury: [] },
     decisions: shows('decisions') ? view.decisions : [],
+    briefs: shows('documents') ? view.briefs : [],
     notifications: shows('notifications') ? view.notifications : emptyPage<NotificationView>(PAGE_SIZE.notifications),
   };
 }
@@ -417,6 +425,9 @@ function isLawBasis(value: unknown): value is { kind: 'LAW'; articles: number[] 
 // the procedure: they stay in the event log, off the file's timeline (independent review of V-01, V-03).
 const OFF_TIMELINE: ReadonlySet<string> = new Set([
   'document.downloaded',
+  // A brief being drafted is its author's alone (lot 4ب): the file's timeline never tells that one is being prepared.
+  'brief.draft.created',
+  'brief.draft.updated',
   'signature.verified',
   'case.facts.set',
   'case.facts.cleared',
@@ -442,6 +453,10 @@ const ASSIGNMENT_ACTS: ReadonlySet<string> = new Set(['case.rapporteur.confirm',
  */
 const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   ...ASSIGNMENT_ACTS,
+  // The filing of a brief (lot 4ب): its record names no brief, so it is the court's; the side that filed it reads the
+  // brief's own event (case.brief.filed), which the timeline shows to whoever reads the brief.
+  'case.brief.file',
+  'case.brief.file-paper',
   'case.order.cure-defects',
   // The summons, its reissue and another channel (lot 4و): the party learns of them by its summons, at «تنفيذ».
   'case.summons.order',
@@ -500,9 +515,12 @@ export function timelineVisible(
   panelSide: boolean,
   courtSide: boolean,
   addressedOrderIds: ReadonlySet<string> = new Set(),
+  visibleBriefIds: ReadonlySet<string> = new Set(),
 ): boolean {
   if (OFF_TIMELINE.has(action)) return false;
-  const d = (typeof details === 'object' && details !== null ? details : {}) as { documentId?: unknown; action?: unknown };
+  const d = (typeof details === 'object' && details !== null ? details : {}) as { documentId?: unknown; action?: unknown; briefId?: unknown };
+  // A brief the viewer may not read (lot 4ب, س74).
+  if (typeof d.briefId === 'string' && !visibleBriefIds.has(d.briefId)) return false;
   // A warning whose envelope to the viewer's party was dispatched (C-8; lot 5د).
   if (action === 'case.cure-defects.ordered' && typeof d.documentId === 'string' && addressedOrderIds.has(d.documentId)) return true;
   if (typeof d.documentId === 'string' && !visibleDocumentIds.has(d.documentId)) return false;

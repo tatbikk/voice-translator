@@ -50,6 +50,7 @@ export async function receiptsOf(subject: UserSubject, context: AuthorizationCon
       visibility: true,
       depositedByUserId: true,
       addresseePartyId: true,
+      depositedByPartyId: true,
       caseFile: { select: { number: true, code: true, year: true } },
     },
   });
@@ -59,7 +60,7 @@ export async function receiptsOf(subject: UserSubject, context: AuthorizationCon
     if (!snapshots.has(d.caseFileId)) snapshots.set(d.caseFileId, await caseSnapshot(d.caseFileId, now));
     const snapshot = snapshots.get(d.caseFileId);
     if (!snapshot) continue;
-    const resource = { kind: 'case-document' as const, snapshot, visibility: d.visibility, documentId: d.id, depositorUserId: d.depositedByUserId, addresseePartyId: d.addresseePartyId };
+    const resource = { kind: 'case-document' as const, snapshot, visibility: d.visibility, documentId: d.id, depositorUserId: d.depositedByUserId, addresseePartyId: d.addresseePartyId, depositorPartyId: d.depositedByPartyId };
     if (!authorize(subject, 'case.document.read', resource, context).allowed) continue;
     shown.push({
       documentId: d.id,

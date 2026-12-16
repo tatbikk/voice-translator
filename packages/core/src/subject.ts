@@ -31,9 +31,10 @@ export type UserSubject = Extract<Subject, { kind: 'user' }>;
  * Who may see a document of a file (schema enum DocumentVisibility): everyone
  * the file is open to; its depositor and the judges and staff of the file's
  * court (the application as uploaded in Word, decision 71); the party it is addressed to and the court (its
- * summons, the service copy of its warning: Phase 3, lot 5د); the panel; the judge.
+ * summons, the service copy of its warning: Phase 3, lot 5د); the panel; the judge; the party that filed it and the
+ * court (a brief and its exhibits not yet served: Phase 4, lot 4ب, س74).
  */
-export type DocumentVisibility = 'CASE' | 'DEPOSITOR_AND_COURT' | 'ADDRESSEE' | 'PANEL' | 'JUDGE';
+export type DocumentVisibility = 'CASE' | 'DEPOSITOR_AND_COURT' | 'ADDRESSEE' | 'PANEL' | 'JUDGE' | 'PARTY_AND_COURT';
 
 /** The resource an action applies to, as far as authorization needs to know it. */
 export type Resource =
@@ -74,6 +75,8 @@ export type Resource =
       readonly depositorUserId: string | null;
       /** the party a document of visibility ADDRESSEE is addressed to (lot 5د) */
       readonly addresseePartyId?: string | null;
+      /** the party that filed it: a document of visibility PARTY_AND_COURT is read by whoever stands for it (lot 4ب) */
+      readonly depositorPartyId?: string | null;
     }
   /** a bailiff's envelope */
   | { readonly kind: 'envelope'; readonly snapshot: EnvelopeSnapshot }
@@ -97,6 +100,17 @@ export type Resource =
       readonly status: 'DRAFT' | 'FILED';
       readonly paid: boolean;
       readonly signed: boolean;
+    }
+  /**
+   * A brief being drafted (Phase 4, lot 4ب), its author's alone: counsel's for his party (ELECTRONIC), the registration
+   * clerk's for a paper brief (PAPER). Its author may write it while he may still file it in the file.
+   */
+  | {
+      readonly kind: 'brief-draft';
+      readonly snapshot: CaseSnapshot;
+      readonly ownerUserId: string;
+      readonly channel: 'ELECTRONIC' | 'PAPER';
+      readonly filed: boolean;
     }
   /** a payment opened on the simulated gateway (Phase 2), by its owner, under the role assignment that owns its draft */
   | {

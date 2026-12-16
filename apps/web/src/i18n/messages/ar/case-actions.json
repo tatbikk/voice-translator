@@ -68,9 +68,6 @@
   "actions.envelope.view.label": "الاطلاع على الطي",
   "actions.envelope.view.effect": "يعرض الطي المسند إليكم ونسخته المطبوعة، دون باقي الملف.",
   "actions.envelope.view.notified": "لا يبلغ به أحد.",
-  "actions.case.counsel.appear.label": "الإدلاء بالنيابة",
-  "actions.case.counsel.appear.effect": "تسجل نيابتكم في الملف، ويفتح لكم الملف، ويصير حسابكم المهني محل المخابرة فيه.",
-  "actions.case.counsel.appear.notified": "القاضي المقرر وكتابة الضبط ومحامو الأطراف الآخرين.",
   "actions.case.brief.file.label": "إيداع مذكرة",
   "actions.case.brief.file.effect": "تودع المذكرة وتعرض على القاضي المقرر، وهو الذي يقرر تبليغها إلى الأطراف. وما يودع بعد اعتبار القضية جاهزة يسحب إلى خانة مستقلة ولا تعتد به المحكمة.",
   "actions.case.brief.file.notified": "القاضي المقرر.",
@@ -346,5 +343,11 @@
   "actions.auto.service.deemed.label": "اعتبار الاستدعاء مسلما في اليوم العاشر الموالي لتاريخ الرفض",
   "actions.litigant.verify-contact.label": "التحقق من البريد الإلكتروني والهاتف",
   "actions.litigant.verify-contact.effect": "يرسل رمز التأكيد إلى بريدكم الإلكتروني أو هاتفكم، ويثبت التحقق منه متى أدخلتموه في أجله.",
-  "actions.litigant.verify-contact.notified": "لا أحد."
+  "actions.litigant.verify-contact.notified": "لا أحد.",
+  "actions.case.counsel.end.label": "إنهاء النيابة",
+  "actions.case.counsel.end.effect": "تنتهي نيابة المحامي عن الطرف في هذا الملف، ويدون السبب، ولا يبقى الملف متاحا له.",
+  "actions.case.counsel.end.notified": "المحامي الذي انتهت نيابته.",
+  "actions.case.brief.file-paper.label": "إيداع ورقي",
+  "actions.case.brief.file-paper.effect": "تودع المذكرة الممسوحة ومستنداتها في الملف موسومة «وردت ورقيا»، مع مكان حفظ أصلها، وتعرض على القاضي المقرر، وهو الذي يقرر تبليغها. ولا تتحقق المنصة من التوقيع الخطي.",
+  "actions.case.brief.file-paper.notified": "القاضي المقرر."
 }

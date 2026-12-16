@@ -1,0 +1,248 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { briefActOf, SECURITY_POLICY, stripInvisible, type Resource, type UserSubject } from '@mahkama/core';
+import { Prisma } from '@/generated/prisma/client';
+import { getDb } from '../db';
+import { sha256Hex } from '../documents/service';
+import { documentStore } from '../documents/store';
+import { appendEvent, eventTransaction, type EventActor } from '../events/append';
+import type { ErrorCode } from '../http/responses';
+import { caseSnapshot } from '../cases/snapshot';
+import { docxParagraphs, inspectUpload, isArchiveRefusal, pastedParagraphs, uploadTitle } from '../uploads/inspect';
+
+// «إيداع مذكرة» (Phase 4, lot 4ب; arts. 103, 628 and 631): a brief is drafted before it is filed, by whoever may file
+// it in the file — counsel for the party he represents (ELECTRONIC), the registration clerk for a paper brief (PAPER) —
+// and the draft is its author's alone (core: brief.draft.create, brief.draft.edit; the condition BRIEF_DRAFT_OWNED).
+// Its text pasted or in Word is kept as numbered paragraphs; a PDF (and every paper scan) is kept as it is. Its
+// exhibits each carry their type and their nature (art. 631). The bytes are stored under a generated name before any
+// row points at them; what the draft holds is filed by the act (server/briefs/file.ts).
+
+type Tx = Prisma.TransactionClient;
+
+export const BRIEF_KINDS = ['REPLY', 'REJOINDER', 'POST_EXPERTISE'] as const;
+export const DOCUMENT_NATURES = ['ORIGINAL', 'CERTIFIED_COPY', 'PHOTOCOPY'] as const;
+
+export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly status: number; readonly code: ErrorCode };
+const refuse = (status: number, code: ErrorCode): { ok: false; status: number; code: ErrorCode } => ({ ok: false, status, code });
+
+export const CreateBody = z.strictObject({ partyId: z.uuid(), kind: z.enum(BRIEF_KINDS) });
+export const TextBody = z.strictObject({ text: z.string().min(1).max(SECURITY_POLICY.applicationText.maxChars) });
+export const MainQuery = z.strictObject({ name: z.string().min(1).max(255) });
+export const ExhibitQuery = z.strictObject({
+  name: z.string().min(1).max(255),
+  title: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(SECURITY_POLICY.uploads.titleMaxChars)),
+  nature: z.enum(DOCUMENT_NATURES),
+});
+
+const draftSelect = {
+  id: true,
+  caseFileId: true,
+  partyId: true,
+  ownerUserId: true,
+  channel: true,
+  kind: true,
+  paragraphs: true,
+  mainStorageKey: true,
+  mainSha256: true,
+  mainByteSize: true,
+  mainMediaType: true,
+  createdAt: true,
+  filedAt: true,
+  exhibits: {
+    where: { removedAt: null },
+    orderBy: { position: 'asc' },
+    select: { id: true, storageKey: true, sha256: true, byteSize: true, mediaType: true, title: true, declaredNature: true, position: true },
+  },
+} as const satisfies Prisma.BriefDraftSelect;
+export type BriefDraftRow = Prisma.BriefDraftGetPayload<{ select: typeof draftSelect }>;
+
+/** The draft as the core decides on it: its file as it is now, its author, its channel. Null for no such draft. */
+export async function briefDraftResource(draftId: string, now: Date): Promise<Resource | null> {
+  const draft = await getDb().briefDraft.findUnique({ where: { id: draftId }, select: { caseFileId: true, ownerUserId: true, channel: true, filedAt: true } });
+  if (!draft) return null;
+  const snapshot = await caseSnapshot(draft.caseFileId, now);
+  return snapshot ? { kind: 'brief-draft', snapshot, ownerUserId: draft.ownerUserId, channel: draft.channel, filed: draft.filedAt !== null } : null;
+}
+
+export async function loadBriefDraft(draftId: string): Promise<BriefDraftRow | null> {
+  return getDb().briefDraft.findUnique({ where: { id: draftId }, select: draftSelect });
+}
+
+export function paragraphsOf(value: Prisma.JsonValue | null): string[] {
+  return Array.isArray(value) ? value.filter((p): p is string => typeof p === 'string') : [];
+}
+
+export interface BriefDraftView {
+  readonly id: string;
+  readonly caseFileId: string;
+  readonly partyId: string;
+  readonly channel: 'ELECTRONIC' | 'PAPER';
+  readonly kind: (typeof BRIEF_KINDS)[number];
+  readonly paragraphs: readonly string[];
+  readonly main: { readonly mediaType: string; readonly sha256: string; readonly byteSize: number } | null;
+  readonly exhibits: readonly { readonly id: string; readonly title: string; readonly declaredNature: string; readonly mediaType: string; readonly sha256: string; readonly byteSize: number }[];
+}
+
+export function briefDraftView(draft: BriefDraftRow): BriefDraftView {
+  return {
+    id: draft.id,
+    caseFileId: draft.caseFileId,
+    partyId: draft.partyId,
+    channel: draft.channel,
+    kind: draft.kind,
+    paragraphs: paragraphsOf(draft.paragraphs),
+    main: draft.mainStorageKey && draft.mainSha256 && draft.mainMediaType && draft.mainByteSize !== null ? { mediaType: draft.mainMediaType, sha256: draft.mainSha256, byteSize: draft.mainByteSize } : null,
+    exhibits: draft.exhibits.map((e) => ({ id: e.id, title: e.title, declaredNature: e.declaredNature, mediaType: e.mediaType, sha256: e.sha256, byteSize: e.byteSize })),
+  };
+}
+
+/**
+ * A new draft in the file, for a party: counsel's for a party he represents; the registration clerk's for any party
+ * of his court's file. The core has decided the subject may file a brief there (brief.draft.create).
+ */
+export async function createBriefDraft(
+  subject: UserSubject,
+  actor: EventActor,
+  caseFileId: string,
+  input: z.infer<typeof CreateBody>,
+  now: Date,
+): Promise<Outcome<{ draftId: string; channel: 'ELECTRONIC' | 'PAPER' }>> {
+  const act = briefActOf(subject.role);
+  if (!act) return refuse(403, 'FORBIDDEN');
+  const channel = act === 'case.brief.file' ? 'ELECTRONIC' : 'PAPER';
+  const snapshot = await caseSnapshot(caseFileId, now);
+  const party = snapshot?.parties.find((p) => p.partyId === input.partyId);
+  if (!party) return refuse(422, 'INVALID_INPUT');
+  // Counsel drafts for the party he represents, never for another of the file (art. 103; memo, lot 4ب).
+  if (channel === 'ELECTRONIC' && !party.counselUserIds.includes(subject.userId)) return refuse(403, 'FORBIDDEN');
+  return eventTransaction(async (tx) => {
+    const open = await tx.briefDraft.count({ where: { ownerUserId: subject.userId, caseFileId, filedAt: null } });
+    if (open >= SECURITY_POLICY.briefs.maxOpenDraftsPerCase) return refuse(409, 'DRAFT_LIMIT');
+    const draftId = randomUUID();
+    await tx.briefDraft.create({ data: { id: draftId, caseFileId, partyId: input.partyId, ownerUserId: subject.userId, channel, kind: input.kind, createdAt: now, updatedAt: now } });
+    await appendEvent(tx, { action: 'brief.draft.created', details: { caseFileId, draftId, channel }, caseFileId, actor });
+    return { ok: true, value: { draftId, channel } } as const;
+  });
+}
+
+async function recordUpdate(
+  tx: Tx,
+  draft: BriefDraftRow,
+  actor: EventActor,
+  part: 'TEXT' | 'MAIN' | 'EXHIBIT_ADDED' | 'EXHIBIT_REMOVED',
+  paragraphs: number,
+  now: Date,
+  sha256?: string,
+): Promise<void> {
+  await tx.briefDraft.update({ where: { id: draft.id }, data: { updatedAt: now } });
+  await appendEvent(tx, {
+    action: 'brief.draft.updated',
+    details: { caseFileId: draft.caseFileId, draftId: draft.id, part, paragraphs, ...(sha256 ? { sha256 } : {}) },
+    caseFileId: draft.caseFileId,
+    actor,
+  });
+}
+
+/** The brief pasted as text (electronic drafts only): one numbered paragraph per line; it replaces a file uploaded. */
+export async function pasteBriefText(draft: BriefDraftRow, actor: EventActor, text: string, now: Date): Promise<Outcome<BriefDraftView>> {
+  if (draft.channel !== 'ELECTRONIC') return refuse(422, 'INVALID_INPUT');
+  const paragraphs = pastedParagraphs(text);
+  if (paragraphs.length === 0 || paragraphs.length > SECURITY_POLICY.applicationText.maxParagraphs) return refuse(422, 'INVALID_INPUT');
+  await eventTransaction(async (tx) => {
+    await tx.briefDraft.update({
+      where: { id: draft.id },
+      data: { paragraphs, mainStorageKey: null, mainSha256: null, mainByteSize: null, mainMediaType: null },
+    });
+    await recordUpdate(tx, draft, actor, 'TEXT', paragraphs.length, now);
+  });
+  const fresh = await loadBriefDraft(draft.id);
+  return fresh ? { ok: true, value: briefDraftView(fresh) } : refuse(404, 'NOT_FOUND');
+}
+
+function inspected(bytes: Uint8Array, name: string, accept: readonly ('pdf' | 'docx' | 'jpeg' | 'png')[]): Outcome<{ type: 'pdf' | 'docx' | 'jpeg' | 'png'; mediaType: string }> {
+  if (bytes.byteLength === 0) return refuse(415, 'FILE_TYPE_MISMATCH');
+  const result = inspectUpload(bytes, { declaredName: name, accept });
+  if (result.ok) return { ok: true, value: { type: result.type, mediaType: result.mediaType } };
+  if (result.reason === 'UNSAFE') return refuse(422, 'FILE_UNSAFE');
+  return refuse(415, result.reason === 'TYPE_MISMATCH' ? 'FILE_TYPE_MISMATCH' : 'FILE_TYPE_NOT_ACCEPTED');
+}
+
+/**
+ * The brief as a file: in Word (electronic), its numbered paragraphs, the file itself not kept; in PDF, kept as it is.
+ * A paper brief is its scan, in PDF.
+ */
+export async function uploadBriefMain(draft: BriefDraftRow, actor: EventActor, name: string, bytes: Uint8Array, now: Date): Promise<Outcome<BriefDraftView>> {
+  const type = inspected(bytes, name, draft.channel === 'ELECTRONIC' ? ['docx', 'pdf'] : ['pdf']);
+  if (!type.ok) return type;
+  if (type.value.type === 'docx') {
+    let paragraphs: string[];
+    try {
+      paragraphs = docxParagraphs(bytes);
+    } catch (error) {
+      if (isArchiveRefusal(error)) return refuse(422, 'FILE_UNSAFE');
+      throw error;
+    }
+    if (paragraphs.length === 0) return refuse(422, 'INVALID_INPUT');
+    await eventTransaction(async (tx) => {
+      await tx.briefDraft.update({ where: { id: draft.id }, data: { paragraphs, mainStorageKey: null, mainSha256: null, mainByteSize: null, mainMediaType: null } });
+      await recordUpdate(tx, draft, actor, 'MAIN', paragraphs.length, now, sha256Hex(bytes));
+    });
+  } else {
+    const storageKey = `brief-drafts/${draft.id}/${randomUUID()}`;
+    const sha256 = sha256Hex(bytes);
+    // The bytes first: a row never points at a missing object.
+    await documentStore().put(storageKey, bytes, type.value.mediaType);
+    await eventTransaction(async (tx) => {
+      await tx.briefDraft.update({
+        where: { id: draft.id },
+        data: { paragraphs: Prisma.DbNull, mainStorageKey: storageKey, mainSha256: sha256, mainByteSize: bytes.byteLength, mainMediaType: type.value.mediaType },
+      });
+      await recordUpdate(tx, draft, actor, 'MAIN', 0, now, sha256);
+    });
+  }
+  const fresh = await loadBriefDraft(draft.id);
+  return fresh ? { ok: true, value: briefDraftView(fresh) } : refuse(404, 'NOT_FOUND');
+}
+
+/** An exhibit of the brief: a PDF or a picture, its type named and its nature declared (art. 631). */
+export async function addBriefExhibit(
+  draft: BriefDraftRow,
+  actor: EventActor,
+  query: z.infer<typeof ExhibitQuery>,
+  bytes: Uint8Array,
+  now: Date,
+): Promise<Outcome<{ exhibitId: string }>> {
+  if (draft.exhibits.length >= SECURITY_POLICY.briefs.maxExhibitsPerDraft) return refuse(409, 'DRAFT_DOCUMENT_LIMIT');
+  const type = inspected(bytes, query.name, ['pdf', 'jpeg', 'png']);
+  if (!type.ok) return type;
+  const exhibitId = randomUUID();
+  const storageKey = `brief-drafts/${draft.id}/${exhibitId}`;
+  const sha256 = sha256Hex(bytes);
+  await documentStore().put(storageKey, bytes, type.value.mediaType);
+  const title = query.title !== '' ? query.title : (uploadTitle(query.name) ?? query.name);
+  await eventTransaction(async (tx) => {
+    const position = (await tx.briefDraftExhibit.count({ where: { draftId: draft.id } })) + 1;
+    await tx.briefDraftExhibit.create({
+      data: { id: exhibitId, draftId: draft.id, storageKey, sha256, byteSize: bytes.byteLength, mediaType: type.value.mediaType, title, declaredNature: query.nature, position, uploadedAt: now },
+    });
+    await recordUpdate(tx, draft, actor, 'EXHIBIT_ADDED', paragraphsOf(draft.paragraphs).length, now, sha256);
+  });
+  return { ok: true, value: { exhibitId } };
+}
+
+export async function removeBriefExhibit(draft: BriefDraftRow, actor: EventActor, exhibitId: string, now: Date): Promise<Outcome<BriefDraftView>> {
+  if (!draft.exhibits.some((e) => e.id === exhibitId)) return refuse(404, 'NOT_FOUND');
+  await eventTransaction(async (tx) => {
+    await tx.briefDraftExhibit.update({ where: { id: exhibitId }, data: { removedAt: now } });
+    await recordUpdate(tx, draft, actor, 'EXHIBIT_REMOVED', paragraphsOf(draft.paragraphs).length, now);
+  });
+  const fresh = await loadBriefDraft(draft.id);
+  return fresh ? { ok: true, value: briefDraftView(fresh) } : refuse(404, 'NOT_FOUND');
+}
+
+/** The open drafts of the subject in the file, for the page that lists them. */
+export async function openBriefDrafts(subject: UserSubject, caseFileId: string): Promise<readonly BriefDraftView[]> {
+  const drafts = await getDb().briefDraft.findMany({ where: { ownerUserId: subject.userId, caseFileId, filedAt: null }, orderBy: { createdAt: 'asc' }, select: draftSelect });
+  return drafts.map(briefDraftView);
+}

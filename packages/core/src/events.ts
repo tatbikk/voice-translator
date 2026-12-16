@@ -716,6 +716,24 @@ export const EVENT_TYPES = {
   'organization.unit.created': { outcome: 'DONE', details: detailsOf({ organizationId: id, unitId: id, kind: z.enum(['LEGAL_SERVICE', 'REGIONAL_DIRECTORATE']) }) },
   'organization.staff.set': { outcome: 'DONE', details: detailsOf({ organizationId: id, roleAssignmentId: id, unitId: id.nullable(), serviceDeputy: z.boolean() }) },
   'organization.case.allocated': { outcome: 'DONE', details: detailsOf({ organizationId: id, caseFileId: id, unitId: id.nullable() }) },
+  // Phase 4, lot 4ب (decision 100; س74): the appearance of counsel and the briefs, by identifiers and counts alone;
+  // never the text of a power, of a brief or the name of an exhibit (memo row 25), nor the identity number named.
+  'case.counsel.appeared': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, partyId: id, representationId: id, partyKey: z.enum(['SUMMONS_CODE', 'ID_NUMBER']), characters: count }),
+  },
+  /** an appearance refused for what it named: the same answer whatever did not match; the reason is the court's to read */
+  'case.counsel.appearance-refused': { outcome: 'DENIED', details: detailsOf({ reason: z.enum(['NO_MATCH', 'ALREADY_COUNSEL']) }) },
+  'case.counsel.ended': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, representationId: id }) },
+  'brief.draft.created': { outcome: 'DONE', details: detailsOf({ caseFileId: id, draftId: id, channel }) },
+  'brief.draft.updated': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, draftId: id, part: z.enum(['TEXT', 'MAIN', 'EXHIBIT_ADDED', 'EXHIBIT_REMOVED']), paragraphs: count, sha256: hash.exactOptional() }),
+  },
+  'case.brief.filed': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, briefId: id, partyId: id, channel, paragraphs: count, documents: count }),
+  },
   'rules.closed': {
     outcome: 'DONE',
     details: detailsOf({ kind: code, version: code, validTo: z.iso.date(), previousSha256: hash, contentSha256: hash }),

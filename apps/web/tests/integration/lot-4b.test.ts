@@ -12,7 +12,7 @@
 //     request, not in the timeline, not by a notification.
 //   - «إيداع ورقي»: the registration clerk files the scan of a paper brief, its original's place stated (س63).
 import { randomBytes, randomUUID } from 'node:crypto';
-import { formatSummonsCode, type RoleCode, type UserSubject } from '@mahkama/core';
+import { formatSummonsCode, SUMMONS_CODE_BYTES, type RoleCode, type UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { summonsCodeHash } from '@/server/cases/summons';
 import { caseSnapshot } from '@/server/cases/snapshot';
@@ -113,7 +113,7 @@ describe('lot 4ب: «الإدلاء بالنيابة» answers the same for what
     const none = await appear(client, { number: 999_999, party: { idNumber: 'RC778899' }, secret: 'not-the-secret' });
     expect(real.status, describeResponse(real)).toBe(422);
     expect(none.status, describeResponse(none)).toBe(422);
-    expect(real.body).toEqual(none.body);
+    expect(real.json).toEqual(none.json);
     expect(await representations(newcomer.id)).toBe(0);
   });
 
@@ -123,7 +123,7 @@ describe('lot 4ب: «الإدلاء بالنيابة» answers the same for what
     const other = await createCaseFile({ courtId: scenario.courtId, status: 'IN_PREPARATION' });
     const otherParty = randomUUID();
     await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'NATURAL', 'السيد ميم المفترض', 1)`, [otherParty, other.id]);
-    const code = formatSummonsCode(randomBytes(10));
+    const code = formatSummonsCode(randomBytes(SUMMONS_CODE_BYTES));
     await sql(
       `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "summonsCodeHash", "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'DISPATCHED', $4, now())`,
       [randomUUID(), other.id, otherParty, summonsCodeHash(code)],
@@ -137,9 +137,9 @@ describe('lot 4ب: «الإدلاء بالنيابة» answers the same for what
     ];
     for (const res of answers) {
       expect(res.status, describeResponse(res)).toBe(404);
-      expect(res.body).toEqual(answers[0]?.body);
+      expect(res.json).toEqual(answers[0]?.json);
     }
-    expect(answers[0]?.body).toMatchObject({ ok: false, error: { code: 'APPEARANCE_NO_MATCH' } });
+    expect(answers[0]?.json).toMatchObject({ ok: false, error: { code: 'APPEARANCE_NO_MATCH' } });
     expect(await representations(newcomer.id)).toBe(0);
     expect(await count(`SELECT count(*) FROM "Event" WHERE action = 'case.counsel.appeared' AND "actorUserId" = $1`, [newcomer.id])).toBe(0);
   });
@@ -159,7 +159,7 @@ describe('lot 4ب: «الإدلاء بالنيابة» answers the same for what
       secret: SECRET,
     });
     expect(res.status, describeResponse(res)).toBe(404);
-    expect(res.body).toMatchObject({ ok: false, error: { code: 'APPEARANCE_NO_MATCH' } });
+    expect(res.json).toMatchObject({ ok: false, error: { code: 'APPEARANCE_NO_MATCH' } });
   });
 
   it('is refused to whoever is not a lawyer', async () => {
@@ -192,9 +192,9 @@ describe('lot 4ب: «الإدلاء بالنيابة» opens the file and tells 
     expect((await client.get(`/api/v1/cases/${scenario.caseFileId}/available-actions`)).status).toBe(404);
     const res = await appear(client, { party: { idNumber: ' rc778899 ' } });
     expect(res.status, describeResponse(res)).toBe(200);
-    if (!res.body.ok) throw new Error('refused');
-    expect(res.body.data.caseFileId).toBe(scenario.caseFileId);
-    expect(res.body.data.filedAt).toBeTruthy();
+    if (!res.data) throw new Error('refused');
+    expect(res.data.caseFileId).toBe(scenario.caseFileId);
+    expect(res.data.filedAt).toBeTruthy();
     const snapshot = await caseSnapshot(scenario.caseFileId, clock.now());
     expect(snapshot?.parties.find((p) => p.partyId === scenario.defendantPartyId)?.counselUserIds).toContain(newcomer.id);
     expect((await client.get(`/api/v1/cases/${scenario.caseFileId}/available-actions`)).status).toBe(200);
@@ -221,7 +221,7 @@ describe('lot 4ب: «الإدلاء بالنيابة» opens the file and tells 
 
   it('records the representation by the summons code of the party', async () => {
     const holder = await lawyer('code-holder');
-    const code = formatSummonsCode(randomBytes(10));
+    const code = formatSummonsCode(randomBytes(SUMMONS_CODE_BYTES));
     await sql(
       `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "summonsCodeHash", "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'DISPATCHED', $4, now())`,
       [randomUUID(), scenario.caseFileId, scenario.defendantPartyId, summonsCodeHash(code)],
@@ -265,8 +265,8 @@ function addExhibit(client: Client, draftId: string, query: Record<string, strin
 
 async function draftOf(user: TestUser, partyId: string): Promise<string> {
   const res = await newDraft(await as(user), { partyId, kind: 'REPLY' });
-  if (!res.body.ok) throw new Error(describeResponse(res));
-  return res.body.data.draftId;
+  if (!res.data) throw new Error(describeResponse(res));
+  return res.data.draftId;
 }
 
 describe('lot 4ب: a brief is drafted by counsel for his own party', () => {
@@ -282,7 +282,8 @@ describe('lot 4ب: a brief is drafted by counsel for his own party', () => {
   it('keeps a draft its author’s alone', async () => {
     const draftId = await draftOf(scenario.users.defenseLawyer, scenario.defendantPartyId);
     expect((await (await as(scenario.users.plaintiffLawyer)).get(`/api/v1/brief-drafts/${draftId}`)).status).toBe(404);
-    expect((await (await as(scenario.users.rapporteur)).get(`/api/v1/brief-drafts/${draftId}`)).status).toBe(404);
+    // The rapporteur holds no draft at all: refused by his role before the draft is looked up, the same for any draft.
+    expect([403, 404]).toContain((await (await as(scenario.users.rapporteur)).get(`/api/v1/brief-drafts/${draftId}`)).status);
     const text = await (await as(scenario.users.plaintiffLawyer)).post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'نص' });
     expect(text.status, describeResponse(text)).toBe(404);
   });
@@ -330,9 +331,9 @@ describe('lot 4ب: a brief filed and not yet served is the court’s and its fil
     expect(exhibit.status, describeResponse(exhibit)).toBe(200);
     const filed = await client.post<{ briefId: string; filedAt: string; documents: { id: string; sha256: string }[] }>(casePath(scenario.caseFileId, 'case.brief.file'), { draftId, secret: SECRET });
     expect(filed.status, describeResponse(filed)).toBe(200);
-    if (!filed.body.ok) throw new Error('refused');
-    briefId = filed.body.data.briefId;
-    expect(filed.body.data.filedAt).toBeTruthy();
+    if (!filed.data) throw new Error('refused');
+    briefId = filed.data.briefId;
+    expect(filed.data.filedAt).toBeTruthy();
     exhibitDocumentId = (await one<{ id: string }>(`SELECT id FROM "Document" WHERE "briefId" = $1`, [briefId])).id;
   });
 
@@ -342,10 +343,10 @@ describe('lot 4ب: a brief filed and not yet served is the court’s and its fil
         `/api/v1/cases/${scenario.caseFileId}/briefs/${briefId}`,
       );
       expect(res.status, describeResponse(res)).toBe(200);
-      if (!res.body.ok) throw new Error('refused');
-      expect(res.body.data.paragraphs).toEqual(BRIEF_TEXT);
-      expect(res.body.data.served).toBe(false);
-      expect(res.body.data.exhibits.map((e) => e.declaredNature)).toEqual(['PHOTOCOPY']);
+      if (!res.data) throw new Error('refused');
+      expect(res.data.paragraphs).toEqual(BRIEF_TEXT);
+      expect(res.data.served).toBe(false);
+      expect(res.data.exhibits.map((e) => e.declaredNature)).toEqual(['PHOTOCOPY']);
       const doc = await (await as(user)).get(`/api/v1/cases/${scenario.caseFileId}/documents/${exhibitDocumentId}/file`);
       expect(doc.status).toBe(200);
     }
@@ -356,8 +357,9 @@ describe('lot 4ب: a brief filed and not yet served is the court’s and its fil
     expect((await opponent.get(`/api/v1/cases/${scenario.caseFileId}/briefs/${briefId}`)).status).toBe(404);
     expect((await opponent.get(`/api/v1/cases/${scenario.caseFileId}/documents/${exhibitDocumentId}/file`)).status).toBe(404);
     const view = await viewOf(scenario.users.plaintiffLawyer);
-    expect(JSON.stringify(view)).not.toContain(exhibitDocumentId);
-    expect(JSON.stringify(view)).not.toContain(briefId);
+    const text = JSON.stringify(view, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
+    expect(text).not.toContain(exhibitDocumentId);
+    expect(text).not.toContain(briefId);
     expect(view.timeline.some((e) => e.action === 'case.brief.filed' || e.detailAction === 'case.brief.file')).toBe(false);
     // The prosecution does not read it either: it is not the court's side.
     expect((await (await as(scenario.users.prosecutor)).get(`/api/v1/cases/${scenario.caseFileId}/briefs/${briefId}`)).status).toBe(404);
@@ -392,8 +394,8 @@ describe('lot 4ب: «إيداع ورقي» by the registry (س63)', () => {
     const clerk = await as(scenario.users.registrationClerk);
     const created = await paperDraft(scenario.users.registrationClerk);
     expect(created.status, describeResponse(created)).toBe(200);
-    if (!created.body.ok) throw new Error('refused');
-    const draftId = created.body.data.draftId;
+    if (!created.data) throw new Error('refused');
+    const draftId = created.data.draftId;
     const main = await clerk.post(`/api/v1/brief-drafts/${draftId}/main`, undefined, {
       query: { name: 'brief-scan.pdf' },
       rawBody: Buffer.from(pdfBytes()),
@@ -404,11 +406,11 @@ describe('lot 4ب: «إيداع ورقي» by the registry (س63)', () => {
     expect(without.status, describeResponse(without)).toBe(422);
     const filed = await clerk.post<{ briefId: string }>(casePath(scenario.caseFileId, 'case.brief.file-paper'), { draftId, originalLocation: 'خزانة الملفات، الرف 3', secret: SECRET });
     expect(filed.status, describeResponse(filed)).toBe(200);
-    if (!filed.body.ok) throw new Error('refused');
-    const row = await one<{ channel: string; paperOriginalLocation: string | null }>(`SELECT channel, "paperOriginalLocation" FROM "Brief" WHERE id = $1`, [filed.body.data.briefId]);
+    if (!filed.data) throw new Error('refused');
+    const row = await one<{ channel: string; paperOriginalLocation: string | null }>(`SELECT channel, "paperOriginalLocation" FROM "Brief" WHERE id = $1`, [filed.data.briefId]);
     expect(row).toEqual({ channel: 'PAPER', paperOriginalLocation: 'خزانة الملفات، الرف 3' });
     // The filing party's counsel reads it; the opponent does not.
-    expect((await (await as(scenario.users.plaintiffLawyer)).get(`/api/v1/cases/${scenario.caseFileId}/briefs/${filed.body.data.briefId}`)).status).toBe(200);
-    expect((await (await as(scenario.users.defenseLawyer)).get(`/api/v1/cases/${scenario.caseFileId}/briefs/${filed.body.data.briefId}`)).status).toBe(404);
+    expect((await (await as(scenario.users.plaintiffLawyer)).get(`/api/v1/cases/${scenario.caseFileId}/briefs/${filed.data.briefId}`)).status).toBe(200);
+    expect((await (await as(scenario.users.defenseLawyer)).get(`/api/v1/cases/${scenario.caseFileId}/briefs/${filed.data.briefId}`)).status).toBe(404);
   });
 });

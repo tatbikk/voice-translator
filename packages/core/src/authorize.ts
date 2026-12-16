@@ -104,6 +104,7 @@ export function documentVisible(
   documentId: string,
   depositorUserId: string | null,
   addresseePartyId: string | null = null,
+  depositorPartyId: string | null = null,
 ): boolean {
   if (visibility === 'CASE') return true;
   // The judge the president delegated to assign reads what the president reads to assign (review R5, decision 87).
@@ -112,11 +113,24 @@ export function documentVisible(
   // A document addressed to one party (its summons, which carries its code; the service copy of its warning: lot 5د):
   // the court, and whoever stands for that party, never the other parties.
   if (visibility === 'ADDRESSEE') return court() || (addresseePartyId !== null && standsFor(subject, snapshot, addresseePartyId));
+  // A brief and its exhibits not yet served (lot 4ب, س74): the court, and whoever stands for the party that filed them.
+  if (visibility === 'PARTY_AND_COURT') return court() || (depositorPartyId !== null && standsFor(subject, snapshot, depositorPartyId));
   const judge = holdsRelation(subject, snapshot, 'RAPPORTEUR');
   if (visibility === 'JUDGE') return judge;
   if (judge || holdsRelation(subject, snapshot, 'PANEL')) return true;
   // The signer whose turn it is sees the document he signs, not the rest of the panel's documents.
   return holdsRelation(subject, snapshot, 'NEXT_SIGNER') && (snapshot.nextSignerDocumentIds ?? []).includes(documentId);
+}
+
+/**
+ * Whether the subject reads a brief of the file (Phase 4, lot 4ب; س74): once served (lot 4ج), whoever knows the file;
+ * before, the judges and staff of the file's court and whoever stands for the party that filed it, never the other
+ * parties, their counsel, the prosecution or the royal commissioner. Whoever may never read a file never reads it.
+ */
+export function briefVisible(subject: UserSubject, snapshot: CaseSnapshot, brief: { readonly partyId: string; readonly servedAt: Date | null }): boolean {
+  if (!knowsCase(subject, snapshot)) return false;
+  if (brief.servedAt !== null) return true;
+  return onCourtSide(subject, snapshot) || standsFor(subject, snapshot, brief.partyId);
 }
 
 /**
@@ -171,7 +185,7 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
     // document its visibility. A document one may not see does not exist for him.
     const holders = rule.caseHolders ?? [];
     if (!holders.some((h) => holds(subject, snapshot, h))) return deny('NOT_FOUND');
-    if (resource.kind === 'case-document' && !documentVisible(subject, snapshot, resource.visibility, resource.documentId, resource.depositorUserId, resource.addresseePartyId ?? null)) return deny('NOT_FOUND');
+    if (resource.kind === 'case-document' && !documentVisible(subject, snapshot, resource.visibility, resource.documentId, resource.depositorUserId, resource.addresseePartyId ?? null, resource.depositorPartyId ?? null)) return deny('NOT_FOUND');
     return { allowed: true, rule };
   }
   if (!context.now) throw new Error('authorize: platform time is required for a case file');
@@ -254,7 +268,23 @@ export function authorize(
     }
   }
 
+  // A brief is drafted only by whoever may file it in the file now (lot 4ب): the filing act decides, on the file.
+  if (subject.kind === 'user' && (resource?.kind === 'brief-draft' || action === 'brief.draft.create') && (resource?.kind === 'brief-draft' || resource?.kind === 'case')) {
+    const act = briefActOf(subject.role);
+    const filing = act ? ACTIONS[act] : undefined;
+    if (!filing) return deny('ROLE_NOT_PERMITTED');
+    const decided = decideCaseScoped(filing, subject, { kind: 'case', snapshot: resource.snapshot }, context);
+    if (!decided.allowed) return decided;
+  }
+
   return { allowed: true, rule };
+}
+
+/** The act by which the subject files a brief (lot 4ب): counsel electronically, the registration clerk on paper. */
+export function briefActOf(role: RoleCode): 'case.brief.file' | 'case.brief.file-paper' | null {
+  if (role === 'LAWYER') return 'case.brief.file';
+  if (role === 'CLERK_REGISTRATION') return 'case.brief.file-paper';
+  return null;
 }
 
 /**
