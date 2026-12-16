@@ -586,6 +586,14 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id }),
   },
   /**
+   * a summons on its way (dispatched, its effect not drawn), superseded by a new summons of its party (lot 4أ, F3-47):
+   * its status kept, no effect drawn from it
+   */
+  'case.envelope.superseded-on-its-way': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id }),
+  },
+  /**
    * «الأمر بالتبليغ بطريقة أخرى» (art. 83; decision 86; lot 4و): for one party, the channel ordered and its
    * order. The reason is in the order alone.
    */

@@ -63,6 +63,10 @@ export type ErrorCode =
   | 'SAME_HEARING'
   | 'HEARING_PASSED'
   | 'SUMMONS_STALE'
+  // Phase 4, lot 4أ: a summons superseded, or calling to a hearing no longer the file's, has no effect (F3-47).
+  | 'SUMMONS_SUPERSEDED'
+  // Phase 4, lot 4أ: the date of the act a certificate records is out of its bounds (F3-46).
+  | 'CERTIFICATE_DATE_OUT_OF_RANGE'
   | 'SUMMONS_UNSIGNABLE'
   | 'ENVELOPES_CHANGED'
   | 'ACCOUNT_UNAVAILABLE'

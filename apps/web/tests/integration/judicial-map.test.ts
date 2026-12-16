@@ -227,7 +227,7 @@ describe('the two refusals of the loading itself (F3-10)', () => {
     const owner = process.env.MIGRATION_DATABASE_URL!;
     const invalid = [{ version: 'broken' }];
     await expect(loadJudicialMap(owner, invalid)).rejects.toMatchObject({ code: 'JUDICIAL_MAP_INVALID' });
-    const future = { ...map, version: `${map.version}-future`, validFrom: '2999-01-01', validTo: null };
+    const future = { ...map, version: '2999-01-01.1', validFrom: '2999-01-01', validTo: null };
     await expect(loadJudicialMap(owner, [future])).rejects.toMatchObject({ code: 'NO_JUDICIAL_MAP_IN_FORCE' });
     await expect(loadJudicialMap(owner, [])).rejects.toBeInstanceOf(JudicialMapRefused);
     expect({ courts: await courtRows(), events: await courtEvents() }).toEqual(before);

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ACTIONS, SECURITY_POLICY } from '@mahkama/core';
-import { envelopeExecutorKind, executeEnvelopeAction } from '@/server/cases/executors';
+import { envelopeExecutorKind, executeEnvelopeAction, replayedUpload } from '@/server/cases/executors';
 import { envelopeResource } from '@/server/cases/resources';
 import { defineEndpoint } from '@/server/http/endpoint';
 import { fail, ok } from '@/server/http/responses';
@@ -40,6 +40,15 @@ export const POST = defineEndpoint({
   resource: (params) => envelopeResource(params.envelopeId),
   rateLimit: (_client, session) => ({ key: `uploads:session:${session?.session.id ?? 'none'}`, rule: SECURITY_POLICY.uploads.perSession }),
   binary: { absoluteMaxBytes: SECURITY_POLICY.uploads.conclusionsMaxBytes, maxBytes: () => SECURITY_POLICY.uploads.conclusionsMaxBytes },
+  // A retry of a certificate filed, refused now that it is filed, is answered with its first result to its author alone,
+  // for the same fields and the same bytes (F3-49).
+  replay: async ({ req, params, session, action, bytes }) => {
+    const key = req.headers.get('idempotency-key');
+    const fields = certificateFields(req);
+    if (key === null || !RequestKey.safeParse(key).success || bytes === null || fields === null || envelopeExecutorKind(action) !== 'upload' || !session.subject) return null;
+    const data = await replayedUpload({ key, code: action, target: { envelopeId: params.envelopeId }, userId: session.subject.userId, bytes, query: { ...fields, name: params.name }, actor: session.actor });
+    return data ? ok(data) : null;
+  },
   handler: async ({ req, params, session, subject, action, bytes }) => {
     const code = action ?? params.action;
     if (envelopeExecutorKind(code) !== 'upload' || subject.kind !== 'user' || !session) return fail(409, 'ACTION_NOT_EXECUTABLE_HERE');

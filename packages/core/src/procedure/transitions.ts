@@ -232,9 +232,11 @@ at(4, 'case.summons.order', {
 });
 // New summons to the hearing set, for the parties the rapporteur chooses (IR-46); in first instance, as
 // the summons itself: the appeal's summons has its own articles and labels (review of lot 4و, finding 1).
+// It ends the time to appear still running of the parties it names, opened by a summons it supersedes: one time
+// to appear runs for a party at most, the one its new summons opens (lot 4أ, F3-47).
 at(4, 'case.summons.reissue', {
   kinds: ['FIRST_INSTANCE'], statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
-  articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], opensOnService: APPEARANCE, level: 'HUMAN_DECISION',
+  articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], closes: APPEARANCE, opensOnService: APPEARANCE, level: 'HUMAN_DECISION',
 });
 // The bailiff is the rule (art. 83); the rapporteur alone orders another channel, signed and reasoned (decision 86).
 at(4, 'case.service.order-channel', {

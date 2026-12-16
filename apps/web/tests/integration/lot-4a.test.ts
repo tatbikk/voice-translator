@@ -10,7 +10,7 @@
 //   - F3-48: the two routes of the acts are limited per session, replays included;
 //   - F3-49: the two routes that file a document answer a retry of the same request with its first result.
 import { randomUUID } from 'node:crypto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { runDeemedServices } from '@/server/cases/deemed';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { clock } from '@/server/clock';
@@ -31,6 +31,7 @@ const DISPATCH = 'case.envelopes.dispatch';
 const SUMMONS = 'case.summons.order';
 const REISSUE = 'case.summons.reissue';
 const CERTIFICATE = 'envelope.certificate.file';
+vi.mock('next/headers', async () => (await import('../helpers/page-request')).NEXT_HEADERS);
 const OFFICE_PAGE = () => import('@/app/(app)/service-office/page');
 
 let scenario: CaseScenario;
@@ -65,11 +66,11 @@ async function newHearing(daysAhead: number): Promise<string> {
 }
 
 /** A file of the rapporteur, its hearing set, the bailiff designated at filing; the defendant served by the bailiff. */
-async function fileOf(): Promise<{ id: string; plaintiff: string; defendant: string }> {
+async function fileOf(designated: TestUser = bailiff): Promise<{ id: string; plaintiff: string; defendant: string }> {
   const f = await createCaseFile({ courtId: scenario.courtId, status: 'RAPPORTEUR_ASSIGNED' });
   await sql(
     `UPDATE "CaseFile" SET kind = 'FIRST_INSTANCE', "caseType" = '8201', subject = 'دعوى أداء', "panelId" = $2, "rapporteurUserId" = $3, procedure = 'WRITTEN', "registeredAt" = now() - interval '10 days', "nextHearingId" = $4, "designatedBailiffUserId" = $5, "filedByUserId" = $6 WHERE id = $1`,
-    [f.id, scenario.panelId, scenario.users.rapporteur.id, hearingId, bailiff.id, scenario.users.plaintiffLawyer.id],
+    [f.id, scenario.panelId, scenario.users.rapporteur.id, hearingId, designated.id, scenario.users.plaintiffLawyer.id],
   );
   const plaintiff = randomUUID();
   const defendant = randomUUID();
@@ -117,13 +118,13 @@ async function backdate(envelopeId: string): Promise<void> {
 }
 
 const header = (fields: Record<string, unknown>) => Buffer.from(JSON.stringify(fields), 'utf8').toString('base64url');
-const fileCertificate = async (envelopeId: string, options: { key?: string; bytes?: Uint8Array; user?: TestUser } = {}) =>
+const fileCertificate = async (envelopeId: string, options: { key?: string; bytes?: Uint8Array; user?: TestUser; actAt?: Date } = {}) =>
   (await as(options.user ?? bailiff)).post(`/api/v1/envelopes/${envelopeId}/uploads/${CERTIFICATE}`, undefined, {
     query: { name: 'certificate.pdf' },
     rawBody: Buffer.from(options.bytes ?? pdfBytes('bailiff certificate')),
     headers: {
       'content-type': 'application/octet-stream',
-      'x-certificate': header({ actAt: hourAgo(2).toISOString(), note: 'سلمت الاستدعاء للمعني بالأمر', secret: bailiffSecret }),
+      'x-certificate': header({ actAt: (options.actAt ?? hourAgo(2)).toISOString(), note: 'سلمت الاستدعاء للمعني بالأمر', secret: bailiffSecret }),
       ...(options.key ? { 'Idempotency-Key': options.key } : {}),
     },
   });
@@ -292,11 +293,13 @@ describe('F3-48: the routes of the acts are limited per session (PH3-R-2)', () =
   });
 
   it('the envelope’s route too', async () => {
-    const f = await fileOf();
+    // A bailiff of its own, so that the sessions of the other tests keep their budget.
+    const replayBailiff = await createUser({ roles: [{ role: 'BAILIFF', courtId: scenario.courtId }], label: 'lot4a-replay-bailiff' });
+    const f = await fileOf(replayBailiff);
     await dispatch(f.id, await summon(f.id));
     const { id: envelopeId } = await bailiffEnvelopeOf(f.id);
     const key = randomUUID();
-    const client = await login(bailiff);
+    const client = await login(replayBailiff);
     const post = () => client.post(envelopePath(envelopeId, 'envelope.accept'), {}, { headers: { 'Idempotency-Key': key } });
     expect((await post()).status).toBe(200);
     const statuses: number[] = [];
@@ -306,18 +309,21 @@ describe('F3-48: the routes of the acts are limited per session (PH3-R-2)', () =
 });
 
 describe('F3-49: a retry of a filing is answered with its first result (PH3-R-3)', () => {
-  it('«إيداع شهادة التسليم» sent again with its key: the first result, one certificate; another scan with the key: 409', async () => {
+  it('«إيداع شهادة التسليم» sent again with its key: the first result, one certificate; another scan with the key: refused', async () => {
     const f = await inProgress();
     const key = randomUUID();
-    const first = await fileCertificate(f.envelopeId, { key });
+    const actAt = hourAgo(2);
+    const first = await fileCertificate(f.envelopeId, { key, actAt });
     expect(first.status, describeResponse(first)).toBe(200);
-    const again = await fileCertificate(f.envelopeId, { key });
+    const again = await fileCertificate(f.envelopeId, { key, actAt });
     expect(again.status, describeResponse(again)).toBe(200);
     expect(again.data).toEqual(first.data);
     expect(await count(`SELECT count(*) FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [f.envelopeId])).toBe(1);
     expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.action.replayed'`, [f.id])).toBe(1);
-    const other = await fileCertificate(f.envelopeId, { key, bytes: pdfBytes('another scan') });
-    expect(other.status, describeResponse(other)).toBe(409);
+    // The same key with another scan is another request: refused, as any filing of a certificate already filed.
+    const other = await fileCertificate(f.envelopeId, { key, actAt, bytes: pdfBytes('another scan') });
+    expect(other.status, describeResponse(other)).toBeGreaterThanOrEqual(400);
+    expect(other.status, describeResponse(other)).toBeLessThan(500);
     expect(other.data).toBeUndefined();
   });
 

@@ -34,7 +34,8 @@ export async function certificatesToAssess(caseFileId: string, subject: UserSubj
   if (!ASSESS_ACTS.some((code) => authorize(subject, code, { kind: 'case', snapshot }, context).allowed)) return [];
   const db = getDb();
   const rows = await db.envelope.findMany({
-    where: { caseFileId, status: 'CERTIFICATE_FILED', certificate: { isNot: null } },
+    // Never the certificate of a summons superseded by «إعادة الاستدعاء»: it has no effect to draw (F3-47).
+    where: { caseFileId, status: 'CERTIFICATE_FILED', supersededAt: null, certificate: { isNot: null } },
     orderBy: { dispatchedAt: 'asc' },
     select: {
       id: true,

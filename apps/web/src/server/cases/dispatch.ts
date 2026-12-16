@@ -14,6 +14,7 @@ import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor }
 import { enqueue } from '../jobs/queue';
 import { withServiceableAccounts } from '../accounts/usable';
 import { log } from '../log';
+import { createNotification } from '../notifications/service';
 import { signAloneInTransaction } from '../signature/service';
 import { assignAtDispatch } from '../envelopes/designation';
 import { depositElectronic } from './deposit';
@@ -114,8 +115,7 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
     (await tx.document.findMany({ where: { id: { in: documentIds }, caseFileId }, select: { id: true, docType: true, sha256: true } })).map((d) => [d.id, d]),
   );
   // Each envelope is checked before anything is written: one refused refuses the act.
-  const hearing = file.nextHearing;
-  const hearingToCome = hearing !== null && hearing.heldAt === null && hearing.startsAt.getTime() > now.getTime() ? hearing.id : null;
+  const hearingToCome = hearingStillToCome(file.nextHearing, now);
   const items: { id: string; partyId: string; purpose: DispatchedPurpose; channel: EnvelopeChannel; documentId: string; sha256: string; fixedDays: number | null }[] = [];
   for (const envelope of ready) {
     const document = envelope.documentId ? documents.get(envelope.documentId) : undefined;
@@ -223,6 +223,55 @@ async function partiesWithoutAccount(tx: Tx, caseFileId: string, partyIds: reado
 
 // ---------------------------------------------------------------------------
 // The envelopes ready of one file, as the board and the window show them.
+
+/** The file's hearing a summons may call to: set, not held, still to come (memo row 20; IR-46); null otherwise. */
+export function hearingStillToCome(hearing: { readonly id: string; readonly startsAt: Date; readonly heldAt: Date | null } | null, now: Date): string | null {
+  return hearing !== null && hearing.heldAt === null && hearing.startsAt.getTime() > now.getTime() ? hearing.id : null;
+}
+
+/**
+ * Whether «تنفيذ» is barred on the file by a summons ready for a hearing that is not the file's hearing still to come
+ * (SUMMONS_STALE): «طيات جاهزة» says it before the clerk signs (F3-02).
+ */
+export async function filesWithStaleSummons(caseFileIds: readonly string[], now: Date): Promise<Set<string>> {
+  if (caseFileIds.length === 0) return new Set();
+  const rows = await getDb().caseFile.findMany({
+    where: { id: { in: [...caseFileIds] } },
+    select: { id: true, nextHearing: { select: { id: true, startsAt: true, heldAt: true } }, envelopes: { where: { status: 'READY', purpose: SUMMONS_PURPOSE }, select: { hearingId: true } } },
+  });
+  const out = new Set<string>();
+  for (const row of rows) {
+    const toCome = hearingStillToCome(row.nextHearing, now);
+    if (row.envelopes.some((e) => toCome === null || e.hearingId !== toCome)) out.add(row.id);
+  }
+  return out;
+}
+
+/**
+ * «تنفيذ» refused for a summons to a hearing that is not the file's hearing still to come (SUMMONS_STALE): the rapporteur
+ * is told that he must summon again (F3-02), once per file and hearing, whoever asked and however often. The file is
+ * locked, so that two refusals at once tell him once.
+ */
+export async function tellRapporteurOfStaleSummons(caseFileId: string): Promise<void> {
+  await eventTransaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
+    const file = await tx.caseFile.findUnique({ where: { id: caseFileId }, select: { number: true, code: true, year: true, rapporteurUserId: true, nextHearingId: true } });
+    if (!file?.rapporteurUserId) return;
+    const hearing = file.nextHearingId ?? 'NONE';
+    const told = await tx.notification.count({
+      where: { userId: file.rapporteurUserId, caseFileId, templateKey: 'notifications.summonsStale', params: { path: ['hearing'], equals: hearing } },
+    });
+    if (told > 0) return;
+    await createNotification(tx, {
+      userId: file.rapporteurUserId,
+      kind: 'INFORMATION',
+      templateKey: 'notifications.summonsStale',
+      params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}`, hearing },
+      targetPath: `/cases/${caseFileId}`,
+      caseFileId,
+    });
+  });
+}
 
 export interface ReadyEnvelope {
   readonly id: string;

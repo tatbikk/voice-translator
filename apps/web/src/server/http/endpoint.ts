@@ -92,7 +92,15 @@ export interface EndpointDefinition<P, B> {
    * refuses the action, so that an act no longer available because it was done is answered, to its author and for the
    * same body alone, with its first result instead of a refusal. Null keeps the refusal.
    */
-  readonly replay?: (context: { readonly req: Request; readonly params: P; readonly rawBody: unknown; readonly session: SessionContext; readonly action: string }) => Promise<Response | null>;
+  readonly replay?: (context: {
+    readonly req: Request;
+    readonly params: P;
+    readonly rawBody: unknown;
+    readonly session: SessionContext;
+    readonly action: string;
+    /** an upload's bytes, read within the route's absolute limit only when a replay is asked (F3-49); null otherwise */
+    readonly bytes: Uint8Array | null;
+  }) => Promise<Response | null>;
   /** false for /healthz, which must answer 503 by itself when the database is down */
   readonly platformClock?: boolean;
   /** a JSON body above the default limit, read after authorization (Phase 2) */
@@ -320,10 +328,19 @@ export function defineEndpoint<P = Record<string, never>, B = Record<string, nev
       if (action) {
         const authContext = { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now: clock.now() };
         // The first result of a request already answered, for its author (F3-24): read before the refusal is recorded.
-        const replayed = async (): Promise<Response | null> =>
-          access.kind === 'named-action' && definition.replay && session?.subject && action !== 'unknown'
-            ? await definition.replay({ req, params, rawBody, session, action })
-            : null;
+        const replayed = async (): Promise<Response | null> => {
+          if (access.kind !== 'named-action' || !definition.replay || !session?.subject || action === 'unknown') return null;
+          // An upload is identified by the hash of its bytes: they are read here, within the route's absolute limit, and
+          // only for a request that carries a key (F3-49). The body is read once: a refusal follows when none is replayed.
+          let bytes: Uint8Array | null = null;
+          if (definition.binary) {
+            if (req.headers.get('idempotency-key') === null) return null;
+            const read = await readBytes(req, definition.binary.absoluteMaxBytes);
+            if (!read.ok) return null;
+            bytes = read.bytes;
+          }
+          return await definition.replay({ req, params, rawBody, session, action, bytes });
+        };
         const refuseDecision = async (reason: string) => {
           // An unknown action is an unknown resource: the same 404, the same record.
           const notFound = reason === 'NOT_FOUND' || reason === 'MODE_NOT_PERMITTED' || reason === 'UNKNOWN_ACTION';

@@ -11,7 +11,8 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
-import { readyEnvelopesOf, DISPATCH_ACT, type ReadyEnvelope } from '../cases/dispatch';
+import { filesWithStaleSummons, readyEnvelopesOf, DISPATCH_ACT, type ReadyEnvelope } from '../cases/dispatch';
+import { summonsEffectBarred } from '../cases/summons';
 import { caseSnapshot } from '../cases/snapshot';
 import { OLDEST_FIRST, scopesWhere } from '../cases/scope';
 import { emptyPage, PAGE_SIZE, readPage, withRows, type Page } from '../lists/paging';
@@ -32,6 +33,8 @@ export interface ReadyFile {
   readonly envelopes: readonly ReadyEnvelope[];
   /** «تنفيذ» on this file, as the core grants it: its keys and its basis */
   readonly dispatch: { readonly labelKey: string; readonly effectKey: string; readonly notifiedKey: string; readonly basis: LegalBasis };
+  /** why «تنفيذ» would be refused now, said before the clerk signs (F3-02): a summons to a hearing no longer the file's */
+  readonly barred: 'SUMMONS_STALE' | null;
 }
 
 export interface TrackedEnvelope {
@@ -47,6 +50,10 @@ export interface TrackedEnvelope {
   readonly dispatchedAt: Date;
   /** the days elapsed since the dispatch, by the days of Morocco */
   readonly days: number;
+  /** the hearing a summons calls to; null for another envelope (F3-47) */
+  readonly hearingAt: Date | null;
+  /** a summons superseded by «إعادة الاستدعاء», or whose hearing is no longer the file's: no effect is drawn from it (F3-47) */
+  readonly superseded: boolean;
 }
 
 /** The statuses of an envelope on its way: dispatched, not yet returned. */
@@ -61,6 +68,7 @@ export async function readyFiles(subject: UserSubject, courtId: string, context:
     db.caseFile.findMany({ where, orderBy: [...OLDEST_FIRST], ...window, select: { id: true, number: true, code: true, year: true } }),
   );
   const envelopes = await readyEnvelopesOf(read.rows.map((f) => f.id));
+  const stale = await filesWithStaleSummons(read.rows.map((f) => f.id), now);
   const rows: ReadyFile[] = [];
   for (const f of read.rows) {
     const snapshot = await caseSnapshot(f.id, now);
@@ -74,6 +82,7 @@ export async function readyFiles(subject: UserSubject, courtId: string, context:
       number: { number: f.number, code: f.code, year: f.year },
       envelopes: envelopes.get(f.id) ?? [],
       dispatch: { labelKey: rule.labelKey, effectKey: rule.effectKey, notifiedKey: rule.notifiedKey, basis: resolveLegalBasis(rule, resource) },
+      barred: stale.has(f.id) ? 'SUMMONS_STALE' : null,
     });
   }
   return withRows(read, rows);
@@ -96,8 +105,11 @@ export async function trackedEnvelopes(subject: UserSubject, courtId: string, co
         status: true,
         agentUserId: true,
         dispatchedAt: true,
+        hearingId: true,
+        supersededAt: true,
+        hearing: { select: { startsAt: true } },
         party: { select: { displayName: true } },
-        caseFile: { select: { id: true, number: true, code: true, year: true } },
+        caseFile: { select: { id: true, number: true, code: true, year: true, nextHearingId: true } },
       },
     }),
   );
@@ -120,6 +132,8 @@ export async function trackedEnvelopes(subject: UserSubject, courtId: string, co
         dispatchedAt,
         // The days elapsed: those strictly between, and the day of today itself.
         days: Math.max(0, daysBetween(moroccoDay(dispatchedAt), today) + 1),
+        hearingAt: r.hearing?.startsAt ?? null,
+        superseded: summonsEffectBarred(r, r.caseFile.nextHearingId),
       };
     }),
   );

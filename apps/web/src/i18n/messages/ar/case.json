@@ -59,6 +59,7 @@
   "case.timeline.event.case.summons.ordered": "استدعاء الأطراف وتبليغ المقال الافتتاحي",
   "case.timeline.event.case.summons.reissued": "إعادة الاستدعاء",
   "case.timeline.event.case.envelope.superseded": "إبطال طية لم توزع",
+  "case.timeline.event.case.envelope.superseded-on-its-way": "تجاوز استدعاء موزع بإعادة الاستدعاء",
   "case.timeline.event.case.envelope.dispatched": "توزيع طية على قناتها («تنفيذ»)",
   "case.timeline.event.case.envelopes.dispatched": "تنفيذ مكتب التبليغ",
   "case.timeline.event.case.summons.printed": "طبع الاستدعاء موقعا من كاتب الضبط",

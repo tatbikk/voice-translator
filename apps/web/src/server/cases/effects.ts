@@ -403,6 +403,8 @@ export interface ActResult {
   readonly parties?: readonly string[];
   /** the limits the service of the act's envelope opens, declared by the act that ordered it (opensOnService) */
   readonly onService?: readonly DeadlineCode[];
+  /** the parties whose limits the act meets or closes, when it ends one party's and not another's (lot 4أ, F3-47) */
+  readonly endsLimitsOf?: readonly string[];
 }
 
 /** The executor of an act: what is particular to it. What the table declares is the applier's. */
@@ -501,6 +503,7 @@ async function applyActResult(
     ...(result.party !== undefined ? { party: result.party } : {}),
     ...(result.parties !== undefined ? { parties: result.parties } : {}),
     ...(result.onService ? { onService: result.onService } : {}),
+    ...(result.endsLimitsOf ? { endsLimitsOf: result.endsLimitsOf } : {}),
   });
   if (afterEffects) await afterEffects();
   // The automatic transitions that follow the act on the file as it left it, each applied and

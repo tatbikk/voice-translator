@@ -101,12 +101,12 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
   },
   // «شهادة تنتظر ترتيب أثرها» (decision 142).
   CERTIFICATE_TO_ASSESS: () => {
-    const where: Where = { envelopes: { some: { status: 'CERTIFICATE_FILED' } } };
+    const where: Where = { envelopes: { some: { status: 'CERTIFICATE_FILED', supersededAt: null } } };
     return { holds: where, not: { NOT: where } };
   },
   // «ينتظر تعيين مفوض» (decision 140): an envelope of service dispatched by the bailiff that has none.
   BAILIFF_TO_DESIGNATE: () => {
-    const where: Where = { envelopes: { some: { status: 'DISPATCHED', channel: 'BAILIFF', agentUserId: null, purpose: { in: [...SERVICE_ENVELOPE_PURPOSES] } } } };
+    const where: Where = { envelopes: { some: { status: 'DISPATCHED', channel: 'BAILIFF', agentUserId: null, supersededAt: null, purpose: { in: [...SERVICE_ENVELOPE_PURPOSES] } } } };
     return { holds: where, not: { NOT: where } };
   },
   // A limit extended by recorded outages, still provisional (decision 111): its computation keeps the mark.

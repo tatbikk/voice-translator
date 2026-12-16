@@ -10,6 +10,10 @@ import type { ErrorCode } from '../http/responses';
 import { inspectUpload, uploadTitle, type UploadType } from '../uploads/inspect';
 import { serviceStatements } from './deposit';
 import type { LimitStatements } from './effects';
+import { summonsEffectBarred } from './summons';
+
+/** The start of the minute of a moment: the form of the certificate's effect reads dates to the minute (F3-46). */
+const floorToMinute = (at: Date): Date => new Date(Math.floor(at.getTime() / 60_000) * 60_000);
 
 // The certificate of delivery (art. 85; Phase 3, lot 6ب-2; decision 142, the owner's).
 //
@@ -196,15 +200,33 @@ export async function assessCertificate(
   await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${value.envelopeId}::uuid FOR UPDATE`;
   const envelope = await tx.envelope.findFirst({
     where: { id: value.envelopeId, caseFileId },
-    select: { id: true, partyId: true, purpose: true, status: true, dispatchedAt: true, acceptedAt: true, fixedDays: true, certificate: { select: { id: true, outcome: true, recordedAt: true } } },
+    select: {
+      id: true,
+      partyId: true,
+      purpose: true,
+      status: true,
+      dispatchedAt: true,
+      acceptedAt: true,
+      fixedDays: true,
+      hearingId: true,
+      supersededAt: true,
+      certificate: { select: { id: true, outcome: true, recordedAt: true } },
+    },
   });
   const notAwaiting = refused('NOT_FILED', 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
   if (!envelope || envelope.status !== 'CERTIFICATE_FILED' || !envelope.certificate || envelope.certificate.outcome !== null || !envelope.dispatchedAt) return notAwaiting;
+  // No effect from a summons superseded, or calling to a hearing that is no longer the file's (F3-47, PH3-R-1): its
+  // certificate stays in the file, read under the file's lock.
+  const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { nextHearingId: true } });
+  if (summonsEffectBarred(envelope, file.nextHearingId)) return refused(envelope.supersededAt ? 'SUPERSEDED' : 'HEARING_CHANGED', 409, 'SUMMONS_SUPERSEDED');
   // What the certificate records happened after the dispatch (after the bailiff accepted the envelope) and before the
-  // certificate was filed (review of lot 6ب-2, 6B2-R-1).
-  const earliest = envelope.acceptedAt ?? envelope.dispatchedAt;
+  // certificate was filed (review of lot 6ب-2, 6B2-R-1). The form reads the date to the minute: the earliest is the
+  // minute of the acceptance (F3-46).
+  const earliest = floorToMinute(envelope.acceptedAt ?? envelope.dispatchedAt);
   const latest = envelope.certificate.recordedAt ?? now;
-  if (value.occurredAt.getTime() > Math.min(latest.getTime(), now.getTime()) || value.occurredAt.getTime() < earliest.getTime()) return refused('OCCURRED_AT');
+  if (value.occurredAt.getTime() > Math.min(latest.getTime(), now.getTime()) || value.occurredAt.getTime() < earliest.getTime()) {
+    return refused('OCCURRED_AT', 422, 'CERTIFICATE_DATE_OUT_OF_RANGE');
+  }
 
   const recorded = outcome === 'failed' ? (value.ground === 'MOVED' ? 'FAILED_MOVED' : 'FAILED_UNKNOWN') : ENVELOPE_STATUS[outcome];
   await tx.deliveryCertificate.update({ where: { id: envelope.certificate.id }, data: { outcome: recorded, occurredAt: value.occurredAt, assessedByUserId: input.userId, assessedAt: now } });

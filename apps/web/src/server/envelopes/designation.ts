@@ -23,9 +23,9 @@ type Tx = Prisma.TransactionClient;
 /** The bailiff's box: where every notice to a bailiff points (he opens no file). */
 export const BAILIFF_BOX_PATH = '/bailiff';
 
-/** The envelopes of the file waiting for a bailiff: of service, dispatched by the bailiff, none given. */
+/** The envelopes of the file waiting for a bailiff: of service, dispatched by the bailiff, none given, not superseded (F3-47). */
 const waitingWhere = (caseFileId: string) =>
-  ({ caseFileId, status: 'DISPATCHED', channel: 'BAILIFF', agentUserId: null, purpose: { in: [...SERVICE_ENVELOPE_PURPOSES] } }) satisfies Prisma.EnvelopeWhereInput;
+  ({ caseFileId, status: 'DISPATCHED', channel: 'BAILIFF', agentUserId: null, supersededAt: null, purpose: { in: [...SERVICE_ENVELOPE_PURPOSES] } }) satisfies Prisma.EnvelopeWhereInput;
 
 /**
  * Whether the user stands as a bailiff in the district of the court (art. 87, «جدول المفوضين العاملين بدائرة المحكمة»):

@@ -8,6 +8,7 @@ import { NoRuleInForceError, timeLimitRules } from '../rules/store';
 import { serviceStatements } from './deposit';
 import { applyDeclaredEffects, DeclaredEffectError, type LimitStatements } from './effects';
 import { caseSnapshot } from './snapshot';
+import { summonsEffectBarred } from './summons';
 
 // The tenth day after a refusal (art. 85: «يعتبر الاستدعاء مسلما تسليما صحيحا ومنتجا لآثاره القانونية، في اليوم العاشر
 // الموالي لتاريخ الرفض»; Phase 3, lot 6ج). The worker, every minute, looks at the envelopes whose refusal the rapporteur
@@ -25,6 +26,7 @@ export async function runDeemedServices(now: Date): Promise<number> {
   // for a party whose service was exhausted (R6C-3), nor one served by an envelope of the same purpose AFTER this
   // refusal (lot 7, F3-36; a service before it holds nothing back: review of lot 7, R7-1), nor in a file whose status
   // the transition does not take (R7-4): the core would refuse them each minute, and they would hold back the others.
+  // Never a summons superseded by «إعادة الاستدعاء», nor one whose hearing is no longer the file's (lot 4أ, F3-47).
   const transition = AUTOMATIC_TRANSITIONS.find((t) => t.code === DEEMED);
   if (!transition) throw new Error(`${DEEMED} is not a transition of the core`);
   const statuses = [...transition.statuses];
@@ -39,6 +41,8 @@ export async function runDeemedServices(now: Date): Promise<number> {
        AND e."purpose" IN ('SUMMONS', 'CURE_DEFECTS')
        AND c."occurredAt" IS NOT NULL
        AND NOT ('SERVICE_EXHAUSTED' = ANY(p."facts"))
+       AND e."supersededAt" IS NULL
+       AND (e."purpose" <> 'SUMMONS' OR e."hearingId" IS NULL OR e."hearingId" = f."nextHearingId")
        AND f."status"::text = ANY(${statuses}::text[])
        AND NOT EXISTS (
          SELECT 1 FROM "Envelope" later
@@ -97,8 +101,13 @@ async function deem(envelopeId: string, caseFileId: string, refusedAt: Date, rul
   return eventTransaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${envelopeId}::uuid FOR UPDATE`;
-    const envelope = await tx.envelope.findUnique({ where: { id: envelopeId }, select: { partyId: true, purpose: true, status: true, deemedServedAt: true, fixedDays: true } });
+    const envelope = await tx.envelope.findUnique({
+      where: { id: envelopeId },
+      select: { partyId: true, purpose: true, status: true, deemedServedAt: true, fixedDays: true, hearingId: true, supersededAt: true, caseFile: { select: { nextHearingId: true } } },
+    });
     if (!envelope || envelope.status !== 'REFUSED' || envelope.deemedServedAt !== null) return false;
+    // Read again under the locks: no effect from a summons superseded or calling to another hearing (F3-47).
+    if (summonsEffectBarred(envelope, envelope.caseFile.nextHearingId)) return false;
     const snapshot = await caseSnapshot(caseFileId, now, { db: tx });
     if (!snapshot || !transition.statuses.includes(snapshot.status)) return false;
     // Never a party whose service the rapporteur established exhausted (review of lot 6ج, R6C-3), nor one served after

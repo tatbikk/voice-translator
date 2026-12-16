@@ -1,4 +1,4 @@
-import { ACTIONS, authorize, resolveLegalBasis } from '@mahkama/core';
+import { ACTIONS, authorize, moroccoDay, resolveLegalBasis } from '@mahkama/core';
 import type { Metadata } from 'next';
 import { dictionary } from '@/i18n/dictionary';
 import { translator } from '@/i18n/translate';
@@ -7,6 +7,7 @@ import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { FilingWizard } from '@/components/filing/FilingWizard';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { judicialMapInForce } from '@/server/courts/judicial-map';
 import { draftResource, draftView, loadDraft } from '@/server/filings/drafts';
 import { screenMetadata } from '@/server/page-metadata';
 import { clock } from '@/server/clock';
@@ -57,6 +58,7 @@ export default async function FilingPage({ params, searchParams }: { params: Pro
           dict={dictionary(context.locale, WIZARD_MESSAGES)}
           initialStep={Math.max(0, Number.parseInt(step ?? '1', 10) - 1) || 0}
           demo={context.mode === 'demo'}
+          courtsUncertain={judicialMapInForce(moroccoDay(clock.now()))?.uncertain === true}
           submitLines={{
             effect: t(view.draft.channel === 'PAPER' ? 'filing.paper.effect' : submit.effectKey),
             notified: t(submit.notifiedKey),

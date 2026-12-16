@@ -84,8 +84,8 @@ describe('«سجل الوصولات» (lot 8)', () => {
 //   - the total and the pages count what is shown, after the core's read of each receipt;
 //   - the receipt notice is joined to the file as the platform prints it (deposit.ts: visibility CASE), so that the
 //     register is tried on the receipts the platform makes;
-//   - a litigant not a party of the file sees none; a litigant party who has not accepted electronic service sees the
-//     receipts of his file as its page shows them.
+//   - a litigant not a party of the file sees none; a litigant party sees none before he accepted electronic service
+//     (his account does not open the file: scope.ts, LITIGANT), and his file's receipts after, as its page shows them.
 describe('«سجل الوصولات»: what it counts and whom it shows (F3-50)', () => {
   it('the total counts the receipts shown, never one the core hides', async () => {
     for (const user of [scenario.users.plaintiffLawyer, scenario.users.defenseLawyer]) {
@@ -100,14 +100,16 @@ describe('«سجل الوصولات»: what it counts and whom it shows (F3-50)'
     expect(await listed(scenario.users.defenseLawyer)).toContain(printed);
   });
 
-  it('a litigant: none when not a party; his file’s receipts when a party, whether or not he accepted electronic service', async () => {
+  it('a litigant: none when not a party, none before he accepted electronic service, his file’s receipts after', async () => {
     const stranger = await createUser({ roles: ['LITIGANT'], label: 'receipts-stranger' });
     expect(await listed(stranger)).toEqual([]);
     const party = await createUser({ roles: ['LITIGANT'], label: 'receipts-party' });
     await sql(`UPDATE "CaseParty" SET "litigantUserId" = $2 WHERE id = $1`, [scenario.plaintiffPartyId, party.id]);
-    const notAccepted = await listed(party);
-    expect(notAccepted).toContain(filingReceipt);
-    expect(notAccepted).not.toContain(noticeToDefendant);
+    expect(await listed(party)).toEqual([]);
+    await sql(`UPDATE "CaseParty" SET "eServiceAcceptedAt" = now() WHERE id = $1`, [scenario.plaintiffPartyId]);
+    const accepted = await listed(party);
+    expect(accepted).toContain(filingReceipt);
+    expect(accepted).not.toContain(noticeToDefendant);
     const page = await receiptsOf(await subjectOf(party), context());
     expect(page.total).toBe(page.rows.length);
   });

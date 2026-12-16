@@ -44,6 +44,11 @@ export function ReadyEnvelopes({ readyFiles, cut, t, dict }: { readyFiles: reado
                 </li>
               ))}
             </ul>
+            {f.barred === 'SUMMONS_STALE' ? (
+              <p id={`barred-${f.caseFileId}`} className="mt-4 rounded border border-approaching px-3 py-2 text-approaching">
+                {t('serviceOffice.barred.SUMMONS_STALE')}
+              </p>
+            ) : null}
             <div className="mt-5">
               <CaseActionButton
                 caseFileId={f.caseFileId}
@@ -52,6 +57,7 @@ export function ReadyEnvelopes({ readyFiles, cut, t, dict }: { readyFiles: reado
                 label={t(f.dispatch.labelKey)}
                 dict={dict}
                 after="/service-office"
+                {...(f.barred ? { describedBy: `barred-${f.caseFileId}` } : {})}
                 dispatchEnvelopes={f.envelopes.map((e) => ({ id: e.id, label: envelopeLabel(t, e) }))}
                 lines={{
                   effectLabel: t('actions.confirm.effect'),
@@ -92,6 +98,7 @@ export function TrackingBoard({ trackedEnvelopes, cut, t }: { trackedEnvelopes: 
                 <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.party')}</th>
                 <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.purpose')}</th>
                 <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.channel')}</th>
+                <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.hearing')}</th>
                 <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.agent')}</th>
                 <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.status')}</th>
                 <th scope="col" className={TABLE.th}>{t('serviceOffice.columns.dispatched')}</th>
@@ -109,8 +116,12 @@ export function TrackingBoard({ trackedEnvelopes, cut, t }: { trackedEnvelopes: 
                   <td className={TABLE.td}>{e.party}</td>
                   <td className={TABLE.td}>{t(`case.services.purpose.${e.purpose}`)}</td>
                   <td className={TABLE.td}>{t(`case.services.channel.${e.channel}`)}</td>
+                  <td className={TABLE.td}>{e.hearingAt ? dateTime(t, e.hearingAt) : t('serviceOffice.notAgent')}</td>
                   <td className={TABLE.td}>{e.agent ?? (e.channel === 'BAILIFF' ? t('serviceOffice.noAgent') : t('serviceOffice.notAgent'))}</td>
-                  <td className={TABLE.td}>{t(`case.services.status.${e.status}`)}</td>
+                  <td className={TABLE.td}>
+                    {t(`case.services.status.${e.status}`)}
+                    {e.superseded ? <span className="mt-1 block text-sm text-approaching">{t('serviceOffice.superseded')}</span> : null}
+                  </td>
                   <td className={TABLE.td}>{dateTime(t, e.dispatchedAt)}</td>
                   <td className={TABLE.td}>{e.days}</td>
                 </tr>

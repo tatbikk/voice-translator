@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACTIONS } from '@mahkama/core';
+import { ACTIONS, SECURITY_POLICY } from '@mahkama/core';
 import { envelopeExecutorKind, executeEnvelopeAction, replayedEnvelopeRequest } from '@/server/cases/executors';
 import { envelopeResource } from '@/server/cases/resources';
 import { appendStandaloneEvent } from '@/server/events/append';
@@ -21,6 +21,8 @@ export const POST = defineEndpoint({
   // Only a procedural act on an envelope is named here; an access (envelope.view) is unknown on this route.
   actionFrom: (params) => (ACTIONS[params.action]?.procedure?.resource === 'envelope' ? params.action : 'unknown'),
   resource: (params) => envelopeResource(params.envelopeId),
+  // Every request of the session counts, a replay included, before the core is asked (F3-48).
+  rateLimit: (_client, session) => ({ key: `actions:session:${session?.session.id ?? 'none'}`, rule: SECURITY_POLICY.actions.perSession }),
   body: z.record(z.string(), z.unknown()),
   // A retry of an act done (the acceptance, «بدء الإنجاز», the excuse), refused now that it is done or that the envelope
   // is no longer his, is answered with its first result to its author alone (F3-24).

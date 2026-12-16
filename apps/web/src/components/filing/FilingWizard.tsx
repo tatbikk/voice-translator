@@ -8,6 +8,7 @@ import { errorText, money, tr, type Dict } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Notice } from '@/components/ui/Notice';
+import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 import type { DraftView } from '@/server/filings/drafts';
 import { CardStep } from './CardStep';
 import { DocumentsStep } from './DocumentsStep';
@@ -29,11 +30,13 @@ export interface WizardProps {
   readonly dict: Dict;
   readonly initialStep: number;
   readonly demo: boolean;
+  /** the courts list in force is marked uncertain (judicial map, F3-11): the court select says so */
+  readonly courtsUncertain?: boolean;
   /** the three lines of the confirmation window of «التوقيع والإيداع» (rule 1 of the prompt) */
   readonly submitLines: { readonly effect: string; readonly notified: string; readonly basis: string };
 }
 
-export function FilingWizard({ initial, dict, initialStep, demo, submitLines }: WizardProps) {
+export function FilingWizard({ initial, dict, initialStep, demo, courtsUncertain = false, submitLines }: WizardProps) {
   const [view, setView] = useState<DraftView>(initial);
   const keys = stepKeys(initial.draft.channel);
   const [step, setStep] = useState(Math.min(Math.max(initialStep, 0), keys.length - 1));
@@ -114,7 +117,7 @@ export function FilingWizard({ initial, dict, initialStep, demo, submitLines }: 
         title={t(stepTitleKey(view.draft.channel, keys[step] ?? 'court'))}
         region={keys[step] === 'fee'}
       >
-        {keys[step] === 'court' ? <CourtStep {...props} /> : null}
+        {keys[step] === 'court' ? <CourtStep {...props} uncertain={courtsUncertain} /> : null}
         {keys[step] === 'application' ? <ApplicationStep {...props} /> : null}
         {/* Remounted when the stored card changes: the form shows what the server kept (an address it
             no longer holds «from the register», an attestation it dropped), never only what was typed. */}
@@ -147,7 +150,7 @@ export function FilingWizard({ initial, dict, initialStep, demo, submitLines }: 
 // ---------------------------------------------------------------------------
 // 1. The case type and the court
 
-function CourtStep({ view, dict, t, busy, update }: StepProps) {
+function CourtStep({ view, dict, t, busy, update, uncertain = false }: StepProps & { uncertain?: boolean }) {
   const d = view.draft;
   const filer = view.filer;
   const paper = d.channel === 'PAPER';
@@ -276,6 +279,7 @@ function CourtStep({ view, dict, t, busy, update }: StepProps) {
             </optgroup>
           ))}
         </select>
+        {uncertain ? <ProvisionalMark block text={t('common.provisionalValue')} /> : null}
       </Field>
       <Button disabled={busy} onClick={() => void save()}>
         {t('filing.save')}

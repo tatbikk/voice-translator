@@ -63,7 +63,7 @@ import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
 import { CureBody, orderCureDefects, type CureInput, type CureRefusal } from './cure-defects';
-import { DISPATCH_ACT, DispatchBody, dispatchEnvelopes, type DispatchRefusal } from './dispatch';
+import { DISPATCH_ACT, DispatchBody, dispatchEnvelopes, tellRapporteurOfStaleSummons, type DispatchRefusal } from './dispatch';
 import { REFERRAL_ACT, ReferralBody, referToProsecution, type ReferralInput, type ReferralRefusal } from './referral';
 import {
   ChannelBody,
@@ -518,7 +518,8 @@ const summonsReissue: ActExecutor<ReissueInput> = {
     const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
     const outcome = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis: basisOfAct('case.summons.reissue', context), partyIds: value.partyIds });
     if (!outcome.ok) return summonsRefused(outcome.refusal);
-    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds } };
+    // The time to appear still running of the parties summoned again ends: their new summons opens theirs (F3-47).
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds }, endsLimitsOf: outcome.partyIds };
   },
 };
 
@@ -1014,6 +1015,31 @@ export async function replayedEnvelopeRequest(input: {
   return replayedRequest({ key: input.key, code: input.code, caseFileId: envelope.caseFileId, userId: input.userId, bodyHash: envelopeBodyHash(input.envelopeId, input.body), actor: input.actor });
 }
 
+/**
+ * The first result of an upload already answered (F3-49): the same key, author, act and file, and the same request, read
+ * as the act's transaction reads it (the fields of its header without the secret, its name, the hash of its bytes); null
+ * otherwise. The route reads the bytes within their limit before asking.
+ */
+export async function replayedUpload(input: {
+  readonly key: string | null;
+  readonly code: string;
+  readonly target: { readonly caseFileId: string } | { readonly envelopeId: string };
+  readonly userId: string;
+  readonly bytes: Uint8Array;
+  readonly query: Record<string, string>;
+  readonly actor: EventActor;
+}): Promise<Record<string, unknown> | null> {
+  if (input.key === null) return null;
+  const shape = uploadShape({ body: null, bytes: input.bytes, query: input.query });
+  if ('caseFileId' in input.target) {
+    return replayedRequest({ key: input.key, code: input.code, caseFileId: input.target.caseFileId, userId: input.userId, bodyHash: requestBodyHash(shape), actor: input.actor });
+  }
+  const envelopeId = input.target.envelopeId;
+  const envelope = await getDb().envelope.findUnique({ where: { id: envelopeId }, select: { caseFileId: true } });
+  if (!envelope) return null;
+  return replayedRequest({ key: input.key, code: input.code, caseFileId: envelope.caseFileId, userId: input.userId, bodyHash: requestBodyHash({ envelopeId, ...shape }), actor: input.actor });
+}
+
 type Outcome =
   | { reused: true }
   | { data: Record<string, unknown> }
@@ -1082,7 +1108,10 @@ export async function executeCaseAction(
     if (key !== null) await tx.actRequest.create({ data: { key, caseFileId, action: code, userId: subject.userId, result: asJson(data), bodyHash, createdAt: now } });
     return { data };
   }).catch((error: unknown) => caught(error, key, caseFileId, code, actor));
-  return answer(outcome, refuse);
+  const result = await answer(outcome, refuse);
+  // «تنفيذ» barred by a summons to a hearing no longer the file's: the rapporteur is told he must summon again (F3-02).
+  if (!result.ok && code === DISPATCH_ACT && result.code === 'SUMMONS_STALE') await tellRapporteurOfStaleSummons(caseFileId);
+  return result;
 }
 
 /** The acts on an envelope that have an executor (lot 6أ). */

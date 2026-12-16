@@ -474,6 +474,7 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'envelope.started',
   'case.envelope.prepared',
   'case.envelope.superseded',
+  'case.envelope.superseded-on-its-way',
   'case.summons.ordered',
   'case.summons.reissued',
   'case.service.channel-ordered',

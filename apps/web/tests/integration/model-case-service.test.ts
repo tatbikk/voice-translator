@@ -25,7 +25,7 @@ import { count, one, owner, sql } from '../helpers/db';
 import { createPanel, createUser, theCourt, type CourtFixture, type TestUser } from '../helpers/factories';
 import { fileCase, giveSigningSecret, runJobs } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
-import { useFreshDatabase } from '../helpers/reset';
+import { forgetAppClockCache, useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { jpegBytes } from '../helpers/samples';
 import { trackSensitive } from '../helpers/sensitive';
@@ -115,15 +115,20 @@ const state = {
   envelopeJimAgain: '',
 };
 
-/** The bailiff accepts and starts an envelope; its timestamps are moved back as the field work happens after them. */
+/** The bailiff accepts and starts an envelope, at the platform's time. */
 async function acceptAndStart(envelopeId: string): Promise<void> {
   ok(await (await as(bailiff)).post(envelopePath(envelopeId, 'envelope.accept'), {}), 'accept');
   ok(await (await as(bailiff)).post(envelopePath(envelopeId, 'envelope.start'), {}), 'start');
-  await sql(`ALTER TABLE "Envelope" DISABLE TRIGGER "Envelope_agent_guard"`);
-  await sql(`ALTER TABLE "Envelope" DISABLE TRIGGER "Envelope_dispatch_guard"`);
-  await sql(`UPDATE "Envelope" SET "dispatchedAt" = "dispatchedAt" - interval '2 days', "acceptedAt" = "acceptedAt" - interval '1 day', "startedAt" = "startedAt" - interval '1 day' WHERE id = $1`, [envelopeId]);
-  await sql(`ALTER TABLE "Envelope" ENABLE TRIGGER "Envelope_dispatch_guard"`);
-  await sql(`ALTER TABLE "Envelope" ENABLE TRIGGER "Envelope_agent_guard"`);
+}
+
+/**
+ * The field work happens after the bailiff accepted and started: the platform clock is advanced (it never moves back),
+ * as the demo tool advances it, and nothing in the database is moved back nor any guard disabled (F3-51, PH3-R-5).
+ */
+async function daysPass(days: number): Promise<void> {
+  await sql(`UPDATE "PlatformClock" SET "offsetSeconds" = "offsetSeconds" + $1, "updatedAt" = now() WHERE id = 1`, [days * 86_400]);
+  await forgetAppClockCache();
+  await clock.refresh();
 }
 
 async function fileCertificate(envelopeId: string, actAt: Date): Promise<void> {
@@ -275,10 +280,10 @@ describe('the path from filing to the proven service of the three parties (Phase
   });
 
   it('6. the bailiff accepts and starts both envelopes, files «سلم» for شركة باء and «تعذر التبليغ» for السيد جيم; the rapporteur draws each effect', async () => {
-    // The field work happens days after the filing: the file's own dates are moved back, as the other certificate tests do.
-    await sql(`UPDATE "CaseFile" SET "registeredAt" = now() - interval '10 days', "createdAt" = now() - interval '10 days' WHERE id = $1`, [state.fileId]);
     await acceptAndStart(state.envelopeBaa);
     await acceptAndStart(state.envelopeJim);
+    // The field work happens the next day, at the platform's time.
+    await daysPass(1);
     const baaAt = hoursAgo(3);
     const jimAt = hoursAgo(2);
     await fileCertificate(state.envelopeBaa, baaAt);
@@ -326,6 +331,7 @@ describe('the path from filing to the proven service of the three parties (Phase
     await dispatchReady();
     expect((await envelopes()).find((e) => e.id === state.envelopeJimAgain)).toMatchObject({ status: 'DISPATCHED', agentUserId: bailiff.id });
     await acceptAndStart(state.envelopeJimAgain);
+    await daysPass(1);
     const deliveredAt = hoursAgo(1);
     await fileCertificate(state.envelopeJimAgain, deliveredAt);
     ok(await assess(state.envelopeJimAgain, 'served', deliveredAt), '«ثبوت التسليم»');

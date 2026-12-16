@@ -161,6 +161,8 @@ export interface ActButtonProps {
   readonly dispatchEnvelopes?: readonly DispatchEnvelopeChoice[];
   /** for «تعيين المفوض القضائي»: the bailiffs of the directory of the file's court (art. 87; lot 6أ) */
   readonly bailiffs?: readonly BailiffChoice[];
+  /** the id of a warning shown beside the button, linked to it with aria-describedby */
+  readonly describedBy?: string;
 }
 
 /** The text of a warning the server accepts (server/cases/cure-defects.ts, CURE_TEXT_MAX, CURE_OTHER_MAX). */
@@ -199,6 +201,7 @@ export function CaseActionButton({
   referralGrounds = [],
   dispatchEnvelopes = [],
   bailiffs = [],
+  describedBy,
 }: ActButtonProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [open, setOpen] = useState(false);
@@ -362,6 +365,7 @@ export function CaseActionButton({
     <>
       <Button
         variant="secondary"
+        {...(describedBy ? { 'aria-describedby': describedBy } : {})}
         onClick={() => {
           setError(null);
           setSecret('');

@@ -232,7 +232,14 @@ export interface SummonsInput {
 }
 
 export type SummonsOutcome =
-  | { readonly ok: true; readonly documentId: string; readonly envelopeIds: readonly string[]; readonly summonsDocumentIds: readonly string[] }
+  | {
+      readonly ok: true;
+      readonly documentId: string;
+      readonly envelopeIds: readonly string[];
+      readonly summonsDocumentIds: readonly string[];
+      /** the parties summoned, whose time to appear still running «إعادة الاستدعاء» ends (F3-47) */
+      readonly partyIds: readonly string[];
+    }
   | { readonly ok: false; readonly refusal: SummonsRefusal };
 
 export interface Order {
@@ -331,6 +338,12 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
   const earlier = reissue
     ? await tx.envelope.findMany({ where: { caseFileId, purpose: SUMMONS_PURPOSE, status: 'READY', partyId: { in: items.map((i) => i.row.id) } }, orderBy: { createdAt: 'asc' }, select: { id: true, partyId: true } })
     : [];
+  // Their summonses that left and whose effect is not drawn: marked superseded, their status kept, for the bailiff may
+  // be on his way; no effect is drawn from them (F3-47, PH3-R-1). Locked, as every act on an envelope locks it.
+  const onTheirWay = reissue
+    ? await tx.envelope.findMany({ where: { caseFileId, partyId: { in: items.map((i) => i.row.id) }, ...SUMMONS_ON_ITS_WAY }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, partyId: true } })
+    : [];
+  if (onTheirWay.length > 0) await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ANY(${onTheirWay.map((e) => e.id)}::uuid[]) ORDER BY id FOR UPDATE`;
 
   const order: Order = { tx, caseFileId, subject, actor, now, legalBasis };
   const caseNumber = `${String(file.number)}/${String(file.code)}/${String(file.year)}`;
@@ -345,7 +358,7 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
     channels: items.map((i) => i.channel),
     envelopeIds: items.map((i) => i.envelopeId),
     summonsDocumentIds: items.map((i) => i.summonsId),
-    supersededEnvelopeIds: earlier.map((e) => e.id),
+    supersededEnvelopeIds: [...earlier, ...onTheirWay].map((e) => e.id),
     actorUserId: subject.userId,
     actorRole: subject.role,
     at: now.toISOString(),
@@ -414,10 +427,23 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
       legalBasis,
     });
   }
+  for (const envelope of onTheirWay) {
+    const by = items.find((i) => i.row.id === envelope.partyId);
+    if (!by) throw new Error('summons: a superseded envelope has no new summons');
+    const marked = await tx.envelope.updateMany({ where: { id: envelope.id, ...SUMMONS_ON_ITS_WAY }, data: { supersededAt: now } });
+    if (marked.count !== 1) throw new Error('summons: an envelope on its way changed under its lock');
+    await appendEvent(tx, {
+      action: 'case.envelope.superseded-on-its-way',
+      details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId, byEnvelopeId: by.envelopeId },
+      caseFileId,
+      actor,
+      legalBasis,
+    });
+  }
   if (reissue) {
     await appendEvent(tx, {
       action: 'case.summons.reissued',
-      details: { caseFileId, documentId, hearingId: hearing.id, envelopes: items.length, superseded: earlier.length },
+      details: { caseFileId, documentId, hearingId: hearing.id, envelopes: items.length, superseded: earlier.length + onTheirWay.length },
       caseFileId,
       actor,
       legalBasis,
@@ -425,7 +451,30 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
   } else {
     await appendEvent(tx, { action: 'case.summons.ordered', details: { caseFileId, documentId, hearingId: hearing.id, envelopes: items.length }, caseFileId, actor, legalBasis });
   }
-  return { ok: true, documentId, envelopeIds: items.map((i) => i.envelopeId), summonsDocumentIds: items.map((i) => i.summonsId) };
+  return { ok: true, documentId, envelopeIds: items.map((i) => i.envelopeId), summonsDocumentIds: items.map((i) => i.summonsId), partyIds: items.map((i) => i.row.id) };
+}
+
+/**
+ * A summons that left and whose effect is not drawn: on its way, its certificate filed, or refused and its tenth day not
+ * come. «إعادة الاستدعاء» marks it superseded (F3-47); the database refuses the mark on any other (Envelope_superseded_guard).
+ */
+export const SUMMONS_ON_ITS_WAY = {
+  purpose: SUMMONS_PURPOSE,
+  supersededAt: null,
+  dispatchedAt: { not: null },
+  deemedServedAt: null,
+  status: { in: ['DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] },
+} satisfies Prisma.EnvelopeWhereInput;
+
+/**
+ * Whether the service of an envelope may have an effect now (F3-47): never a summons superseded, nor a summons whose
+ * hearing is no longer the file's (moved without a new summons: the rapporteur summons again first). Another envelope,
+ * or a summons that names no hearing (none is issued without one since lot 4و), is not concerned.
+ */
+export function summonsEffectBarred(envelope: { readonly purpose: string; readonly supersededAt: Date | null; readonly hearingId: string | null }, fileHearingId: string | null): boolean {
+  if (envelope.purpose !== SUMMONS_PURPOSE) return false;
+  if (envelope.supersededAt !== null) return true;
+  return envelope.hearingId !== null && envelope.hearingId !== fileHearingId;
 }
 
 // ---------------------------------------------------------------------------

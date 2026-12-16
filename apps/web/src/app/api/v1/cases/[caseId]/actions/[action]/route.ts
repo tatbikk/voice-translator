@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACTIONS } from '@mahkama/core';
+import { ACTIONS, SECURITY_POLICY } from '@mahkama/core';
 import { executeCaseAction, executorKind, replayedRequest, requestBodyHash } from '@/server/cases/executors';
 import { caseResource } from '@/server/cases/resources';
 import { clock } from '@/server/clock';
@@ -27,6 +27,8 @@ export const POST = defineEndpoint({
   actionFrom: (params) => (ACTIONS[params.action]?.procedure ? params.action : 'unknown'),
   resource: (params) => caseResource(params.caseId, clock.now()),
   // Each executor validates its own body; here only its size and that it is an object.
+  // Every request of the session counts, a replay included, before the core is asked (F3-48).
+  rateLimit: (_client, session) => ({ key: `actions:session:${session?.session.id ?? 'none'}`, rule: SECURITY_POLICY.actions.perSession }),
   body: z.record(z.string(), z.unknown()),
   // A retry of an act done, refused now that it is done, is answered with its first result to its author (F3-24).
   replay: async ({ req, params, rawBody, session, action }) => {

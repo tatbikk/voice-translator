@@ -98,6 +98,12 @@ export const SECURITY_POLICY = {
   /** a payment opened on the simulated gateway expires after this time */
   paymentIntent: { ttlMs: 30 * MINUTE },
   registerLookup: { perSession: { max: 60, windowMs: 15 * MINUTE } },
+  /**
+   * The acts on a file and on an envelope (the two routes of the acts), replays of a key included (Phase 4, lot 4أ;
+   * F3-48): each request of a session counts, before the core is asked, so that a flood of retries never fills the
+   * event log. Above what a clerk dispatching his ready files one by one sends in ten minutes.
+   */
+  actions: { perSession: { max: 120, windowMs: 10 * MINUTE } },
   fields: { passwordMin: 12, passwordMax: 128, email: 254, name: 120, phone: 32, requestReferenceMin: 8, requestReferenceMax: 64 },
   /** maxWaiting: hashing calls queued behind the running ones; past it the call fails (503, review S-03) */
   argon2: { concurrency: 4, maxWaiting: 32, memoryCost: 19456, timeCost: 2, parallelism: 1, outputLen: 32 },
