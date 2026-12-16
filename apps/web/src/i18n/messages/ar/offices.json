@@ -536,7 +536,6 @@
   "case.serviceFailure.lookup.noCard": "تعذر الاستعلام عن عنوانه: لا رقم بطاقة وطنية للتعريف الإلكترونية له (شخص اعتباري، أو رقم غير مسجل أو غير تام)، فلم تسأل قاعدة المعطيات.",
   "case.serviceFailure.minutes.not": "لم يحرر بعد محضر تعذر التبليغ.",
   "case.serviceFailure.minutes.done": "حرر محضر تعذر التبليغ.",
-  "case.docType.BRIEF": "مذكرة",
   "case.docType.BRIEF_EXHIBIT": "مستند مرفق بمذكرة",
   "notifications.case.counsel-appeared": "أدلي بنيابة جديدة في الملف رقم {number} بتاريخ {day}.",
   "notifications.case.brief-filed": "أودعت مذكرة في الملف رقم {number} بتاريخ {day}، وهي لم تبلغ بعد.",
