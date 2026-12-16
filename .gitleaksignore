@@ -13,3 +13,4 @@ b26139c502eb9c135c38124d0525d8af67bd88ad:apps/web/tests/integration/delegation.t
 9537cced77b6ea3c58dcd4e4b019541e877d1e70:apps/web/tests/integration/dispatch.test.ts:generic-api-key:293
 fae53a4b84a00a4191b14f72307b82e7a67463a6:apps/web/tests/integration/outages.test.ts:generic-api-key:263
 07ae078c6f38dc78e18260c674e10e62936d5c3f:apps/web/tests/integration/outages.test.ts:generic-api-key:266
+dbb4509bf83a0992fa2be96ba5442ec1bff06955:apps/web/tests/integration/lot-4b.test.ts:generic-api-key:35
