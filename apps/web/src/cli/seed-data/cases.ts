@@ -21,7 +21,7 @@ export interface DemoParty {
   readonly addressSource: 'DECLARED' | 'COMMERCIAL_REGISTER';
   /** the number of the party's national identity card, which the simulated database of the card answers (lot 6ج) */
   readonly idNumber?: string;
-  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating';
+  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing';
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
 }
@@ -348,6 +348,42 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     ],
     claims: [
       { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 12_500 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  // Phase 4, lot 4ب: in preparation, held by «القاضي ياء ضاد». The defendant, a natural person, has an identity number on the
+  // case card and no counsel: a lawyer appears for him by that number («الإدلاء بالنيابة», seed-data/briefs.ts, DEMO_APPEARANCE).
+  {
+    number: 1224,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن شاحنات خفيفة',
+    rapporteur: 'judge.rapporteur.fifth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ضاد ميم للنقل', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 88', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.opposing' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد قاف تاء', quality: 'مدعى عليه', address: 'الدار البيضاء، حي النموذج، رقم 64', locality: 'casablanca', addressSource: 'DECLARED', idNumber: 'DM100224' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 76_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  // Phase 4, lot 4ب: in preparation, held by the same rapporteur; the defendant's counsel «الأستاذ هاء» has filed a brief that
+  // the rapporteur has not served (seed-data/briefs.ts, DEMO_BRIEF): the rapporteur reads it «لم تبلغ بعد», the plaintiff's counsel does not.
+  {
+    number: 1225,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أجهزة تكييف',
+    rapporteur: 'judge.rapporteur.fifth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ثاء كاف للتكييف', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 95', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة غين نون للتجهيز', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 33', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.defendants' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 58_000 },
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },

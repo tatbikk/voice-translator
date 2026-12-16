@@ -128,6 +128,15 @@ async function delegatingPresident(): Promise<{ client: Client; secret: string; 
   return { client: await login(president), secret, judge };
 }
 
+/** A brief's draft of the defendant's counsel, in a file in preparation (lot 4ب). */
+async function briefDraft(): Promise<{ c: Client; draftId: string }> {
+  const scenario = await caseScenario({ status: 'IN_PREPARATION' });
+  const c = await login(scenario.users.defenseLawyer);
+  const created = await c.post<{ draftId: string }>(`/api/v1/cases/${scenario.caseFileId}/brief-drafts`, { partyId: scenario.defendantPartyId, kind: 'REPLY' });
+  expect(created.status, describeResponse(created)).toBe(200);
+  return { c, draftId: created.data!.draftId };
+}
+
 const pdfBody = (note: string): RequestOptions => ({
   rawBody: Buffer.from(pdfBytes(note)),
   headers: { 'content-type': 'application/octet-stream' },
@@ -424,6 +433,45 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const { client: c, secret } = await filingLawyer();
     const draftId = await prepareDraft(c, { exhibits: 1 });
     return { witness: 'changes', send: (o) => c.post(`/api/v1/filings/${draftId}/submit`, { secret }, o) };
+  },
+  // Phase 4, lot 4ب: «الإدلاء بالنيابة», and a brief's draft (decision 100).
+  'appearances.file': async () => {
+    const scenario = await caseScenario({ status: 'IN_PREPARATION' });
+    await sql(`UPDATE "CaseParty" SET "idNumber" = 'CS445566' WHERE id = $1`, [scenario.defendantPartyId]);
+    const row = (await sql<{ number: number; code: number; year: number }>(`SELECT number, code, year FROM "CaseFile" WHERE id = $1`, [scenario.caseFileId]))[0];
+    const lawyer = await createUser({ roles: ['LAWYER'], label: 'csrf-appearing' });
+    const secret = await giveSigningSecret(lawyer.id);
+    const c = await login(lawyer);
+    return {
+      witness: 'changes',
+      send: (o) => c.post('/api/v1/appearances', { courtId: scenario.courtId, ...row, party: { idNumber: 'CS445566' }, powerText: 'نيابة مكتوبة', secret }, o),
+    };
+  },
+  'brief-drafts.create': async () => {
+    const scenario = await caseScenario({ status: 'IN_PREPARATION' });
+    const c = await login(scenario.users.defenseLawyer);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/cases/${scenario.caseFileId}/brief-drafts`, { partyId: scenario.defendantPartyId, kind: 'REPLY' }, o) };
+  },
+  'brief-drafts.text': async () => {
+    const { c, draftId } = await briefDraft();
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: في الشكل.' }, o) };
+  },
+  'brief-drafts.main': async () => {
+    const { c, draftId } = await briefDraft();
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/brief-drafts/${draftId}/main`, undefined, { ...o, ...pdfBody('brief'), query: { name: 'brief.pdf' } }) };
+  },
+  'brief-drafts.exhibits.add': async () => {
+    const { c, draftId } = await briefDraft();
+    return {
+      witness: 'changes',
+      send: (o) => c.post(`/api/v1/brief-drafts/${draftId}/exhibits`, undefined, { ...o, ...pdfBody('exhibit'), query: { name: 'exhibit.pdf', title: 'فاتورة', nature: 'PHOTOCOPY' } }),
+    };
+  },
+  'brief-drafts.exhibits.remove': async () => {
+    const { c, draftId } = await briefDraft();
+    const added = await c.post<{ exhibitId: string }>(`/api/v1/brief-drafts/${draftId}/exhibits`, undefined, { ...pdfBody('exhibit'), query: { name: 'exhibit.pdf', title: 'فاتورة', nature: 'PHOTOCOPY' } });
+    expect(added.status, describeResponse(added)).toBe(200);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/brief-drafts/${draftId}/exhibits/${added.data!.exhibitId}/remove`, {}, o) };
   },
   // Phase 3, lot 4a: «فتح» in «ملفات جديدة» (review of lot 4d, S-3).
   'cases.open': async () => {

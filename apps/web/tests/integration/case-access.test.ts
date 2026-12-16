@@ -88,7 +88,7 @@ describe('the case file and its available actions', () => {
 
   it('does not execute from the generic route an action whose screen is not built (decision 45)', async () => {
     const lawyer = await as('plaintiffLawyer');
-    const res = await lawyer.post(`${casePath()}/actions/case.brief.file`, {});
+    const res = await lawyer.post(`${casePath()}/actions/case.exhibit.file`, {});
     expect(res.status).toBe(409);
     expect(res.code).toBe('ACTION_NOT_EXECUTABLE_HERE');
   });

@@ -1,4 +1,4 @@
-import { formatMoroccoDate, lawArticles, orderableChannels, ORDERED_CHANNELS, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
+import { formatMoroccoDate, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
 import { NotificationList } from '@/components/shell/NotificationList';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
@@ -12,6 +12,9 @@ import { TableFrame } from '@/components/ui/TableFrame';
 import { Tabs, type TabItem } from '@/components/ui/Tabs';
 import { Frame } from '@/components/shell/Frames';
 import { VerifySignatures } from '@/components/case/VerifySignatures';
+import { BriefsList } from '@/components/case/BriefsList';
+import { EndCounselButton } from '@/components/case/EndCounselButton';
+import { buttonClass } from '@/components/ui/Button';
 import { dateTime, dirhams, longDay } from '@/components/case/format';
 import { CaseActionButton, type ActButtonProps, type ActKind, type SummonsPartyChoice } from '@/components/case/CaseActionButton';
 import { dictionary } from '@/i18n/dictionary';
@@ -69,6 +72,12 @@ const ACT_KINDS: Readonly<Record<string, ActKind>> = {
   'case.envelopes.dispatch': 'dispatch',
   // Station 4 (شطر 6أ): «تعيين المفوض القضائي», one bailiff of the directory of the file's court (art. 87).
   'case.bailiff.designate': 'bailiff-designate',
+};
+
+/** The acts that lead to a page of their own, with its form (lot 4ب): the brief editor, electronic or on paper. */
+const ACT_PAGES: Readonly<Record<string, string>> = {
+  'case.brief.file': 'briefs/new',
+  'case.brief.file-paper': 'briefs/new',
 };
 
 /** The acts of lot 4و offered beside each party too, for that party alone (plan decision 7). */
@@ -134,7 +143,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.']);
   // The judges the acts of station 3 offer, read only when the subject holds one of them.
   const has = (code: string) => actions.some((a) => a.code === code);
   const choices =
@@ -222,7 +231,10 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       };
     }
   }
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code));
+  // «إنهاء النيابة» is taken beside each counsel of a party (lot 4ب), not in the bar.
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end');
+  const endCounselAct = actions.find((a) => a.code === 'case.counsel.end');
+  const courtSide = onCourtSide(context.subject, resource.snapshot);
   const assessAll = { served: assessLines('served'), refused: assessLines('refused'), failed: assessLines('failed') };
   const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
     effectLabel: t('actions.confirm.effect'),
@@ -262,9 +274,18 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   // The tabs of the subject's row in the table of the core (decision 93).
   const all: (TabItem & { id: CaseTab })[] = [
     { id: 'timeline', label: t('case.tabs.timeline'), content: <Timeline t={t} view={view} courtDegree={h.courtDegree} /> },
-    { id: 'documents', label: t('case.tabs.documents'), content: <Documents t={t} view={view} /> },
+    {
+      id: 'documents',
+      label: t('case.tabs.documents'),
+      content: (
+        <>
+          <BriefsList t={t} caseId={view.header.id} briefs={view.briefs} courtSide={courtSide} />
+          {view.documents.length === 0 && view.briefs.length > 0 ? null : <Documents t={t} view={view} />}
+        </>
+      ),
+    },
     // Called, not mounted: the buttons beside each party are part of the page's tree (lot 4و).
-    { id: 'parties', label: t('case.tabs.parties'), content: Parties({ t, view, summonsParties, partyButtons }) },
+    { id: 'parties', label: t('case.tabs.parties'), content: Parties({ t, view, summonsParties, partyButtons, endCounsel: endCounselAct ? { lines: linesOf(endCounselAct), dict: actDict } : null }) },
     { id: 'claims', label: t('case.tabs.claims'), content: <Claims t={t} view={view} /> },
     { id: 'services', label: t('case.tabs.services'), content: <Services t={t} view={view} /> },
     { id: 'deadlines', label: t('case.tabs.deadlines'), content: <Deadlines t={t} view={view} now={clock.now()} /> },
@@ -348,7 +369,11 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
             <ul className="mt-4 space-y-4">
               {barActions.map((a) => (
                 <li key={a.code} className="border-t border-line pt-3">
-                  {ACT_KINDS[a.code] && executorKind(a.code) && (a.code !== 'case.rapporteur.confirm' || choices.proposedUserId) ? (
+                  {ACT_PAGES[a.code] ? (
+                    <div>
+                      <a href={`/cases/${resource.snapshot.caseFileId}/${ACT_PAGES[a.code] ?? ''}`} className={buttonClass('secondary', 'no-underline')}>{a.label}</a>
+                    </div>
+                  ) : ACT_KINDS[a.code] && executorKind(a.code) && (a.code !== 'case.rapporteur.confirm' || choices.proposedUserId) ? (
                     <CaseActionButton
                       caseFileId={resource.snapshot.caseFileId}
                       code={a.code}
@@ -548,11 +573,14 @@ function Parties({
   view,
   summonsParties,
   partyButtons,
+  endCounsel,
 }: {
   t: Translator;
   view: CaseView;
   summonsParties: readonly SummonsPartyChoice[] | null;
   partyButtons: (partyId: string) => ActButtonProps[];
+  /** «إنهاء النيابة» beside each counsel, for the rapporteur who holds it (lot 4ب) */
+  endCounsel: { lines: ActButtonProps['lines']; dict: ActButtonProps['dict'] } | null;
 }) {
   if (view.parties.length === 0) return <Empty text={t('case.parties.empty')} />;
   return (
@@ -588,6 +616,15 @@ function Parties({
           <p className="mt-2 text-sm">
             {p.eServiceAcceptedAt ? t('case.parties.eService.accepted', { date: formatMoroccoDate(p.eServiceAcceptedAt) }) : t('case.parties.eService.not')}
           </p>
+          {endCounsel && p.representations.length > 0 ? (
+            <div role="group" aria-label={`${t('case.counselEnd.group')}: ${p.displayName}`} className="mt-3 flex flex-wrap gap-3 border-t border-line pt-3">
+              {p.representations.map((r) => (
+                <div key={r.id}>
+                  <EndCounselButton caseFileId={view.header.id} representationId={r.id} lawyer={r.lawyer} lines={endCounsel.lines} dict={endCounsel.dict} />
+                </div>
+              ))}
+            </div>
+          ) : null}
           {buttons.length > 0 ? (
             <div role="group" aria-label={`${t('case.parties.actions')}: ${p.displayName}`} className="mt-3 flex flex-wrap gap-3 border-t border-line pt-3">
               {buttons.map((b) => (

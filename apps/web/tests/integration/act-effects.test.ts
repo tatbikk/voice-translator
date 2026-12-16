@@ -363,6 +363,35 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     run: async (client: Client, caseFileId: string) =>
       json('case.service.exhausted', { partyId: partyOf.get(caseFileId), secret: await giveSigningSecret((await assessingJudge()).id, 'Assessing-secret-2026') })(client, caseFileId),
   },
+  // Lot 4ب: a brief filed by counsel from his draft, on paper by the registry, and «إنهاء النيابة» by the rapporteur.
+  'case.brief.file': {
+    file: async () => briefFile(),
+    as: async () => login(lawyerUser),
+    run: async (client: Client, caseFileId: string) => {
+      const created = await client.post<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId: partyOf.get(caseFileId), kind: 'REPLY' });
+      const draftId = created.data?.draftId ?? '';
+      await client.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: في الشكل.\nثانيا: في الموضوع.' });
+      return json('case.brief.file', { draftId, secret })(client, caseFileId);
+    },
+  },
+  'case.brief.file-paper': {
+    file: async () => briefFile(),
+    as: async () => login(registryUser),
+    run: async (client: Client, caseFileId: string) => {
+      const created = await client.post<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId: partyOf.get(caseFileId), kind: 'REJOINDER' });
+      const draftId = created.data?.draftId ?? '';
+      await client.post(`/api/v1/brief-drafts/${draftId}/main`, undefined, { query: { name: 'scan.pdf' }, rawBody: Buffer.from(pdfBytes('paper brief')), headers: { 'content-type': 'application/octet-stream' } });
+      return json('case.brief.file-paper', { draftId, originalLocation: 'الرف 3', secret: await giveSigningSecret(registryUser.id, 'Registry-secret-2026') })(client, caseFileId);
+    },
+  },
+  'case.counsel.end': {
+    file: async () => briefFile(),
+    as: async () => login(await briefJudge()),
+    run: async (client: Client, caseFileId: string) => {
+      const representationId = (await one<{ id: string }>(`SELECT id FROM "Representation" WHERE "partyId" = $1`, [partyOf.get(caseFileId)])).id;
+      return json('case.counsel.end', { representationId, reason: 'سبب الإنهاء', secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId);
+    },
+  },
   // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(
     (['served', 'refused', 'failed'] as const).map((outcome) => [
@@ -440,6 +469,19 @@ let referring: Promise<TestUser> | undefined;
 const referringJudge = () => (referring ??= (async () => createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'referring-judge' }))());
 /** The party of each file of lot 4و. */
 const partyOf = new Map<string, string>();
+/** Lot 4ب: the rapporteur of its files, apart from the assessing judge, whose logins the other runs spend. */
+let briefJudging: Promise<TestUser> | null = null;
+const briefJudge = () => (briefJudging ??= (async () => createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: (await theCourt()).id }], label: 'brief-judge' }))());
+/** Lot 4ب: a file in preparation of its rapporteur, its defendant represented by the lawyer. */
+async function briefFile(): Promise<string> {
+  const file = await createCaseFile({ courtId: (await theCourt()).id, status: 'IN_PREPARATION' });
+  await sql(`UPDATE "CaseFile" SET kind = 'FIRST_INSTANCE', "caseType" = '8201', procedure = 'WRITTEN', "registeredAt" = now(), "rapporteurUserId" = $2 WHERE id = $1`, [file.id, (await briefJudge()).id]);
+  const partyId = randomUUID();
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'LEGAL', 'شركة باء للصناعة', 1)`, [partyId, file.id]);
+  await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), partyId, lawyerUser.id]);
+  partyOf.set(file.id, partyId);
+  return file.id;
+}
 const rapporteurSecret = async () => giveSigningSecret((await assigners()).judges[1].id, 'Summons-secret-2026');
 /** A file of the rapporteur in the given status, a hearing of its panel set, and one defendant (lot 4و). */
 async function summonedFile(status: string): Promise<string> {

@@ -32,6 +32,9 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'account', path: '/account', guard: 'page', action: 'account.view-own', file: '(app)/account/page.tsx' },
   { id: 'reauth', path: '/reauth', guard: 'page', action: 'account.view-own', file: '(app)/reauth/page.tsx' },
   { id: 'case', path: '/cases/:caseId', guard: 'page', action: 'case.view', file: '(app)/cases/[caseId]/page.tsx' },
+  // Phase 4, lot 4ب: «البحث عن ملف» with «الإدلاء بالنيابة» for the lawyer, and the editor of a brief («إيداع مذكرة», «إيداع ورقي»).
+  { id: 'cases.find', path: '/cases/find', guard: 'page', action: 'counsel.appearance.file', file: '(app)/cases/find/page.tsx' },
+  { id: 'case.brief.new', path: '/cases/:caseId/briefs/new', guard: 'page', action: 'brief.draft.create', file: '(app)/cases/[caseId]/briefs/new/page.tsx' },
   // Phase 2: the filing path, the simulated gateway, the registry office, the cashier, the list of files.
   { id: 'cases', path: '/cases', guard: 'page', action: 'cases.list', file: '(app)/cases/page.tsx' },
   // Phase 3, lot 8: «سجل الوصولات», the receipts of the lawyer's and the litigant's files (conception, line 191).

@@ -84,6 +84,8 @@ export interface CaseView {
     /** trade register or identity number: to the court and to counsel only (review P1-S-14) */
     idNumber: string | null;
     counsel: readonly string[];
+    /** the open representations, with their ids: only for the court's side, who ends them (lot 4ب); never to a party or its counsel */
+    representations: readonly { id: string; lawyer: string }[];
     addresses: readonly { kind: string; value: string; source: string }[];
     eServiceAcceptedAt: Date | null;
     /** the party is deemed served on the tenth day after a refusal (art. 85) */
@@ -268,6 +270,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       legalRepresentative: p.legalRepresentative,
       idNumber: restricted(p).includes('ID_NUMBER') ? p.idNumber : null,
       counsel: p.representations.map((r) => r.lawyer.fullName),
+      representations: courtSide ? p.representations.map((r) => ({ id: r.id, lawyer: r.lawyer.fullName })) : [],
       addresses: p.addresses
         .filter((a) => restricted(p).includes('PRIVATE_CONTACTS') || !PRIVATE_ADDRESS_KINDS.has(a.kind))
         .map((a) => ({ kind: a.kind, value: a.value, source: a.source })),

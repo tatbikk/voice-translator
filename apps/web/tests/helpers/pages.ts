@@ -39,6 +39,9 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/account', guards: ['page'], actions: ['account.view-own'], title: PAGE_TITLES.account, session: 'active' },
   // Phase 1: the case page, for whoever the core relates to the file (study «العناصر المشتركة»).
   { path: '/cases/:caseId', guards: ['page'], actions: ['case.view'], title: PAGE_TITLES.caseFile, session: 'active' },
+  // Phase 4, lot 4ب: «البحث عن ملف» with the appearance of counsel, and the brief editor (counsel, the registration clerk).
+  { path: '/cases/find', guards: ['page'], actions: ['counsel.appearance.file'], title: PAGE_TITLES.findCase, session: 'active' },
+  { path: '/cases/:caseId/briefs/new', guards: ['page'], actions: ['brief.draft.create'], title: PAGE_TITLES.briefNew, session: 'active' },
   // Phase 2: the filing path, the simulated payment page, the registry office, the cashier, the list of files.
   { path: '/cases', guards: ['page'], actions: ['cases.list'], title: PAGE_TITLES.cases, session: 'active' },
   // Phase 3, lot 8: «سجل الوصولات», for the lawyer and the litigant (conception, line 191).

@@ -16,6 +16,8 @@ import { NavDisclosure } from './NavDisclosure';
 const SPACE_LINKS = [
   { href: '/cases', action: 'cases.list', labelKey: 'shell.nav.cases' },
   { href: '/receipts', action: 'receipts.list', labelKey: 'shell.nav.receipts' },
+  // Phase 4, lot 4ب: «البحث عن ملف» and «الإدلاء بالنيابة», for the lawyer.
+  { href: '/cases/find', action: 'counsel.appearance.file', labelKey: 'shell.nav.findCase' },
   { href: '/filings', action: 'filing.drafts.list', labelKey: 'shell.nav.filings' },
   { href: '/registry', action: 'registry.incoming.list', labelKey: 'shell.nav.registry' },
   { href: '/cashier', action: 'cashier.ledger.view', labelKey: 'shell.nav.cashier' },

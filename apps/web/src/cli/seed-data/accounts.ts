@@ -138,6 +138,12 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'judge.rapporteur.fourth', fullName: 'القاضي دال تاء', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
   { key: 'clerk.notification.third', fullName: 'السيد طاء ياء', roles: [{ role: 'CLERK_NOTIFICATION', court: 'firstInstance' }] },
   { key: 'bailiff.third', fullName: 'السيد راء ثاء', roles: [{ role: 'BAILIFF', court: 'firstInstance' }] },
+  // Phase 4, lot 4ب: the appearance of counsel and the briefs not yet served (seed-data/briefs.ts). A lawyer who represents
+  // nobody at first and appears by the identity number of a defendant; the plaintiff's lawyer of that file, who must not read
+  // the brief of the opponent; and a rapporteur of their own, so that the acceptance path spends no code of another account.
+  { key: 'lawyer.appearing', fullName: 'الأستاذ ضاد قاف', roles: [{ role: 'LAWYER' }] },
+  { key: 'lawyer.opposing', fullName: 'الأستاذة ظاء لام', roles: [{ role: 'LAWYER' }] },
+  { key: 'judge.rapporteur.fifth', fullName: 'القاضي ياء ضاد', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
 ];
 
 export function demoEmail(key: string): string {
@@ -209,4 +215,9 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // Phase 3, شطر 6ج: two files whose defendant's service failed (seed-lot6.ts, DEMO_FAILED_SERVICE_FILES).
   { court: 'firstInstance', number: 1222, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1223, code: 8201, year: 2026, status: 'REGISTERED', hearingInDays: null, hearingTime: '09:30', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4ب: two files in preparation held by the rapporteur «القاضي ياء ضاد» (seed-data/briefs.ts): 1224, whose
+  // defendant has an identity number on its case card and no counsel yet, so that a lawyer appears for him; 1225, with one brief of
+  // the defendant's counsel not served.
+  { court: 'firstInstance', number: 1224, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 8, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1225, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 9, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

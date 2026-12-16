@@ -55,6 +55,9 @@ export const PAGE_TITLES = {
   adminOutages: 'سجل الأعطال',
   outageFiles: 'ملفات صادف يومها الأخير عطبا',
   institution: 'فضاء الإدارات والمؤسسات والجماعات الترابية',
+  // Phase 4, lot 4ب: the lawyer's search of a file and his appearance, and the brief editor
+  findCase: 'الدخول إلى ملف',
+  briefNew: 'إيداع مذكرة',
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */
@@ -506,4 +509,48 @@ export const INSTITUTION = {
   pending: 'في انتظار تأكيد الرمز',
   verified: 'تم التحقق منه يوم',
   ok: 'تأكيد',
+} as const;
+
+/**
+ * The appearance of counsel and the briefs not yet served (Phase 4, lot 4ب): src/i18n/messages/ar/briefs.json, case.json and the
+ * action labels. The texts typed are fictitious, as every demo datum.
+ */
+export const BRIEFS = {
+  find: 'الدخول إلى ملف', // conception row ت-101, which names it «البحث عن ملف», a phrase the glossary abandons for «تتبع الملف»
+  search: 'بحث',
+  court: 'المحكمة',
+  number: 'الرقم',
+  code: 'الرمز',
+  year: 'السنة',
+  notOpen: /لا يوجد في حسابكم ملف بهذا الرقم/,
+  opened: 'الملف متاح لكم.',
+  appearance: 'الإدلاء بالنيابة', // decision 100
+  idNumber: 'رقم البطاقة الوطنية أو السجل التجاري',
+  power: 'نص النيابة',
+  powerText: 'وكلني السيد قاف تاء للنيابة عنه في هذا الملف (نص مفترض لبيئة العرض).',
+  appearanceReceipt: 'وصل الإدلاء بالنيابة', // art. 628
+  openFile: 'فتح الملف',
+  cancel: 'إلغاء',
+  back: 'العودة إلى الملف',
+  noMatch: /لم يطابق ما أدخل ملفا يقبل الإدلاء بالنيابة فيه/,
+  fileBrief: 'إيداع مذكرة', // arts. 103, 628 and 631
+  startDraft: 'بدء المسودة',
+  text: 'نص المذكرة',
+  textLines: ['يدفع المدعى عليه بأن الثمن المطلوب لا يطابق ما سلم فعلا.', 'ويلتمس إجراء خبرة (فقرة مفترضة لبيئة العرض).'],
+  saveText: 'حفظ النص',
+  exhibitFile: 'ملف المستند',
+  exhibitType: 'نوع المستند',
+  exhibitTitle: 'سند التسليم',
+  nature: 'نوعية الوثيقة',
+  natureOriginal: 'أصلية',
+  addExhibit: 'إضافة المستند',
+  submit: 'إيداع المذكرة',
+  receipt: 'وصل إيداع المذكرة', // art. 628
+  notServed: 'لم تبلغ بعد', // س74
+  briefsTitle: 'المذكرات',
+  documentsTab: 'الوثائق',
+  partiesTab: 'الأطراف',
+  endCounsel: 'إنهاء نيابة', // decision 100 («إنهاء نيابة» then the lawyer's name)
+  endReason: 'التعليل',
+  endReasonText: 'انتهاء الوكالة بإعلام من الطرف المنوب عنه (تعليل مفترض لبيئة العرض).',
 } as const;

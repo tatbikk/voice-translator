@@ -72,7 +72,8 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     defenseLawyer: ['case.address.change-notice'],
     // Station 4: the rapporteur sets the hearing, orders defects cured (art. 77, 628), or refers the file
     // to the prosecution (art. 19, IR-13; lot 4ز).
-    rapporteur: ['case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
+    // «إنهاء النيابة» (decision 100; lot 4ب): from the assignment to the deliberation.
+    rapporteur: ['case.counsel.end', 'case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
     registrationClerk: ['case.registration.note-to-judge'],
     // «تغيير القاضي المقرر» (art. 628, para. 4).
     courtPresident: ['case.rapporteur.change'],
@@ -84,8 +85,9 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     // A new hearing may be set once in notification (IR-46); the seeded file has none yet, so neither
     // new summons nor another channel (both ask a hearing set). The referral to the prosecution stays his (lot 4ز).
-    rapporteur: ['case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
-    registrationClerk: ['case.registration.note-to-judge'],
+    rapporteur: ['case.counsel.end', 'case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
+    // «إيداع ورقي» of a brief (س63; lot 4ب), once the file is in notification.
+    registrationClerk: ['case.brief.file-paper', 'case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],
     litigant: ['case.litigant.documents'],
   },
@@ -94,6 +96,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     // The rapporteur prepares the file: orders, an inquiry, and «اعتبار القضية جاهزة».
     rapporteur: [
+      'case.counsel.end',
       'case.declare-ready',
       'case.hearing.set',
       'case.investigation.order',
@@ -103,7 +106,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
       'case.order.reply-deadline',
       'case.prosecution.refer',
     ],
-    registrationClerk: ['case.registration.note-to-judge'],
+    registrationClerk: ['case.brief.file-paper', 'case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],
     litigant: ['case.litigant.documents'],
   },
@@ -111,7 +114,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     plaintiffLawyer: ['case.address.change-notice'],
     defenseLawyer: ['case.address.change-notice'],
     // The panel deliberates; the rapporteur drafts; the panel's president may reopen the hearing.
-    rapporteur: ['case.deliberation.open', 'case.judgment.draft'],
+    rapporteur: ['case.counsel.end', 'case.deliberation.open', 'case.judgment.draft'],
     panelPresident: ['case.deliberation.open', 'case.hearing.reopen'],
     panelMember: ['case.deliberation.open'],
     litigant: ['case.litigant.documents'],

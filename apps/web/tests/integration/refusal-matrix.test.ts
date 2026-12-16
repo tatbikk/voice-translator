@@ -157,6 +157,9 @@ const ORGANISATION_STAFF: readonly RoleCode[] = ['PUBLIC_ADMIN_SUPERVISOR', 'PUB
 /** the allocation of a file: unknown to the supervisor (the probe names none of his), refused to the staff without the deputy's capacity and to the others */
 const allocation = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? SESSION : holds(s, ['PUBLIC_ADMIN_SUPERVISOR']) ? UNRELATED : FORBIDDEN);
 const REGISTER_READERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
+/** a brief's draft in the matrix file (lot 4ب): its registration clerk may draft on paper; a lawyer not counsel there meets no file */
+const briefDraftCreate = (s: Subject): Expectation =>
+  none(s) ? GATE : !active(s) ? SESSION : holds(s, ['CLERK_REGISTRATION']) ? USABLE : holds(s, ['LAWYER']) ? UNRELATED : FORBIDDEN;
 
 const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /healthz': () => HEALTHY,
@@ -214,6 +217,17 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
   'POST /api/v1/cases/:caseId/open': caseOpen,
+  // Phase 4, lot 4ب: «الإدلاء بالنيابة» from the lawyer's space; a brief's draft by whoever may file one in the file (on
+  // the matrix file the registration clerk of its court; the lawyer, not counsel there, meets a file that does not
+  // exist); a draft named at random is unknown to the drafters, refused to the others; a brief named at random is unknown.
+  'POST /api/v1/appearances': rolesOnly(['LAWYER']),
+  'POST /api/v1/cases/:caseId/brief-drafts': briefDraftCreate,
+  'GET /api/v1/brief-drafts/:draftId': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
+  'POST /api/v1/brief-drafts/:draftId/text': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
+  'POST /api/v1/brief-drafts/:draftId/main': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
+  'POST /api/v1/brief-drafts/:draftId/exhibits': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
+  'POST /api/v1/brief-drafts/:draftId/exhibits/:exhibitId/remove': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
+  'GET /api/v1/cases/:caseId/briefs/:briefId': caseOpen,
   'POST /api/v1/filings': rolesOnly(['LAWYER', 'LITIGANT']),
   'POST /api/v1/filings/paper': rolesOnly(['CLERK_REGISTRATION']),
   'GET /api/v1/filings/:draftId': someoneElses(FILERS),
@@ -304,6 +318,14 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
   'POST /api/v1/cases/:caseId/uploads/:action': { kinds: ['named-action'] },
   'POST /api/v1/cases/:caseId/open': { kinds: ['action'], action: 'case.file.open' },
+  'POST /api/v1/appearances': { kinds: ['action'], action: 'counsel.appearance.file' },
+  'POST /api/v1/cases/:caseId/brief-drafts': { kinds: ['action'], action: 'brief.draft.create' },
+  'GET /api/v1/brief-drafts/:draftId': { kinds: ['action'], action: 'brief.draft.edit' },
+  'POST /api/v1/brief-drafts/:draftId/text': { kinds: ['action'], action: 'brief.draft.edit' },
+  'POST /api/v1/brief-drafts/:draftId/main': { kinds: ['action'], action: 'brief.draft.edit' },
+  'POST /api/v1/brief-drafts/:draftId/exhibits': { kinds: ['action'], action: 'brief.draft.edit' },
+  'POST /api/v1/brief-drafts/:draftId/exhibits/:exhibitId/remove': { kinds: ['action'], action: 'brief.draft.edit' },
+  'GET /api/v1/cases/:caseId/briefs/:briefId': { kinds: ['action'], action: 'case.view' },
   'POST /api/v1/filings': { kinds: ['action'], action: 'filing.new' },
   'POST /api/v1/filings/paper': { kinds: ['action'], action: 'filing.paper' },
   'GET /api/v1/filings/:draftId': { kinds: ['action'], action: 'filing.draft.read' },
@@ -383,6 +405,31 @@ async function sentCode(address: string): Promise<string> {
 
 const randomToken = () => randomBytes(32).toString('base64url');
 
+/** A lawyer who is counsel of the defendant of a file in preparation (lot 4ب). */
+async function counselOfFile(): Promise<{ client: Client; caseFileId: string; partyId: string }> {
+  const court = await theCourt();
+  const file = await createCaseFile({ courtId: court.id, status: 'IN_PREPARATION' });
+  const partyId = randomUUID();
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'LEGAL', 'شركة باء', 1)`, [partyId, file.id]);
+  const lawyer = await createUser({ roles: ['LAWYER'] });
+  await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), partyId, lawyer.id]);
+  const client = await login(lawyer);
+  await client.csrf();
+  return { client, caseFileId: file.id, partyId };
+}
+async function briefDraftOf(): Promise<{ client: Client; draftId: string }> {
+  const { client, caseFileId, partyId } = await counselOfFile();
+  const created = await client.post<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId, kind: 'REPLY' });
+  if (!created.data) throw new Error(describeResponse(created));
+  return { client, draftId: created.data.draftId };
+}
+const addExhibitTo = (client: Client, draftId: string) =>
+  client.post(`/api/v1/brief-drafts/${draftId}/exhibits`, undefined, {
+    query: { name: 'exhibit.pdf', title: 'فاتورة', nature: 'PHOTOCOPY' },
+    rawBody: Buffer.from(pdfBytes('exhibit')),
+    headers: { 'content-type': 'application/octet-stream' },
+  });
+
 const PROBES: Readonly<Record<string, Probe>> = {
   'GET /healthz': ({ client }) => client.get('/healthz'),
   'POST /api/v1/access': ({ client }) => client.post('/api/v1/access', { code: accessCode() }),
@@ -461,6 +508,21 @@ const PROBES: Readonly<Record<string, Probe>> = {
       headers: { 'content-type': 'application/octet-stream' },
     }),
   'POST /api/v1/cases/:caseId/open': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/open`, {}),
+  'POST /api/v1/appearances': ({ client }) =>
+    client.post('/api/v1/appearances', { courtId: randomUUID(), number: 1, code: 8201, year: 2026, party: { idNumber: 'MX000000' }, powerText: 'نيابة', secret: 'not-a-secret' }),
+  'POST /api/v1/cases/:caseId/brief-drafts': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/brief-drafts`, { partyId: randomUUID(), kind: 'REPLY' }),
+  'GET /api/v1/brief-drafts/:draftId': ({ client }) => client.get(`/api/v1/brief-drafts/${randomUUID()}`),
+  'POST /api/v1/brief-drafts/:draftId/text': ({ client }) => client.post(`/api/v1/brief-drafts/${randomUUID()}/text`, { text: 'نص' }),
+  'POST /api/v1/brief-drafts/:draftId/main': ({ client }) =>
+    client.post(`/api/v1/brief-drafts/${randomUUID()}/main`, undefined, { query: { name: 'brief.pdf' }, rawBody: Buffer.from(pdfBytes('matrix brief')), headers: { 'content-type': 'application/octet-stream' } }),
+  'POST /api/v1/brief-drafts/:draftId/exhibits': ({ client }) =>
+    client.post(`/api/v1/brief-drafts/${randomUUID()}/exhibits`, undefined, {
+      query: { name: 'exhibit.pdf', title: 'فاتورة', nature: 'PHOTOCOPY' },
+      rawBody: Buffer.from(pdfBytes('matrix exhibit')),
+      headers: { 'content-type': 'application/octet-stream' },
+    }),
+  'POST /api/v1/brief-drafts/:draftId/exhibits/:exhibitId/remove': ({ client }) => client.post(`/api/v1/brief-drafts/${randomUUID()}/exhibits/${randomUUID()}/remove`, {}),
+  'GET /api/v1/cases/:caseId/briefs/:briefId': ({ client }) => client.get(`/api/v1/cases/${fixtures.caseFile.id}/briefs/${randomUUID()}`),
   'POST /api/v1/filings': ({ client }) => client.post('/api/v1/filings', {}),
   'POST /api/v1/filings/paper': ({ client }) => client.post('/api/v1/filings/paper', {}),
   'GET /api/v1/filings/:draftId': ({ client }) => client.get(`/api/v1/filings/${fixtures.draftId}`),
@@ -1113,6 +1175,44 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
             }),
           actions: ['case.document.filed'],
         };
+      },
+      // Phase 4, lot 4ب.
+      'POST /api/v1/appearances': async () => {
+        const court = await theCourt();
+        const file = await createCaseFile({ courtId: court.id, status: 'IN_PREPARATION' });
+        await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", "idNumber", position) VALUES ($1, $2, 'DEFENDANT', 'NATURAL', 'السيد عين', 'MX778899', 1)`, [randomUUID(), file.id]);
+        const lawyer = await createUser({ roles: ['LAWYER'] });
+        const secret = await giveSigningSecret(lawyer.id);
+        const client = await login(lawyer);
+        await client.csrf();
+        return {
+          run: () => client.post('/api/v1/appearances', { courtId: court.id, number: file.number, code: file.code, year: file.year, party: { idNumber: 'MX778899' }, powerText: 'نيابة مكتوبة', secret }),
+          actions: ['case.counsel.appeared'],
+        };
+      },
+      'POST /api/v1/cases/:caseId/brief-drafts': async () => {
+        const { client, caseFileId, partyId } = await counselOfFile();
+        return { run: () => client.post(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId, kind: 'REPLY' }), actions: ['brief.draft.created'] };
+      },
+      'POST /api/v1/brief-drafts/:draftId/text': async () => {
+        const { client, draftId } = await briefDraftOf();
+        return { run: () => client.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: في الشكل.' }), actions: ['brief.draft.updated'] };
+      },
+      'POST /api/v1/brief-drafts/:draftId/main': async () => {
+        const { client, draftId } = await briefDraftOf();
+        return {
+          run: () => client.post(`/api/v1/brief-drafts/${draftId}/main`, undefined, { query: { name: 'brief.pdf' }, rawBody: Buffer.from(pdfBytes('brief')), headers: { 'content-type': 'application/octet-stream' } }),
+          actions: ['brief.draft.updated'],
+        };
+      },
+      'POST /api/v1/brief-drafts/:draftId/exhibits': async () => {
+        const { client, draftId } = await briefDraftOf();
+        return { run: () => addExhibitTo(client, draftId), actions: ['brief.draft.updated'] };
+      },
+      'POST /api/v1/brief-drafts/:draftId/exhibits/:exhibitId/remove': async () => {
+        const { client, draftId } = await briefDraftOf();
+        const added = await addExhibitTo(client, draftId);
+        return { run: () => client.post(`/api/v1/brief-drafts/${draftId}/exhibits/${(added.data as { exhibitId: string }).exhibitId}/remove`, {}), actions: ['brief.draft.updated'] };
       },
       'POST /api/v1/cases/:caseId/open': async () => {
         const court = await theCourt();
