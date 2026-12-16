@@ -336,9 +336,11 @@ describe('«تنفيذ» gives the envelope to the bailiff designated in the fil
     const second = await bailiffEnvelope(f.id);
     expect(second.id).not.toBe(first.id);
     expect(second.agentUserId).toBeNull();
-    // Designated now, both go to the new bailiff, and the next one too.
+    // Designated now, the envelope waiting goes to the new bailiff, and the next one too. The first, superseded by
+    // «إعادة الاستدعاء», waits for nobody and goes to nobody (lot 4أ, F3-47; decision 146).
     expect((await designate(scenario.users.plaintiffLawyer, f.id, secondBailiff.id)).status).toBe(200);
-    expect(await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND channel = 'BAILIFF' AND status = 'DISPATCHED' AND "agentUserId" IS NULL`, [f.id])).toBe(0);
+    expect(await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND channel = 'BAILIFF' AND status = 'DISPATCHED' AND "agentUserId" IS NULL AND "supersededAt" IS NULL`, [f.id])).toBe(0);
+    expect(await one(`SELECT "agentUserId", "supersededAt" IS NOT NULL AS superseded FROM "Envelope" WHERE id = $1`, [first.id])).toEqual({ agentUserId: null, superseded: true });
     await summonAndDispatch(f.id, REISSUE, { partyIds: [f.defendant] });
     expect((await bailiffEnvelope(f.id)).agentUserId).toBe(secondBailiff.id);
   });

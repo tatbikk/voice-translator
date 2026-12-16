@@ -353,3 +353,64 @@ describe('F3-49: a retry of a filing is answered with its first result (PH3-R-3)
     expect(await count(`SELECT count(*) FROM "DeliveryCertificate" WHERE "envelopeId" = $1`, [envelopeId])).toBe(1);
   });
 });
+
+// Review of lot 4أ (docs/security/phase-4-review.md), written before the fixes:
+//   - R4A-1: «إعادة الاستدعاء» releases the superseded envelope no bailiff accepted (an event, its bailiff told), so that
+//     his decline is never a fault; one he accepted stays his, his box marks it superseded, and he is told;
+//   - R4A-5: a refused upload whose key is not a key, or one this user never used, is refused, nothing replayed (its
+//     bytes are not read: the route asks whether the key is known first);
+//   - R4A-6: the notice to the rapporteur of a refused «تنفيذ» is recorded in the event log, once.
+describe('review of lot 4أ: the bailiff of a superseded summons (R4A-1)', () => {
+  const boxOf = async (user: TestUser) => {
+    const { bailiffBox } = await import('@/server/envelopes/box');
+    const row = await one<{ role: string; courtId: string }>(`SELECT role, "courtId" FROM "RoleAssignment" WHERE id = $1`, [user.roleAssignmentId]);
+    return bailiffBox({ kind: 'user', userId: user.id, role: row.role as 'BAILIFF', roleAssignmentId: user.roleAssignmentId, courtId: row.courtId, panelId: null, organizationId: null, isDemoAccount: false, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' }, clock.now());
+  };
+
+  it('not accepted: released at «إعادة الاستدعاء», recorded, its bailiff told; his decline is then 404, never a fault', async () => {
+    const f = await fileOf();
+    await dispatch(f.id, await summon(f.id));
+    const { id: envelopeId } = await bailiffEnvelopeOf(f.id);
+    expect((await reissue(f.id, [f.defendant])).status).toBe(200);
+    expect(await one(`SELECT "agentUserId", "designationId" FROM "Envelope" WHERE id = $1`, [envelopeId])).toEqual({ agentUserId: null, designationId: null });
+    expect(await count(`SELECT count(*) FROM "Event" WHERE action = 'envelope.released' AND details->>'envelopeId' = $1 AND details->>'reason' = 'SUPERSEDED'`, [envelopeId])).toBe(1);
+    expect(await count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "templateKey" = 'notifications.bailiff.superseded'`, [bailiff.id])).toBeGreaterThanOrEqual(1);
+    const declined = await (await as(bailiff)).post(envelopePath(envelopeId, 'envelope.decline'), { reason: 'UNAVAILABLE' });
+    expect(declined.status, describeResponse(declined)).toBe(404);
+    expect((await boxOf(bailiff)).some((e) => e.id === envelopeId)).toBe(false);
+  });
+
+  it('accepted: it stays his, his box marks it superseded, and he is told', async () => {
+    const f = await inProgress();
+    expect((await reissue(f.id, [f.defendant])).status).toBe(200);
+    expect((await one<{ agentUserId: string | null }>(`SELECT "agentUserId" FROM "Envelope" WHERE id = $1`, [f.envelopeId])).agentUserId).toBe(bailiff.id);
+    expect((await boxOf(bailiff)).find((e) => e.id === f.envelopeId)?.superseded).toBe(true);
+  });
+});
+
+describe('review of lot 4أ: what a refusal reads and records (R4A-5, R4A-6)', () => {
+  it('a refused upload with a key that is not one, or unknown to its user: refused, nothing replayed', async () => {
+    const f = await inProgress();
+    expect((await fileCertificate(f.envelopeId)).status).toBe(200);
+    for (const key of ['not-a-key', randomUUID()]) {
+      const res = await (await as(bailiff)).post(`/api/v1/envelopes/${f.envelopeId}/uploads/${CERTIFICATE}`, undefined, {
+        query: { name: 'certificate.pdf' },
+        rawBody: Buffer.from(pdfBytes('another scan')),
+        headers: { 'content-type': 'application/octet-stream', 'x-certificate': header({ actAt: hourAgo(2).toISOString(), note: 'ملاحظة', secret: bailiffSecret }), 'Idempotency-Key': key },
+      });
+      expect(res.status, describeResponse(res)).toBeGreaterThanOrEqual(400);
+      expect(res.status, describeResponse(res)).toBeLessThan(500);
+    }
+    expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.action.replayed'`, [f.id])).toBe(0);
+  });
+
+  it('the notice of a refused «تنفيذ» is recorded once in the event log, by identifiers', async () => {
+    const f = await fileOf();
+    const ready = await summon(f.id);
+    await sql(`UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $1`, [f.id, await newHearing(110)]);
+    for (let i = 0; i < 2; i += 1) expect((await (await as(clerk)).post(casePath(f.id, DISPATCH), { envelopeIds: ready, secret: clerkSecret })).status).toBe(409);
+    const recorded = await sql<{ details: Record<string, unknown> }>(`SELECT details FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.summons.stale-told'`, [f.id]);
+    expect(recorded).toHaveLength(1);
+    expect(Object.keys(recorded[0]!.details).sort()).toEqual(['caseFileId', 'hearingId', 'rapporteurUserId']);
+  });
+});
