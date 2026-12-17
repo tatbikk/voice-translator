@@ -541,7 +541,15 @@
   "notifications.case.brief-filed": "أودعت مذكرة في الملف رقم {number} بتاريخ {day}، وهي لم تبلغ بعد.",
   "notifications.case.counsel-ended": "أنهى القاضي المقرر نيابتكم في الملف رقم {number} بتاريخ {day}، فلم يعد الملف متاحا لكم.",
   "notifications.case.deposited.brief": "تبليغ قانوني: بلغت إليكم في الملف رقم {number} مذكرة بأمر القاضي المقرر، وصدر به إشعار بالتوصل. تجدونها في وثائق الملف.",
+  "notifications.case.deposited.reply-order": "تبليغ قانوني: بلغ إليكم في الملف رقم {number} أمر القاضي المقرر بمنح أجل للتعقيب، وصدر به إشعار بالتوصل، ويجري الأجل من تاريخه.",
+  "notifications.case.deposited.investigation": "تبليغ قانوني: بلغ إليكم في الملف رقم {number} الأمر بإجراء تحقيق، وصدر به إشعار بالتوصل. تجدونه في وثائق الملف.",
+  "notifications.case.deposited.investigation-counsel": "تبليغ قانوني: بلغت إليكم في الملف رقم {number} نسخة الأمر بإجراء تحقيق الموجه إلى موكلكم بإيداع مبلغه، وصدر بها إشعار بالتوصل.",
   "notifications.case.deposited.ready": "تبليغ قانوني: اعتبرت القضية رقم {number} جاهزة وأدرجت في جلسة، وصدر به إشعار بالتوصل. تجدون أمر القاضي المقرر في وثائق الملف.",
   "notifications.case.reply-deadline": "منح القاضي المقرر في الملف رقم {number} أجلا للتعقيب ينتهي يوم {day}.",
+  "notifications.case.investigation-deposited": "أودع مبلغ إجراء التحقيق بصندوق المحكمة في الملف رقم {number}.",
+  "notifications.case.investigation-other-party": "أذن القاضي المقرر في الملف رقم {number} بإيداع مبلغ إجراء التحقيق من جهتكم بعد انصرام أجل الطرف المكلف.",
+  "notifications.case.investigation-abandoned": "صرف القاضي المقرر في الملف رقم {number} النظر عن إجراء التحقيق لعدم إيداع مبلغه داخل الأجل.",
+  "notifications.case.investigation-withdrawn": "تراجع القاضي المقرر في الملف رقم {number} عن إجراء التحقيق.",
+  "notifications.case.investigation-held": "سجل القاضي المقرر في الملف رقم {number} إنجاز إجراء التحقيق، وضم محضره إلى الملف.",
   "notifications.case.month-lapsed": "انصرم في الملف رقم {number} يوم {day} أجل الشهر لإحالة القضية على الجلسة (المادة 104). لا يغلق الملف بانصرامه."
 }

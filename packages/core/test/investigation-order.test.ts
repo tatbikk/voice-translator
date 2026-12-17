@@ -64,7 +64,7 @@ function snapshot(shape: Shape = {}): CaseSnapshot {
     expertUserId: shape.expertUserId ?? null,
     facts: shape.facts ?? ['INVESTIGATION_ONGOING'],
     parties: [
-      { partyId: PARTY, side: 'PLAINTIFF', counselUserIds: [LAWYER], litigantUserId: LITIGANT, organizationId: null, facts: shape.partyFacts ?? ['DEPOSIT_DUE'] },
+      { partyId: PARTY, side: 'PLAINTIFF', counselUserIds: [LAWYER], litigantUserId: LITIGANT, organizationId: null, facts: [...(shape.partyFacts ?? ['DEPOSIT_DUE']), 'E_SERVICE_ACCEPTED'] },
       { partyId: OTHER, side: 'DEFENDANT', counselUserIds: [OTHER_LAWYER], litigantUserId: null, organizationId: null, facts: shape.otherFacts ?? [] },
     ],
     deadlines,
@@ -75,7 +75,7 @@ function snapshot(shape: Shape = {}): CaseSnapshot {
     cassationAccreditedUserIds: [],
     procedure: 'WRITTEN',
     presidentDeputyUserIds: [],
-  } as CaseSnapshot;
+  };
 }
 
 const user = (userId: string, role: RoleCode): UserSubject => ({
@@ -95,10 +95,11 @@ const counsel = user(LAWYER, 'LAWYER');
 const otherCounsel = user(OTHER_LAWYER, 'LAWYER');
 const litigant = user(LITIGANT, 'LITIGANT');
 const expert = user(EXPERT, 'EXPERT');
+const declaredOf = (code: string) => PROCEDURE_ACTIONS.find((a) => a.code === code);
 const allowed = (subject: UserSubject, code: string, s: CaseSnapshot) => authorize(subject, code, { kind: 'case', snapshot: s }, CONTEXT).allowed;
 
 describe('lot 4د: «الأمر بإجراء تحقيق»', () => {
-  const declared = PROCEDURE_ACTIONS['case.investigation.order'];
+  const declared = declaredOf('case.investigation.order');
 
   it('is the rapporteur’s, signed, in preparation, never while a measure runs', () => {
     const preparing = snapshot({ status: 'IN_PREPARATION', facts: [], partyFacts: [] });
@@ -131,7 +132,7 @@ describe('lot 4د: «إيداع مبلغ التحقيق» (art. 119)', () => {
     expect(allowed(otherCounsel, 'case.investigation.deposit', authorized)).toBe(true);
     expect(allowed(counsel, 'case.investigation.deposit', authorized)).toBe(false);
     expect(allowed(counsel, 'case.investigation.deposit', snapshot({ deposit: 'RUNNING', facts: ['INVESTIGATION_ONGOING', 'DEPOSIT_MADE'] }))).toBe(false);
-    expect(PROCEDURE_ACTIONS['case.investigation.deposit']?.closes).toContain('INVESTIGATION_DEPOSIT');
+    expect(declaredOf('case.investigation.deposit')?.meets).toContain('INVESTIGATION_DEPOSIT');
   });
 });
 
@@ -142,10 +143,10 @@ describe('lot 4د: the other party authorized, the measure abandoned (art. 119, 
       expect(allowed(rapporteur, code, snapshot({ deposit: 'ELAPSED' })), code).toBe(true);
       expect(allowed(rapporteur, code, snapshot({ deposit: 'ELAPSED', facts: ['INVESTIGATION_ONGOING', 'DEPOSIT_MADE'] })), code).toBe(false);
       expect(allowed(counsel, code, snapshot({ deposit: 'ELAPSED' })), code).toBe(false);
-      expect(PROCEDURE_ACTIONS[code]?.signature, code).toBe(true);
+      expect(declaredOf(code)?.signature, code).toBe(true);
     }
-    expect(PROCEDURE_ACTIONS['case.investigation.abandon']?.clears).toContain('INVESTIGATION_ONGOING');
-    expect(PROCEDURE_ACTIONS['case.investigation.abandon']?.nextStatus).toBe('IN_PREPARATION');
+    expect(declaredOf('case.investigation.abandon')?.clears).toContain('INVESTIGATION_ONGOING');
+    expect(declaredOf('case.investigation.abandon')?.nextStatus).toBe('IN_PREPARATION');
   });
 });
 
@@ -155,7 +156,7 @@ describe('lot 4د: «تسجيل إنجاز الإجراء» and «التراجع
     const ready = snapshot({ facts: ['INVESTIGATION_ONGOING', 'MEASURE_TO_RECORD'] });
     expect(allowed(rapporteur, 'case.investigation.held', ready)).toBe(true);
     expect(allowed(counsel, 'case.investigation.held', ready)).toBe(false);
-    const held = PROCEDURE_ACTIONS['case.investigation.held'];
+    const held = declaredOf('case.investigation.held');
     expect(held?.signature).toBe(true);
     expect(held?.sets).toContain('INVESTIGATION_HELD');
     expect(held?.clears).toContain('INVESTIGATION_ONGOING');
@@ -167,7 +168,7 @@ describe('lot 4د: «تسجيل إنجاز الإجراء» and «التراجع
     expect(allowed(rapporteur, 'case.investigation.withdraw', snapshot({ facts: ['INVESTIGATION_ONGOING', 'REPORT_DEPOSITED'] }))).toBe(false);
     expect(allowed(rapporteur, 'case.investigation.withdraw', snapshot({ facts: [] }))).toBe(false);
     expect(allowed(counsel, 'case.investigation.withdraw', snapshot())).toBe(false);
-    const declared = PROCEDURE_ACTIONS['case.investigation.withdraw'];
+    const declared = declaredOf('case.investigation.withdraw');
     expect(declared?.signature).toBe(true);
     expect(declared?.reasonRequired).toBe(true);
     expect(declared?.clears).toContain('INVESTIGATION_ONGOING');
@@ -191,7 +192,7 @@ describe('lot 4د: the events tell no text', () => {
     expect(() => validateEventDetails('case.investigation.deposited', { caseFileId: FILE, investigationId: ID, paymentId: ID, partyId: PARTY, amountCents: 800000 })).not.toThrow();
     expect(() => validateEventDetails('case.investigation.withdrawn', { caseFileId: FILE, investigationId: ID, documentId: ID })).not.toThrow();
     expect(() => validateEventDetails('case.investigation.withdrawn', { caseFileId: FILE, investigationId: ID, documentId: ID, reason: 'سبب' })).toThrow();
-    for (const action of ['case.investigation.abandoned', 'case.investigation.held', 'case.investigation.other-party-authorized']) {
+    for (const action of ['case.investigation.abandoned', 'case.investigation.held', 'case.investigation.other-party-authorized'] as const) {
       expect(() => validateEventDetails(action, { caseFileId: FILE, investigationId: ID, documentId: ID }), action).not.toThrow();
     }
   });

@@ -77,6 +77,8 @@ export type ErrorCode =
   // with a brief not served states why (س74).
   | 'BRIEF_FILED_AFTER_READY'
   | 'UNSERVED_REASON_REQUIRED'
+  // Lot 4د: the payment of an investigation's sum did not complete at the gateway; nothing was deposited.
+  | 'PAYMENT_NOT_COMPLETED'
   | 'LAST_ADMINISTRATOR'
   | 'NO_SERVICE_ACCOUNT'
   | 'UNKNOWN_REFERRAL_GROUND'

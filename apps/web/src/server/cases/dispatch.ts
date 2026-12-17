@@ -51,7 +51,8 @@ export const CLERK_SUMMONS_SIGNATURE = 'CLERK_SUMMONS';
 const CURE_PURPOSE = 'CURE_DEFECTS';
 /** The envelopes «تنفيذ» dispatches; any other ready envelope is refused. */
 // A brief served and the notice that the case is ready (lot 4ج) are dispatched as a warning is: their order is their document.
-const DISPATCHED_PURPOSES = [SUMMONS_PURPOSE, CURE_PURPOSE, 'BRIEF', 'READY_NOTICE'] as const;
+// Lot 4د: the order granting time to reply (F4-09) and the order of a measure of investigation, its counsel's copy too.
+const DISPATCHED_PURPOSES = [SUMMONS_PURPOSE, CURE_PURPOSE, 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL'] as const;
 type DispatchedPurpose = (typeof DISPATCHED_PURPOSES)[number];
 const isDispatchedPurpose = (purpose: string): purpose is DispatchedPurpose => (DISPATCHED_PURPOSES as readonly string[]).includes(purpose);
 
@@ -106,7 +107,7 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
   const ready = await tx.envelope.findMany({
     where: { caseFileId, status: 'READY' },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, partyId: true, purpose: true, channel: true, documentId: true, hearingId: true, fixedDays: true },
+    select: { id: true, partyId: true, purpose: true, channel: true, documentId: true, hearingId: true, fixedDays: true, personal: true },
   });
   // The envelopes ready now are exactly those the window listed, or nothing is signed (F3-R-02).
   const listed = new Set(input.envelopeIds);
@@ -117,7 +118,7 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
   );
   // Each envelope is checked before anything is written: one refused refuses the act.
   const hearingToCome = hearingStillToCome(file.nextHearing, now);
-  const items: { id: string; partyId: string; purpose: DispatchedPurpose; channel: EnvelopeChannel; documentId: string; sha256: string; fixedDays: number | null }[] = [];
+  const items: { id: string; partyId: string; purpose: DispatchedPurpose; channel: EnvelopeChannel; documentId: string; sha256: string; fixedDays: number | null; personal: boolean }[] = [];
   for (const envelope of ready) {
     const document = envelope.documentId ? documents.get(envelope.documentId) : undefined;
     // An envelope of another kind, or without its document of this file, has nothing the office may dispatch.
@@ -127,7 +128,7 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
       // A summons calls to the hearing set, still to come (memo row 20; IR-46): else the rapporteur summons again.
       if (hearingToCome === null || envelope.hearingId !== hearingToCome) return { ok: false, refusal: 'SUMMONS_STALE' };
     }
-    items.push({ id: envelope.id, partyId: envelope.partyId, purpose: envelope.purpose, channel: envelope.channel, documentId: document.id, sha256: document.sha256, fixedDays: envelope.fixedDays });
+    items.push({ id: envelope.id, partyId: envelope.partyId, purpose: envelope.purpose, channel: envelope.channel, documentId: document.id, sha256: document.sha256, fixedDays: envelope.fixedDays, personal: envelope.personal });
   }
   // Never in an account that no longer receives service (شطر 5ب, decision 131; F3-01): a summons states its channel,
   // and the rapporteur summons the party again; a warning is sent by the law's channel now, the bailiff (F3-04).
@@ -182,7 +183,7 @@ export async function dispatchEnvelopes(tx: Tx, input: DispatchInput): Promise<D
     actor,
     now,
     legalBasis,
-    envelopes: items.filter((e) => e.channel === 'ELECTRONIC').map((e) => ({ id: e.id, partyId: e.partyId, purpose: e.purpose, documentId: e.documentId, fixedDays: e.fixedDays })),
+    envelopes: items.filter((e) => e.channel === 'ELECTRONIC').map((e) => ({ id: e.id, partyId: e.partyId, purpose: e.purpose, documentId: e.documentId, fixedDays: e.fixedDays, personal: e.personal })),
   });
   if (!deposit.ok) return { ok: false, refusal: deposit.refusal };
   return { ok: true, envelopeIds: items.map((e) => e.id), summonses, served: deposit.served, onService: deposit.onService, limits: deposit.limits };

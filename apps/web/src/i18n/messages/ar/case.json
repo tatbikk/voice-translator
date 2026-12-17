@@ -97,6 +97,7 @@
   "case.docType.BRIEF": "مذكرة",
   "case.docType.RECEIPT": "وصل الإيداع",
   "case.docType.ORDER": "أمر",
+  "case.docType.INVESTIGATION_MINUTES": "محضر إجراء التحقيق",
   "case.docType.ORDER_COPY": "نسخة الأمر",
   "case.docType.JUDGMENT": "حكم",
   "case.docType.SUMMONS": "استدعاء",
@@ -503,6 +504,9 @@
   "case.appearances.by": "أدلى بها {lawyer} بتاريخ {date}",
   "case.appearances.ended": "أنهى القاضي المقرر هذه النيابة",
   "documents.receiptNotice.purpose.BRIEF": "مذكرة بأمر القاضي المقرر",
+  "documents.receiptNotice.purpose.REPLY_ORDER": "أمر بمنح أجل للتعقيب",
+  "documents.receiptNotice.purpose.INVESTIGATION_ORDER": "أمر بإجراء تحقيق",
+  "documents.receiptNotice.purpose.INVESTIGATION_COUNSEL": "نسخة الأمر بإجراء تحقيق الموجهة إلى المحامي",
   "documents.receiptNotice.purpose.READY_NOTICE": "إشعار باعتبار القضية جاهزة",
   "case.timeline.event.case.brief.served": "تبليغ المذكرة",
   "case.timeline.event.case.reply-deadline.granted": "منح أجل للتعقيب",
@@ -519,5 +523,8 @@
   "documents.orderCopy.caseReady.unserved": "سبب عدم تبليغ ما بقي من المذكرات: {reason}",
   "documents.orderCopy.caseReady.closing": "لا تعتد المحكمة بالمستنتجات والطلبات المقدمة بعد هذا الأمر ولا بالمستندات المرفقة بها، باستثناء الطلبات الرامية إلى التنازل (المادة 106).",
   "case.services.purpose.BRIEF": "تبليغ مذكرة",
-  "case.services.purpose.READY_NOTICE": "إشعار باعتبار القضية جاهزة"
+  "case.services.purpose.READY_NOTICE": "إشعار باعتبار القضية جاهزة",
+  "case.services.purpose.REPLY_ORDER": "أمر بمنح أجل للتعقيب",
+  "case.services.purpose.INVESTIGATION_ORDER": "أمر بإجراء تحقيق",
+  "case.services.purpose.INVESTIGATION_COUNSEL": "نسخة الأمر بإجراء تحقيق إلى المحامي"
 }

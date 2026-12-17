@@ -52,7 +52,9 @@ export type FiledDocumentType =
   /** «شهادة التسليم», signed by whoever served (art. 85, IR-47) */
   | 'DELIVERY_CERTIFICATE'
   /** the minutes of art. 86, para. 3 (IR-48) */
-  | 'SERVICE_MINUTES';
+  | 'SERVICE_MINUTES'
+  /** the minutes of a measure of investigation carried out (lot 4د) */
+  | 'INVESTIGATION_MINUTES';
 
 /**
  * What an automatic transition records outside the file (lot 4هـ, plan decision 4):
@@ -399,8 +401,10 @@ at(5, 'case.address.change-notice', {
 });
 // «منح أجل للتعقيب» (art. 6; lot 4ج): the rapporteur fixes the days, signed; the limit runs from the order against each
 // party he names, and a brief of that party meets it.
+// F4-09 (lot 4د): the order is served as art. 105, para. 3 wants it, by art. 83, and the limit of each party runs from its
+// service (an account at once, any other once «تنفيذ» served it).
 at(5, 'case.order.reply-deadline', {
-  statuses: preparing, holders: [rapporteur], articles: [6], signature: true, opens: ['REPLY'], level: 'HUMAN_DECISION',
+  statuses: preparing, holders: [rapporteur], articles: [6, 105], signature: true, opensOnService: ['REPLY'], level: 'HUMAN_DECISION',
 });
 at(5, 'case.order.produce-document', {
   statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], articles: [105, 122], signature: true, level: 'HUMAN_DECISION',
@@ -425,33 +429,53 @@ const expertise: readonly CaseStatus[] = ['IN_EXPERTISE'];
 const depositLapsed: Condition = {
   anyParty: { facts: ['DEPOSIT_DUE'], deadline: { code: 'INVESTIGATION_DEPOSIT', state: 'ELAPSED' } },
 };
+// «الأمر بإجراء تحقيق» (lot 4د; arts. 105, 116, 117, 119 and 123): the rapporteur's, signed, in preparation, none ongoing.
+// The order is served by art. 83 (arts. 105 and 123); the party charged with the sum is served itself and through its
+// counsel (art. 78; س106, decision 147). Its service opens the deposit limit against the party charged (15 days from
+// its service, art. 119) and, for an expertise, the challenge limit against each party (art. 126).
 at(6, 'case.investigation.order', {
   statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }],
-  articles: [105, 116, 119, 123, 124], signature: true, nextStatus: 'IN_EXPERTISE',
-  opens: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE', 'EXPERT_REPORT'], level: 'HUMAN_DECISION',
+  articles: [105, 116, 117, 119, 123], signature: true, awaited: true, nextStatus: 'IN_EXPERTISE', sets: ['INVESTIGATION_ONGOING'],
+  setsParty: ['DEPOSIT_DUE'], opensOnService: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE'], level: 'HUMAN_DECISION',
 });
+// «إيداع مبلغ التحقيق» (art. 119): the counsel of the party charged with it, or the party itself, while its limit runs, or
+// the party the rapporteur authorized; at the court's cashier, the sum of the order, once. The rapporteur is told.
+const depositor: Condition = {
+  clientParty: {
+    anyOf: [
+      { facts: ['DEPOSIT_DUE'], deadline: { code: 'INVESTIGATION_DEPOSIT', state: 'OPEN' } },
+      { facts: ['DEPOSIT_AUTHORIZED'] },
+    ],
+  },
+};
 at(6, 'case.investigation.deposit', {
-  statuses: expertise, holders: [counsel],
-  when: [
-    { notFact: 'DEPOSIT_MADE' },
-    {
-      clientParty: {
-        anyOf: [
-          { facts: ['DEPOSIT_DUE'], deadline: { code: 'INVESTIGATION_DEPOSIT', state: 'OPEN' } },
-          { facts: ['DEPOSIT_AUTHORIZED'] },
-        ],
-      },
-    },
-  ],
-  articles: [119], awaited: true, level: 'HUMAN_DECISION',
+  statuses: expertise, holders: [counsel, litigant], when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'DEPOSIT_MADE' }, depositor],
+  articles: [119, 628], awaited: true, meets: ['INVESTIGATION_DEPOSIT'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
+// «الإذن للطرف الآخر بالإيداع» (art. 119, para. 2): once the limit ran out with nothing deposited, signed.
 at(6, 'case.investigation.authorize-other-party', {
-  statuses: expertise, holders: [rapporteur], when: [{ notFact: 'DEPOSIT_MADE' }, { notFact: 'DEPOSIT_OTHER_AUTHORIZED' }, depositLapsed],
-  articles: [119], awaited: true, level: 'HUMAN_DECISION',
+  statuses: expertise, holders: [rapporteur],
+  when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'DEPOSIT_MADE' }, { notFact: 'DEPOSIT_OTHER_AUTHORIZED' }, depositLapsed],
+  articles: [119], signature: true, sets: ['DEPOSIT_OTHER_AUTHORIZED'], setsParty: ['DEPOSIT_AUTHORIZED'], level: 'HUMAN_DECISION',
 });
+// «صرف النظر عن الإجراء» (art. 119, para. 3): once the limit ran out with nothing deposited, signed; the case is decided as it is.
 at(6, 'case.investigation.abandon', {
-  statuses: expertise, holders: [rapporteur], when: [{ notFact: 'DEPOSIT_MADE' }, depositLapsed], articles: [119],
-  nextStatus: 'IN_PREPARATION', level: 'HUMAN_DECISION',
+  statuses: expertise, holders: [rapporteur], when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'DEPOSIT_MADE' }, depositLapsed],
+  articles: [119], signature: true, nextStatus: 'IN_PREPARATION', clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'], level: 'HUMAN_DECISION',
+});
+// «التراجع عن الإجراء» (art. 118): while the measure runs and no report is deposited, signed with a reason.
+at(6, 'case.investigation.withdraw', {
+  statuses: expertise, holders: [rapporteur], when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'REPORT_DEPOSITED' }],
+  articles: [118], signature: true, reasonRequired: true, nextStatus: 'IN_PREPARATION', clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'],
+  level: 'HUMAN_DECISION',
+});
+// «تسجيل إنجاز الإجراء»: a site visit, an inquiry or a handwriting check carried out, its sum deposited or owed by nobody
+// (MEASURE_TO_RECORD, derived), recorded by the rapporteur with its minutes, signed: «تم تحقيق الدعوى» (art. 106). An
+// expertise ends with its report (lot 4هـ).
+at(6, 'case.investigation.held', {
+  statuses: expertise, holders: [rapporteur], when: [{ fact: 'INVESTIGATION_ONGOING' }, { fact: 'MEASURE_TO_RECORD' }],
+  articles: [106, 117], signature: true, files: 'INVESTIGATION_MINUTES', nextStatus: 'IN_PREPARATION', sets: ['INVESTIGATION_HELD'],
+  clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.challenge', {
   statuses: expertise, holders: [counsel], when: [{ clientParty: { deadline: { code: 'EXPERT_CHALLENGE', state: 'OPEN' } } }],

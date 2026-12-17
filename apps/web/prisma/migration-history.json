@@ -159,6 +159,10 @@
     {
       "name": "20261216150000_brief_service",
       "sha256": "3d782887662fbdb9b61be067302ed8a5e964f72383e2fd82b969ab611ca27e25"
+    },
+    {
+      "name": "20261217090000_investigation_order",
+      "sha256": "e030efba56e57a2b39b7d55891121fb0160157e239d526f55af67fca929ae787"
     }
   ]
 }

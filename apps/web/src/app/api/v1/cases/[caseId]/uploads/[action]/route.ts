@@ -25,6 +25,8 @@ const CERTIFICATE_FIELDS = [
   'ground',
   'localAuthorityVisa',
   'secret',
+  // lot 4د: the day a measure of investigation was carried out, with its minutes
+  'heldOn',
 ] as const;
 const CertificateHeader = z.partialRecord(z.enum(CERTIFICATE_FIELDS), z.string().max(200));
 

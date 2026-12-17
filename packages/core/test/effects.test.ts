@@ -62,7 +62,8 @@ describe('the effects an act declares, checked on the snapshot after it (indepen
   });
 
   it('names a declared limit with no statement, and a stated limit absent from the snapshot', () => {
-    const reply = declared('case.order.reply-deadline');
+    // The table's reply order opens its limit on service since F4-09 (lot 4د): the sample declares it opened by the act.
+    const reply: ProcedureAction = { ...declared('case.order.reply-deadline'), opens: ['REPLY'], opensOnService: [] };
     const before: CaseSnapshot = { ...base, status: 'IN_PREPARATION' };
     expect(effectViolations(reply, before, before, [], NOW)).toEqual([{ kind: 'NOT_OPENED', code: 'REPLY', partyId: null }]);
     expect(effectViolations(reply, before, before, [{ code: 'REPLY', partyId: PARTY }], NOW)).toEqual([
@@ -79,7 +80,7 @@ describe('the effects an act declares, checked on the snapshot after it (indepen
   });
 
   it('names a limit the act closes that is still open after it, and accepts one elapsed or closed', () => {
-    const deposit: ProcedureAction = { ...declared('case.investigation.deposit'), closes: ['INVESTIGATION_DEPOSIT'] };
+    const deposit: ProcedureAction = { ...declared('case.investigation.deposit'), meets: [], closes: ['INVESTIGATION_DEPOSIT'] };
     const before: CaseSnapshot = { ...base, status: 'IN_EXPERTISE' };
     const open: CaseSnapshot = { ...before, deadlines: [{ code: 'INVESTIGATION_DEPOSIT', partyId: PARTY, endsAt: later, status: 'RUNNING' }] };
     expect(effectViolations(deposit, before, open, [], NOW)).toEqual([{ kind: 'NOT_CLOSED', code: 'INVESTIGATION_DEPOSIT', partyId: PARTY }]);

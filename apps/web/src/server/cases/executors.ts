@@ -47,6 +47,21 @@ import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import { EndRepresentationBody, endRepresentation, FileBriefBody, fileBrief, FilePaperBriefBody } from '../briefs/file';
 import { DeclareReadyBody, declareReady, grantReplyDeadline, ReplyDeadlineBody, ServeBriefBody, serveBrief } from '../briefs/serve';
 import {
+  AuthorizeOtherBody,
+  authorizeOtherParty,
+  DepositBody,
+  depositSum,
+  endInvestigation,
+  HeldQuery,
+  InvestigationOrderBody,
+  orderInvestigation,
+  recordHeld,
+  SignedBody,
+  WithdrawBody,
+  type HeldFiling,
+  type InvestigationOrderValue,
+} from '../investigations/order';
+import {
   actExecutors,
   DeclaredEffectError,
   envelopeActExecutors,
@@ -933,7 +948,8 @@ const replyDeadline: ActExecutor<{ partyIds: string[]; days: number }> = {
     const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
     const granted = await grantReplyDeadline(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.order.reply-deadline', context) });
     if (!granted.ok) throw new InputRefused(granted.reason, granted.status, granted.code);
-    return { data: { documentId: granted.value.documentId }, limits: granted.value.limits };
+    const opened = granted.value.onService.length > 0 ? { onService: granted.value.onService, limits: granted.value.limits } : {};
+    return { data: { documentId: granted.value.documentId, envelopes: granted.value.envelopes }, ...opened };
   },
 };
 
@@ -953,6 +969,132 @@ const caseReady: ActExecutor<{ hearingId: string; unservedReason: string | null 
     return { data: { documentId: ready.value.documentId, hearingId: ready.value.hearingId, envelopes: ready.value.envelopes } };
   },
 };
+
+// Station 6 (Phase 4, lot 4د): the measures of investigation, the rapporteur's acts signed with his secret, the deposit
+// the charged party's; what they write is server/investigations/order.ts's (arts. 105, 116 to 119 and 123; decision 147).
+
+const investigationOrder: ActExecutor<InvestigationOrderValue> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = InvestigationOrderBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refusedSigning) return refusedSigning;
+    const { secret: _secret, ...value } = parsed.data;
+    return { ok: true, value };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const ordered = await orderInvestigation(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.investigation.order', context) });
+    if (!ordered.ok) throw new InputRefused(ordered.reason, ordered.status, ordered.code);
+    const opened = ordered.onService && ordered.onService.length > 0 ? { onService: ordered.onService, limits: ordered.limits ?? {} } : {};
+    return {
+      data: { investigationId: ordered.value.investigationId, documentId: ordered.value.documentId, envelopes: ordered.value.envelopes },
+      party: ordered.value.depositPartyId,
+      ...opened,
+    };
+  },
+};
+
+const investigationDeposit: ActExecutor<{ outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED' }> = {
+  input: 'json',
+  prepare(input) {
+    const parsed = DepositBody.safeParse(input.body ?? {});
+    return Promise.resolve(parsed.success ? { ok: true, value: parsed.data } : invalid('BODY'));
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const deposited = await depositSum(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.investigation.deposit', context) });
+    if (!deposited.ok) throw new InputRefused(deposited.reason, deposited.status, deposited.code, 'record' in deposited ? deposited.record : null);
+    await inform(tx, context, 'case.investigation.deposit', 'notifications.case.investigation-deposited');
+    return { data: deposited.value };
+  },
+};
+
+const investigationOtherParty: ActExecutor<{ partyId: string }> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = AuthorizeOtherBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refusedSigning) return refusedSigning;
+    return { ok: true, value: { partyId: parsed.data.partyId } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const done = await authorizeOtherParty(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.investigation.authorize-other-party', context) });
+    if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
+    // The party authorized, and its counsel, are told (information: the order is in the file).
+    await informParty(tx, context, done.value.partyId, 'notifications.case.investigation-other-party');
+    return { data: done.value, party: done.value.partyId };
+  },
+};
+
+function investigationEnd(code: 'case.investigation.abandon' | 'case.investigation.withdraw'): ActExecutor<{ reason: string | null }> {
+  const how = code === 'case.investigation.abandon' ? 'ABANDONED' : 'WITHDRAWN';
+  return {
+    input: 'json',
+    async prepare(input, _caseFileId, _now, subject) {
+      const parsed = how === 'WITHDRAWN' ? WithdrawBody.safeParse(input.body ?? {}) : SignedBody.safeParse(input.body ?? {});
+      if (!parsed.success) return invalid('BODY');
+      const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+      if (refusedSigning) return refusedSigning;
+      return { ok: true, value: { reason: 'reason' in parsed.data && typeof parsed.data.reason === 'string' ? parsed.data.reason : null } };
+    },
+    async run(context) {
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+      const ended = await endInvestigation(tx, { caseFileId, snapshot, subject, actor, now, value: { how, reason: value.reason }, legalBasis: basisOfAct(code, context) });
+      if (!ended.ok) throw new InputRefused(ended.reason, ended.status, ended.code);
+      for (const party of snapshot.parties) await informParty(tx, context, party.partyId, how === 'ABANDONED' ? 'notifications.case.investigation-abandoned' : 'notifications.case.investigation-withdrawn');
+      return { data: ended.value };
+    },
+  };
+}
+
+const investigationHeld: ActExecutor<HeldFiling> = {
+  input: 'upload',
+  async prepare(input, caseFileId, _now, subject) {
+    const parsed = HeldQuery.safeParse(input.query);
+    if (!parsed.success) return invalid('QUERY');
+    const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refusedSigning) return refusedSigning;
+    const scan = input.bytes ?? new Uint8Array();
+    if (scan.byteLength === 0) return invalid('EMPTY', 422, 'FILE_TYPE_MISMATCH');
+    const name = parsed.data.name ?? 'minutes.pdf';
+    const inspected = inspectUpload(scan, { declaredName: name, accept: ['pdf'] });
+    if (!inspected.ok) return invalid(inspected.reason, 422, inspected.reason === 'UNSAFE' ? 'FILE_UNSAFE' : 'FILE_TYPE_NOT_ACCEPTED');
+    const documentId = randomUUID();
+    const storageKey = `cases/${caseFileId}/${documentId}`;
+    await documentStore().put(storageKey, scan, inspected.mediaType);
+    return { ok: true, value: { heldOn: parsed.data.heldOn, scan: { documentId, storageKey, sha256: sha256Hex(scan), byteSize: scan.byteLength, mediaType: inspected.mediaType, title: uploadTitle(name) } } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const held = await recordHeld(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.investigation.held', context) });
+    if (!held.ok) throw new InputRefused(held.reason, held.status, held.code);
+    for (const party of snapshot.parties) await informParty(tx, context, party.partyId, 'notifications.case.investigation-held');
+    return { data: held.value };
+  },
+};
+
+/** Tells a party's counsel and its own account of an order in the file (information, not service). */
+async function informParty(tx: Tx, context: ActContext<unknown>, partyId: string, templateKey: string): Promise<void> {
+  const party = context.snapshot.parties.find((p) => p.partyId === partyId);
+  const users = new Set([...(party?.counselUserIds ?? []), ...(party?.litigantUserId ? [party.litigantUserId] : [])]);
+  users.delete(context.subject.userId);
+  if (users.size === 0) return;
+  const file = await tx.caseFile.findUniqueOrThrow({ where: { id: context.caseFileId }, select: { number: true, code: true, year: true } });
+  for (const userId of users) {
+    await createNotification(tx, {
+      userId,
+      kind: 'INFORMATION',
+      templateKey,
+      params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}` },
+      targetPath: `/cases/${context.caseFileId}`,
+      caseFileId: context.caseFileId,
+    });
+  }
+}
 
 // auto.preparation.month (art. 104, para. 3; س105): the month runs for the file from the brief that opened it.
 const preparationMonth: TransitionExecutor = {
@@ -1018,6 +1160,12 @@ const EXECUTORS = actExecutors({
   'case.brief.serve': briefServe as ActExecutor<never>,
   'case.order.reply-deadline': replyDeadline as ActExecutor<never>,
   'case.declare-ready': caseReady as ActExecutor<never>,
+  'case.investigation.order': investigationOrder as ActExecutor<never>,
+  'case.investigation.deposit': investigationDeposit as ActExecutor<never>,
+  'case.investigation.authorize-other-party': investigationOtherParty as ActExecutor<never>,
+  'case.investigation.abandon': investigationEnd('case.investigation.abandon') as ActExecutor<never>,
+  'case.investigation.withdraw': investigationEnd('case.investigation.withdraw') as ActExecutor<never>,
+  'case.investigation.held': investigationHeld as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
   'auto.preparation.month': preparationMonth,
@@ -1059,6 +1207,8 @@ class InputRefused extends Error {
     readonly reason: string,
     readonly status = 422,
     readonly code: ErrorCode = 'INVALID_INPUT',
+    /** an event told once the act is rolled back, of what happened outside it (a payment that failed, lot 4د) */
+    readonly record: { readonly action: 'case.investigation.deposit-failed'; readonly details: { caseFileId: string; investigationId: string; partyId: string; outcome: 'FAILED' | 'CANCELLED' } } | null = null,
   ) {
     super(reason);
   }
@@ -1189,7 +1339,10 @@ async function caught(error: unknown, key: string | null, caseFileId: string, co
   // Only the key's own row: any other unique violation is a fault, never a reused key (review of lot 5د, 5D-R-3).
   if (key !== null && actRequestConflict(error)) return { reused: true };
   // A refusal raised inside the transaction rolls back whatever the act had written.
-  if (error instanceof InputRefused) return { invalid: error.reason, status: error.status, code: error.code };
+  if (error instanceof InputRefused) {
+    if (error.record) await appendStandaloneEvent({ action: error.record.action, details: error.record.details, caseFileId, actor });
+    return { invalid: error.reason, status: error.status, code: error.code };
+  }
   // A declared effect that cannot be carried out: nothing of the act stays, and the failure is
   // recorded with its cause (V-09). A time-limit table not in force is a declared refusal.
   if (error instanceof DeclaredEffectError) {

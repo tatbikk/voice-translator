@@ -7,5 +7,5 @@ export type BailiffDeclineReason = (typeof BAILIFF_DECLINE_REASONS)[number];
 /** The purposes of an envelope of service (station 4); any other is an enforcement envelope (Phase 7). */
 // Phase 4, lot 4ج: a brief the rapporteur serves (BRIEF) and the notice that the case was declared ready (READY_NOTICE),
 // which the file's bailiff receives as «جميع إجراءات الملف القضائية الأخرى» (art. 87).
-export const SERVICE_ENVELOPE_PURPOSES = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE'] as const;
+export const SERVICE_ENVELOPE_PURPOSES = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL'] as const;
 export type ServiceEnvelopePurpose = (typeof SERVICE_ENVELOPE_PURPOSES)[number];

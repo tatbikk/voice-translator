@@ -183,6 +183,14 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     module: '@/app/api/v1/envelopes/[envelopeId]/document/route',
   },
   {
+    // F4-08 (lot 4د): the brief served and its exhibits, to the bailiff of the brief's envelope alone.
+    id: 'envelopes.attachment',
+    method: 'GET',
+    path: '/api/v1/envelopes/:envelopeId/attachments/:documentId',
+    access: { kind: 'action', action: 'envelope.view' },
+    module: '@/app/api/v1/envelopes/[envelopeId]/attachments/[documentId]/route',
+  },
+  {
     id: 'cases.document.file',
     method: 'GET',
     path: '/api/v1/cases/:caseId/documents/:documentId/file',

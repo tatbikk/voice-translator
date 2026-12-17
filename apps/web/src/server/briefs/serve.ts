@@ -1,11 +1,10 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { addDays, moroccoDay, SECURITY_POLICY, stripInvisible, type CaseSnapshot, type LegalBasis, type UserSubject } from '@mahkama/core';
+import { SECURITY_POLICY, stripInvisible, type CaseSnapshot, type DeadlineCode, type LegalBasis, type ServiceEnvelopePurpose, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
-import { createNotification } from '../notifications/service';
 import { depositElectronic, type DepositedEnvelope } from '../cases/deposit';
 import type { LimitStatements } from '../cases/effects';
 import { setHearing } from '../cases/hearing';
@@ -41,7 +40,15 @@ export const DeclareReadyBody = z.strictObject({
   secret,
 });
 
-export type ServeOutcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string; readonly status: number; readonly code: ErrorCode };
+export type ServeOutcome<T> =
+  | {
+      readonly ok: true;
+      readonly value: T;
+      /** what the services in an account opened at once, as their order declares it on service */
+      readonly onService?: readonly DeadlineCode[];
+      readonly limits?: LimitStatements;
+    }
+  | { readonly ok: false; readonly reason: string; readonly status: number; readonly code: ErrorCode };
 const refuse = (reason: string, status: number, code: ErrorCode) => ({ ok: false, reason, status, code }) as const;
 
 interface ActInput {
@@ -73,30 +80,40 @@ function partiesOf(snapshot: CaseSnapshot, ids: readonly string[], excluded: str
  * Serves the order `documentId` to the parties named, as a summons would be: in an account at once (deposited, told and
  * its receipt notice issued), any other by an envelope «جاهز» for «تنفيذ».
  */
-async function serveToParties(
+export async function serveToParties(
   tx: Tx,
-  input: ActInput & { readonly documentId: string; readonly purpose: 'BRIEF' | 'READY_NOTICE'; readonly partyIds: readonly string[] },
+  input: ActInput & {
+    readonly documentId: string;
+    readonly purpose: ServiceEnvelopePurpose;
+    readonly partyIds: readonly string[];
+    /** the days the judge fixed for the limit the service opens (art. 77; F4-09) */
+    readonly fixedDays?: number | null;
+    /** served on the party itself, never at its counsel's office (art. 78; lot 4د) */
+    readonly personal?: boolean;
+  },
 ): Promise<ServeOutcome<ServedEnvelope[]>> {
   const { caseFileId, snapshot, actor, now, legalBasis, documentId, purpose } = input;
-  const channels = await serviceChannelsOf(tx, caseFileId, snapshot, input.partyIds);
+  const fixedDays = input.fixedDays ?? null;
+  const personal = input.personal ?? false;
+  const channels = await serviceChannelsOf(tx, caseFileId, snapshot, input.partyIds, { personal });
   const envelopes: ServedEnvelope[] = [];
   const electronic: DepositedEnvelope[] = [];
   for (const partyId of input.partyIds) {
     const channel = channels.get(partyId) ?? 'BAILIFF';
     const envelopeId = randomUUID();
-    await tx.envelope.create({ data: { id: envelopeId, caseFileId, partyId, purpose, channel, status: 'READY', documentId, createdAt: now } });
+    await tx.envelope.create({ data: { id: envelopeId, caseFileId, partyId, purpose, channel, status: 'READY', documentId, fixedDays, personal, createdAt: now } });
     await appendEvent(tx, { action: 'case.envelope.prepared', details: { caseFileId, envelopeId, partyId, purpose, channel }, caseFileId, actor, legalBasis });
     if (channel === 'ELECTRONIC') {
       // An account is served at once: «تلقائيا وفوريا» (conception, line 266); no «تنفيذ» stands between.
       await tx.envelope.update({ where: { id: envelopeId }, data: { status: 'DISPATCHED', dispatchedAt: now } });
       await appendEvent(tx, { action: 'case.envelope.dispatched', details: { caseFileId, envelopeId, partyId, purpose, channel, documentId }, caseFileId, actor, legalBasis });
-      electronic.push({ id: envelopeId, partyId, purpose, documentId, fixedDays: null });
+      electronic.push({ id: envelopeId, partyId, purpose, documentId, fixedDays, personal });
     }
     envelopes.push({ envelopeId, partyId, channel, served: channel === 'ELECTRONIC' });
   }
   const deposited = await depositElectronic(tx, { caseFileId, actor, now, legalBasis, envelopes: electronic });
   if (!deposited.ok) return refuse(deposited.refusal, 409, 'ACCOUNT_UNAVAILABLE');
-  return { ok: true, value: envelopes };
+  return { ok: true, value: envelopes, onService: deposited.onService, limits: deposited.limits };
 }
 
 const orderOf = (tx: Tx, input: ActInput): Order => ({ tx, caseFileId: input.caseFileId, subject: input.subject, actor: input.actor, now: input.now, legalBasis: input.legalBasis });
@@ -177,12 +194,16 @@ export async function serveBrief(
   return { ok: true, value: { documentId, envelopes: served.value } };
 }
 
-/** «منح أجل للتعقيب» (case.order.reply-deadline, art. 6): the order and the limit of each party, from the order. */
+/**
+ * «منح أجل للتعقيب» (case.order.reply-deadline, art. 6): the order, served to each party named by art. 83 as art. 105,
+ * para. 3 wants it (F4-09, lot 4د): in an account at once, any other by an envelope «تنفيذ» dispatches. The limit of each
+ * party runs, by the days fixed, from its service (the receipt notice in an account, the certificate otherwise).
+ */
 export async function grantReplyDeadline(
   tx: Tx,
   input: ActInput & { readonly value: { readonly partyIds: readonly string[]; readonly days: number } },
-): Promise<ServeOutcome<{ documentId: string; limits: LimitStatements }>> {
-  const { caseFileId, snapshot, subject, actor, now, legalBasis, value } = input;
+): Promise<ServeOutcome<{ documentId: string; envelopes: ServedEnvelope[]; onService: readonly DeadlineCode[]; limits: LimitStatements }>> {
+  const { caseFileId, snapshot, subject, actor, legalBasis, now, value } = input;
   const parties = partiesOf(snapshot, value.partyIds, null);
   if (!parties) return refuse('PARTY', 422, 'INVALID_INPUT');
   const names = new Map((await tx.caseParty.findMany({ where: { caseFileId }, select: { id: true, displayName: true } })).map((p) => [p.id, p.displayName]));
@@ -191,20 +212,10 @@ export async function grantReplyDeadline(
     { act: 'REPLY_DEADLINE', caseFileId, partyIds: parties, partyNames: parties.map((id) => names.get(id) ?? ''), days: value.days, actorUserId: subject.userId, actorRole: subject.role, at: now.toISOString() },
     'CASE',
   );
-  const fixedDate = addDays(moroccoDay(now), value.days);
-  const limits: LimitStatements = { REPLY: parties.map((partyId) => ({ partyId, electronic: true, fixedDate })) };
+  const served = await serveToParties(tx, { ...input, documentId, purpose: 'REPLY_ORDER', partyIds: parties, fixedDays: value.days });
+  if (!served.ok) return served;
   await appendEvent(tx, { action: 'case.reply-deadline.granted', details: { caseFileId, documentId, parties: parties.length, days: value.days }, caseFileId, actor, legalBasis });
-  // Its counsel and the litigant who reads the file are told (information: the order is in the file).
-  const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { number: true, code: true, year: true } });
-  const number = `${String(file.number)}/${String(file.code)}/${String(file.year)}`;
-  for (const partyId of parties) {
-    const party = snapshot.parties.find((p) => p.partyId === partyId);
-    const users = new Set([...(party?.counselUserIds ?? []), ...(party?.litigantUserId ? [party.litigantUserId] : [])]);
-    for (const userId of users) {
-      await createNotification(tx, { userId, kind: 'INFORMATION', templateKey: 'notifications.case.reply-deadline', params: { number, day: fixedDate }, targetPath: `/cases/${caseFileId}`, caseFileId });
-    }
-  }
-  return { ok: true, value: { documentId, limits } };
+  return { ok: true, value: { documentId, envelopes: served.value, onService: served.onService ?? [], limits: served.limits ?? {} } };
 }
 
 /** «اعتبار القضية جاهزة» (case.declare-ready, art. 106): the hearing, the order, its notice served to every party. */

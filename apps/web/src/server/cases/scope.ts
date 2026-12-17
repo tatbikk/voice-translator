@@ -117,7 +117,25 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
   REPLIES_LAPSED: (t) => {
     const granted: Where = { timeLimits: { some: { ruleCode: 'REPLY' } } };
     const running: Where = { timeLimits: { some: { ruleCode: 'REPLY', status: 'RUNNING', endsAt: { gt: t.now } } } };
-    return { holds: { AND: [granted, { NOT: running }] }, not: { OR: [{ NOT: granted }, running] } };
+    // F4-09 (lot 4د): an order granting time to reply not served yet keeps its party's limit to come.
+    const toCome: Where = { envelopes: { some: { purpose: 'REPLY_ORDER', status: { notIn: ['SERVED', 'SUPERSEDED'] }, deemedServedAt: null, supersededAt: null } } };
+    return { holds: { AND: [granted, { NOT: running }, { NOT: toCome }] }, not: { OR: [{ NOT: granted }, running, toCome] } };
+  },
+  // Lot 4د: a site visit, an inquiry or a handwriting check under way, its sum deposited or owed by nobody.
+  MEASURE_TO_RECORD: () => {
+    const where: Where = {
+      investigations: {
+        some: {
+          latest: true,
+          kind: { not: 'EXPERTISE' },
+          abandonedAt: null,
+          withdrawnAt: null,
+          heldAt: null,
+          OR: [{ depositedAt: { not: null } }, { legalAidGrantId: { not: null } }],
+        },
+      },
+    };
+    return { holds: where, not: { NOT: where } };
   },
   DEFENDANT_CONCLUDED: () => {
     const where: Where = { briefs: { some: { filedAfterReady: false, party: { is: { side: { in: ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'] } } } } } };
@@ -190,7 +208,8 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
   COURT_STAFF: ({ courtId }) => (courtId ? { courtId } : NOTHING),
   PROSECUTION: ({ courtId }) => (courtId ? { courtId, referredToProsecutionAt: { not: null } } : NOTHING),
   COMMISSIONER: ({ courtId }) => (courtId ? { courtId, referredToCommissionerAt: { not: null }, court: { specialty: 'ADMINISTRATIVE' } } : NOTHING),
-  EXPERT: ({ userId }) => ({ investigations: { some: { latest: true, expertUserId: userId } } }),
+  // The expert of the latest measure whose mission is open: its sum deposited (lot 4د; missionExpertOf in the core).
+  EXPERT: ({ userId }) => ({ investigations: { some: { latest: true, expertUserId: userId, depositedAt: { not: null } } } }),
   LITIGANT: ({ userId }) => ({ parties: { some: { litigantUserId: userId, OR: [{ eServiceAcceptedAt: { not: null } }, { facts: { has: 'E_SERVICE_ACCEPTED' } }] } } }),
   // Within the subject's scope in its organisation, as the core reads it (institution.ts; Phase 3, lot 7).
   ADMIN_PARTY: (subject) => {

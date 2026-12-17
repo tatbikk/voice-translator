@@ -50,8 +50,16 @@ type Tx = Prisma.TransactionClient;
 
 const SUMMONS_PURPOSE = 'SUMMONS';
 const CURE_PURPOSE = 'CURE_DEFECTS';
+const INVESTIGATION_PURPOSE = 'INVESTIGATION_ORDER';
 /** The order whose service opens the limits of an envelope, by its purpose (both summons orders declare the same). */
-const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = { [SUMMONS_PURPOSE]: 'case.summons.order', [CURE_PURPOSE]: 'case.order.cure-defects' };
+const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = {
+  [SUMMONS_PURPOSE]: 'case.summons.order',
+  [CURE_PURPOSE]: 'case.order.cure-defects',
+  // Lot 4د: the order granting time to reply (F4-09), and the order of a measure of investigation (art. 119); its
+  // counsel's copy opens nothing.
+  REPLY_ORDER: 'case.order.reply-deadline',
+  INVESTIGATION_ORDER: 'case.investigation.order',
+};
 
 /** The legal notification of a deposit, by the purpose of its envelope (lot 4ج: a brief, the notice that the case is ready). */
 const DEPOSITED_TEMPLATE: Readonly<Record<string, string>> = {
@@ -59,11 +67,14 @@ const DEPOSITED_TEMPLATE: Readonly<Record<string, string>> = {
   [CURE_PURPOSE]: 'notifications.case.deposited.warning',
   BRIEF: 'notifications.case.deposited.brief',
   READY_NOTICE: 'notifications.case.deposited.ready',
+  REPLY_ORDER: 'notifications.case.deposited.reply-order',
+  INVESTIGATION_ORDER: 'notifications.case.deposited.investigation',
+  INVESTIGATION_COUNSEL: 'notifications.case.deposited.investigation-counsel',
 };
 
 /** What a receipt notice or minutes say was deposited, by the purpose of its envelope. */
 export function depositedLabelKey(purpose: string): string {
-  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE'];
+  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL'];
   return `documents.receiptNotice.purpose.${known.includes(purpose) ? purpose : 'CURE_DEFECTS'}`;
 }
 
@@ -89,8 +100,15 @@ export async function appearanceOf(db: Pick<Tx, 'partyAddress'>, partyId: string
  * and how each runs. A summons opens the time to appear of its party; a warning its limit, by the days fixed.
  */
 export async function serviceStatements(
-  db: Pick<Tx, 'partyAddress'>,
-  envelope: { readonly partyId: string; readonly purpose: string; readonly fixedDays: number | null },
+  db: Pick<Tx, 'partyAddress' | 'investigation'>,
+  envelope: {
+    readonly partyId: string;
+    readonly purpose: string;
+    readonly fixedDays: number | null;
+    readonly documentId?: string | null;
+    /** served on the party itself, not at its counsel's office (art. 78; lot 4د) */
+    readonly personal?: boolean;
+  },
   servedAt: Date,
   options: { readonly electronic: boolean; readonly uncertainties?: readonly TimeLimitUncertainty[] },
 ): Promise<{ codes: DeadlineCode[]; limits: LimitStatements } | null> {
@@ -105,6 +123,22 @@ export async function serviceStatements(
     return { codes: [appearance.code], limits: { [appearance.code]: [statement] } };
   }
   if (declared.length === 0) return { codes: [], limits: {} };
+  if (envelope.purpose === INVESTIGATION_PURPOSE) {
+    // The order of a measure (lot 4د): the deposit limit against the party charged with the sum, from its own service
+    // (art. 119: «من تاريخ تبليغه الأمر»; س106), unless it benefits from legal aid; the challenge limit against each
+    // party served with an expertise (art. 126). Each by its length in the table.
+    const investigation = envelope.documentId
+      ? await db.investigation.findUnique({ where: { orderDocumentId: envelope.documentId }, select: { kind: true, depositPartyId: true, legalAidGrantId: true } })
+      : null;
+    if (!investigation) return null;
+    const statement: LimitStatement = { ...base, ...(extra.length > 0 ? { uncertainties: [...extra] } : {}) };
+    const codes: DeadlineCode[] = [];
+    if (envelope.personal === true && investigation.depositPartyId === envelope.partyId && investigation.legalAidGrantId === null) codes.push('INVESTIGATION_DEPOSIT');
+    if (investigation.kind === 'EXPERTISE') codes.push('EXPERT_CHALLENGE');
+    const limits: LimitStatements = {};
+    for (const code of codes.filter((c) => declared.includes(c))) (limits as Record<string, LimitStatement[]>)[code] = [statement];
+    return { codes: codes.filter((c) => declared.includes(c)), limits };
+  }
   // A limit the judge fixed runs by the days he fixed, from the day of the service (art. 77).
   if (envelope.fixedDays === null) return null;
   const fixedDate = addDays(moroccoDay(servedAt), envelope.fixedDays);
@@ -123,7 +157,7 @@ export function mergeStatements(into: { codes: DeadlineCode[]; limits: LimitStat
 }
 
 /** The accounts of a party that receive service now, and of which kind (arts. 625 to 627; decision 131). */
-async function serviceAccounts(tx: Tx, caseFileId: string, partyId: string): Promise<{ kind: OriginalServiceChannel; userIds: string[] }> {
+async function serviceAccounts(tx: Tx, caseFileId: string, partyId: string, personal = false): Promise<{ kind: OriginalServiceChannel; userIds: string[] }> {
   const p = await tx.caseParty.findFirstOrThrow({
     where: { id: partyId, caseFileId },
     select: {
@@ -135,7 +169,8 @@ async function serviceAccounts(tx: Tx, caseFileId: string, partyId: string): Pro
     },
   });
   const party = await withServiceableAccounts(tx, {
-    counselUserIds: p.representations.map((r) => r.lawyerUserId),
+    // Served on the party itself (art. 78; س106; lot 4د): never in its counsel's account.
+    counselUserIds: personal ? [] : p.representations.map((r) => r.lawyerUserId),
     litigantUserId: p.litigantUserId,
     eServiceAccepted: p.eServiceAcceptedAt !== null,
     organizationId: p.organizationId,
@@ -168,6 +203,7 @@ export interface DepositedEnvelope {
   readonly purpose: string;
   readonly documentId: string;
   readonly fixedDays: number | null;
+  readonly personal?: boolean;
 }
 
 export type DepositOutcome =
@@ -193,7 +229,7 @@ export async function depositElectronic(
   const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { number: true, code: true, year: true } });
   const number = `${String(file.number)}/${String(file.code)}/${String(file.year)}`;
   for (const envelope of input.envelopes) {
-    const accounts = await serviceAccounts(tx, caseFileId, envelope.partyId);
+    const accounts = await serviceAccounts(tx, caseFileId, envelope.partyId, envelope.personal ?? false);
     // «تنفيذ» checked it under a shared lock; an account lost since is refused, never served by a channel it has not.
     if (accounts.kind === 'BAILIFF' || accounts.userIds.length === 0) return { ok: false, refusal: 'ACCOUNT_UNAVAILABLE' };
     const provisional = accounts.kind !== 'COUNSEL_ACCOUNT';

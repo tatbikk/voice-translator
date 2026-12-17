@@ -283,6 +283,7 @@ model User {
   actRequests             ActRequest[]
   bailiffDesignations     BailiffDesignation[]    @relation("BailiffDesignationBailiff")
   bailiffDesignationsMade BailiffDesignation[]    @relation("BailiffDesignationDesignatedBy")
+  expertRollEntry         ExpertRollEntry?
 }
 
 model RoleAssignment {
@@ -671,6 +672,7 @@ model CaseFile {
   channelOrders           ServiceChannelOrder[]
   draftSignatures         FilingSignature[]
   organizationAllocations OrganizationCaseAllocation[]
+  legalAidGrants          LegalAidGrant[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -771,6 +773,7 @@ model CaseParty {
   briefs          Brief[]
   timeLimits      TimeLimit[]
   channelOrders   ServiceChannelOrder[]
+  legalAidGrants  LegalAidGrant[]
 
   @@unique([id, caseFileId])
   @@index([caseFileId])
@@ -940,15 +943,17 @@ model Document {
   briefId               String?            @db.Uuid
   brief                 Brief?             @relation("BriefExhibits", fields: [briefId], references: [id], onDelete: Restrict)
 
-  briefFiledAs     Brief?                 @relation("BriefDocument")
-  briefServedBy    Brief?                 @relation("BriefServiceOrder")
-  circles          SignatureCircle[]
-  paragraphs       DocumentParagraph[]
-  certificateOf    DeliveryCertificate?   @relation("DeliveryCertificateScan")
-  attestations     Document[]             @relation("DocumentAttestation")
-  assignmentOrders RapporteurAssignment[]
-  channelOrders    ServiceChannelOrder[]
-  receiptNotice    ReceiptNotice?         @relation("ReceiptNoticePrint")
+  briefFiledAs       Brief?                 @relation("BriefDocument")
+  briefServedBy      Brief?                 @relation("BriefServiceOrder")
+  circles            SignatureCircle[]
+  paragraphs         DocumentParagraph[]
+  certificateOf      DeliveryCertificate?   @relation("DeliveryCertificateScan")
+  attestations       Document[]             @relation("DocumentAttestation")
+  assignmentOrders   RapporteurAssignment[]
+  channelOrders      ServiceChannelOrder[]
+  receiptNotice      ReceiptNotice?         @relation("ReceiptNoticePrint")
+  investigationOrder Investigation?         @relation("InvestigationOrder")
+  investigationEnds  Investigation[]        @relation("InvestigationEnd")
 
   @@index([caseFileId])
   @@index([attestsDocumentId])
@@ -1067,6 +1072,8 @@ model Envelope {
   startedAt       DateTime?           @db.Timestamptz(3)
   /// a summons on its way superseded by «إعادة الاستدعاء» of its party (lot 4أ, F3-47): its status kept, no effect drawn from it; set once (trigger Envelope_superseded_guard)
   supersededAt    DateTime?           @db.Timestamptz(3)
+  /// served on the party itself, never at its counsel's office (art. 78; س106; lot 4د)
+  personal        Boolean             @default(false)
 
   certificate DeliveryCertificate?
   receipt     ReceiptNotice?
@@ -1243,28 +1250,54 @@ model Decision {
 }
 
 model Investigation {
-  id                 String    @id @default(uuid()) @db.Uuid
-  caseFileId         String    @db.Uuid
-  caseFile           CaseFile  @relation(fields: [caseFileId], references: [id])
-  kind               String
-  orderDecisionId    String?   @db.Uuid
-  expertUserId       String?   @db.Uuid
-  mission            String?
-  depositAmountCents BigInt?
-  depositPartyId     String?   @db.Uuid
-  depositedAt        DateTime? @db.Timestamptz(3)
-  acceptedAt         DateTime? @db.Timestamptz(3)
-  declinedAt         DateTime? @db.Timestamptz(3)
-  partiesSummonedAt  DateTime? @db.Timestamptz(3)
-  reportDocumentId   String?   @db.Uuid
-  reportDepositedAt  DateTime? @db.Timestamptz(3)
-  returnedAt         DateTime? @db.Timestamptz(3)
-  feesOrderedCents   BigInt?
-  feesPaidAt         DateTime? @db.Timestamptz(3)
-  createdAt          DateTime  @db.Timestamptz(3)
+  id                  String           @id @default(uuid()) @db.Uuid
+  caseFileId          String           @db.Uuid
+  caseFile            CaseFile         @relation(fields: [caseFileId], references: [id])
+  kind                String
+  orderDecisionId     String?          @db.Uuid
+  expertUserId        String?          @db.Uuid
+  mission             String?
+  depositAmountCents  BigInt?
+  depositPartyId      String?          @db.Uuid
+  depositedAt         DateTime?        @db.Timestamptz(3)
+  acceptedAt          DateTime?        @db.Timestamptz(3)
+  declinedAt          DateTime?        @db.Timestamptz(3)
+  partiesSummonedAt   DateTime?        @db.Timestamptz(3)
+  reportDocumentId    String?          @db.Uuid
+  reportDepositedAt   DateTime?        @db.Timestamptz(3)
+  returnedAt          DateTime?        @db.Timestamptz(3)
+  feesOrderedCents    BigInt?
+  feesPaidAt          DateTime?        @db.Timestamptz(3)
+  createdAt           DateTime         @db.Timestamptz(3)
+  /// lot 4د: the rapporteur's order (ORDER) or the panel's preliminary judgment he entered (PRELIMINARY_JUDGMENT, art. 117)
+  source              String           @default("ORDER")
+  /// the party that asked for it, or null when ordered by the court on its own motion (art. 119)
+  requestedByPartyId  String?          @db.Uuid
+  /// its elements, numbered points (art. 105, para. 2); technical questions for an expertise (art. 123)
+  points              Json?
+  /// the signed order (or the judgment entered), written once with everything above (trigger Investigation_guard)
+  orderDocumentId     String?          @unique @db.Uuid
+  orderDocument       Document?        @relation("InvestigationOrder", fields: [orderDocumentId], references: [id])
+  judgmentDate        DateTime?        @db.Date
+  expertRollEntryId   String?          @db.Uuid
+  expertRollEntry     ExpertRollEntry? @relation(fields: [expertRollEntryId], references: [id])
+  /// the party charged with the sum benefits from legal aid (art. 119; س47): no sum, no deposit limit
+  legalAidGrantId     String?          @db.Uuid
+  legalAidGrant       LegalAidGrant?   @relation(fields: [legalAidGrantId], references: [id])
+  depositPaymentId    String?          @unique @db.Uuid
+  depositPayment      Payment?         @relation(fields: [depositPaymentId], references: [id])
+  /// the other party the rapporteur authorized to deposit (art. 119, para. 2)
+  otherDepositPartyId String?          @db.Uuid
+  /// how it ended, one way, once: abandoned (art. 119, para. 3), withdrawn (art. 118) or held (its minutes)
+  abandonedAt         DateTime?        @db.Timestamptz(3)
+  withdrawnAt         DateTime?        @db.Timestamptz(3)
+  heldAt              DateTime?        @db.Timestamptz(3)
+  heldOn              DateTime?        @db.Date
+  endDocumentId       String?          @db.Uuid
+  endDocument         Document?        @relation("InvestigationEnd", fields: [endDocumentId], references: [id])
   /// the file's investigation created last (decision 76): marked by the database alone, by a trigger, one per file
   /// (partial unique index Investigation_latest_per_case_key); the application never writes it
-  latest             Boolean   @default(false)
+  latest              Boolean          @default(false)
 
   @@index([caseFileId])
   @@index([expertUserId])
@@ -1305,25 +1338,26 @@ enum PaymentStatus {
 }
 
 model Payment {
-  id                String         @id @default(uuid()) @db.Uuid
+  id                   String         @id @default(uuid()) @db.Uuid
   /// null until the draft it pays is registered (Phase 2)
-  caseFileId        String?        @db.Uuid
-  caseFile          CaseFile?      @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
-  courtId           String?        @db.Uuid
-  draftId           String?        @db.Uuid
-  intentId          String?        @unique @db.Uuid
-  intent            PaymentIntent? @relation(fields: [intentId], references: [id], onDelete: Restrict)
-  method            PaymentMethod?
-  purpose           String
-  amountCents       BigInt
-  payerUserId       String?        @db.Uuid
-  payerPartyId      String?        @db.Uuid
-  status            PaymentStatus
+  caseFileId           String?        @db.Uuid
+  caseFile             CaseFile?      @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  courtId              String?        @db.Uuid
+  draftId              String?        @db.Uuid
+  intentId             String?        @unique @db.Uuid
+  intent               PaymentIntent? @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  method               PaymentMethod?
+  purpose              String
+  amountCents          BigInt
+  payerUserId          String?        @db.Uuid
+  payerPartyId         String?        @db.Uuid
+  status               PaymentStatus
   /// a payment is completed once: unique, as migration 20261126090000 creates it
-  operationRef      String         @unique
-  receiptDocumentId String?        @db.Uuid
+  operationRef         String         @unique
+  receiptDocumentId    String?        @db.Uuid
   /// the time of the operation, successful or not (art. 628)
-  paidAt            DateTime       @db.Timestamptz(3)
+  paidAt               DateTime       @db.Timestamptz(3)
+  investigationDeposit Investigation?
 
   @@index([caseFileId])
   @@index([courtId, paidAt])
@@ -1895,4 +1929,33 @@ model Brief {
   exhibits Document[] @relation("BriefExhibits")
 
   @@index([caseFileId])
+}
+
+/// The simulated roll of judicial experts, by specialty (lot 4د; ت-222): demo data, read only at runtime.
+model ExpertRollEntry {
+  id             String          @id @default(uuid()) @db.Uuid
+  fullName       String
+  specialty      String
+  /// the expert's account; an entry without one is never named in an order
+  userId         String?         @unique @db.Uuid
+  user           User?           @relation(fields: [userId], references: [id])
+  createdAt      DateTime        @db.Timestamptz(3)
+  investigations Investigation[]
+
+  @@index([specialty])
+}
+
+/// A legal-aid decision registered for a party in a case (lot 4د; س47, decision 147): read only at runtime.
+model LegalAidGrant {
+  id             String          @id @default(uuid()) @db.Uuid
+  caseFileId     String          @db.Uuid
+  caseFile       CaseFile        @relation(fields: [caseFileId], references: [id])
+  partyId        String          @db.Uuid
+  party          CaseParty       @relation(fields: [partyId], references: [id])
+  reference      String
+  grantedOn      DateTime        @db.Date
+  createdAt      DateTime        @db.Timestamptz(3)
+  investigations Investigation[]
+
+  @@unique([caseFileId, reference])
 }

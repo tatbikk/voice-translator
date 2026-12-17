@@ -31,6 +31,9 @@ export const CASE_FACTS = [
   'PREPARATION_MONTH_OPENED',
   'INVESTIGATION_ONGOING',
   'INVESTIGATION_HELD',
+  // lot 4د (derived, never written): the measure ongoing is not an expertise and its sum is deposited or owed by nobody
+  // (legal aid): its holding may be recorded
+  'MEASURE_TO_RECORD',
   'DEPOSIT_MADE',
   'DEPOSIT_OTHER_AUTHORIZED',
   'MISSION_ACCEPTED',

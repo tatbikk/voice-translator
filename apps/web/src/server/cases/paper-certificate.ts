@@ -208,6 +208,8 @@ export async function assessCertificate(
       dispatchedAt: true,
       acceptedAt: true,
       fixedDays: true,
+      documentId: true,
+      personal: true,
       hearingId: true,
       supersededAt: true,
       certificate: { select: { id: true, outcome: true, recordedAt: true } },

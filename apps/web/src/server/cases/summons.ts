@@ -139,10 +139,12 @@ async function orderedChannels(db: Db, caseFileId: string): Promise<Map<string, 
  * What the law reads of a party to serve it: its counsel and accounts from the snapshot, its kind from its row,
  * without the accounts that no longer receive service (شطر 5ب, decision 131).
  */
-async function channelParty(db: Db, snapshot: CaseSnapshot, row: PartyRow): Promise<ServiceChannelParty> {
+async function channelParty(db: Db, snapshot: CaseSnapshot, row: PartyRow, personal = false): Promise<ServiceChannelParty> {
   const party = snapshot.parties.find((p) => p.partyId === row.id);
   return withServiceableAccounts(db, {
-    counselUserIds: party?.counselUserIds ?? [],
+    // Served on the party itself (art. 78: «باستثناء الأحكام التمهيدية القاضية بتحملات مالية»; lot 4د): its counsel's
+    // account is no channel for it.
+    counselUserIds: personal ? [] : (party?.counselUserIds ?? []),
     litigantUserId: party?.litigantUserId ?? null,
     eServiceAccepted: party?.facts.includes('E_SERVICE_ACCEPTED') ?? false,
     organizationId: party?.organizationId ?? null,
@@ -154,11 +156,17 @@ async function channelParty(db: Db, snapshot: CaseSnapshot, row: PartyRow): Prom
  * The channel each party named is served by now, as a summons would be (art. 83; decision 86): its account when it has
  * one that receives service, else the channel the rapporteur ordered for it, else the bailiff (lot 4ج).
  */
-export async function serviceChannelsOf(db: Db, caseFileId: string, snapshot: CaseSnapshot, partyIds: readonly string[]): Promise<Map<string, EnvelopeChannel>> {
+export async function serviceChannelsOf(
+  db: Db,
+  caseFileId: string,
+  snapshot: CaseSnapshot,
+  partyIds: readonly string[],
+  options: { readonly personal?: boolean } = {},
+): Promise<Map<string, EnvelopeChannel>> {
   const rows = (await partyRows(db, caseFileId)).filter((r) => partyIds.includes(r.id));
   const ordered = await orderedChannels(db, caseFileId);
   const out = new Map<string, EnvelopeChannel>();
-  for (const row of rows) out.set(row.id, summonsChannel(await channelParty(db, snapshot, row), ordered.get(row.id) ?? null));
+  for (const row of rows) out.set(row.id, summonsChannel(await channelParty(db, snapshot, row, options.personal ?? false), ordered.get(row.id) ?? null));
   return out;
 }
 

@@ -8,6 +8,7 @@ import {
   type CaseFact,
   type CaseSnapshot,
   SERVICE_ENVELOPE_PURPOSES,
+  missionExpertOf,
   type DeadlineCode,
   type PartyFact,
   type UserSubject,
@@ -58,6 +59,8 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'PAPER_CERTIFICATE_PENDING',
   'CERTIFICATE_TO_ASSESS',
   'DEPOSIT_MADE',
+  // lot 4د: a field measure whose holding may be recorded
+  'MEASURE_TO_RECORD',
   'MISSION_ACCEPTED',
   'MISSION_DECLINED',
   'EXPERT_PARTIES_SUMMONED',
@@ -138,6 +141,11 @@ export async function caseSnapshot(
         take: 1,
         select: {
           expertUserId: true,
+          kind: true,
+          legalAidGrantId: true,
+          abandonedAt: true,
+          withdrawnAt: true,
+          heldAt: true,
           depositedAt: true,
           acceptedAt: true,
           declinedAt: true,
@@ -185,7 +193,12 @@ export async function caseSnapshot(
   if (await db.brief.findFirst({ where: { caseFileId, servedAt: null, filedAfterReady: false }, select: { id: true } })) facts.add('BRIEF_UNSERVED');
   // «انقضت آجال تقديم الردود» (art. 106): a reply limit was granted, and none runs any more.
   const replies = file.timeLimits.filter((t) => t.ruleCode === 'REPLY');
-  if (replies.length > 0 && !replies.some((t) => t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime())) facts.add('REPLIES_LAPSED');
+  // F4-09 (lot 4د): an order granting time to reply not served yet keeps its party's limit to come.
+  const replyToCome = await db.envelope.findFirst({
+    where: { caseFileId, purpose: 'REPLY_ORDER', status: { notIn: ['SERVED', 'SUPERSEDED'] }, deemedServedAt: null, supersededAt: null },
+    select: { id: true },
+  });
+  if (replies.length > 0 && !replyToCome && !replies.some((t) => t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime())) facts.add('REPLIES_LAPSED');
   // The defendant's side filed its conclusions with the rapporteur (art. 104; س105), and the month counter was opened.
   const concluded = await db.brief.findFirst({
     where: { caseFileId, filedAfterReady: false, partyId: { in: file.parties.filter((p) => ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'].includes(p.side)).map((p) => p.id) } },
@@ -194,6 +207,17 @@ export async function caseSnapshot(
   if (concluded) facts.add('DEFENDANT_CONCLUDED');
   if (file.timeLimits.some((t) => t.ruleCode === 'RETURN_TO_HEARING')) facts.add('PREPARATION_MONTH_OPENED');
   const investigation = file.investigations[0];
+  // A site visit, an inquiry or a handwriting check under way, its sum deposited or owed by nobody (lot 4د).
+  if (
+    investigation &&
+    investigation.kind !== 'EXPERTISE' &&
+    investigation.abandonedAt === null &&
+    investigation.withdrawnAt === null &&
+    investigation.heldAt === null &&
+    (investigation.depositedAt !== null || investigation.legalAidGrantId !== null)
+  ) {
+    facts.add('MEASURE_TO_RECORD');
+  }
   if (investigation) {
     for (const [fact, column] of Object.entries(INVESTIGATION_FACT_COLUMNS) as [CaseFact, keyof typeof investigation][]) {
       if (investigation[column] !== null) facts.add(fact);
@@ -245,7 +269,8 @@ export async function caseSnapshot(
     // From the court's specialty (review P1-A-04, in part).
     administrativeCourt: file.court.specialty === 'ADMINISTRATIVE',
     rapporteurUserId: file.rapporteurUserId,
-    expertUserId: investigation?.expertUserId ?? null,
+    // The expert reaches the file only once his mission is open (lot 4د; art. 119).
+    expertUserId: missionExpertOf(investigation),
     facts: [...facts],
     parties: file.parties.map((p) => {
       const partyFacts = new Set<PartyFact>(asFacts(p.facts, PARTY_FACT_SET));

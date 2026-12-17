@@ -2,7 +2,7 @@ import 'server-only';
 import { authorize, lastServiceDayCheck, moroccoDay, PROCEDURE_ACTIONS, type EnvelopeSnapshot, type UserSubject } from '@mahkama/core';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
-import type { StoredDocument } from '../documents/service';
+import { documentBytes, type StoredDocument } from '../documents/service';
 import { holidayCalendar, NoRuleInForceError, timeLimitRules } from '../rules/store';
 import { appearanceOf } from '../cases/deposit';
 import { envelopeSnapshot } from './snapshot';
@@ -56,6 +56,49 @@ function grantedActs(subject: UserSubject, snapshot: EnvelopeSnapshot, now: Date
 
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
+/** The envelopes whose document is a rapporteur's order, printed for the bailiff (lots 4ج and 4د). */
+const ORDER_COPY_PURPOSES: readonly string[] = ['BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL'];
+
+/**
+ * F4-08 (lot 4د): the documents an envelope carries besides its order: for a brief served, the brief and its exhibits as
+ * its order recorded them, each still bearing the hash the order recorded (art. 103, para. 2: the copy of the brief and of
+ * its documents is served with it). Nothing else of the file.
+ */
+export async function envelopeAttachments(envelopeId: string): Promise<{ id: string; sha256: string; title: string | null }[]> {
+  const db = getDb();
+  const envelope = await db.envelope.findUnique({ where: { id: envelopeId }, select: { caseFileId: true, purpose: true, documentId: true } });
+  if (envelope?.purpose !== 'BRIEF' || !envelope.documentId) return [];
+  const order = await db.document.findFirst({
+    where: { id: envelope.documentId, caseFileId: envelope.caseFileId, docType: 'ORDER' },
+    select: { id: true, caseFileId: true, sha256: true, mediaType: true, docType: true, visibility: true, storageKey: true },
+  });
+  const stored = order ? await documentBytes(order) : null;
+  if (!order || stored?.sha256 !== order.sha256) return [];
+  let recorded: { id?: unknown; sha256?: unknown }[] = [];
+  try {
+    const parsed = JSON.parse(Buffer.from(stored.bytes).toString('utf8')) as { act?: unknown; documents?: unknown };
+    if (parsed.act === 'BRIEF_SERVICE' && Array.isArray(parsed.documents)) recorded = parsed.documents as { id?: unknown; sha256?: unknown }[];
+  } catch {
+    return [];
+  }
+  const wanted = recorded.filter((d): d is { id: string; sha256: string } => typeof d.id === 'string' && typeof d.sha256 === 'string');
+  const rows = await db.document.findMany({ where: { caseFileId: envelope.caseFileId, id: { in: wanted.map((d) => d.id) } }, select: { id: true, sha256: true, title: true } });
+  return wanted.flatMap((d) => {
+    const row = rows.find((r) => r.id === d.id && r.sha256 === d.sha256);
+    return row ? [{ id: row.id, sha256: row.sha256, title: row.title }] : [];
+  });
+}
+
+/** One of those documents, or null (the route answers 404). */
+export async function envelopeAttachment(envelopeId: string, documentId: string): Promise<StoredDocument | null> {
+  const listed = await envelopeAttachments(envelopeId);
+  if (!listed.some((d) => d.id === documentId)) return null;
+  return getDb().document.findFirst({
+    where: { id: documentId },
+    select: { id: true, caseFileId: true, sha256: true, mediaType: true, docType: true, visibility: true, storageKey: true },
+  });
+}
+
 /** The printed copy of the envelope's document: the summons signed and printed, or the warning's copy for its party. */
 export async function envelopeCopy(envelopeId: string): Promise<StoredDocument | null> {
   const db = getDb();
@@ -65,7 +108,7 @@ export async function envelopeCopy(envelopeId: string): Promise<StoredDocument |
   const where =
     envelope.purpose === SUMMONS
       ? { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'SUMMONS_COPY' as const }
-      : envelope.purpose === 'BRIEF' || envelope.purpose === 'READY_NOTICE'
+      : ORDER_COPY_PURPOSES.includes(envelope.purpose)
         ? { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'ORDER_COPY' as const }
         : { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'CURE_DEFECTS_COPY' as const, addresseePartyId: envelope.partyId };
   return db.document.findFirst({

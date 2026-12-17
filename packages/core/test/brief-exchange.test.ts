@@ -84,9 +84,9 @@ describe('lot 4ج: «تبليغ المذكرة»', () => {
 });
 
 describe('lot 4ج: «منح أجل للتعقيب»', () => {
-  it('is the rapporteur’s, signed, and opens REPLY', () => {
+  it('is the rapporteur’s, signed, and opens REPLY on the service of its order (F4-09, lot 4د)', () => {
     const reply = action('case.order.reply-deadline');
-    expect([reply.signature, reply.opens, reply.holders.map((h) => h.relations)]).toEqual([true, ['REPLY'], [['RAPPORTEUR']]]);
+    expect([reply.signature, reply.opens, reply.opensOnService, reply.holders.map((h) => h.relations)]).toEqual([true, [], ['REPLY'], [['RAPPORTEUR']]]);
     expect(allowed(counsel, 'case.order.reply-deadline', snapshot([]))).toBe(false);
   });
 

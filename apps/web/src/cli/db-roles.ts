@@ -113,6 +113,9 @@ async function main(): Promise<void> {
     // deleted (an exhibit is marked removed; a brief changes only by its service, trigger Brief_guard).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "CounselAppearance" FROM ${ident}`);
     await client.query(`REVOKE DELETE, TRUNCATE ON "Brief", "BriefDraft", "BriefDraftExhibit" FROM ${ident}`);
+    // Phase 4, lot 4د: the simulated roll of experts and the legal-aid decisions registered are loaded by the owner (the
+    // seed), read only at runtime (س47: the system checks a reference against them, never writes one).
+    await client.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON "ExpertRollEntry", "LegalAidGrant" FROM ${ident}`);
     // Phase 3, lot 4هـ: a version of a hearing's roll is written once; a listing is never deleted (a move keeps it, IR-46).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "HearingRoll" FROM ${ident}`);
     await client.query(`REVOKE DELETE, TRUNCATE ON "HearingListing" FROM ${ident}`);

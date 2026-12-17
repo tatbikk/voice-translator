@@ -81,6 +81,8 @@ const statusOf = async (fileId: string) => (await one<{ status: string }>(`SELEC
 const factsOf = async (fileId: string) => (await one<{ facts: string[] }>(`SELECT facts FROM "CaseFile" WHERE id = $1`, [fileId])).facts;
 const limits = (fileId: string, code: string) =>
   sql<{ partyId: string | null; status: string }>(`SELECT "partyId", status::text AS status FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = $2`, [fileId, code]);
+/** The date of the measure and the signing secret, in the upload's header (never in its address). */
+const held = Buffer.from(JSON.stringify({ secret: SECRET, heldOn: '2026-12-10' })).toString('base64url');
 const lapseDeposit = (fileId: string) => sql(`UPDATE "TimeLimit" SET "endsAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "ruleCode" = 'INVESTIGATION_DEPOSIT'`, [fileId]);
 
 beforeAll(async () => {
@@ -125,11 +127,11 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
       { points: ['   '] },
       { amountCents: 0 },
       { amountCents: -5 },
-      { depositPartyId: randomUUID() },
+      { depositPartyId: randomUUID(), requestedByPartyId: null },
       { kind: 'SITE_VISIT' },
       { kind: 'POLYGRAPH', expertEntryId: undefined },
       { source: 'PRELIMINARY_JUDGMENT' },
-      { legalAidReference: 'MA-404/2026' },
+      { legalAidReference: 'MA-404/2026', amountCents: undefined },
     ];
     for (const extra of cases) {
       const res = await act(r, scenario.caseFileId, 'case.investigation.order', expertiseOrder(scenario, extra));
@@ -141,7 +143,7 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
       scenario.caseFileId,
       scenario.defendantPartyId,
     ]);
-    const other = await act(r, scenario.caseFileId, 'case.investigation.order', expertiseOrder(scenario, { legalAidReference: 'MA-77/2026' }));
+    const other = await act(r, scenario.caseFileId, 'case.investigation.order', expertiseOrder(scenario, { legalAidReference: 'MA-77/2026', amountCents: undefined }));
     expect(other.status, describeResponse(other)).toBe(422);
     expect(await investigations(scenario.caseFileId)).toBe(0);
     expect(await statusOf(scenario.caseFileId)).toBe('IN_PREPARATION');
@@ -185,6 +187,8 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
   it('keeps the expert out of the file before the deposit', async () => {
     const client = await as(expertOfRoll);
     expect((await client.get(`/api/v1/cases/${s.scenario.caseFileId}`)).status).toBe(404);
+    // Not even the acts of his mission: he knows nothing of the file yet.
+    expect((await client.get(`/api/v1/cases/${s.scenario.caseFileId}/available-actions`)).status).toBe(404);
   });
 
   it('is refused while a measure runs', async () => {
@@ -209,6 +213,7 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
     const { scenario } = s;
     const res = await act(scenario.users.plaintiffLawyer, scenario.caseFileId, 'case.investigation.deposit', { outcome: 'FAILED' });
     expect(res.status, describeResponse(res)).toBe(402);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.investigation.deposit-failed'`, [scenario.caseFileId])).toBe(1);
     expect(await count(`SELECT count(*) FROM "Payment" WHERE "caseFileId" = $1 AND status = 'SUCCEEDED'`, [scenario.caseFileId])).toBe(0);
     expect((await one<{ depositedAt: Date | null }>(`SELECT "depositedAt" FROM "Investigation" WHERE "caseFileId" = $1`, [scenario.caseFileId])).depositedAt).toBeNull();
   });
@@ -228,7 +233,9 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
     const again = await act(scenario.users.plaintiffLawyer, scenario.caseFileId, 'case.investigation.deposit', { outcome: 'SUCCEEDED' });
     expect([403, 409], describeResponse(again)).toContain(again.status);
     expect(await count(`SELECT count(*) FROM "Payment" WHERE "caseFileId" = $1 AND status = 'SUCCEEDED'`, [scenario.caseFileId])).toBe(1);
-    expect((await (await as(expertOfRoll)).get(`/api/v1/cases/${scenario.caseFileId}`)).status).toBe(200);
+    // The expert knows the file now, from his own space (the acts of his mission), never its whole page.
+    expect((await (await as(expertOfRoll)).get(`/api/v1/cases/${scenario.caseFileId}/available-actions`)).status).toBe(200);
+    expect((await (await as(expertOfRoll)).get(`/api/v1/cases/${scenario.caseFileId}`)).status).toBe(404);
   });
 
   it('withdraws the measure with a reason, the rapporteur’s alone (art. 118)', async () => {
@@ -333,15 +340,15 @@ describe('lot 4د: a site visit under legal aid, recorded held (س47; art. 106)'
     const { scenario } = s;
     const r = await as(scenario.users.rapporteur);
     const png = await r.post(`/api/v1/cases/${scenario.caseFileId}/uploads/case.investigation.held`, undefined, {
-      query: { secret: SECRET, heldOn: '2026-12-10' },
+      query: { name: 'minutes.png' },
       rawBody: Buffer.from(pngBytes()),
-      headers: { 'content-type': 'application/octet-stream' },
+      headers: { 'content-type': 'application/octet-stream', 'x-certificate': held },
     });
     expect(png.status, describeResponse(png)).toBe(422);
     const counsel = await (await as(scenario.users.plaintiffLawyer)).post(`/api/v1/cases/${scenario.caseFileId}/uploads/case.investigation.held`, undefined, {
-      query: { secret: SECRET, heldOn: '2026-12-10' },
+      query: { name: 'minutes.pdf' },
       rawBody: Buffer.from(pdfBytes('minutes')),
-      headers: { 'content-type': 'application/octet-stream' },
+      headers: { 'content-type': 'application/octet-stream', 'x-certificate': held },
     });
     expect([403, 404], describeResponse(counsel)).toContain(counsel.status);
     expect(await factsOf(scenario.caseFileId)).not.toContain('INVESTIGATION_HELD');
@@ -351,9 +358,9 @@ describe('lot 4د: a site visit under legal aid, recorded held (س47; art. 106)'
     const { scenario } = s;
     const r = await as(scenario.users.rapporteur);
     const res = await r.post(`/api/v1/cases/${scenario.caseFileId}/uploads/case.investigation.held`, undefined, {
-      query: { secret: SECRET, heldOn: '2026-12-10' },
+      query: { name: 'minutes.pdf' },
       rawBody: Buffer.from(pdfBytes('minutes')),
-      headers: { 'content-type': 'application/octet-stream' },
+      headers: { 'content-type': 'application/octet-stream', 'x-certificate': held },
     });
     expect(res.status, describeResponse(res)).toBe(200);
     expect(await statusOf(scenario.caseFileId)).toBe('IN_PREPARATION');

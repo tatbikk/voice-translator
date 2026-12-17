@@ -1,6 +1,7 @@
 import 'server-only';
 import { briefsOf, type BriefView } from '../briefs/view';
 import {
+  PROCEDURE_ACTIONS,
   documentVisible,
   standsFor,
   envelopeVisible,
@@ -16,6 +17,9 @@ import {
   type TimeLimitRuleSet,
   type UserSubject,
 } from '@mahkama/core';
+
+/** The limits some act opens on the service of its order (opensOnService), never from the act itself. */
+const OPENED_ON_SERVICE: ReadonlySet<string> = new Set(PROCEDURE_ACTIONS.flatMap((a) => a.opensOnService));
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { indicativeOf } from './indicative';
@@ -330,7 +334,8 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         uncertain,
         // The basis it was computed with, stored with it; else the rule of its stored version (IR-27).
         articles: storedArticles(t.computation) ?? rule?.articles ?? [],
-        startsFrom: rule?.startsFrom ?? null,
+        // A limit an act opens on the service of its order runs from that service, whatever its table says (F4-09, lot 4د).
+        startsFrom: OPENED_ON_SERVICE.has(t.ruleCode) ? 'service' : (rule?.startsFrom ?? null),
         effectOnExpiry: rule?.effectOnExpiry ?? null,
         // An unsettled date: the court decides (open question 1, P1-A-16).
         courtDecides: uncertain,

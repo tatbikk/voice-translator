@@ -439,7 +439,7 @@ export const EVENT_TYPES = {
   // «تنفيذ» (شطر 5أ): each envelope dispatched on its channel, then the act; never a code, a name or an address.
   'case.envelope.dispatched': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE']), channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']), documentId: id }),
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, purpose: z.enum(SERVICE_ENVELOPE_PURPOSES), channel: z.enum(['ELECTRONIC', 'BAILIFF', 'CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL']), documentId: id }),
   },
   // The paper certificate the notification office recorded (art. 85; lot «سجل الأعطال والشهادة الورقية»): its envelope,
   // outcome and scan; never the name or identity number of whoever received or refused it.
@@ -743,6 +743,29 @@ export const EVENT_TYPES = {
   'case.declared-ready': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documentId: id, hearingId: id, unservedBriefs: count, envelopes: count }) },
   /** the month counter of art. 104 ran out: told once to the rapporteur and the president (س105) */
   'case.month-counter.lapsed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, timeLimitId: id }) },
+  // Phase 4, lot 4د (arts. 105, 116 to 119 and 123; decision 147): identifiers, counts and sums, never the points of a
+  // mission, the operative part of a preliminary judgment, a legal-aid reference or a reason.
+  'case.investigation.ordered': {
+    outcome: 'DONE',
+    details: detailsOf({
+      caseFileId: id,
+      investigationId: id,
+      documentId: id,
+      kind: z.enum(['EXPERTISE', 'SITE_VISIT', 'INQUIRY', 'HANDWRITING']),
+      source: z.enum(['ORDER', 'PRELIMINARY_JUDGMENT']),
+      points: count,
+      legalAid: z.boolean(),
+      envelopes: count,
+    }),
+  },
+  'case.investigation.deposited': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, paymentId: id, partyId: id, amountCents: count }) },
+  /** a payment of the sum that failed or was cancelled at the simulated gateway: nothing is recorded as deposited */
+  'case.investigation.deposit-failed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, partyId: id, outcome: z.enum(['FAILED', 'CANCELLED']) }) },
+  'case.investigation.other-party-authorized': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id, partyId: id.exactOptional() }) },
+  'case.investigation.abandoned': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id }) },
+  'case.investigation.withdrawn': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id }) },
+  /** a measure recorded held with its minutes (the document): «تم تحقيق الدعوى» */
+  'case.investigation.held': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id }) },
   'rules.closed': {
     outcome: 'DONE',
     details: detailsOf({ kind: code, version: code, validTo: z.iso.date(), previousSha256: hash, contentSha256: hash }),
