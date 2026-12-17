@@ -13,6 +13,7 @@ import arDemo from './ar/demo.json';
 import arErrors from './ar/errors.json';
 import arExchange from './ar/exchange.json';
 import arFiling from './ar/filing.json';
+import arInvestigations from './ar/investigations.json';
 import arMessages from './ar/messages.json';
 import arOffices from './ar/offices.json';
 import arPublic from './ar/public.json';
@@ -38,6 +39,7 @@ export const AR_FILES: Readonly<Record<string, Messages>> = {
   errors: arErrors,
   exchange: arExchange,
   filing: arFiling,
+  investigations: arInvestigations,
   messages: arMessages,
   offices: arOffices,
   public: arPublic,
