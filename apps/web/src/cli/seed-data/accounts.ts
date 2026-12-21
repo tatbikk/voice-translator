@@ -223,4 +223,8 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // Phase 4, lot 4ج: like 1225, but its brief was served to the plaintiff and the reply limit granted to her has run out, so that
   // «اعتبار القضية جاهزة» shows to its rapporteur (seed-briefs.ts, DEMO_EXCHANGE).
   { court: 'firstInstance', number: 1226, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 10, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4د: 1227, in preparation and ready for «الأمر بإجراء تحقيق» (its defendant has a legal-aid decision registered);
+  // 1228, in expertise, its sum charged on the plaintiff and its deposit limit running (seed-data/investigations.ts).
+  { court: 'firstInstance', number: 1227, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 11, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1228, code: 8201, year: 2026, status: 'IN_EXPERTISE', hearingInDays: 17, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

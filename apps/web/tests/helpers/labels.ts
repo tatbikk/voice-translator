@@ -581,3 +581,31 @@ export const EXCHANGE = {
   defendant: 'شركة غين نون للتجهيز',
   lapsedMonth: 'ملفات انصرم فيها أجل الشهر', // dashboard.lapsedMonth.title
 } as const;
+
+/** «الأمر بإجراء تحقيق» and «إيداع مبلغ التحقيق» (Phase 4, lot 4د; arts. 105, 116 to 119 and 123): investigations.* and actions.case.investigation.*. */
+export const INVESTIGATION = {
+  register: 'سجل إجراءات التحقيق', // investigations.register.title
+  order: 'الأمر بإجراء تحقيق', // actions.case.investigation.order.label
+  kindField: 'نوع الإجراء',
+  kindExpertise: 'خبرة',
+  requestedBy: 'الطالب',
+  point: 'النقطة 1', // investigations.order.point
+  specialty: 'تخصص الخبير',
+  specialtyBuilding: 'البناء والأشغال',
+  noAccount: 'بلا حساب: لا يعين',
+  expert: 'السيد تاء', // seed-data/investigations.ts, the demo expert with an account
+  amount: 'المبلغ بالدرهم',
+  secret: 'الرمز السري للتوقيع',
+  ok: 'تأكيد',
+  simulated: 'جدول محاكى',
+  depositTitle: 'إيداع مبلغ التحقيق', // investigations.deposit.title
+  depositSucceed: 'نجاح الأداء',
+  depositFail: 'فشل الأداء',
+  paymentFailed: /لم يتم الأداء/, // errors.PAYMENT_NOT_COMPLETED
+  receipt: /مرجع العملية/,
+  point1Text: 'تحديد قيمة الأثاث المسلم ومقارنتها بما ورد في الفواتير (نص مفترض لبيئة العرض).',
+  sum: '5.000 درهم',
+  sum1228: '8.000 درهم', // seed-data/investigations.ts, 800 000 centimes
+  plaintiff1228: 'شركة غين طاء للأشغال',
+  expertLine: /السيد تاء، تخصص المحاسبة/,
+} as const;

@@ -52,7 +52,7 @@ function actLines(t: Translator, code: string) {
   };
 }
 
-export function BailiffBox({ envelopes, now, t, dict }: { envelopes: readonly BoxEnvelope[]; /** the instant of the page, by the platform's clock */ now: string; t: Translator; dict: Dict }) {
+export function BailiffBox({ envelopes, attachments = {}, now, t, dict }: { envelopes: readonly BoxEnvelope[]; /** the documents of each envelope of a brief (F4-08), by envelope */ attachments?: Readonly<Record<string, readonly { id: string; sha256: string; title: string | null }[]>>; /** the instant of the page, by the platform's clock */ now: string; t: Translator; dict: Dict }) {
   const reasons = BAILIFF_DECLINE_REASONS.map((value) => ({ value, label: t(`bailiff.declineReason.${value}`) }));
   return (
     <section aria-labelledby="box-title">
@@ -70,6 +70,9 @@ export function BailiffBox({ envelopes, now, t, dict }: { envelopes: readonly Bo
                 {t(`bailiff.kind.${e.purpose}`)} — {e.party.name}
               </h3>
               <p className="mt-1 text-sm text-text-muted">{t(`bailiff.status.${state}`)}</p>
+              {e.personal ? (
+                <p className="mt-3 font-semibold" data-personal>{t('bailiff.personal')}</p>
+              ) : null}
               {e.superseded ? (
                 <div className="mt-4" data-superseded>
                   <Notice tone="warning">
@@ -130,6 +133,27 @@ export function BailiffBox({ envelopes, now, t, dict }: { envelopes: readonly Bo
                     t('bailiff.lastDayNone')
                   )}
                 </Fact>
+                {e.purpose === 'BRIEF' ? (
+                  <Fact label={t('bailiff.attachments')}>
+                    {(attachments[e.id] ?? []).length === 0 ? (
+                      t('bailiff.attachmentsNone')
+                    ) : (
+                      <>
+                      <p className="mb-1 text-sm text-text-muted">{t('bailiff.attachmentsHint')}</p>
+                      <ul className="space-y-1" data-testid="envelope-attachments">
+                        {(attachments[e.id] ?? []).map((d) => (
+                          <li key={d.id}>
+                            <a href={`/api/v1/envelopes/${e.id}/attachments/${d.id}`}>{t('bailiff.attachment.download', { title: d.title ?? t('bailiff.attachment.untitled') })}</a>
+                            <span className="ms-2 text-sm text-text-muted">
+                              {t('bailiff.attachment.hash')}: <bdi className="ltr-run" dir="ltr">{d.sha256.slice(0, 16)}</bdi>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      </>
+                    )}
+                  </Fact>
+                ) : null}
                 <Fact label={t('bailiff.copy')}>
                   {e.copyAvailable ? (
                     <a href={`/api/v1/envelopes/${e.id}/document`}>{t('bailiff.copy')}</a>

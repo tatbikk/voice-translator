@@ -28,6 +28,7 @@ import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './se
 import { resummonLegacyEnvelopes, seedClerkServedFiles, seedSummonedFiles } from './seed-lot5';
 import { seedLot7 } from './seed-lot7';
 import { seedBriefs } from './seed-briefs';
+import { seedExpertRoll, seedLegalAid } from './seed-investigations';
 import { seedBailiffFiles, seedFailedServiceFiles, seedNationalIdEntries } from './seed-lot6';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
@@ -296,6 +297,8 @@ async function main(): Promise<void> {
     caseFiles += 1;
   }
 
+  // Phase 4, lot 4د: the simulated roll of experts, before the files in expertise are filled (seed-investigations.ts).
+  await seedExpertRoll(env.MIGRATION_DATABASE_URL);
   const filledCases = await seedCaseContent({ courtIds, panelIds, signingSecret: env.SEED_DEMO_PASSWORD });
 
   // Phase 2: the simulated commercial register (written by the owner: the runtime role only reads it),
@@ -359,10 +362,13 @@ async function main(): Promise<void> {
   // Phase 4, lot 4ب: the brief of the defendant's counsel in file 1225, filed by the act itself and not served (seed-briefs.ts).
   const briefs = await seedBriefs(courtIds, env.SEED_DEMO_PASSWORD);
 
+  // Phase 4, lot 4د: the legal-aid decision registered for the defendant of file 1227.
+  const legalAid = await seedLegalAid(env.MIGRATION_DATABASE_URL, courtIds);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid }));
   await closeDb();
 }
 

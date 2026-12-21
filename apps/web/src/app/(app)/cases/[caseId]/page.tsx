@@ -1,4 +1,4 @@
-import { formatMoroccoDate, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
+import { formatMoroccoDate, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, SECURITY_POLICY, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
 import { NotificationList } from '@/components/shell/NotificationList';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
@@ -16,6 +16,9 @@ import { BriefsList } from '@/components/case/BriefsList';
 import { EndCounselButton } from '@/components/case/EndCounselButton';
 import { ExchangeActButton, type ExchangePartyChoice } from '@/components/case/ExchangeActs';
 import { ExchangeTimeline, type ExchangeLimit } from '@/components/case/ExchangeTimeline';
+import { InvestigationActButton, InvestigationDepositPanel } from '@/components/case/InvestigationActs';
+import { InvestigationRegister } from '@/components/case/InvestigationRegister';
+import { expertRoll, investigationRegister } from '@/server/investigations/view';
 import { exchangePartiesOf, type BriefView } from '@/server/briefs/view';
 import { readyHearingsOf } from '@/server/briefs/ready-hearings';
 import { buttonClass } from '@/components/ui/Button';
@@ -147,7 +150,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'exchange.']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'case.amount', 'exchange.', 'investigations.']);
   // The judges the acts of station 3 offer, read only when the subject holds one of them.
   const has = (code: string) => actions.some((a) => a.code === code);
   const choices =
@@ -236,15 +239,22 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     }
   }
   // «إنهاء النيابة» is taken beside each counsel of a party (lot 4ب), not in the bar.
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve');
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !a.code.startsWith('case.investigation.'));
   const endCounselAct = actions.find((a) => a.code === 'case.counsel.end');
   const courtSide = onCourtSide(context.subject, resource.snapshot);
   // The three acts of the exchange of briefs (lot 4ج), each only when the core listed it for this subject.
   const serveAct = actions.find((a) => a.code === 'case.brief.serve');
   const replyAct = actions.find((a) => a.code === 'case.order.reply-deadline');
   const readyAct = actions.find((a) => a.code === 'case.declare-ready');
-  const exchangeParties = serveAct || replyAct ? await exchangePartiesOf(context.subject, resource.snapshot) : null;
+  // The measures of investigation (lot 4د): the register for whoever may open the file, the acts of the section only when listed.
+  const investigationActs = actions.filter((a) => a.code.startsWith('case.investigation.'));
+  const orderAct = investigationActs.find((a) => a.code === 'case.investigation.order');
+  const exchangeParties = serveAct || replyAct || orderAct || has('case.investigation.authorize-other-party') ? await exchangePartiesOf(context.subject, resource.snapshot) : null;
   const partyChoices: ExchangePartyChoice[] = (exchangeParties ?? []).map((p) => ({ id: p.id, name: p.name, sideLabel: t(`case.parties.side.${p.side}`), electronic: p.electronic }));
+  const investigations = await investigationRegister(resource.snapshot.caseFileId, context.subject, resource.snapshot, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() });
+  const roll = orderAct ? ((await expertRoll(context.subject, resource.snapshot)) ?? []) : [];
+  const ongoing = investigations?.find((r) => r.state === 'ONGOING') ?? null;
+  const depositAct = investigationActs.find((a) => a.code === 'case.investigation.deposit');
   const readyHearings = readyAct ? await readyHearingsOf(resource.snapshot, clock.now()) : [];
   const unservedBriefs = view.briefs.some((b) => !b.served && !b.afterReady);
   const assessAll = { served: assessLines('served'), refused: assessLines('refused'), failed: assessLines('failed') };
@@ -294,6 +304,49 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const monthLimit = view.deadlines.find((d) => d.ruleCode === 'RETURN_TO_HEARING');
   const exchangeMonth = monthLimit ? { day: longDay(monthLimit.lastDay), lapsed: monthLimit.endsAt.getTime() <= now.getTime() } : null;
   const showExchange = view.briefs.length > 0 || exchangeLimits.length > 0 || exchangeMonth !== null;
+
+
+  // «سجل إجراءات التحقيق» and its acts (lot 4د), above the tabs: the register, the deposit panel of the party charged, and the
+  // rapporteur's acts, each only when the core listed it for this subject.
+  const caseFileId = resource.snapshot.caseFileId;
+  const investigationAct = (code: string) => investigationActs.find((a) => a.code === code);
+  const chargedId = ongoing?.depositPartyId ?? null;
+  const investigationParties = partyChoices.map((p) => ({ id: p.id, name: p.name, sideLabel: p.sideLabel }));
+  const investigationSection =
+    (investigations && investigations.length > 0) || orderAct ? (
+      <>
+        {depositAct && ongoing && ongoing.amountCents !== null ? (
+          <InvestigationDepositPanel
+            caseFileId={caseFileId}
+            dict={actDict}
+            amountCents={ongoing.amountCents}
+            kindLabel={t(`investigations.kind.${ongoing.kind}`)}
+            partyName={ongoing.depositPartyName ?? ''}
+            lastDay={ongoing.depositLimitLastDay ? longDay(ongoing.depositLimitLastDay) : null}
+            authorized={ongoing.otherDepositPartyName !== null}
+          />
+        ) : null}
+        <InvestigationRegister t={t} caseId={caseFileId} rows={investigations ?? []} now={clock.now()}>
+          {orderAct ? <InvestigationActButton kind="order" caseFileId={caseFileId} label={orderAct.label} lines={linesOf(orderAct)} dict={actDict} parties={investigationParties} roll={roll.map((r) => ({ id: r.id, name: r.fullName, specialty: r.specialty, hasAccount: r.hasAccount }))} /> : null}
+          {(() => {
+            const a = investigationAct('case.investigation.authorize-other-party');
+            return a ? <InvestigationActButton kind="authorize" caseFileId={caseFileId} label={a.label} lines={linesOf(a)} dict={actDict} parties={investigationParties.filter((p) => p.id !== chargedId)} /> : null;
+          })()}
+          {(() => {
+            const a = investigationAct('case.investigation.abandon');
+            return a ? <InvestigationActButton kind="abandon" caseFileId={caseFileId} label={a.label} lines={linesOf(a)} dict={actDict} /> : null;
+          })()}
+          {(() => {
+            const a = investigationAct('case.investigation.withdraw');
+            return a ? <InvestigationActButton kind="withdraw" caseFileId={caseFileId} label={a.label} lines={linesOf(a)} dict={actDict} /> : null;
+          })()}
+          {(() => {
+            const a = investigationAct('case.investigation.held');
+            return a ? <InvestigationActButton kind="held" caseFileId={caseFileId} label={a.label} lines={linesOf(a)} dict={actDict} maxMb={SECURITY_POLICY.uploads.conclusionsMaxBytes / (1024 * 1024)} /> : null;
+          })()}
+        </InvestigationRegister>
+      </>
+    ) : null;
 
   // The tabs of the subject's row in the table of the core (decision 93).
   const all: (TabItem & { id: CaseTab })[] = [
@@ -404,6 +457,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       <FailedServiceParties rows={failedParties} caseFileId={resource.snapshot.caseFileId} lines={failureLines} t={t} dict={actDict} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
+          {investigationSection}
           <Tabs items={tabs} label={t('case.tabs.label')} />
         </div>
         <aside aria-labelledby="actions-title" className="card h-fit px-5 py-5">

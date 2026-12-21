@@ -16,12 +16,10 @@
   "investigations.state.WITHDRAWN": "تراجع عنه القاضي المقرر يوم {date}",
   "investigations.state.HELD": "تم إنجازه بتاريخ {date}",
   "investigations.state.REPORTED": "أودع تقرير الخبير",
-
   "investigations.register.title": "سجل إجراءات التحقيق",
   "investigations.register.intro": "إجراءات التحقيق المأمور بها في الملف، بنوعها ومصدرها وتاريخها وعناصرها، وحال إيداع المبلغ المحدد لها وما انتهت إليه (المواد 105 و116 إلى 119 و123).",
   "investigations.register.empty": "لم يؤمر بإجراء تحقيق في هذا الملف.",
   "investigations.register.heading": "{kind}، أمر به بتاريخ {date}",
-  "investigations.field.kind": "النوع",
   "investigations.field.source": "المصدر",
   "investigations.field.judgmentDate": "تاريخ الحكم التمهيدي",
   "investigations.field.requestedBy": "الطالب",
@@ -45,7 +43,6 @@
   "investigations.deposit.lapsed": "لم يودع، وانصرم الأجل وآخر يوم له {day}",
   "investigations.deposit.notServed": "لم يودع بعد، ولم يبدأ الأجل لأن الأمر لم يبلغ إلى الطرف نفسه",
   "investigations.deposit.never": "لم يودع المبلغ حتى انتهى الإجراء",
-
   "investigations.order.intro": "يصدر الأمر موقعا بالرمز السري للتوقيع، ويبلغ إلى الأطراف وفق المادة 83. ويبلغ الطرف المكلف بالإيداع بنفسه وإلى محاميه (المادة 78).",
   "investigations.order.kind": "نوع الإجراء",
   "investigations.order.source": "مصدر الإجراء",
@@ -83,7 +80,6 @@
   "investigations.order.missing.legalAid": "اكتب مرجع مقرر المساعدة القضائية.",
   "investigations.order.missing.secret": "اكتب الرمز السري للتوقيع.",
   "investigations.order.differentParty": "إن طلب طرف الإجراء فهو المكلف بإيداع مبلغه.",
-
   "investigations.authorize.party": "الطرف المأذون له بالإيداع",
   "investigations.authorize.hint": "يؤذن لطرف غير الطرف المكلف، بعد انصرام الأجل دون إيداع (المادة 119، الفقرة 2).",
   "investigations.authorize.none": "لا طرف آخر في الملف.",
@@ -97,7 +93,6 @@
   "investigations.held.hint": "صورة محضر المعاينة أو البحث أو تحقيق الخطوط، لا يتجاوز حجمه {size} ميغابايت.",
   "investigations.held.missingDate": "اكتب تاريخ إنجاز الإجراء.",
   "investigations.held.missingFile": "اختر ملف المحضر.",
-
   "investigations.deposit.title": "إيداع مبلغ التحقيق",
   "investigations.deposit.intro": "يودع المبلغ المحدد في الأمر بصندوق المحكمة، بالأداء المحاكى، مرة واحدة (المادة 119). لا يقبل غير مبلغ الأمر، ولا تحدد المبلغ من هذه الصفحة.",
   "investigations.deposit.amount": "مبلغ الأمر: {amount}",
@@ -106,5 +101,12 @@
   "investigations.deposit.authorized": "أذن لكم القاضي المقرر بالإيداع بعد انصرام أجل الطرف المكلف.",
   "investigations.deposit.party": "الطرف المكلف بالإيداع: {name}",
   "investigations.deposit.receipt": "أودع المبلغ ({amount}) بصندوق المحكمة. مرجع العملية: {ref}",
-  "investigations.deposit.reload": "عرض سجل إجراءات التحقيق"
+  "investigations.deposit.reload": "عرض سجل إجراءات التحقيق",
+  "investigations.order.choose": "اختر من القائمة",
+  "investigations.order.removeShort": "حذف",
+  "investigations.register.orderFile": "الاطلاع على الأمر الموقع",
+  "investigations.deposit.simulated": "أداء (محاكاة): لا يقتطع أي مبلغ حقيقي، ولا يطلب أي بيان بنكي.",
+  "investigations.deposit.outcome.SUCCEEDED": "نجاح الأداء",
+  "investigations.deposit.outcome.FAILED": "فشل الأداء",
+  "investigations.deposit.outcome.CANCELLED": "إلغاء الأداء"
 }

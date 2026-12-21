@@ -405,6 +405,40 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
+  // Phase 4, lot 4د: 1227, ready for «الأمر بإجراء تحقيق»; its defendant benefits from legal aid (seed-data/investigations.ts).
+  {
+    number: 1227,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أثاث مكتبي',
+    rapporteur: 'judge.rapporteur.fifth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة قاف زاي للأثاث', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 41', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.opposing' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد ظاء راء', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 18', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 46_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  // 1228: an expertise ordered, its sum charged on the plaintiff, whose deposit limit runs.
+  {
+    number: 1228,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء أجرة أشغال تهيئة',
+    rapporteur: 'judge.rapporteur.fifth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة غين طاء للأشغال', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 102', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.opposing' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة ياء ثاء للعقار', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، زنقة المثال، رقم 66', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.defendants' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 220_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
   {
     number: 312,
     kind: 'APPEAL',

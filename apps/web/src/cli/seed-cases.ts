@@ -29,6 +29,7 @@ import { districtRules, feeSchedule, holidayCalendar, timeLimitRules } from '@/s
 import { lawArticlesText } from '@/i18n/legal-basis';
 import { translator } from '@/i18n/translate';
 import { DEMO_CASE_CONTENT, DEMO_TEXTS, LEGACY_DEMO_CASE_TYPES, type DemoCaseContent } from './seed-data/cases';
+import { DEMO_INVESTIGATION } from './seed-data/investigations';
 import { demoEmail, type DemoCourtKey, type DemoPanelKey } from './seed-data/accounts';
 
 const DAY = 86_400_000;
@@ -500,19 +501,27 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
       'ORDER',
     );
     if (orderId) await circle(orderId, 'ORDER', [judge], 1, ctx.signingSecret);
+    // The order as the act writes it, whole (trigger Investigation_guard: its row never changes once its document is set); the
+    // roll entry of the demo expert is written before the files are filled (seed.ts). That the party is charged with the sum
+    // is read from this row (depositPartyId, depositDueFrom), never stored as a fact of the party.
+    const expert = await db.expertRollEntry.findFirst({ where: { userId: await userId('expert.accounting') }, select: { id: true } });
     await db.investigation.create({
       data: {
         caseFileId: file.id,
         kind: 'EXPERTISE',
+        source: 'ORDER',
+        requestedByPartyId: first.id,
+        points: [...DEMO_INVESTIGATION.points],
         expertUserId: await userId('expert.accounting'),
-        depositAmountCents: 800_000n,
+        ...(expert ? { expertRollEntryId: expert.id } : {}),
+        ...(orderId ? { orderDocumentId: orderId } : {}),
+        depositAmountCents: BigInt(DEMO_INVESTIGATION.depositCents),
         depositPartyId: first.id,
         depositDueFrom: served,
         createdAt: served,
       },
     });
     facts.push('INVESTIGATION_ONGOING');
-    addPartyFact(first.id, 'DEPOSIT_DUE');
     await timeLimit(file.id, 'INVESTIGATION_DEPOSIT', first.id, served, true);
     await timeLimit(file.id, 'EXPERT_CHALLENGE', second.id, served, true);
     history.push(['case.investigation.order', 'IN_PREPARATION', 'IN_EXPERTISE']);
