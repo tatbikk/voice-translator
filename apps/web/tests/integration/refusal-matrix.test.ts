@@ -213,6 +213,7 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   // Lot 6ب-2: the scan of the certificate, filed on the bailiff's envelope (decision 142).
   'POST /api/v1/envelopes/:envelopeId/uploads/:action': caseOpen,
   'GET /api/v1/envelopes/:envelopeId/document': caseOpen,
+  'GET /api/v1/envelopes/:envelopeId/attachments/:documentId': caseOpen,
   'GET /api/v1/cases/:caseId/documents/:documentId/file': caseRead,
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
@@ -314,6 +315,7 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/envelopes/:envelopeId/actions/:action': { kinds: ['named-action'] },
   'POST /api/v1/envelopes/:envelopeId/uploads/:action': { kinds: ['named-action'] },
   'GET /api/v1/envelopes/:envelopeId/document': { kinds: ['action'], action: 'envelope.view' },
+  'GET /api/v1/envelopes/:envelopeId/attachments/:documentId': { kinds: ['action'], action: 'envelope.view' },
   'GET /api/v1/cases/:caseId/documents/:documentId/file': { kinds: ['action'], action: 'case.document.read' },
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
   'POST /api/v1/cases/:caseId/uploads/:action': { kinds: ['named-action'] },
@@ -486,6 +488,7 @@ const PROBES: Readonly<Record<string, Probe>> = {
       headers: { 'content-type': 'application/octet-stream' },
     }),
   'GET /api/v1/envelopes/:envelopeId/document': ({ client }) => client.get(`/api/v1/envelopes/${fixtures.envelopeId}/document`),
+  'GET /api/v1/envelopes/:envelopeId/attachments/:documentId': ({ client }) => client.get(`/api/v1/envelopes/${fixtures.envelopeId}/attachments/${randomUUID()}`),
   'POST /api/v1/account/contact/verify': ({ client }) => client.post('/api/v1/account/contact/verify', { channel: 'EMAIL' }),
   'POST /api/v1/account/contact/verify/confirm': ({ client }) => client.post('/api/v1/account/contact/verify/confirm', { channel: 'EMAIL', code: '000000' }),
   'POST /api/v1/account/contact/change': ({ client }) => client.post('/api/v1/account/contact/change', { channel: 'PHONE', value: '+212600000009' }),

@@ -507,6 +507,7 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
         expertUserId: await userId('expert.accounting'),
         depositAmountCents: 800_000n,
         depositPartyId: first.id,
+        depositDueFrom: served,
         createdAt: served,
       },
     });

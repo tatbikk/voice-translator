@@ -128,12 +128,18 @@ export async function serviceStatements(
     // (art. 119: «من تاريخ تبليغه الأمر»; س106), unless it benefits from legal aid; the challenge limit against each
     // party served with an expertise (art. 126). Each by its length in the table.
     const investigation = envelope.documentId
-      ? await db.investigation.findUnique({ where: { orderDocumentId: envelope.documentId }, select: { kind: true, depositPartyId: true, legalAidGrantId: true } })
+      ? await db.investigation.findUnique({ where: { orderDocumentId: envelope.documentId }, select: { id: true, kind: true, depositPartyId: true, legalAidGrantId: true, depositedAt: true, depositDueFrom: true, abandonedAt: true, withdrawnAt: true, heldAt: true } })
       : null;
     if (!investigation) return null;
+    // An order served after its measure ended (abandoned, withdrawn or held) opens nothing.
+    if (investigation.abandonedAt !== null || investigation.withdrawnAt !== null || investigation.heldAt !== null) return { codes: [], limits: {} };
     const statement: LimitStatement = { ...base, ...(extra.length > 0 ? { uncertainties: [...extra] } : {}) };
     const codes: DeadlineCode[] = [];
-    if (envelope.personal === true && investigation.depositPartyId === envelope.partyId && investigation.legalAidGrantId === null) codes.push('INVESTIGATION_DEPOSIT');
+    if (envelope.personal === true && investigation.depositPartyId === envelope.partyId && investigation.legalAidGrantId === null && investigation.depositedAt === null) {
+      codes.push('INVESTIGATION_DEPOSIT');
+      // The sum is due from this service, of this measure (the fact DEPOSIT_DUE, snapshot.ts): written once.
+      if (investigation.depositDueFrom === null) await db.investigation.update({ where: { id: investigation.id }, data: { depositDueFrom: servedAt } });
+    }
     if (investigation.kind === 'EXPERTISE') codes.push('EXPERT_CHALLENGE');
     const limits: LimitStatements = {};
     for (const code of codes.filter((c) => declared.includes(c))) (limits as Record<string, LimitStatement[]>)[code] = [statement];

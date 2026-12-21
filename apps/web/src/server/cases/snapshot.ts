@@ -95,6 +95,9 @@ export const INVESTIGATION_FACT_COLUMNS = {
   FEES_PAID: 'feesPaidAt',
 } as const satisfies Partial<Record<CaseFact, keyof Prisma.InvestigationWhereInput>>;
 
+/** An order granting time to reply that may still be served (F4-09): refused, it is deemed served on the tenth day (art. 85). */
+export const REPLY_ORDER_ON_ITS_WAY = ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] as const;
+
 /** The decisions whose fields and signature circle make the judgment's facts. */
 export const JUDGMENT_DECISION_KINDS: readonly string[] = ['JUDGMENT', 'APPELLATE_DECISION'];
 
@@ -142,6 +145,9 @@ export async function caseSnapshot(
         select: {
           expertUserId: true,
           kind: true,
+          depositPartyId: true,
+          otherDepositPartyId: true,
+          depositDueFrom: true,
           legalAidGrantId: true,
           abandonedAt: true,
           withdrawnAt: true,
@@ -193,9 +199,10 @@ export async function caseSnapshot(
   if (await db.brief.findFirst({ where: { caseFileId, servedAt: null, filedAfterReady: false }, select: { id: true } })) facts.add('BRIEF_UNSERVED');
   // «انقضت آجال تقديم الردود» (art. 106): a reply limit was granted, and none runs any more.
   const replies = file.timeLimits.filter((t) => t.ruleCode === 'REPLY');
-  // F4-09 (lot 4د): an order granting time to reply not served yet keeps its party's limit to come.
+  // F4-09 (lot 4د): an order granting time to reply still on its way keeps its party's limit to come; one whose service
+  // failed does not hold the file: the rapporteur grants the time again.
   const replyToCome = await db.envelope.findFirst({
-    where: { caseFileId, purpose: 'REPLY_ORDER', status: { notIn: ['SERVED', 'SUPERSEDED'] }, deemedServedAt: null, supersededAt: null },
+    where: { caseFileId, purpose: 'REPLY_ORDER', status: { in: [...REPLY_ORDER_ON_ITS_WAY] }, deemedServedAt: null, supersededAt: null },
     select: { id: true },
   });
   if (replies.length > 0 && !replyToCome && !replies.some((t) => t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime())) facts.add('REPLIES_LAPSED');
@@ -207,6 +214,13 @@ export async function caseSnapshot(
   if (concluded) facts.add('DEFENDANT_CONCLUDED');
   if (file.timeLimits.some((t) => t.ruleCode === 'RETURN_TO_HEARING')) facts.add('PREPARATION_MONTH_OPENED');
   const investigation = file.investigations[0];
+  const awaitsDeposit =
+    investigation !== undefined &&
+    investigation.abandonedAt === null &&
+    investigation.withdrawnAt === null &&
+    investigation.heldAt === null &&
+    investigation.depositedAt === null &&
+    investigation.legalAidGrantId === null;
   // A site visit, an inquiry or a handwriting check under way, its sum deposited or owed by nobody (lot 4د).
   if (
     investigation &&
@@ -278,6 +292,12 @@ export async function caseSnapshot(
       // Derived only, whatever is stored.
       partyFacts.delete('SERVICE_PENDING');
       if (p.envelopes.length > 0) partyFacts.add('SERVICE_PENDING');
+      // Who deposits the sum of the measure under way (lot 4د; art. 119), from the service of its order on that party:
+      // nothing survives its deposit or its end.
+      partyFacts.delete('DEPOSIT_DUE');
+      partyFacts.delete('DEPOSIT_AUTHORIZED');
+      if (awaitsDeposit && investigation.depositPartyId === p.id && investigation.depositDueFrom !== null) partyFacts.add('DEPOSIT_DUE');
+      if (awaitsDeposit && investigation.otherDepositPartyId === p.id) partyFacts.add('DEPOSIT_AUTHORIZED');
       return {
         partyId: p.id,
         side: p.side,

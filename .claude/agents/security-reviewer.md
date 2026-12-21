@@ -1,7 +1,7 @@
 ---
 name: security-reviewer
 description: Independent security and architecture review of a high-risk lot, or the consolidated review at the end of a phase (docs/working-method.md, sections 3 and 5). Use after the lot's code passes CI and before it is deployed. It did not write the code; it changes no file and returns its findings.
-model: opus
+model: claude-opus-5-6
 effort: high
 tools: Read, Grep, Glob, Bash
 ---

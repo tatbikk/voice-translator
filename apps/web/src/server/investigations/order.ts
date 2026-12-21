@@ -124,7 +124,7 @@ async function ongoing(tx: Tx, caseFileId: string) {
 export async function orderInvestigation(
   tx: Tx,
   input: ActInput & { readonly value: InvestigationOrderValue },
-): Promise<Outcome<{ investigationId: string; documentId: string; envelopes: ServedEnvelope[]; depositPartyId: string | null }>> {
+): Promise<Outcome<{ investigationId: string; documentId: string; envelopes: ServedEnvelope[] }>> {
   const { caseFileId, snapshot, subject, actor, now, legalBasis, value } = input;
   const known = new Set(snapshot.parties.map((p) => p.partyId));
   if (!known.has(value.depositPartyId) || (value.requestedByPartyId !== null && !known.has(value.requestedByPartyId))) return refuse('PARTY');
@@ -226,7 +226,7 @@ export async function orderInvestigation(
   });
   return {
     ok: true,
-    value: { investigationId, documentId, envelopes, depositPartyId: legalAid ? null : value.depositPartyId },
+    value: { investigationId, documentId, envelopes },
     onService,
     limits: limits,
   };

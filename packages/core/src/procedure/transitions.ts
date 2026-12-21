@@ -432,11 +432,13 @@ const depositLapsed: Condition = {
 // «الأمر بإجراء تحقيق» (lot 4د; arts. 105, 116, 117, 119 and 123): the rapporteur's, signed, in preparation, none ongoing.
 // The order is served by art. 83 (arts. 105 and 123); the party charged with the sum is served itself and through its
 // counsel (art. 78; س106, decision 147). Its service opens the deposit limit against the party charged (15 days from
-// its service, art. 119) and, for an expertise, the challenge limit against each party (art. 126).
+// its service, art. 119) and, for an expertise, the challenge limit against each party (art. 126). Who is charged with
+// the sum (DEPOSIT_DUE) and who was authorized (DEPOSIT_AUTHORIZED) is read from the measure under way, never stored, and
+// due from its own service only: a measure that ended, or its limit run out, leaves nothing to the next one.
 at(6, 'case.investigation.order', {
   statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }],
-  articles: [105, 116, 117, 119, 123], signature: true, awaited: true, nextStatus: 'IN_EXPERTISE', sets: ['INVESTIGATION_ONGOING'],
-  setsParty: ['DEPOSIT_DUE'], opensOnService: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE'], level: 'HUMAN_DECISION',
+  articles: [105, 116, 117, 119, 123], signature: true, nextStatus: 'IN_EXPERTISE', sets: ['INVESTIGATION_ONGOING'],
+  opensOnService: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE'], level: 'HUMAN_DECISION',
 });
 // «إيداع مبلغ التحقيق» (art. 119): the counsel of the party charged with it, or the party itself, while its limit runs, or
 // the party the rapporteur authorized; at the court's cashier, the sum of the order, once. The rapporteur is told.
@@ -449,24 +451,24 @@ const depositor: Condition = {
   },
 };
 at(6, 'case.investigation.deposit', {
-  statuses: expertise, holders: [counsel, litigant], when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'DEPOSIT_MADE' }, depositor],
+  statuses: expertise, holders: [counsel, litigant], when: [{ notFact: 'DEPOSIT_MADE' }, depositor],
   articles: [119, 628], awaited: true, meets: ['INVESTIGATION_DEPOSIT'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
 // «الإذن للطرف الآخر بالإيداع» (art. 119, para. 2): once the limit ran out with nothing deposited, signed.
 at(6, 'case.investigation.authorize-other-party', {
   statuses: expertise, holders: [rapporteur],
-  when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'DEPOSIT_MADE' }, { notFact: 'DEPOSIT_OTHER_AUTHORIZED' }, depositLapsed],
-  articles: [119], signature: true, sets: ['DEPOSIT_OTHER_AUTHORIZED'], setsParty: ['DEPOSIT_AUTHORIZED'], level: 'HUMAN_DECISION',
+  when: [{ notFact: 'DEPOSIT_MADE' }, { notFact: 'DEPOSIT_OTHER_AUTHORIZED' }, depositLapsed],
+  articles: [119], signature: true, awaited: true, sets: ['DEPOSIT_OTHER_AUTHORIZED'], level: 'HUMAN_DECISION',
 });
 // «صرف النظر عن الإجراء» (art. 119, para. 3): once the limit ran out with nothing deposited, signed; the case is decided as it is.
 at(6, 'case.investigation.abandon', {
-  statuses: expertise, holders: [rapporteur], when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'DEPOSIT_MADE' }, depositLapsed],
-  articles: [119], signature: true, nextStatus: 'IN_PREPARATION', clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'], level: 'HUMAN_DECISION',
+  statuses: expertise, holders: [rapporteur], when: [{ notFact: 'DEPOSIT_MADE' }, depositLapsed],
+  articles: [119], signature: true, nextStatus: 'IN_PREPARATION', closes: ['EXPERT_CHALLENGE'], clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'], level: 'HUMAN_DECISION',
 });
 // «التراجع عن الإجراء» (art. 118): while the measure runs and no report is deposited, signed with a reason.
 at(6, 'case.investigation.withdraw', {
   statuses: expertise, holders: [rapporteur], when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'REPORT_DEPOSITED' }],
-  articles: [118], signature: true, reasonRequired: true, nextStatus: 'IN_PREPARATION', clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'],
+  articles: [118], signature: true, reasonRequired: true, nextStatus: 'IN_PREPARATION', closes: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE'], clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'],
   level: 'HUMAN_DECISION',
 });
 // «تسجيل إنجاز الإجراء»: a site visit, an inquiry or a handwriting check carried out, its sum deposited or owed by nobody

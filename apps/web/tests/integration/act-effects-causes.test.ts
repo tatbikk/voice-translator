@@ -97,7 +97,8 @@ describe('the cause of a failure of the applier (V-09)', () => {
       const failure = await eventTransaction((tx) =>
         applyDeclaredEffects(tx, {
           caseFileId: scenario.caseFileId,
-          action: declaration('case.order.reply-deadline'),
+          // A sample of an act that opens a limit itself: the order's own is left to its service (F4-09).
+          action: { ...declaration('case.order.reply-deadline'), opens: ['REPLY'] },
           before: before!,
           actor: rapporteur,
           now: clock.now(),

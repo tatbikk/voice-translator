@@ -1,7 +1,7 @@
 ---
 name: ui-builder
 description: Builds screens, their texts (i18n messages), demo data (including the measurement sets of phase 8, built from demo documents) and end-to-end specs for behaviour already decided in the lot's section and already guarded by refusal tests (docs/working-method.md, section 12). Use it for the routine parts of a lot so that the build session keeps its context for the high-risk logic.
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 ---
 You build the routine parts of a lot of «منصة المحكمة الرقمية», on the build session's branch, following CLAUDE.md.

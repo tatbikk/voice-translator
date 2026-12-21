@@ -46,6 +46,7 @@ ALTER TABLE "Investigation"
     ADD COLUMN "judgmentDate" DATE,
     ADD COLUMN "expertRollEntryId" UUID,
     ADD COLUMN "legalAidGrantId" UUID,
+    ADD COLUMN "depositDueFrom" TIMESTAMPTZ(3),
     ADD COLUMN "depositPaymentId" UUID,
     ADD COLUMN "otherDepositPartyId" UUID,
     ADD COLUMN "abandonedAt" TIMESTAMPTZ(3),
@@ -60,12 +61,22 @@ ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_endDocumentId_fkey" FO
 ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_expertRollEntryId_fkey" FOREIGN KEY ("expertRollEntryId") REFERENCES "ExpertRollEntry"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_legalAidGrantId_fkey" FOREIGN KEY ("legalAidGrantId") REFERENCES "LegalAidGrant"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_depositPaymentId_fkey" FOREIGN KEY ("depositPaymentId") REFERENCES "Payment"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+-- Who is charged with the sum, and who was authorized to deposit it, are parties: the facts DEPOSIT_DUE and
+-- DEPOSIT_AUTHORIZED are read from the measure under way through them, never stored.
+ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_depositPartyId_fkey" FOREIGN KEY ("depositPartyId") REFERENCES "CaseParty"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_otherDepositPartyId_fkey" FOREIGN KEY ("otherDepositPartyId") REFERENCES "CaseParty"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+CREATE INDEX "Investigation_depositPartyId_idx" ON "Investigation"("depositPartyId");
 -- A party under legal aid owes no sum (art. 119); a measure ends once, one way.
 ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_legal_aid_no_sum" CHECK ("legalAidGrantId" IS NULL OR "depositAmountCents" IS NULL);
 ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_sum_positive" CHECK ("depositAmountCents" IS NULL OR "depositAmountCents" > 0);
 ALTER TABLE "Investigation" ADD CONSTRAINT "Investigation_one_end" CHECK (
   (("abandonedAt" IS NOT NULL)::int + ("withdrawnAt" IS NOT NULL)::int + ("heldAt" IS NOT NULL)::int) <= 1
 );
+
+-- A measure under way before this migration keeps its party charged as it was stored: due from its limit's start.
+UPDATE "Investigation" i SET "depositDueFrom" = l."startsAt"
+  FROM (SELECT "caseFileId", "partyId", max("startsAt") AS "startsAt" FROM "TimeLimit" WHERE "ruleCode" = 'INVESTIGATION_DEPOSIT' GROUP BY 1, 2) l
+ WHERE l."caseFileId" = i."caseFileId" AND l."partyId" = i."depositPartyId" AND i.latest AND i."depositedAt" IS NULL;
 
 -- What the order wrote never changes; what follows it is written once (the deposit, its payment, the other party
 -- authorized, the end of the measure and its document).
@@ -78,7 +89,8 @@ BEGIN
        OLD."judgmentDate", OLD."expertRollEntryId", OLD."expertUserId", OLD."depositAmountCents", OLD."depositPartyId", OLD."legalAidGrantId", OLD."createdAt") THEN
     RAISE EXCEPTION 'Investigation_guard: the order of investigation % never changes', OLD."id" USING ERRCODE = 'check_violation';
   END IF;
-  IF (OLD."depositedAt" IS NOT NULL AND NEW."depositedAt" IS DISTINCT FROM OLD."depositedAt")
+  IF (OLD."depositDueFrom" IS NOT NULL AND NEW."depositDueFrom" IS DISTINCT FROM OLD."depositDueFrom")
+     OR (OLD."depositedAt" IS NOT NULL AND NEW."depositedAt" IS DISTINCT FROM OLD."depositedAt")
      OR (OLD."depositPaymentId" IS NOT NULL AND NEW."depositPaymentId" IS DISTINCT FROM OLD."depositPaymentId")
      OR (OLD."otherDepositPartyId" IS NOT NULL AND NEW."otherDepositPartyId" IS DISTINCT FROM OLD."otherDepositPartyId")
      OR (OLD."abandonedAt" IS NOT NULL AND NEW."abandonedAt" IS DISTINCT FROM OLD."abandonedAt")

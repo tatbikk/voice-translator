@@ -248,6 +248,8 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
     expect(res.status, describeResponse(res)).toBe(200);
     expect(await statusOf(scenario.caseFileId)).toBe('IN_PREPARATION');
     expect(await factsOf(scenario.caseFileId)).not.toContain('INVESTIGATION_ONGOING');
+    // Nothing of the measure withdrawn runs any more.
+    expect((await limits(scenario.caseFileId, 'EXPERT_CHALLENGE')).map((l) => l.status)).toEqual(['CLOSED', 'CLOSED']);
     expect((await one<{ withdrawnAt: Date | null }>(`SELECT "withdrawnAt" FROM "Investigation" WHERE "caseFileId" = $1`, [scenario.caseFileId])).withdrawnAt).not.toBeNull();
   });
 });
@@ -303,6 +305,45 @@ describe('lot 4د: the measure abandoned', () => {
     expect(await statusOf(scenario.caseFileId)).toBe('IN_PREPARATION');
     expect(await factsOf(scenario.caseFileId)).not.toContain('INVESTIGATION_ONGOING');
     expect(await factsOf(scenario.caseFileId)).not.toContain('INVESTIGATION_HELD');
+  });
+
+  it('leaves no right to deposit behind it: a party authorized for a measure ended has none on the next', async () => {
+    const { scenario } = await setup();
+    const r = scenario.users.rapporteur;
+    const deposits = async (user: TestUser) => {
+      const listed = await (await as(user)).get(`/api/v1/cases/${scenario.caseFileId}/available-actions`);
+      return JSON.stringify(listed.data).includes('case.investigation.deposit');
+    };
+    expect((await act(r, scenario.caseFileId, 'case.investigation.order', expertiseOrder(scenario))).status).toBe(200);
+    expect(await deposits(scenario.users.plaintiffLawyer)).toBe(true);
+    expect(await deposits(scenario.users.defenseLawyer)).toBe(false);
+    await lapseDeposit(scenario.caseFileId);
+    expect((await act(r, scenario.caseFileId, 'case.investigation.authorize-other-party', { partyId: scenario.defendantPartyId, secret: SECRET })).status).toBe(200);
+    expect(await deposits(scenario.users.defenseLawyer)).toBe(true);
+    expect((await act(r, scenario.caseFileId, 'case.investigation.abandon', { secret: SECRET })).status).toBe(200);
+    const next = await act(r, scenario.caseFileId, 'case.investigation.order', expertiseOrder(scenario));
+    expect(next.status, describeResponse(next)).toBe(200);
+    expect(await deposits(scenario.users.defenseLawyer)).toBe(false);
+    const refused = await act(scenario.users.defenseLawyer, scenario.caseFileId, 'case.investigation.deposit', { outcome: 'SUCCEEDED' });
+    expect(refused.status, describeResponse(refused)).toBe(403);
+    // The party charged again deposits within the limit of the new order, whatever ran out before.
+    expect(await deposits(scenario.users.plaintiffLawyer)).toBe(true);
+  });
+
+  it('abandons no measure whose order is not served yet, though the limit of the one before ran out', async () => {
+    const { scenario } = await setup();
+    const r = scenario.users.rapporteur;
+    expect((await act(r, scenario.caseFileId, 'case.investigation.order', expertiseOrder(scenario))).status).toBe(200);
+    await lapseDeposit(scenario.caseFileId);
+    expect((await act(r, scenario.caseFileId, 'case.investigation.abandon', { secret: SECRET })).status).toBe(200);
+    // The party charged has no account any more: its order waits for «تنفيذ».
+    await sql(`UPDATE "CaseParty" SET "litigantUserId" = NULL WHERE id = $1`, [scenario.plaintiffPartyId]);
+    const next = await act(r, scenario.caseFileId, 'case.investigation.order', expertiseOrder(scenario));
+    expect(next.status, describeResponse(next)).toBe(200);
+    for (const [code, body] of [['case.investigation.abandon', {}], ['case.investigation.authorize-other-party', { partyId: scenario.defendantPartyId }]] as const) {
+      const early = await act(r, scenario.caseFileId, code, { ...body, secret: SECRET });
+      expect(early.status, `${code}: ${describeResponse(early)}`).toBe(403);
+    }
   });
 });
 

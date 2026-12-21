@@ -115,6 +115,9 @@ describe('«الإجراءات المتاحة» answers whoever acts in the file
       `INSERT INTO "Investigation" (id, "caseFileId", kind, "expertUserId", "createdAt") VALUES (gen_random_uuid(), $1, 'EXPERTISE', $2, now())`,
       [scenario.caseFileId, scenario.users.expert.id],
     );
+    // Appointed, and his mission not open yet: he knows nothing of the file before the sum is deposited (lot 4د; art. 119).
+    expect((await (await login(scenario.users.expert)).get(`/api/v1/cases/${scenario.caseFileId}/available-actions`)).status).toBe(404);
+    await sql(`UPDATE "Investigation" SET "depositedAt" = now() WHERE "caseFileId" = $1`, [scenario.caseFileId]);
     const res = await (await login(scenario.users.expert)).get(`/api/v1/cases/${scenario.caseFileId}/available-actions`);
     expect(res.status).toBe(200);
     const snapshot = await caseSnapshot(scenario.caseFileId, new Date());

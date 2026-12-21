@@ -94,7 +94,7 @@
   "investigations.withdraw.missing": "اكتب سبب التراجع.",
   "investigations.held.date": "تاريخ إنجاز الإجراء",
   "investigations.held.file": "محضر الإجراء الممسوح",
-  "investigations.held.hint": "ملف PDF لمحضر المعاينة أو البحث أو تحقيق الخطوط، لا يتجاوز حجمه {size} ميغابايت.",
+  "investigations.held.hint": "صورة محضر المعاينة أو البحث أو تحقيق الخطوط، لا يتجاوز حجمه {size} ميغابايت.",
   "investigations.held.missingDate": "اكتب تاريخ إنجاز الإجراء.",
   "investigations.held.missingFile": "اختر ملف المحضر.",
 

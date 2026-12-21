@@ -130,6 +130,9 @@ async function party(caseFileId: string, options: { side?: string; facts?: reado
   if (options.lawyer) {
     await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), id, options.lawyer.id]);
   }
+  // Who deposits is read from the measure under way, never from a stored fact (lot 4د).
+  if (options.facts?.includes('DEPOSIT_DUE')) await sql(`UPDATE "Investigation" SET "depositPartyId" = $2, "depositDueFrom" = "createdAt" WHERE "caseFileId" = $1 AND latest`, [caseFileId, id]);
+  if (options.facts?.includes('DEPOSIT_AUTHORIZED')) await sql(`UPDATE "Investigation" SET "otherDepositPartyId" = $2 WHERE "caseFileId" = $1 AND latest`, [caseFileId, id]);
   return id;
 }
 

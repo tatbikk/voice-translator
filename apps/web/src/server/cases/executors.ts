@@ -990,7 +990,6 @@ const investigationOrder: ActExecutor<InvestigationOrderValue> = {
     const opened = ordered.onService && ordered.onService.length > 0 ? { onService: ordered.onService, limits: ordered.limits ?? {} } : {};
     return {
       data: { investigationId: ordered.value.investigationId, documentId: ordered.value.documentId, envelopes: ordered.value.envelopes },
-      party: ordered.value.depositPartyId,
       ...opened,
     };
   },
@@ -1026,7 +1025,7 @@ const investigationOtherParty: ActExecutor<{ partyId: string }> = {
     if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
     // The party authorized, and its counsel, are told (information: the order is in the file).
     await informParty(tx, context, done.value.partyId, 'notifications.case.investigation-other-party');
-    return { data: done.value, party: done.value.partyId };
+    return { data: done.value };
   },
 };
 

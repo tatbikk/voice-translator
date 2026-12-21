@@ -1,7 +1,7 @@
 ---
 name: reference-scout
 description: At a phase's opening, or when a lot meets a question its section does not answer, reads the law and the conception in full in its own context, with the phase's rows of the conception map, the phase's section of the plan and only three places of the study and returns only the pointers and exact quotes that bear on the phase or the question (docs/working-method.md, section 12). It keeps the build session's context small.
-model: sonnet
+model: claude-sonnet-5-6
 effort: high
 tools: Read, Grep, Glob, Bash
 ---

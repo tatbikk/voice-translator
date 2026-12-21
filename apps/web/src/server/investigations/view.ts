@@ -67,9 +67,11 @@ export async function investigationRegister(caseFileId: string, subject: UserSub
     },
   });
   const names = new Map((await db.caseParty.findMany({ where: { caseFileId }, select: { id: true, displayName: true } })).map((p) => [p.id, p.displayName]));
-  const limits = await db.timeLimit.findMany({ where: { caseFileId, ruleCode: 'INVESTIGATION_DEPOSIT' }, orderBy: { startsAt: 'desc' }, select: { partyId: true, endsAt: true, lastDay: true } });
-  return rows.map((r) => {
-    const limit = r.legalAidGrantId === null ? limits.find((l) => l.partyId === r.depositPartyId) : undefined;
+  const limits = await db.timeLimit.findMany({ where: { caseFileId, ruleCode: 'INVESTIGATION_DEPOSIT' }, orderBy: { startsAt: 'desc' }, select: { partyId: true, startsAt: true, endsAt: true, lastDay: true } });
+  return rows.map((r, index) => {
+    // The limit of this very measure: opened after its order, and before the order of the one that followed it.
+    const next = rows[index - 1];
+    const limit = limits.find((l) => l.partyId === r.depositPartyId && l.startsAt >= r.createdAt && (!next || l.startsAt < next.createdAt));
     const state = r.abandonedAt ? 'ABANDONED' : r.withdrawnAt ? 'WITHDRAWN' : r.heldAt ? 'HELD' : r.reportDepositedAt ? 'REPORTED' : 'ONGOING';
     return {
       id: r.id,

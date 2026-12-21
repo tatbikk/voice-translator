@@ -386,7 +386,7 @@ const RUNS: Readonly<Record<string, ActRun>> = {
   },
   'case.counsel.end': {
     file: async () => briefFile(),
-    as: async () => login(await briefJudge()),
+    as: async () => judgeClient(),
     run: async (client: Client, caseFileId: string) => {
       const representationId = (await one<{ id: string }>(`SELECT id FROM "Representation" WHERE "partyId" = $1`, [partyOf.get(caseFileId)])).id;
       return json('case.counsel.end', { representationId, reason: 'سبب الإنهاء', secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId);
@@ -395,13 +395,13 @@ const RUNS: Readonly<Record<string, ActRun>> = {
   // Lot 4ج: «تبليغ المذكرة», «منح أجل للتعقيب» and «اعتبار القضية جاهزة», the rapporteur's, signed.
   'case.brief.serve': {
     file: async () => exchangeFile({ brief: true }),
-    as: async () => login(await briefJudge()),
+    as: async () => judgeClient(),
     run: async (client: Client, caseFileId: string) =>
       json('case.brief.serve', { briefId: briefOf.get(caseFileId), partyIds: [opponentOf.get(caseFileId)], secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId),
   },
   'case.order.reply-deadline': {
     file: async () => exchangeFile({ brief: false }),
-    as: async () => login(await briefJudge()),
+    as: async () => judgeClient(),
     run: async (client: Client, caseFileId: string) =>
       json('case.order.reply-deadline', { partyIds: [opponentOf.get(caseFileId)], days: 10, secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId),
   },
@@ -409,15 +409,54 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     file: async () => {
       const caseFileId = await exchangeFile({ brief: false });
       // A reply limit granted, then run out: «انقضت آجال تقديم الردود» (art. 106).
-      const judge = await login(await briefJudge());
-      const granted = await json('case.order.reply-deadline', { partyIds: [opponentOf.get(caseFileId)], days: 5, secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(judge, caseFileId);
+      const judge = await judgeClient();
+      const granted = await json('case.order.reply-deadline', { partyIds: [partyOf.get(caseFileId)], days: 5, secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(judge, caseFileId);
       if (granted.status !== 200) throw new Error(describeResponse(granted));
       await sql(`UPDATE "TimeLimit" SET "endsAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "ruleCode" = 'REPLY'`, [caseFileId]);
       return caseFileId;
     },
-    as: async () => login(await briefJudge()),
+    as: async () => judgeClient(),
     run: async (client: Client, caseFileId: string) =>
       json('case.declare-ready', { hearingId: readyHearingOf.get(caseFileId), secret: await giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026') })(client, caseFileId),
+  },
+  // Lot 4د: the measures of investigation, the rapporteur's, signed; the deposit, the charged party's counsel's.
+  'case.investigation.order': {
+    file: async () => exchangeFile({ brief: false }),
+    as: async () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.investigation.order', { ...measure(caseFileId), secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.investigation.deposit': {
+    file: async () => measureFile(),
+    as: async () => lawyerClient(),
+    run: async (client: Client, caseFileId: string) => json('case.investigation.deposit', { outcome: 'SUCCEEDED' })(client, caseFileId),
+  },
+  'case.investigation.authorize-other-party': {
+    file: async () => measureFile('LAPSED'),
+    as: async () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.investigation.authorize-other-party', { partyId: opponentOf.get(caseFileId), secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.investigation.abandon': {
+    file: async () => measureFile('LAPSED'),
+    as: async () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.investigation.abandon', { secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.investigation.withdraw': {
+    file: async () => measureFile(),
+    as: async () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.investigation.withdraw', { reason: 'تبين وجه الحكم في القضية', secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.investigation.held': {
+    file: async () => measureFile('DEPOSITED'),
+    as: async () => judgeClient(),
+    run: async (client: Client, caseFileId: string) =>
+      client.post(`/api/v1/cases/${caseFileId}/uploads/case.investigation.held`, undefined, {
+        query: { name: 'minutes.pdf' },
+        rawBody: Buffer.from(pdfBytes('minutes')),
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-certificate': Buffer.from(JSON.stringify({ heldOn: moroccoDay(clock.now()), secret: await judgeSecret() }), 'utf8').toString('base64url'),
+        },
+      }),
   },
   // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(
@@ -536,6 +575,35 @@ async function exchangeFile(options: { brief: boolean }): Promise<string> {
   }
   return caseFileId;
 }
+const judgeSecret = async () => giveSigningSecret((await briefJudge()).id, 'Brief-judge-secret-2026');
+/** One session each for the acts of lot 4د: an account signed in too often within the window is locked. */
+let judgeSession: Client | null = null;
+const judgeClient = async (): Promise<Client> => (judgeSession ??= await login(await briefJudge()));
+let lawyerSession: Client | null = null;
+const lawyerClient = async (): Promise<Client> => (lawyerSession ??= await login(lawyerUser));
+/** Lot 4د: a site visit ordered on the court's own motion, its sum charged on the defendant. */
+const measure = (caseFileId: string) => ({
+  kind: 'SITE_VISIT',
+  source: 'ORDER',
+  requestedByPartyId: null,
+  points: ['الوقوف على حالة المحل موضوع النزاع.'],
+  amountCents: 150_000,
+  depositPartyId: partyOf.get(caseFileId),
+});
+/** The same, ordered and served on the defendant itself in its own account; its limit run out, or its sum deposited. */
+async function measureFile(state?: 'LAPSED' | 'DEPOSITED'): Promise<string> {
+  const caseFileId = await exchangeFile({ brief: false });
+  const litigant = await createUser({ roles: ['LITIGANT'], label: 'charged-party' });
+  await sql(`UPDATE "CaseParty" SET "litigantUserId" = $1, "eServiceAcceptedAt" = now() WHERE id = $2`, [litigant.id, partyOf.get(caseFileId)]);
+  const ordered = await json('case.investigation.order', { ...measure(caseFileId), secret: await judgeSecret() })(await judgeClient(), caseFileId);
+  if (ordered.status !== 200) throw new Error(describeResponse(ordered));
+  if (state === 'LAPSED') await sql(`UPDATE "TimeLimit" SET "endsAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "ruleCode" = 'INVESTIGATION_DEPOSIT'`, [caseFileId]);
+  if (state === 'DEPOSITED') {
+    const deposited = await json('case.investigation.deposit', { outcome: 'SUCCEEDED' })(await lawyerClient(), caseFileId);
+    if (deposited.status !== 200) throw new Error(describeResponse(deposited));
+  }
+  return caseFileId;
+}
 const rapporteurSecret = async () => giveSigningSecret((await assigners()).judges[1].id, 'Summons-secret-2026');
 /** A file of the rapporteur in the given status, a hearing of its panel set, and one defendant (lot 4و). */
 async function summonedFile(status: string): Promise<string> {
@@ -588,6 +656,9 @@ describe('every act that has an executor does what its declaration says (indepen
 // ---------------------------------------------------------------------------
 // (b) The applier, called directly, on acts of the next phase.
 
+/** The order granting time to reply as a sample of an act that opens a limit itself (its own is left to its service, F4-09). */
+const REPLY_BY_ACT = (): ProcedureAction => ({ ...declaration('case.order.reply-deadline'), opens: ['REPLY'], opensOnService: [] });
+
 describe('the applier of what an act declares (independent review IR-10, decision 73)', () => {
   let scenario: CaseScenario;
 
@@ -614,7 +685,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     const trigger = moroccoInstant('2026-09-01 10:00');
     const statement = { partyId: scenario.defendantPartyId, trigger, electronic: true, fixedDate: '2026-09-21' };
     const { events } = await capturingEvents(() =>
-      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), { REPLY: [statement] }),
+      apply(scenario.caseFileId, REPLY_BY_ACT(), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), { REPLY: [statement] }),
     );
 
     // What the engine computes with the time-limit table in force on 1 September 2026 and the
@@ -683,7 +754,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const now = clock.now();
     const fixedDate = addDays(moroccoDay(now), 15);
-    await apply(scenario.caseFileId, declaration('case.order.reply-deadline'), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), {
+    await apply(scenario.caseFileId, REPLY_BY_ACT(), actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR'), {
       REPLY: [{ partyId: scenario.defendantPartyId, electronic: false, fixedDate }],
     });
     const limit = await one<{ startsAt: Date; status: string; computation: { calendarVersion: string; fixedDate: string } }>(
@@ -701,16 +772,16 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const rapporteur = actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR');
     const before = await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId]);
-    await expect(apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur)).rejects.toBeInstanceOf(DeclaredEffectError);
+    await expect(apply(scenario.caseFileId, REPLY_BY_ACT(), rapporteur)).rejects.toBeInstanceOf(DeclaredEffectError);
     await expect(
-      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur, {
+      apply(scenario.caseFileId, REPLY_BY_ACT(), rapporteur, {
         REPLY: [{ partyId: scenario.defendantPartyId, electronic: true, fixedDate: '2026-12-30' }],
         APPEAL: [{ partyId: scenario.defendantPartyId, electronic: true }],
       }),
     ).rejects.toBeInstanceOf(DeclaredEffectError);
     // A limit against someone who is not a party of the file.
     await expect(
-      apply(scenario.caseFileId, declaration('case.order.reply-deadline'), rapporteur, {
+      apply(scenario.caseFileId, REPLY_BY_ACT(), rapporteur, {
         REPLY: [{ partyId: scenario.users.rapporteur.id, electronic: true, fixedDate: '2026-12-30' }],
       }),
     ).rejects.toBeInstanceOf(DeclaredEffectError);
@@ -721,7 +792,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
   it('refuses a trigger later than the act or earlier than the file’s registration, and a judge’s day before the trigger’s: nothing is written', async () => {
     scenario = await caseScenario({ status: 'IN_PREPARATION' });
     const rapporteur = actorOf(scenario.users.rapporteur, 'JUDGE_RAPPORTEUR');
-    const reply = declaration('case.order.reply-deadline');
+    const reply = REPLY_BY_ACT();
     const now = clock.now();
     const before = await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [scenario.caseFileId]);
     const refused = async (statement: readonly LimitStatement[], reason: RegExp) => {

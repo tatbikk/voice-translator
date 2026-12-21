@@ -765,15 +765,17 @@ model CaseParty {
   facts               String[]   @default([])
   position            Int        @default(0)
 
-  addresses       PartyAddress[]
-  representations Representation[]
-  claims          Claim[]
-  claimsMade      ClaimParty[]
-  envelopes       Envelope[]
-  briefs          Brief[]
-  timeLimits      TimeLimit[]
-  channelOrders   ServiceChannelOrder[]
-  legalAidGrants  LegalAidGrant[]
+  addresses                PartyAddress[]
+  representations          Representation[]
+  claims                   Claim[]
+  claimsMade               ClaimParty[]
+  envelopes                Envelope[]
+  briefs                   Brief[]
+  timeLimits               TimeLimit[]
+  channelOrders            ServiceChannelOrder[]
+  legalAidGrants           LegalAidGrant[]
+  investigationsCharged    Investigation[]       @relation("InvestigationCharged")
+  investigationsAuthorized Investigation[]       @relation("InvestigationAuthorized")
 
   @@unique([id, caseFileId])
   @@index([caseFileId])
@@ -1259,6 +1261,7 @@ model Investigation {
   mission             String?
   depositAmountCents  BigInt?
   depositPartyId      String?          @db.Uuid
+  depositParty        CaseParty?       @relation("InvestigationCharged", fields: [depositPartyId], references: [id])
   depositedAt         DateTime?        @db.Timestamptz(3)
   acceptedAt          DateTime?        @db.Timestamptz(3)
   declinedAt          DateTime?        @db.Timestamptz(3)
@@ -1284,10 +1287,13 @@ model Investigation {
   /// the party charged with the sum benefits from legal aid (art. 119; س47): no sum, no deposit limit
   legalAidGrantId     String?          @db.Uuid
   legalAidGrant       LegalAidGrant?   @relation(fields: [legalAidGrantId], references: [id])
+  /// the day the order was served on the party charged, itself: the sum is due from it (art. 119; written once)
+  depositDueFrom      DateTime?        @db.Timestamptz(3)
   depositPaymentId    String?          @unique @db.Uuid
   depositPayment      Payment?         @relation(fields: [depositPaymentId], references: [id])
   /// the other party the rapporteur authorized to deposit (art. 119, para. 2)
   otherDepositPartyId String?          @db.Uuid
+  otherDepositParty   CaseParty?       @relation("InvestigationAuthorized", fields: [otherDepositPartyId], references: [id])
   /// how it ended, one way, once: abandoned (art. 119, para. 3), withdrawn (art. 118) or held (its minutes)
   abandonedAt         DateTime?        @db.Timestamptz(3)
   withdrawnAt         DateTime?        @db.Timestamptz(3)
@@ -1301,6 +1307,7 @@ model Investigation {
 
   @@index([caseFileId])
   @@index([expertUserId])
+  @@index([depositPartyId])
 }
 
 model Appeal {

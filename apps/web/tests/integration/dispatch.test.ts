@@ -41,7 +41,8 @@ const t = translator('ar');
 const DISPATCH = 'case.envelopes.dispatch';
 const SUMMONS = 'case.summons.order';
 const CURE = 'case.order.cure-defects';
-const CODE = /[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}/;
+// Never part of a longer run: a UUID whose groups hold digits alone looked like one, once in a while (as deposit.test.ts).
+const CODE = /(?<![0-9A-Za-z-])[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}(?![0-9A-Za-z-])/;
 
 let scenario: CaseScenario;
 let rapporteurSecret: string;

@@ -1,7 +1,7 @@
 ---
 name: linguistic-reviewer
 description: Reviews the new Arabic user-facing texts of a phase (or of a lot) for formal Arabic, the terms of Law 58.25 and the glossary, at the end of the phase (docs/working-method.md, section 5). It changes no file and returns a table of corrections.
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 tools: Read, Grep, Glob, Bash
 ---
