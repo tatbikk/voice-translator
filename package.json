@@ -29,7 +29,8 @@
     "boot:check": "npm run boot:check -w @mahkama/web"
   },
   "overrides": {
-    "effect": "3.22.5"
+    "effect": "3.22.5",
+    "mysql2": "3.26.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
