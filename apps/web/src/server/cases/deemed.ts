@@ -1,5 +1,5 @@
 import 'server-only';
-import { AUTOMATIC_TRANSITIONS, automaticTransitionsAfter, deemedServiceDue, lawArticles, type TimeLimitRule, type TimeLimitUncertainty } from '@mahkama/core';
+import { AUTOMATIC_TRANSITIONS, automaticTransitionsAfter, deemedServiceDue, lawArticles, SERVICE_ENVELOPE_PURPOSES, type TimeLimitRule, type TimeLimitUncertainty } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
@@ -19,6 +19,11 @@ import { summonsEffectBarred } from './summons';
 
 const DEEMED = 'auto.service.deemed';
 const TENTH_DAY = 'DEEMED_SERVICE_AFTER_REFUSAL';
+/**
+ * The envelopes that serve one document each: another brief or another order served later is not this one, whose refusal
+ * keeps its tenth day (F4-10; review of lot 4د, R4D-1). A summons and a warning are replaced by the later one.
+ */
+const SERVED_BY_DOCUMENT: readonly string[] = ['BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL'];
 
 /** Applies the deemed service of every envelope whose tenth day has come; returns how many. */
 export async function runDeemedServices(now: Date): Promise<number> {
@@ -30,15 +35,15 @@ export async function runDeemedServices(now: Date): Promise<number> {
   const transition = AUTOMATIC_TRANSITIONS.find((t) => t.code === DEEMED);
   if (!transition) throw new Error(`${DEEMED} is not a transition of the core`);
   const statuses = [...transition.statuses];
-  const rows = await getDb().$queryRaw<{ id: string; caseFileId: string; partyId: string; purpose: string; occurredAt: Date }[]>`
-    SELECT e."id", e."caseFileId", e."partyId", e."purpose", c."occurredAt"
+  const rows = await getDb().$queryRaw<{ id: string; caseFileId: string; partyId: string; purpose: string; documentId: string | null; occurredAt: Date }[]>`
+    SELECT e."id", e."caseFileId", e."partyId", e."purpose", e."documentId", c."occurredAt"
       FROM "Envelope" e
       JOIN "DeliveryCertificate" c ON c."envelopeId" = e."id"
       JOIN "CaseParty" p ON p."id" = e."partyId"
       JOIN "CaseFile" f ON f."id" = e."caseFileId"
      WHERE e."status" = 'REFUSED'
        AND e."deemedServedAt" IS NULL
-       AND e."purpose" IN ('SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE')
+       AND e."purpose" = ANY(${[...SERVICE_ENVELOPE_PURPOSES]}::text[])
        AND c."occurredAt" IS NOT NULL
        AND NOT ('SERVICE_EXHAUSTED' = ANY(p."facts"))
        AND e."supersededAt" IS NULL
@@ -47,6 +52,7 @@ export async function runDeemedServices(now: Date): Promise<number> {
        AND NOT EXISTS (
          SELECT 1 FROM "Envelope" later
           WHERE later."partyId" = e."partyId" AND later."purpose" = e."purpose"
+            AND (e."purpose" <> ALL(${[...SERVED_BY_DOCUMENT]}::text[]) OR later."documentId" = e."documentId")
             AND (later."servedAt" > c."occurredAt" OR later."deemedServedAt" > c."occurredAt"))
      ORDER BY c."occurredAt" ASC, e."id" ASC
      LIMIT 200`;
@@ -60,7 +66,7 @@ export async function runDeemedServices(now: Date): Promise<number> {
       if (!rule) continue;
       // Whether it is due is the core's (F3-41): on the tenth day, never for a party served by a later envelope before
       // it (F3-36), whose time to appear already runs from that service.
-      const servedAfterRefusal = await servedLater(getDb(), envelope.caseFileId, envelope.partyId, envelope.purpose, refusedAt);
+      const servedAfterRefusal = await servedLater(getDb(), { ...envelope, refusedAt });
       if (!deemedServiceDue({ refusedAt, rule, now, partyFacts: [], servedAfterRefusal }).due) continue;
       if (await deem(envelope.id, envelope.caseFileId, refusedAt, rule, now)) done += 1;
     } catch (error) {
@@ -74,10 +80,14 @@ export async function runDeemedServices(now: Date): Promise<number> {
   return done;
 }
 
-/** Whether the party was served by another envelope of the same purpose after the refusal (F3-36). */
-async function servedLater(db: Pick<Prisma.TransactionClient, 'envelope'>, caseFileId: string, partyId: string, purpose: string, refusedAt: Date): Promise<boolean> {
+/** Whether the party was served after the refusal by another envelope of the same purpose (F3-36), of the same document where each serves one (F4-10). */
+async function servedLater(
+  db: Pick<Prisma.TransactionClient, 'envelope'>,
+  refused: { readonly caseFileId: string; readonly partyId: string; readonly purpose: string; readonly documentId: string | null; readonly refusedAt: Date },
+): Promise<boolean> {
+  const { caseFileId, partyId, purpose, documentId, refusedAt } = refused;
   const later = await db.envelope.findFirst({
-    where: { caseFileId, partyId, purpose, OR: [{ servedAt: { gt: refusedAt } }, { deemedServedAt: { gt: refusedAt } }] },
+    where: { caseFileId, partyId, purpose, ...(SERVED_BY_DOCUMENT.includes(purpose) ? { documentId } : {}), OR: [{ servedAt: { gt: refusedAt } }, { deemedServedAt: { gt: refusedAt } }] },
     select: { id: true },
   });
   return later !== null;
@@ -113,7 +123,7 @@ async function deem(envelopeId: string, caseFileId: string, refusedAt: Date, rul
     // Never a party whose service the rapporteur established exhausted (review of lot 6ج, R6C-3), nor one served after
     // the refusal (F3-36): read again under the lock, the core deciding.
     const partyFacts = snapshot.parties.find((p) => p.partyId === envelope.partyId)?.facts ?? [];
-    const servedAfterRefusal = await servedLater(tx, caseFileId, envelope.partyId, envelope.purpose, refusedAt);
+    const servedAfterRefusal = await servedLater(tx, { ...envelope, caseFileId, refusedAt });
     const due = deemedServiceDue({ refusedAt, rule, now, partyFacts, servedAfterRefusal });
     if (!due.due) return false;
     const tenth = due.tenth;

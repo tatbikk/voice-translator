@@ -116,6 +116,7 @@ async function ongoing(tx: Tx, caseFileId: string) {
       otherDepositPartyId: true,
       legalAidGrantId: true,
       reportDepositedAt: true,
+      createdAt: true,
     },
   });
 }
@@ -139,9 +140,9 @@ export async function orderInvestigation(
     expert = { entryId: entry.id, userId: entry.userId, fullName: entry.fullName, specialty: entry.specialty };
   }
   // A legal-aid decision registered for that very party in this very case (س47); one answer for any other.
-  let legalAid: { id: string; reference: string } | null = null;
+  let legalAid: { id: string } | null = null;
   if (value.legalAidReference !== undefined) {
-    const grant = await tx.legalAidGrant.findFirst({ where: { caseFileId, partyId: value.depositPartyId, reference: value.legalAidReference }, select: { id: true, reference: true } });
+    const grant = await tx.legalAidGrant.findFirst({ where: { caseFileId, partyId: value.depositPartyId, reference: value.legalAidReference }, select: { id: true } });
     if (!grant) return refuse('LEGAL_AID');
     legalAid = grant;
   }
@@ -165,7 +166,8 @@ export async function orderInvestigation(
       amountCents: value.amountCents ?? null,
       depositPartyId: value.depositPartyId,
       depositPartyName: names.get(value.depositPartyId) ?? '',
-      legalAidReference: legalAid?.reference ?? null,
+      // Told by its existence: its reference stays in the register of legal-aid decisions (review R4D-7).
+      legalAid: legalAid !== null,
       actorUserId: subject.userId,
       actorRole: subject.role,
       at: now.toISOString(),
@@ -239,7 +241,7 @@ function depositorOf(snapshot: CaseSnapshot, subject: UserSubject, investigation
   for (const partyId of allowed) {
     if (!mine.includes(partyId)) continue;
     const facts = snapshot.parties.find((p) => p.partyId === partyId)?.facts ?? [];
-    if (partyId === investigation.otherDepositPartyId ? facts.includes('DEPOSIT_AUTHORIZED') : facts.includes('DEPOSIT_DUE')) return partyId;
+    if (partyId === investigation.otherDepositPartyId ? facts.includes('DEPOSIT_AUTHORIZED') : facts.includes('DEPOSIT_DUE') || facts.includes('DEPOSIT_AWAITED')) return partyId;
   }
   return null;
 }
@@ -301,9 +303,10 @@ export async function authorizeOtherParty(tx: Tx, input: ActInput & { readonly v
   const investigation = await ongoing(tx, caseFileId);
   if (!investigation) return refuse('NONE', 409, 'NO_CHANGE');
   if (!snapshot.parties.some((p) => p.partyId === value.partyId) || value.partyId === investigation.depositPartyId) return refuse('PARTY');
+  const party = await tx.caseParty.findUniqueOrThrow({ where: { id: value.partyId }, select: { displayName: true } });
   const documentId = await fileSignedOrder(
     orderOf(tx, input),
-    { act: 'INVESTIGATION_OTHER_PARTY', caseFileId, investigationId: investigation.id, partyId: value.partyId, actorUserId: subject.userId, actorRole: subject.role, at: now.toISOString() },
+    { act: 'INVESTIGATION_OTHER_PARTY', caseFileId, investigationId: investigation.id, kind: investigation.kind, partyId: value.partyId, partyName: party.displayName, actorUserId: subject.userId, actorRole: subject.role, at: now.toISOString() },
     'CASE',
   );
   const written = await tx.investigation.updateMany({ where: { id: investigation.id, otherDepositPartyId: null, depositedAt: null }, data: { otherDepositPartyId: value.partyId } });
@@ -328,6 +331,7 @@ export async function endInvestigation(
       act: value.how === 'ABANDONED' ? 'INVESTIGATION_ABANDONED' : 'INVESTIGATION_WITHDRAWN',
       caseFileId,
       investigationId: investigation.id,
+      kind: investigation.kind,
       reason: value.reason,
       actorUserId: subject.userId,
       actorRole: subject.role,
@@ -337,6 +341,14 @@ export async function endInvestigation(
   );
   const data = value.how === 'ABANDONED' ? { abandonedAt: now, endDocumentId: documentId } : { withdrawnAt: now, endDocumentId: documentId };
   await tx.investigation.update({ where: { id: investigation.id }, data });
+  // Its order still at the office is dispatched no more: it would call a party to deposit for nothing (review R4D-10).
+  const waiting = investigation.orderDocumentId
+    ? await tx.envelope.findMany({ where: { caseFileId, documentId: investigation.orderDocumentId, status: 'READY' }, select: { id: true, partyId: true } })
+    : [];
+  for (const envelope of waiting) {
+    await tx.envelope.update({ where: { id: envelope.id }, data: { status: 'SUPERSEDED' } });
+    await appendEvent(tx, { action: 'case.envelope.superseded', details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId }, caseFileId, actor, legalBasis });
+  }
   await appendEvent(tx, {
     action: value.how === 'ABANDONED' ? 'case.investigation.abandoned' : 'case.investigation.withdrawn',
     details: { caseFileId, investigationId: investigation.id, documentId },
@@ -358,7 +370,8 @@ export async function recordHeld(tx: Tx, input: ActInput & { readonly value: Hel
   const investigation = await ongoing(tx, caseFileId);
   if (investigation?.kind === undefined || investigation.kind === 'EXPERTISE') return refuse('NOT_A_FIELD_MEASURE', 409, 'NO_CHANGE');
   if (investigation.depositedAt === null && investigation.legalAidGrantId === null) return refuse('NOT_DEPOSITED', 409, 'NO_CHANGE');
-  if (value.heldOn > moroccoDay(now)) return refuse('HELD_ON');
+  // Neither to come nor before its order (review R4D-9).
+  if (value.heldOn > moroccoDay(now) || value.heldOn < moroccoDay(investigation.createdAt)) return refuse('HELD_ON');
   await createCaseDocument(
     tx,
     {

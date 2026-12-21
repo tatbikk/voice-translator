@@ -446,6 +446,8 @@ const depositor: Condition = {
   clientParty: {
     anyOf: [
       { facts: ['DEPOSIT_DUE'], deadline: { code: 'INVESTIGATION_DEPOSIT', state: 'OPEN' } },
+      // Before its service is known to the court: a certificate assessed late never costs the party its right (R4D-3).
+      { facts: ['DEPOSIT_AWAITED'] },
       { facts: ['DEPOSIT_AUTHORIZED'] },
     ],
   },

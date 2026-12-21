@@ -35,6 +35,8 @@ export interface BoxEnvelope {
    * what is not settled (a day beyond the calendar, an estimated holiday, an extension: F3-27, lot 6ب)
    */
   readonly lastServiceDayUncertain: boolean;
+  /** served on the party itself, never at its counsel's office (art. 78; lot 4د) */
+  readonly personal: boolean;
   /** the party is a territorial collectivity: served at its seat in working hours, valid only with its visa (art. 84) */
   readonly localAuthority: boolean;
   /** whole days from today to the last day of service, negative once passed */
@@ -140,6 +142,7 @@ const SELECT = {
   status: true,
   acceptedAt: true,
   supersededAt: true,
+  personal: true,
   dispatchedAt: true,
   partyId: true,
   caseFile: { select: { number: true, code: true, year: true, court: { select: { name: true } } } },
@@ -173,6 +176,7 @@ async function boxEnvelope(subject: UserSubject, row: Awaited<ReturnType<typeof 
     hearingStartsAt: row.hearing?.startsAt ?? null,
     lastServiceDay: last.day,
     lastServiceDayUncertain: last.uncertain,
+    personal: row.personal,
     localAuthority: row.party.publicEntityKind === 'LOCAL_AUTHORITY',
     daysLeft: last.day ? dayDiff(moroccoDay(now), last.day) : null,
     dispatchedAt: row.dispatchedAt,

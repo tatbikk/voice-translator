@@ -19,7 +19,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { DERIVED_CASE_FACTS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, PENDING_SUMMONS, REPLY_ORDER_ON_ITS_WAY } from './snapshot';
+import { DERIVED_CASE_FACTS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, PENDING_SUMMONS, REPLY_ORDER_TO_COME } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -118,7 +118,7 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     const granted: Where = { timeLimits: { some: { ruleCode: 'REPLY' } } };
     const running: Where = { timeLimits: { some: { ruleCode: 'REPLY', status: 'RUNNING', endsAt: { gt: t.now } } } };
     // F4-09 (lot 4د): an order granting time to reply still on its way keeps its party's limit to come.
-    const toCome: Where = { envelopes: { some: { purpose: 'REPLY_ORDER', status: { in: [...REPLY_ORDER_ON_ITS_WAY] }, deemedServedAt: null, supersededAt: null } } };
+    const toCome: Where = { envelopes: { some: REPLY_ORDER_TO_COME } };
     return { holds: { AND: [granted, { NOT: running }, { NOT: toCome }] }, not: { OR: [{ NOT: granted }, running, toCome] } };
   },
   // Lot 4د: a site visit, an inquiry or a handwriting check under way, its sum deposited or owed by nobody.
@@ -209,7 +209,7 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
   PROSECUTION: ({ courtId }) => (courtId ? { courtId, referredToProsecutionAt: { not: null } } : NOTHING),
   COMMISSIONER: ({ courtId }) => (courtId ? { courtId, referredToCommissionerAt: { not: null }, court: { specialty: 'ADMINISTRATIVE' } } : NOTHING),
   // The expert of the latest measure whose mission is open: its sum deposited (lot 4د; missionExpertOf in the core).
-  EXPERT: ({ userId }) => ({ investigations: { some: { latest: true, expertUserId: userId, depositedAt: { not: null } } } }),
+  EXPERT: ({ userId }) => ({ investigations: { some: { latest: true, expertUserId: userId, depositedAt: { not: null }, abandonedAt: null, withdrawnAt: null } } }),
   LITIGANT: ({ userId }) => ({ parties: { some: { litigantUserId: userId, OR: [{ eServiceAcceptedAt: { not: null } }, { facts: { has: 'E_SERVICE_ACCEPTED' } }] } } }),
   // Within the subject's scope in its organisation, as the core reads it (institution.ts; Phase 3, lot 7).
   ADMIN_PARTY: (subject) => {
@@ -267,9 +267,14 @@ function partyFactWhere(fact: PartyFact, holds: boolean): PartyWhere {
     return holds ? pending : { NOT: pending };
   }
   // DEPOSIT_DUE and DEPOSIT_AUTHORIZED: read from the measure under way only, never stored (snapshot.ts; lot 4د).
-  if (fact === 'DEPOSIT_DUE' || fact === 'DEPOSIT_AUTHORIZED') {
+  if (fact === 'DEPOSIT_DUE' || fact === 'DEPOSIT_AWAITED' || fact === 'DEPOSIT_AUTHORIZED') {
     const awaiting = { latest: true, depositedAt: null, legalAidGrantId: null, abandonedAt: null, withdrawnAt: null, heldAt: null };
-    const where: PartyWhere = fact === 'DEPOSIT_DUE' ? { investigationsCharged: { some: { ...awaiting, depositDueFrom: { not: null } } } } : { investigationsAuthorized: { some: awaiting } };
+    const where: PartyWhere =
+      fact === 'DEPOSIT_DUE'
+        ? { investigationsCharged: { some: { ...awaiting, depositDueFrom: { not: null } } } }
+        : fact === 'DEPOSIT_AWAITED'
+          ? { investigationsCharged: { some: { ...awaiting, depositDueFrom: null, orderDocumentId: { not: null } } } }
+          : { investigationsAuthorized: { some: awaiting } };
     return holds ? where : { NOT: where };
   }
   return holds ? { facts: { has: fact } } : { NOT: { facts: { has: fact } } };

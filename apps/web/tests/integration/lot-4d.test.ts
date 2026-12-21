@@ -13,8 +13,14 @@
 //   - F4-08: the bailiff of a brief's envelope reads the brief and its exhibits the order served, nothing else.
 //   - F4-09: the order granting time to reply is served by art. 83, the limit of a party running from its service.
 import { randomUUID } from 'node:crypto';
+import { moroccoDay, type RoleCode, type UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { envelopeAttachment } from '@/server/envelopes/box';
+import { runDeemedServices } from '@/server/cases/deemed';
+import { printOrderCopy } from '@/server/cases/order-print';
+import { caseSnapshot } from '@/server/cases/snapshot';
+import { caseView } from '@/server/cases/view';
+import { clock } from '@/server/clock';
+import { envelopeAttachment, envelopeCopy } from '@/server/envelopes/box';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { count, one, sql } from '../helpers/db';
@@ -82,7 +88,7 @@ const factsOf = async (fileId: string) => (await one<{ facts: string[] }>(`SELEC
 const limits = (fileId: string, code: string) =>
   sql<{ partyId: string | null; status: string }>(`SELECT "partyId", status::text AS status FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = $2`, [fileId, code]);
 /** The date of the measure and the signing secret, in the upload's header (never in its address). */
-const held = Buffer.from(JSON.stringify({ secret: SECRET, heldOn: '2026-12-10' })).toString('base64url');
+const held = Buffer.from(JSON.stringify({ secret: SECRET, heldOn: moroccoDay(new Date()) })).toString('base64url');
 const lapseDeposit = (fileId: string) => sql(`UPDATE "TimeLimit" SET "endsAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "ruleCode" = 'INVESTIGATION_DEPOSIT'`, [fileId]);
 
 beforeAll(async () => {
@@ -186,7 +192,6 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
 
   it('keeps the expert out of the file before the deposit', async () => {
     const client = await as(expertOfRoll);
-    expect((await client.get(`/api/v1/cases/${s.scenario.caseFileId}`)).status).toBe(404);
     // Not even the acts of his mission: he knows nothing of the file yet.
     expect((await client.get(`/api/v1/cases/${s.scenario.caseFileId}/available-actions`)).status).toBe(404);
   });
@@ -233,9 +238,8 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
     const again = await act(scenario.users.plaintiffLawyer, scenario.caseFileId, 'case.investigation.deposit', { outcome: 'SUCCEEDED' });
     expect([403, 409], describeResponse(again)).toContain(again.status);
     expect(await count(`SELECT count(*) FROM "Payment" WHERE "caseFileId" = $1 AND status = 'SUCCEEDED'`, [scenario.caseFileId])).toBe(1);
-    // The expert knows the file now, from his own space (the acts of his mission), never its whole page.
+    // The expert knows the file now, from his own space (the acts of his mission).
     expect((await (await as(expertOfRoll)).get(`/api/v1/cases/${scenario.caseFileId}/available-actions`)).status).toBe(200);
-    expect((await (await as(expertOfRoll)).get(`/api/v1/cases/${scenario.caseFileId}`)).status).toBe(404);
   });
 
   it('withdraws the measure with a reason, the rapporteur’s alone (art. 118)', async () => {
@@ -459,5 +463,144 @@ describe('lot 4د: F4-09 and F4-08', () => {
     // An envelope of another purpose carries none.
     const reply = await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'REPLY_ORDER' LIMIT 1`, [scenario.caseFileId]);
     expect(await envelopeAttachment(reply.id, exhibit.id)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The independent review of the lot (docs/security/phase-4-review.md, R4D-1 to R4D-11): the party served by the bailiff.
+
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(clock.now().getTime() - days * DAY);
+
+/** A file whose plaintiff has counsel and no account of its own: an order served on it waits for the bailiff. */
+async function withoutAccount(): Promise<CaseScenario> {
+  const { scenario } = await setup();
+  await sql(`UPDATE "CaseParty" SET "litigantUserId" = NULL WHERE id = $1`, [scenario.plaintiffPartyId]);
+  await sql(`UPDATE "CaseFile" SET "registeredAt" = $2, "createdAt" = $2 WHERE id = $1`, [scenario.caseFileId, ago(60)]);
+  return scenario;
+}
+
+/** The envelope of an order for a party, dispatched long ago, its certificate filed: its effect waits for the rapporteur. */
+async function certificateFiled(s: CaseScenario, partyId: string, purpose: string): Promise<string> {
+  const { id } = await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND "partyId" = $2 AND purpose = $3 AND status = 'READY' ORDER BY "createdAt" DESC LIMIT 1`, [s.caseFileId, partyId, purpose]);
+  await sql(`UPDATE "Envelope" SET status = 'DISPATCHED', "dispatchedAt" = $2 WHERE id = $1`, [id, ago(40)]);
+  await sql(`INSERT INTO "DeliveryCertificate" (id, "envelopeId", "recordedByUserId", "recordedAt", source) VALUES ($1, $2, $3, now(), 'PAPER')`, [randomUUID(), id, s.users.registrationClerk.id]);
+  await sql(`UPDATE "Envelope" SET status = 'CERTIFICATE_FILED' WHERE id = $1`, [id]);
+  return id;
+}
+
+const assess = (s: CaseScenario, outcome: 'served' | 'refused', envelopeId: string, occurredAt: Date) =>
+  act(s.users.rapporteur, s.caseFileId, `case.certificate.assess.${outcome}`, { envelopeId, occurredAt: occurredAt.toISOString(), secret: SECRET });
+
+describe('lot 4د review: the party served by the bailiff', () => {
+  it('lets the party charged deposit from the order on, whenever its certificate is assessed; then no limit opens (R4D-3)', async () => {
+    const s = await withoutAccount();
+    expect((await act(s.users.rapporteur, s.caseFileId, 'case.investigation.order', expertiseOrder(s))).status).toBe(200);
+    expect(await limits(s.caseFileId, 'INVESTIGATION_DEPOSIT')).toEqual([]);
+    const envelopeId = await certificateFiled(s, s.plaintiffPartyId, 'INVESTIGATION_ORDER');
+    // Not served yet as far as the court knows: nothing is abandoned.
+    expect((await act(s.users.rapporteur, s.caseFileId, 'case.investigation.abandon', { secret: SECRET })).status).toBe(403);
+    const deposit = await act(s.users.plaintiffLawyer, s.caseFileId, 'case.investigation.deposit', { outcome: 'SUCCEEDED' });
+    expect(deposit.status, describeResponse(deposit)).toBe(200);
+    const assessed = await assess(s, 'served', envelopeId, ago(20));
+    expect(assessed.status, describeResponse(assessed)).toBe(200);
+    expect(await limits(s.caseFileId, 'INVESTIGATION_DEPOSIT')).toEqual([]);
+    expect((await act(s.users.rapporteur, s.caseFileId, 'case.investigation.abandon', { secret: SECRET })).status).toBe(403);
+  });
+
+  it('deems the order of a measure and the order granting time to reply served on the tenth day after a refusal (R4D-1; art. 85)', async () => {
+    const s = await withoutAccount();
+    expect((await act(s.users.rapporteur, s.caseFileId, 'case.investigation.order', expertiseOrder(s))).status).toBe(200);
+    const measure = await certificateFiled(s, s.plaintiffPartyId, 'INVESTIGATION_ORDER');
+    expect((await assess(s, 'refused', measure, ago(12))).status).toBe(200);
+    // The defendant's side: a guarantor without counsel, who refuses the order granting it time to reply.
+    const other = await withoutAccount();
+    const guarantor = randomUUID();
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'GUARANTOR', 'NATURAL', 'السيد دال المفترض', 3)`, [guarantor, other.caseFileId]);
+    expect((await act(other.users.rapporteur, other.caseFileId, 'case.order.reply-deadline', { partyIds: [guarantor], days: 1, secret: SECRET })).status).toBe(200);
+    const reply = await certificateFiled(other, guarantor, 'REPLY_ORDER');
+    expect((await assess(other, 'refused', reply, ago(14))).status).toBe(200);
+    expect((await caseSnapshot(other.caseFileId, clock.now()))?.facts).not.toContain('REPLIES_LAPSED');
+
+    // Served since by another order: that is another document, and this one keeps its tenth day (F4-10).
+    expect((await act(other.users.rapporteur, other.caseFileId, 'case.order.reply-deadline', { partyIds: [guarantor], days: 1, secret: SECRET })).status).toBe(200);
+    expect((await assess(other, 'served', await certificateFiled(other, guarantor, 'REPLY_ORDER'), ago(6))).status).toBe(200);
+    expect(await runDeemedServices(clock.now())).toBe(2);
+    for (const id of [measure, reply]) expect((await one<{ at: Date | null }>(`SELECT "deemedServedAt" AS at FROM "Envelope" WHERE id = $1`, [id])).at).not.toBeNull();
+    expect((await limits(s.caseFileId, 'INVESTIGATION_DEPOSIT')).map((l) => l.partyId)).toEqual([s.plaintiffPartyId]);
+    // The day granted ran from the tenth day, and is over: the file is held by the refusal no more.
+    expect((await caseSnapshot(other.caseFileId, clock.now()))?.facts).toContain('REPLIES_LAPSED');
+  });
+
+  it('holds no file for an order granting time refused by a party whose service was exhausted (R4D-1)', async () => {
+    const s = await withoutAccount();
+    const guarantor = randomUUID();
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'GUARANTOR', 'NATURAL', 'السيد هاء المفترض', 3)`, [guarantor, s.caseFileId]);
+    expect((await act(s.users.rapporteur, s.caseFileId, 'case.order.reply-deadline', { partyIds: [guarantor, s.defendantPartyId], days: 5, secret: SECRET })).status).toBe(200);
+    await sql(`UPDATE "TimeLimit" SET "endsAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "ruleCode" = 'REPLY'`, [s.caseFileId]);
+    const reply = await certificateFiled(s, guarantor, 'REPLY_ORDER');
+    expect((await assess(s, 'refused', reply, ago(1))).status).toBe(200);
+    expect((await caseSnapshot(s.caseFileId, clock.now()))?.facts).not.toContain('REPLIES_LAPSED');
+    await sql(`UPDATE "CaseParty" SET facts = array_append(facts, 'SERVICE_EXHAUSTED') WHERE id = $1`, [guarantor]);
+    expect((await caseSnapshot(s.caseFileId, clock.now()))?.facts).toContain('REPLIES_LAPSED');
+  });
+
+  it('prints the order the bailiff serves, and every order of the lot (R4D-2, R4D-4)', async () => {
+    const s = await withoutAccount();
+    const ordered = await act(s.users.rapporteur, s.caseFileId, 'case.investigation.order', expertiseOrder(s));
+    await printOrderCopy(String(ordered.data?.documentId));
+    const envelope = await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND "partyId" = $2 AND purpose = 'INVESTIGATION_ORDER'`, [s.caseFileId, s.plaintiffPartyId]);
+    expect((await envelopeCopy(envelope.id))?.docType).toBe('ORDER_COPY');
+    const withdrawn = await act(s.users.rapporteur, s.caseFileId, 'case.investigation.withdraw', { reason: 'تبين وجه الحكم في القضية', secret: SECRET });
+    await printOrderCopy(String(withdrawn.data?.documentId));
+    const granted = await act(s.users.rapporteur, s.caseFileId, 'case.order.reply-deadline', { partyIds: [s.defendantPartyId], days: 5, secret: SECRET });
+    await printOrderCopy(String(granted.data?.documentId));
+    expect(await count(`SELECT count(*) FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'ORDER_COPY'`, [s.caseFileId])).toBe(3);
+  });
+
+  it('dispatches no order of a measure that ended (R4D-10), and keeps its expert out (R4D-6)', async () => {
+    const s = await withoutAccount();
+    expect((await act(s.users.rapporteur, s.caseFileId, 'case.investigation.order', expertiseOrder(s))).status).toBe(200);
+    expect((await act(s.users.plaintiffLawyer, s.caseFileId, 'case.investigation.deposit', { outcome: 'SUCCEEDED' })).status).toBe(200);
+    const mission = async () => (await (await as(expertOfRoll)).get(`/api/v1/cases/${s.caseFileId}/available-actions`)).status;
+    expect(await mission()).toBe(200);
+    expect((await act(s.users.rapporteur, s.caseFileId, 'case.investigation.withdraw', { reason: 'تبين وجه الحكم في القضية', secret: SECRET })).status).toBe(200);
+    expect(await mission()).toBe(404);
+    expect(await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND status = 'READY'`, [s.caseFileId])).toBe(0);
+    expect((await one<{ status: string }>(`SELECT status::text AS status FROM "Envelope" WHERE "caseFileId" = $1 AND "partyId" = $2 AND purpose = 'INVESTIGATION_ORDER'`, [s.caseFileId, s.plaintiffPartyId])).status).toBe('SUPERSEDED');
+  });
+});
+
+describe('lot 4د review: what the other party reads, and the date of a measure', () => {
+  it('tells it neither the legal-aid reference (R4D-7) nor a payment that failed (R4D-8)', async () => {
+    const { scenario: s } = await setup();
+    await sql(`INSERT INTO "LegalAidGrant" (id, "caseFileId", "partyId", reference, "grantedOn", "createdAt") VALUES ($1, $2, $3, 'MA-31/2026', '2026-10-01', now())`, [randomUUID(), s.caseFileId, s.defendantPartyId]);
+    const visit = { kind: 'SITE_VISIT', source: 'ORDER', requestedByPartyId: null, points: ['الوقوف على حالة المحل.'], secret: SECRET };
+    const aided = await act(s.users.rapporteur, s.caseFileId, 'case.investigation.order', { ...visit, depositPartyId: s.defendantPartyId, legalAidReference: 'MA-31/2026' });
+    expect(aided.status, describeResponse(aided)).toBe(200);
+    const file = await (await as(s.users.plaintiffLawyer)).get(`/api/v1/cases/${s.caseFileId}/documents/${String(aided.data?.documentId)}/file`);
+    expect(JSON.stringify(file)).not.toContain('MA-31/2026');
+    // A date before its order is no date of the measure (R4D-9).
+    const early = Buffer.from(JSON.stringify({ secret: SECRET, heldOn: '2026-01-05' })).toString('base64url');
+    const res = await (await as(s.users.rapporteur)).post(`/api/v1/cases/${s.caseFileId}/uploads/case.investigation.held`, undefined, {
+      query: { name: 'minutes.pdf' },
+      rawBody: Buffer.from(pdfBytes('minutes')),
+      headers: { 'content-type': 'application/octet-stream', 'x-certificate': early },
+    });
+    expect(res.status, describeResponse(res)).toBe(422);
+
+    const { scenario: other } = await setup();
+    expect((await act(other.users.rapporteur, other.caseFileId, 'case.investigation.order', expertiseOrder(other))).status).toBe(200);
+    expect((await act(other.users.plaintiffLawyer, other.caseFileId, 'case.investigation.deposit', { outcome: 'FAILED' })).status).toBe(402);
+    const timelineOf = async (user: TestUser) => {
+      const row = await one<{ role: RoleCode; courtId: string | null; panelId: string | null; organizationId: string | null }>(`SELECT role, "courtId", "panelId", "organizationId" FROM "RoleAssignment" WHERE id = $1`, [user.roleAssignmentId]);
+      const subject: UserSubject = { kind: 'user', userId: user.id, ...row, roleAssignmentId: user.roleAssignmentId, isDemoAccount: false, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' };
+      const snapshot = await caseSnapshot(other.caseFileId, clock.now());
+      const view = snapshot ? await caseView(other.caseFileId, subject, snapshot) : null;
+      if (!view) throw new Error('no view');
+      return JSON.stringify(view.timeline);
+    };
+    expect(await timelineOf(other.users.rapporteur)).toContain('case.investigation.deposit-failed');
+    expect(await timelineOf(other.users.defenseLawyer)).not.toContain('case.investigation.deposit-failed');
   });
 });

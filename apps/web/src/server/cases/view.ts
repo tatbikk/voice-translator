@@ -516,6 +516,8 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'envelope.accepted',
   'envelope.declined',
   'envelope.started',
+  // A payment of a measure's sum that failed (review R4D-8): the payer saw it; the other party never reads it.
+  'case.investigation.deposit-failed',
   'case.envelope.prepared',
   'case.envelope.superseded',
   'case.envelope.superseded-on-its-way',

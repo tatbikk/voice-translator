@@ -126,6 +126,13 @@ describe('lot 4د: «إيداع مبلغ التحقيق» (art. 119)', () => {
     for (const other of [otherCounsel, rapporteur, expert]) expect(allowed(other, 'case.investigation.deposit', running)).toBe(false);
   });
 
+  it('is open to the party charged before its service is known, never the abandoning of the measure (review R4D-3)', () => {
+    const waiting = snapshot({ partyFacts: ['DEPOSIT_AWAITED'] });
+    expect(allowed(counsel, 'case.investigation.deposit', waiting)).toBe(true);
+    expect(allowed(otherCounsel, 'case.investigation.deposit', waiting)).toBe(false);
+    expect(allowed(rapporteur, 'case.investigation.abandon', waiting)).toBe(false);
+  });
+
   it('is refused once the limit ran out, unless the rapporteur authorized the other party, and once made', () => {
     expect(allowed(counsel, 'case.investigation.deposit', snapshot({ deposit: 'ELAPSED' }))).toBe(false);
     const authorized = snapshot({ deposit: 'ELAPSED', facts: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'], otherFacts: ['DEPOSIT_AUTHORIZED'] });
@@ -180,6 +187,8 @@ describe('lot 4د: the expert reaches the file only on an open mission', () => {
     expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: null })).toBeNull();
     expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: NOW })).toBe(EXPERT);
     expect(missionExpertOf({ expertUserId: null, depositedAt: NOW })).toBeNull();
+    // The measure given up closes it again (review R4D-6).
+    expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: NOW, withdrawnAt: NOW })).toBeNull();
     expect(allowed(expert, 'case.view', snapshot({ expertUserId: null }))).toBe(false);
   });
 });

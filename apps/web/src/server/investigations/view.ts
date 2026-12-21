@@ -41,7 +41,7 @@ export async function investigationRegister(caseFileId: string, subject: UserSub
   if (!authorize(subject, 'case.view', { kind: 'case', snapshot }, context).allowed) return null;
   const db = getDb();
   const rows = await db.investigation.findMany({
-    where: { caseFileId, orderDocumentId: { not: null } },
+    where: { caseFileId },
     orderBy: { createdAt: 'desc' },
     select: {
       id: true,

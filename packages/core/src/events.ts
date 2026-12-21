@@ -582,9 +582,10 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, documentId: id, attestsDocumentId: id }),
   },
   /** an envelope still ready, superseded by a new summons of its party (lot 4و): never dispatched */
+  // byEnvelopeId: the summons that replaces it; none for the order of a measure that ended (lot 4د, R4D-10).
   'case.envelope.superseded': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id }),
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id.exactOptional() }),
   },
   /** «تنفيذ» refused for a summons to a hearing no longer the file's: its rapporteur told, once per hearing (lot 4أ, F3-02) */
   'case.summons.stale-told': {

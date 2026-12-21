@@ -93,7 +93,10 @@ export const PARTY_FACTS = [
   'SERVED',
   'SERVICE_FAILED',
   'E_SERVICE_ACCEPTED',
+  // Of the measure under way, derived and never written (lot 4د; art. 119): the party is charged with its sum and its
+  // order was served on it (its limit runs), or its order is not known to be served yet (it may deposit already).
   'DEPOSIT_DUE',
+  'DEPOSIT_AWAITED',
   'DEPOSIT_AUTHORIZED',
   'REMOTE_REQUESTED',
   'ATTENDED_PRONOUNCEMENT',

@@ -95,8 +95,19 @@ export const INVESTIGATION_FACT_COLUMNS = {
   FEES_PAID: 'feesPaidAt',
 } as const satisfies Partial<Record<CaseFact, keyof Prisma.InvestigationWhereInput>>;
 
-/** An order granting time to reply that may still be served (F4-09): refused, it is deemed served on the tenth day (art. 85). */
-export const REPLY_ORDER_ON_ITS_WAY = ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] as const;
+/**
+ * An order granting time to reply that may still be served (F4-09): refused, it is deemed served on the tenth day (art. 85),
+ * save for a party whose service the rapporteur established exhausted, whom no tenth day serves (review R4D-1).
+ */
+export const REPLY_ORDER_TO_COME = {
+  purpose: 'REPLY_ORDER',
+  deemedServedAt: null,
+  supersededAt: null,
+  OR: [
+    { status: { in: ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED'] } },
+    { status: 'REFUSED', NOT: { party: { is: { facts: { has: 'SERVICE_EXHAUSTED' } } } } },
+  ],
+} satisfies Prisma.EnvelopeWhereInput;
 
 /** The decisions whose fields and signature circle make the judgment's facts. */
 export const JUDGMENT_DECISION_KINDS: readonly string[] = ['JUDGMENT', 'APPELLATE_DECISION'];
@@ -148,6 +159,7 @@ export async function caseSnapshot(
           depositPartyId: true,
           otherDepositPartyId: true,
           depositDueFrom: true,
+          orderDocumentId: true,
           legalAidGrantId: true,
           abandonedAt: true,
           withdrawnAt: true,
@@ -202,7 +214,7 @@ export async function caseSnapshot(
   // F4-09 (lot 4د): an order granting time to reply still on its way keeps its party's limit to come; one whose service
   // failed does not hold the file: the rapporteur grants the time again.
   const replyToCome = await db.envelope.findFirst({
-    where: { caseFileId, purpose: 'REPLY_ORDER', status: { in: [...REPLY_ORDER_ON_ITS_WAY] }, deemedServedAt: null, supersededAt: null },
+    where: { caseFileId, ...REPLY_ORDER_TO_COME },
     select: { id: true },
   });
   if (replies.length > 0 && !replyToCome && !replies.some((t) => t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime())) facts.add('REPLIES_LAPSED');
@@ -296,7 +308,12 @@ export async function caseSnapshot(
       // nothing survives its deposit or its end.
       partyFacts.delete('DEPOSIT_DUE');
       partyFacts.delete('DEPOSIT_AUTHORIZED');
-      if (awaitsDeposit && investigation.depositPartyId === p.id && investigation.depositDueFrom !== null) partyFacts.add('DEPOSIT_DUE');
+      partyFacts.delete('DEPOSIT_AWAITED');
+      if (awaitsDeposit && investigation.depositPartyId === p.id) {
+        // Not known to be served yet, it may deposit already: a certificate assessed late costs it nothing (R4D-3).
+        if (investigation.depositDueFrom !== null) partyFacts.add('DEPOSIT_DUE');
+        else if (investigation.orderDocumentId !== null) partyFacts.add('DEPOSIT_AWAITED');
+      }
       if (awaitsDeposit && investigation.otherDepositPartyId === p.id) partyFacts.add('DEPOSIT_AUTHORIZED');
       return {
         partyId: p.id,

@@ -14,8 +14,15 @@ export type InvestigationSource = (typeof INVESTIGATION_SOURCES)[number];
 /** The points of a mission: numbered elements (art. 105, para. 2), technical questions for an expertise (art. 123). */
 export const MISSION_POINTS = { min: 1, max: 20, characters: 1000 } as const;
 
-/** The expert of the file's latest measure whose mission is open, or null. */
-export function missionExpertOf(investigation: { readonly expertUserId: string | null; readonly depositedAt: Date | null } | null | undefined): string | null {
-  if (!investigation?.expertUserId) return null;
+interface Mission {
+  readonly expertUserId: string | null;
+  readonly depositedAt: Date | null;
+  readonly abandonedAt?: Date | null;
+  readonly withdrawnAt?: Date | null;
+}
+
+/** The expert of the file's latest measure whose mission is open, or null: closed again once the measure is given up (art. 118). */
+export function missionExpertOf(investigation: Mission | null | undefined): string | null {
+  if (!investigation?.expertUserId || investigation.abandonedAt || investigation.withdrawnAt) return null;
   return investigation.depositedAt !== null ? investigation.expertUserId : null;
 }

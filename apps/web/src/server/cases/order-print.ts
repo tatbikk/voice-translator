@@ -24,6 +24,7 @@ import { DocumentGenerationError, generatePdf, type GenerateInput } from '../doc
 import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
+import { dirhamsText } from '../filings/generated';
 import { log } from '../log';
 
 // The printed copy of a signed order of the file (decision 113, item 4; Phase 3, lot 4d): the order
@@ -46,7 +47,22 @@ export interface PrintContext {
 
 const ASSIGNMENT_ACTS = ['CONFIRM', 'OTHER', 'CHANGE'] as const;
 /** The orders of the rapporteur (lots 4d, 4و and 4ز). */
-const RAPPORTEUR_ACTS = ['CURE_DEFECTS', 'SUMMONS', 'SUMMONS_REISSUE', 'SERVICE_CHANNEL', 'PROSECUTION_REFERRAL', 'BRIEF_SERVICE', 'REPLY_DEADLINE', 'CASE_READY'] as const;
+export const RAPPORTEUR_ACTS = [
+  'CURE_DEFECTS',
+  'SUMMONS',
+  'SUMMONS_REISSUE',
+  'SERVICE_CHANNEL',
+  'PROSECUTION_REFERRAL',
+  'BRIEF_SERVICE',
+  'REPLY_DEADLINE',
+  'CASE_READY',
+  // Lot 4د: the measures of investigation. Every act of a signed order has its text here (tests/architecture/order-acts).
+  'INVESTIGATION_ORDER',
+  'INVESTIGATION_OTHER_PARTY',
+  'INVESTIGATION_ABANDONED',
+  'INVESTIGATION_WITHDRAWN',
+  'INVESTIGATION_HELD',
+] as const;
 type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | (typeof RAPPORTEUR_ACTS)[number];
 
 interface OrderRecord {
@@ -199,7 +215,7 @@ function exchangeBody(record: OrderRecord, signer: string, signerRole: string, b
     const days = typeof record.days === 'number' ? record.days : 0;
     return {
       title: t('documents.title.order-copy.REPLY_DEADLINE'),
-      intro: t('documents.orderCopy.replyDeadline.intro', { judge: signer, role: signerRole, basis: basisText(basis, [6]), addressees: names }),
+      intro: t('documents.orderCopy.replyDeadline.intro', { judge: signer, role: signerRole, basis: basisText(basis, [6, 105]), addressees: names }),
       paragraphs: [],
       closing: t('documents.orderCopy.replyDeadline.closing', { days: daysText(days) }),
     };
@@ -220,7 +236,48 @@ function exchangeBody(record: OrderRecord, signer: string, signerRole: string, b
   };
 }
 
+/** The orders of lot 4د: a measure of investigation (arts. 105, 116 to 119 and 123), and what follows it. */
+function investigationBody(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Body {
+  const recorded = text(record.kind);
+  const kind = t(`documents.orderCopy.investigation.kind.${['EXPERTISE', 'SITE_VISIT', 'INQUIRY', 'HANDWRITING'].includes(recorded) ? recorded : 'EXPERTISE'}`);
+  const title = t(`documents.title.order-copy.${record.act}`);
+  const common = { judge: signer, role: signerRole, kind };
+  if (record.act !== 'INVESTIGATION_ORDER') {
+    const [suffix, articles]: [string, readonly number[]] =
+      record.act === 'INVESTIGATION_OTHER_PARTY' ? ['otherParty', [119]] : record.act === 'INVESTIGATION_ABANDONED' ? ['abandoned', [119]] : record.act === 'INVESTIGATION_WITHDRAWN' ? ['withdrawn', [118]] : ['held', [106, 117]];
+    return {
+      title,
+      intro: t(`documents.orderCopy.investigation.${suffix}`, { ...common, basis: basisText(basis, articles), party: text(record.partyName), day: dayText(record.heldOn) }),
+      paragraphs: text(record.reason) !== '' ? [t('documents.orderCopy.investigation.reason', { reason: text(record.reason) })] : [],
+      closing: t(`documents.orderCopy.investigation.${suffix}Closing`),
+    };
+  }
+  const expert: { fullName?: unknown } | null = record.expert ?? null;
+  const points = (Array.isArray(record.points) ? record.points : []) as { number?: unknown; text?: unknown }[];
+  const judged = record.source === 'PRELIMINARY_JUDGMENT';
+  const amount = typeof record.amountCents === 'number' ? record.amountCents : null;
+  const party = text(record.depositPartyName);
+  return {
+    title,
+    intro: t(judged ? 'documents.orderCopy.investigation.judgedIntro' : 'documents.orderCopy.investigation.intro', { ...common, basis: basisText(basis, [105, 117]), day: dayText(record.judgmentDate) }),
+    paragraphs: [
+      ...(judged ? [t('documents.orderCopy.investigation.operative', { text: text(record.operative) })] : []),
+      ...(text(record.requestedByName) !== '' ? [t('documents.orderCopy.investigation.requested', { party: text(record.requestedByName) })] : []),
+      ...(expert ? [t('documents.orderCopy.investigation.expert', { expert: text(expert.fullName) })] : []),
+      ...points.map((point) => t('documents.orderCopy.investigation.point', { number: typeof point.number === 'number' ? point.number : 0, text: text(point.text) })),
+      amount !== null ? t('documents.orderCopy.investigation.sum', { amount: dirhamsText(amount), party }) : t('documents.orderCopy.investigation.legalAid', { party }),
+    ],
+    closing: t('documents.orderCopy.investigation.closing'),
+  };
+}
+
+/** A calendar day of a record (YYYY-MM-DD) as the documents write a date. */
+const dayText = (value: unknown): string => (text(value) === '' ? '' : formatMoroccoDate(new Date(`${text(value)}T12:00:00Z`)));
+
+const INVESTIGATION_ACTS: ReadonlySet<string> = new Set(RAPPORTEUR_ACTS.filter((act) => act.startsWith('INVESTIGATION_')));
+
 async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind, addressee: string | null = null): Promise<Body> {
+  if (INVESTIGATION_ACTS.has(record.act)) return investigationBody(record, signer, signerRole, basis);
   if (record.act === 'BRIEF_SERVICE' || record.act === 'REPLY_DEADLINE' || record.act === 'CASE_READY') return exchangeBody(record, signer, signerRole, basis);
   if (record.act === 'SUMMONS' || record.act === 'SUMMONS_REISSUE' || record.act === 'SERVICE_CHANNEL') return summonsBody(record, signer, signerRole, basis);
   if (record.act === 'PROSECUTION_REFERRAL') return referralBody(record, signer, signerRole, basis);
