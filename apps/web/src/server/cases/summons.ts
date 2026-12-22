@@ -273,7 +273,7 @@ export interface Order {
 }
 
 /** Stores a fixed record and files it as a generated document of the file, for the court alone. */
-async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS' | 'EXPERT_RECORD', content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
+async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS' | 'EXPERT_RECORD' | 'PARTY_REQUEST', content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
   const { tx, caseFileId, subject, actor, now, legalBasis } = order;
   const bytes = orderBytes(content);
   // A summons holds its code: deposited by nobody, it is the court's side's alone, never a rapporteur's
@@ -321,10 +321,18 @@ export async function fileSignedRecord(order: Order, content: Readonly<Record<st
   return fileSigned(order, 'EXPERT_RECORD', EXPERT_SIGNATURE, content, visibility);
 }
 
+/** The purpose of the signature of a party, or of its counsel, on what it asks of the court in an expertise (lot 4و). */
+export const PARTY_SIGNATURE = 'PARTY_REQUEST';
+
+/** Files what a party or its counsel signs (a challenge of the expert, an objection to his fees), as an expert's record is. */
+export async function fileSignedRequest(order: Order, content: Readonly<Record<string, unknown>>): Promise<string> {
+  return fileSigned(order, 'PARTY_REQUEST', PARTY_SIGNATURE, content, 'CASE');
+}
+
 async function fileSigned(
   order: Order,
-  docType: 'ORDER' | 'EXPERT_RECORD',
-  purpose: 'RAPPORTEUR_ORDER' | typeof EXPERT_SIGNATURE,
+  docType: 'ORDER' | 'EXPERT_RECORD' | 'PARTY_REQUEST',
+  purpose: 'RAPPORTEUR_ORDER' | typeof EXPERT_SIGNATURE | typeof PARTY_SIGNATURE,
   content: Readonly<Record<string, unknown>>,
   visibility: 'DEPOSITOR_AND_COURT' | 'CASE',
 ): Promise<string> {

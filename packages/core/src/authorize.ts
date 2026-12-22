@@ -47,7 +47,7 @@ function holds(subject: UserSubject, snapshot: CaseSnapshot, holder: Holder): bo
 export function knowsCase(subject: UserSubject, snapshot: CaseSnapshot): boolean {
   if (NEVER_CASE_CONTENT.includes(subject.role)) return false;
   if (CASE_VIEW_HOLDERS.some((h) => holds(subject, snapshot, h))) return true;
-  return (['EXPERT', 'APPOINTED_EXPERT', 'GARNISHEE', 'SUMMONS_HOLDER'] as const).some((r) => holdsRelation(subject, snapshot, r));
+  return (['EXPERT', 'APPOINTED_EXPERT', 'FILING_EXPERT', 'GARNISHEE', 'SUMMONS_HOLDER'] as const).some((r) => holdsRelation(subject, snapshot, r));
 }
 
 /**
@@ -141,6 +141,8 @@ export function briefVisible(subject: UserSubject, snapshot: CaseSnapshot, brief
  * (relation EXPERT), the orders given to him and what he filed; the documents the rapporteur chose, while he works on it.
  */
 export function missionDocumentVisible(subject: UserSubject, snapshot: CaseSnapshot, documentId: string): boolean {
+  // What an expert who reported filed himself stays his, whatever measure follows, and opens to no other (F4-17).
+  if (subject.role === 'EXPERT' && (snapshot.filingExperts ?? []).some((e) => e.userId === subject.userId && e.documentIds.includes(documentId))) return true;
   if (subject.role !== 'EXPERT' || !holdsRelation(subject, snapshot, 'EXPERT') || !snapshot.mission) return false;
   const { documentIds, orderDocumentIds, ownDocumentIds } = snapshot.mission;
   if (orderDocumentIds.includes(documentId) || ownDocumentIds.includes(documentId)) return true;
@@ -153,8 +155,8 @@ export function missionBriefVisible(subject: UserSubject, snapshot: CaseSnapshot
   return missionUnderWay(snapshot.facts) && snapshot.mission.briefIds.includes(briefId);
 }
 
-/** Whether the expert may draft his report on the file now: on an open mission, before it is deposited. */
-const draftsReport = (snapshot: CaseSnapshot): boolean => snapshot.status === 'IN_EXPERTISE' && !snapshot.facts.includes('REPORT_DEPOSITED');
+/** Whether the expert may draft his report on the file now: before it is deposited, or once it is returned to him (art. 128). */
+const draftsReport = (snapshot: CaseSnapshot): boolean => snapshot.status === 'IN_EXPERTISE' && missionUnderWay(snapshot.facts);
 
 /**
  * Whether the subject stands for the party in the file: its counsel, the litigant himself whose account receives

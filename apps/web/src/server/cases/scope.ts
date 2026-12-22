@@ -8,6 +8,7 @@ import {
   type CaseFact,
   type Condition,
   SERVICE_ENVELOPE_PURPOSES,
+  MEASURE_DEADLINES,
   type DeadlineCode,
   type DeadlineState,
   type FileScope,
@@ -19,7 +20,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { DERIVED_CASE_FACTS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, PENDING_SUMMONS, REPLY_ORDER_TO_COME, INVESTIGATION_ORDER_TO_COME } from './snapshot';
+import { DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, REPLY_ORDER_TO_COME } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -138,22 +139,6 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     return { holds: where, not: { NOT: where } };
   },
   // Lot 4هـ, as snapshot.ts derives them.
-  MISSION_READY: (t) => {
-    const expertise = { latest: true, kind: 'EXPERTISE', expertUserId: { not: null }, declinedAt: null, abandonedAt: null, withdrawnAt: null, reportDepositedAt: null };
-    const where: Where = {
-      OR: [
-        { investigations: { some: { ...expertise, depositedAt: { not: null } } } },
-        {
-          AND: [
-            { investigations: { some: { ...expertise, legalAidGrantId: { not: null } } } },
-            { timeLimits: { none: { ruleCode: 'EXPERT_CHALLENGE', status: 'RUNNING', endsAt: { gt: t.now } } } },
-            { envelopes: { none: INVESTIGATION_ORDER_TO_COME } },
-          ],
-        },
-      ],
-    };
-    return { holds: where, not: { NOT: where } };
-  },
   EXPERT_SESSION_OPEN: () => {
     const where: Where = { investigations: { some: { latest: true, sessions: { some: { supersededAt: null, minutesFiledAt: null } } } } };
     return { holds: where, not: { NOT: where } };
@@ -171,6 +156,16 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     const where: Where = { timeLimits: { some: { NOT: { outageIds: { isEmpty: true } }, computation: { path: ['uncertainties'], array_contains: [{ kind: 'OUTAGE' }] } } } };
     return { holds: where, not: { NOT: where } };
   },
+  // Lot 4و: the very clauses the snapshot reads.
+  ...Object.fromEntries(
+    Object.entries(MEASURE_FACTS).map(([fact, read]) => [
+      fact,
+      (t: At) => {
+        const where: Where = read(t.now);
+        return { holds: where, not: { NOT: where } };
+      },
+    ]),
+  ),
   ...Object.fromEntries(Object.entries(INVESTIGATION_FACT_COLUMNS).map(([fact, column]) => [fact, investigationFact(column)])),
   HEARING_SET: () => ({ holds: { nextHearingId: { not: null } }, not: { nextHearingId: null } }),
   HEARING_HELD: hearingFact(() => ({ heldAt: { not: null } })),
@@ -234,11 +229,10 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
   EXPERT: ({ userId }) => ({
     investigations: {
       some: {
-        latest: true,
+        ...EXPERT_STANDS,
         expertUserId: userId,
-        declinedAt: null,
-        abandonedAt: null,
-        withdrawnAt: null,
+        // Suspended while a challenge of him is pending (art. 126; lot 4و).
+        challenges: { none: { ruledAt: null } },
         missionNotifiedAt: { not: null },
         acceptedAt: { not: null },
         OR: [{ depositedAt: { not: null } }, { legalAidGrantId: { not: null } }],
@@ -246,7 +240,9 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
     },
   }),
   // The expert the latest measure names, until he declines or it is given up (lot 4هـ; appointedExpertOf in the core).
-  APPOINTED_EXPERT: ({ userId }) => ({ investigations: { some: { latest: true, expertUserId: userId, declinedAt: null, abandonedAt: null, withdrawnAt: null } } }),
+  APPOINTED_EXPERT: ({ userId }) => ({ investigations: { some: { ...EXPERT_STANDS, expertUserId: userId } } }),
+  // An expert who reported, under whichever measure (lot 4و; F4-17).
+  FILING_EXPERT: ({ userId }) => ({ investigations: { some: { expertUserId: userId, reportDepositedAt: { not: null } } } }),
   LITIGANT: ({ userId }) => ({ parties: { some: { litigantUserId: userId, OR: [{ eServiceAcceptedAt: { not: null } }, { facts: { has: 'E_SERVICE_ACCEPTED' } }] } } }),
   // Within the subject's scope in its organisation, as the core reads it (institution.ts; Phase 3, lot 7).
   ADMIN_PARTY: (subject) => {
@@ -278,6 +274,12 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
       : NOTHING,
 };
 
+/** The limits of a code: of a measure's expert, those of the latest measure alone, as the snapshot reads them (lot 4و). */
+const ofLatest = (code: DeadlineCode): LimitWhere => ({
+  ruleCode: code,
+  ...((MEASURE_DEADLINES as readonly string[]).includes(code) ? { investigation: { is: { latest: true } } } : {}),
+});
+
 /**
  * A time limit's state, as deadlineState reads the limits of the given code
  * (core, procedure/conditions.ts): open while one runs and has not ended;
@@ -285,9 +287,9 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
  * when one is open or there is none.
  */
 function limitState<W extends Where | PartyWhere>(state: DeadlineState, code: DeadlineCode, now: Date, some: (limit: LimitWhere) => W, none: W): W {
-  const open = some({ ruleCode: code, status: 'RUNNING', endsAt: { gt: now } });
+  const open = some({ ...ofLatest(code), status: 'RUNNING', endsAt: { gt: now } });
   if (state === 'OPEN') return open;
-  if (state === 'ELAPSED') return { AND: [{ NOT: open }, some({ ruleCode: code, OR: [{ status: 'ELAPSED' }, { status: 'RUNNING', endsAt: { lte: now } }] })] } as W;
+  if (state === 'ELAPSED') return { AND: [{ NOT: open }, some({ ...ofLatest(code), OR: [{ status: 'ELAPSED' }, { status: 'RUNNING', endsAt: { lte: now } }] })] } as W;
   return { OR: [open, none] } as W;
 }
 
@@ -314,6 +316,12 @@ function partyFactWhere(fact: PartyFact, holds: boolean): PartyWhere {
           : { investigationsAuthorized: { some: awaiting } };
     return holds ? where : { NOT: where };
   }
+  // Of the latest measure (lot 4و): the party challenged its expert, a service of it failed, or was established exhausted.
+  if (fact === 'EXPERT_CHALLENGED' || fact === 'MEASURE_SERVICE_FAILED' || fact === 'MEASURE_EXHAUSTED') {
+    const ofMeasure = { some: { investigation: { is: { latest: true } } } };
+    const where: PartyWhere = fact === 'EXPERT_CHALLENGED' ? { expertChallenges: ofMeasure } : fact === 'MEASURE_EXHAUSTED' ? { serviceExhaustions: ofMeasure } : MEASURE_SERVICE_FAILED;
+    return holds ? where : { NOT: where };
+  }
   return holds ? { facts: { has: fact } } : { NOT: { facts: { has: fact } } };
 }
 
@@ -325,7 +333,7 @@ function partyWhere(condition: PartyCondition, t: At): PartyWhere {
     ...(condition.deadline
       ? [
           limitState<PartyWhere>(condition.deadline.state, condition.deadline.code, t.now, (limit) => ({ timeLimits: { some: limit } }), {
-            timeLimits: { none: { ruleCode: condition.deadline.code } },
+            timeLimits: { none: ofLatest(condition.deadline.code) },
           }),
         ]
       : []),
@@ -355,7 +363,7 @@ function conditionWhere(condition: Condition, subject: UserSubject, t: At): Wher
   if ('anyOf' in condition) return { OR: condition.anyOf.map((c) => conditionWhere(c, subject, t)) };
   if ('deadline' in condition) {
     return limitState<Where>(condition.state, condition.deadline, t.now, (limit) => ({ timeLimits: { some: { partyId: null, ...limit } } }), {
-      timeLimits: { none: { ruleCode: condition.deadline, partyId: null } },
+      timeLimits: { none: { ...ofLatest(condition.deadline), partyId: null } },
     });
   }
   if ('clientParty' in condition) return { parties: { some: { AND: [clientOf(subject), partyWhere(condition.clientParty, t)] } } };

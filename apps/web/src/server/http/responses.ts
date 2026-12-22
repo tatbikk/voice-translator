@@ -85,6 +85,18 @@ export type ErrorCode =
   | 'EXPERT_NOTICE_TOO_SHORT'
   | 'EXPERT_MEETING_TO_COME'
   | 'EXPERT_PARTY_NOT_SERVED'
+  // Phase 4, lot 4و: a replacement whose ground the file does not bear out; a limit not longer than the one that runs; an
+  // address the look-up found and never tried; fees while a raise waits, above the sum, or not settled; nothing held; a sum
+  // paid after its limit, and a receipt recorded already.
+  | 'REPLACEMENT_GROUND_NOT_MET'
+  | 'EXTENSION_NOT_LATER'
+  | 'ADDRESS_NOT_TRIED'
+  | 'FEE_RAISE_TO_DECIDE'
+  | 'FEES_ABOVE_SUM'
+  | 'FEES_NOT_SETTLED'
+  | 'NOTHING_HELD'
+  | 'PAID_AFTER_LIMIT'
+  | 'RECEIPT_REFERENCE_USED'
   | 'LAST_ADMINISTRATOR'
   | 'NO_SERVICE_ACCOUNT'
   | 'UNKNOWN_REFERRAL_GROUND'

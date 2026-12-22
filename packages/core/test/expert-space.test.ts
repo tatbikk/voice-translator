@@ -210,7 +210,7 @@ describe('lot 4هـ: the expertise carried out (art. 127)', () => {
 
   it('lets the rapporteur alone shorten the five days, signed, with the reason of the urgency', () => {
     const code = 'case.expert.authorize-short-notice';
-    const running = snapshot({ facts: ['INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_NOTIFIED'] });
+    const running = snapshot({ facts: ['INVESTIGATION_ONGOING', 'EXPERT_STANDING', 'DEPOSIT_MADE', 'MISSION_NOTIFIED'] });
     expect(allowed(rapporteur, code, running)).toBe(true);
     expect(allowed(rapporteur, code, snapshot())).toBe(false);
     for (const other of [expert, counsel]) expect(allowed(other, code, running)).toBe(false);
@@ -276,7 +276,7 @@ describe('lot 4هـ, review: the time to challenge the expert outlives his repor
   it('leaves the challenge open to counsel while his limit runs, the file back in preparation', () => {
     const code = 'case.expert.challenge';
     const withLimit = (status: CaseSnapshot['status'], endsAt: Date): CaseSnapshot => {
-      return { ...snapshot({ status, facts: ['REPORT_DEPOSITED', 'INVESTIGATION_HELD'] }), deadlines: [{ code: 'EXPERT_CHALLENGE', partyId: PARTY, endsAt, status: 'RUNNING' }] };
+      return { ...snapshot({ status, facts: ['EXPERT_STANDING', 'REPORT_DEPOSITED', 'INVESTIGATION_HELD'] }), deadlines: [{ code: 'EXPERT_CHALLENGE', partyId: PARTY, endsAt, status: 'RUNNING' }] };
     };
     const later = new Date(NOW.getTime() + 86_400_000);
     expect(allowed(counsel, code, withLimit('IN_PREPARATION', later))).toBe(true);

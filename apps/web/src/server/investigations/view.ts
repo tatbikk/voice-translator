@@ -1,7 +1,8 @@
 import 'server-only';
-import { authorize, onCourtSide, type AuthorizationContext, type CaseSnapshot, type UserSubject } from '@mahkama/core';
+import { authorize, onCourtSide, standsFor, type AuthorizationContext, type CaseSnapshot, type UserSubject } from '@mahkama/core';
 import { clock } from '../clock';
 import { getDb } from '../db';
+import { heldFor } from '../expert/fees';
 import { reportsOf, sessionsOf, type MissionReport, type MissionSession } from '../expert/missions';
 
 // What the screens read of the measures of investigation (Phase 4, lot 4د; ت-222 and ت-311).
@@ -33,7 +34,7 @@ export interface InvestigationRow {
   readonly depositLimitEndsAt: Date | null;
   readonly depositLimitLastDay: string | null;
   readonly otherDepositPartyName: string | null;
-  readonly state: 'ONGOING' | 'ABANDONED' | 'WITHDRAWN' | 'HELD' | 'REPORTED';
+  readonly state: 'ONGOING' | 'ABANDONED' | 'WITHDRAWN' | 'HELD' | 'REPORTED' | 'RETURNED' | 'REPLACED' | 'CHALLENGED' | 'REMOVED';
   readonly endedAt: Date | null;
   readonly heldOn: string | null;
   // Lot 4هـ: the expert's answer (its reason the court's side's alone), the mission served on him, the limit of his report,
@@ -49,6 +50,36 @@ export interface InvestigationRow {
   readonly sessions: readonly MissionSession[];
   readonly reports: readonly (MissionReport & { readonly minutesDocumentIds: readonly string[]; readonly recordDocumentId: string })[];
   readonly feeRaise: { readonly requestedAt: Date; readonly amountCents: number; readonly reason: string } | null;
+  // Lot 4و. The register is the file's: the challenges and the orders are read by whoever opens it; what the expert asks or
+  // states to the court (his withdrawal, more time, his statement of fees) by the court's side alone.
+  readonly byAgreement: boolean;
+  readonly replacementGround: string | null;
+  readonly recusal: { readonly at: Date; readonly grounds: readonly string[]; readonly reason: string | null } | null;
+  readonly challenges: readonly { readonly id: string; readonly partyId: string; readonly partyName: string; readonly filedAt: Date; readonly grounds: readonly string[]; readonly statement: string; readonly outcome: string | null; readonly rulingDate: string | null; readonly operative: string | null; readonly rulingLimitEndsAt: Date | null; readonly rulingLimitLastDay: string | null }[];
+  readonly returns: readonly { readonly returnedAt: Date; readonly reason: string; readonly days: number; readonly supplementedAt: Date | null }[];
+  readonly extension: { readonly requestedAt: Date; readonly days: number; readonly reason: string; readonly granted: boolean | null } | null;
+  readonly exhaustedPartyNames: readonly string[];
+  readonly feeRaiseDecision: { readonly at: Date; readonly grantedCents: number | null } | null;
+  readonly feeStatement: { readonly at: Date; readonly amountCents: number; readonly detail: string } | null;
+  readonly fees: RegisterFees | null;
+}
+
+/** The order that fixed the fees, the objections to it, and its payment (arts. 120 and 195 to 197; lot 4و). */
+export interface RegisterFees {
+  readonly orderId: string;
+  readonly orderedAt: Date;
+  readonly amountCents: number;
+  readonly finalCents: number;
+  readonly outstandingCents: number;
+  readonly reason: string;
+  readonly objections: readonly { readonly partyId: string | null; readonly partyName: string | null; readonly filedAt: Date; readonly reason: string; readonly ruledAt: Date | null }[];
+  /** the ten days of each party and of the expert (partyId null), those the reader stands for or, for the court, all */
+  readonly limits: readonly { readonly partyId: string | null; readonly partyName: string | null; readonly endsAt: Date; readonly lastDay: string | null; readonly status: string }[];
+  readonly authorizedAt: Date | null;
+  readonly paidAt: Date | null;
+  readonly paidCents: number | null;
+  /** what the court still holds of the sums deposited for the measure, once paid (س111) */
+  readonly remainderCents: number | null;
 }
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -91,12 +122,32 @@ export async function investigationRegister(caseFileId: string, subject: UserSub
       feeRaiseRequestedAt: true,
       feeRaiseCents: true,
       feeRaiseReason: true,
+      rootId: true,
+      byAgreement: true,
+      replacedAt: true,
+      replacementGround: true,
+      challengeUpheldAt: true,
+      recusedAt: true,
+      recusalGrounds: true,
+      recusalReason: true,
+      extensionRequestedAt: true,
+      extensionDays: true,
+      extensionReason: true,
+      extensionGranted: true,
+      feeRaiseDecidedAt: true,
+      feeRaiseGrantedCents: true,
+      feeStatementAt: true,
+      feeStatementCents: true,
+      feeStatementText: true,
+      challenges: { orderBy: { filedAt: 'asc' } },
+      returns: { orderBy: { returnedAt: 'asc' }, select: { returnedAt: true, reason: true, days: true, supplementedAt: true } },
+      exhaustions: { select: { partyId: true } },
+      timeLimits: { orderBy: [{ startsAt: 'desc' }, { endsAt: 'desc' }], select: { ruleCode: true, partyId: true, endsAt: true, lastDay: true, status: true } },
+      feeOrder: { include: { objections: { orderBy: { filedAt: 'asc' } }, payout: { select: { amountCents: true } } } },
     },
   });
   const court = onCourtSide(subject, snapshot);
   const names = new Map((await db.caseParty.findMany({ where: { caseFileId }, select: { id: true, displayName: true } })).map((p) => [p.id, p.displayName]));
-  const limits = await db.timeLimit.findMany({ where: { caseFileId, ruleCode: 'INVESTIGATION_DEPOSIT' }, orderBy: { startsAt: 'desc' }, select: { partyId: true, startsAt: true, endsAt: true, lastDay: true } });
-  const reportLimits = await db.timeLimit.findMany({ where: { caseFileId, ruleCode: 'EXPERT_REPORT' }, orderBy: { startsAt: 'desc' }, select: { startsAt: true, endsAt: true, lastDay: true } });
   const now = context.now ?? clock.now();
   const work = new Map(
     await Promise.all(
@@ -107,13 +158,14 @@ export async function investigationRegister(caseFileId: string, subject: UserSub
       }),
     ),
   );
-  return rows.map((r, index) => {
-    // The limit of this very measure: opened after its order, and before the order of the one that followed it.
-    const next = rows[index - 1];
-    const limit = limits.find((l) => l.partyId === r.depositPartyId && l.startsAt >= r.createdAt && (!next || l.startsAt < next.createdAt));
-    const missionNotifiedAt = r.missionNotifiedAt;
-    const reportLimit = missionNotifiedAt ? reportLimits.find((l) => l.startsAt >= missionNotifiedAt && (!next || l.startsAt < next.createdAt)) : undefined;
-    const state = r.abandonedAt ? 'ABANDONED' : r.withdrawnAt ? 'WITHDRAWN' : r.heldAt ? 'HELD' : r.reportDepositedAt ? 'REPORTED' : 'ONGOING';
+  const cents = (value: bigint | null | undefined) => (value === null || value === undefined ? null : Number(value));
+  return Promise.all(rows.map(async (r) => {
+    // The limit of the deposit: opened under this measure or one whose expert it replaced (lot 4و); of the report: its own, the last.
+    const chain = rows.filter((o) => (o.rootId ?? o.id) === (r.rootId ?? r.id));
+    const limit = [r, ...chain].flatMap((o) => o.timeLimits).find((l) => l.ruleCode === 'INVESTIGATION_DEPOSIT' && l.partyId === r.depositPartyId);
+    const reportLimit = r.timeLimits.find((l) => l.ruleCode === 'EXPERT_REPORT');
+    const returned = r.returns.some((x) => x.supplementedAt === null);
+    const state = r.abandonedAt ? 'ABANDONED' : r.withdrawnAt ? 'WITHDRAWN' : r.heldAt ? 'HELD' : r.replacedAt ? 'REPLACED' : r.challengeUpheldAt ? 'REMOVED' : r.challenges.some((c) => c.ruledAt === null) ? 'CHALLENGED' : returned ? 'RETURNED' : r.reportDepositedAt ? 'REPORTED' : 'ONGOING';
     return {
       id: r.id,
       kind: r.kind,
@@ -134,7 +186,7 @@ export async function investigationRegister(caseFileId: string, subject: UserSub
       depositLimitLastDay: limit?.lastDay ?? null,
       otherDepositPartyName: r.otherDepositPartyId ? (names.get(r.otherDepositPartyId) ?? null) : null,
       state,
-      endedAt: r.abandonedAt ?? r.withdrawnAt ?? r.heldAt ?? null,
+      endedAt: r.abandonedAt ?? r.withdrawnAt ?? r.heldAt ?? r.replacedAt ?? null,
       heldOn: day(r.heldOn),
       acceptedAt: r.acceptedAt,
       declinedAt: r.declinedAt,
@@ -147,8 +199,38 @@ export async function investigationRegister(caseFileId: string, subject: UserSub
       sessions: work.get(r.id)?.sessions ?? [],
       reports: work.get(r.id)?.reports ?? [],
       feeRaise: court && r.feeRaiseRequestedAt && r.feeRaiseCents !== null ? { requestedAt: r.feeRaiseRequestedAt, amountCents: Number(r.feeRaiseCents), reason: r.feeRaiseReason ?? '' } : null,
+      byAgreement: r.byAgreement,
+      replacementGround: r.replacementGround,
+      recusal: r.recusedAt ? { at: r.recusedAt, grounds: court ? r.recusalGrounds : [], reason: court ? r.recusalReason : null } : null,
+      challenges: r.challenges.map((c) => {
+        const ruling = c.ruledAt === null ? r.timeLimits.find((l) => l.ruleCode === 'CHALLENGE_RULING' && l.partyId === c.partyId) : undefined;
+        return { id: c.id, partyId: c.partyId, partyName: names.get(c.partyId) ?? '', filedAt: c.filedAt, grounds: c.grounds, statement: c.statement, outcome: c.outcome, rulingDate: day(c.rulingDate), operative: c.operative, rulingLimitEndsAt: ruling?.endsAt ?? null, rulingLimitLastDay: ruling?.lastDay ?? null };
+      }),
+      returns: r.returns,
+      extension: court && r.extensionRequestedAt && r.extensionDays !== null ? { requestedAt: r.extensionRequestedAt, days: r.extensionDays, reason: r.extensionReason ?? '', granted: r.extensionGranted } : null,
+      exhaustedPartyNames: r.exhaustions.map((e) => names.get(e.partyId) ?? ''),
+      feeRaiseDecision: r.feeRaiseDecidedAt ? { at: r.feeRaiseDecidedAt, grantedCents: cents(r.feeRaiseGrantedCents) } : null,
+      feeStatement: court && r.feeStatementAt && r.feeStatementCents !== null ? { at: r.feeStatementAt, amountCents: Number(r.feeStatementCents), detail: r.feeStatementText ?? '' } : null,
+      fees: r.feeOrder
+        ? {
+            orderId: r.feeOrder.id,
+            orderedAt: r.feeOrder.orderedAt,
+            amountCents: Number(r.feeOrder.amountCents),
+            finalCents: Number(r.feeOrder.finalCents),
+            outstandingCents: Number(r.feeOrder.outstandingCents),
+            reason: r.feeOrder.reason,
+            objections: r.feeOrder.objections.map((o) => ({ partyId: o.partyId, partyName: o.partyId ? (names.get(o.partyId) ?? null) : null, filedAt: o.filedAt, reason: o.reason, ruledAt: o.ruledAt })),
+            limits: r.timeLimits
+              .filter((l) => l.ruleCode === 'FEE_OBJECTION' && (court || (l.partyId !== null && standsFor(subject, snapshot, l.partyId))))
+              .map((l) => ({ partyId: l.partyId, partyName: l.partyId ? (names.get(l.partyId) ?? null) : null, endsAt: l.endsAt, lastDay: l.lastDay, status: l.status })),
+            authorizedAt: r.feeOrder.authorizedAt,
+            paidAt: r.feeOrder.paidAt,
+            paidCents: cents(r.feeOrder.payout?.amountCents),
+            remainderCents: court && r.feeOrder.paidAt ? Number(await heldFor(db, r.id)) : null,
+          }
+        : null,
     };
-  });
+  }));
 }
 
 export interface RollEntry {

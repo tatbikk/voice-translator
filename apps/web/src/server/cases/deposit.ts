@@ -59,6 +59,8 @@ const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = {
   // counsel's copy opens nothing.
   REPLY_ORDER: 'case.order.reply-deadline',
   INVESTIGATION_ORDER: 'case.investigation.order',
+  // Lot 4و: the order that fixes the expert's fees, objected to within ten days of its service (arts. 196 and 197).
+  FEE_ORDER: 'case.expert.fix-fees',
 };
 
 /** The legal notification of a deposit, by the purpose of its envelope (lot 4ج: a brief, the notice that the case is ready). */
@@ -74,11 +76,12 @@ const DEPOSITED_TEMPLATE: Readonly<Record<string, string>> = {
   EXPERT_SUMMONS: 'notifications.case.deposited.expert-summons',
   EXPERT_SUMMONS_COUNSEL: 'notifications.case.deposited.expert-summons',
   EXPERT_REPORT: 'notifications.case.deposited.expert-report',
+  FEE_ORDER: 'notifications.case.deposited.fee-order',
 };
 
 /** What a receipt notice or minutes say was deposited, by the purpose of its envelope. */
 export function depositedLabelKey(purpose: string): string {
-  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT'];
+  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER'];
   return `documents.receiptNotice.purpose.${known.includes(purpose) ? purpose : 'CURE_DEFECTS'}`;
 }
 
@@ -104,7 +107,7 @@ export async function appearanceOf(db: Pick<Tx, 'partyAddress'>, partyId: string
  * and how each runs. A summons opens the time to appear of its party; a warning its limit, by the days fixed.
  */
 export async function serviceStatements(
-  db: Pick<Tx, 'partyAddress' | 'investigation'>,
+  db: Pick<Tx, 'partyAddress' | 'investigation' | 'expertFeeOrder'>,
   envelope: {
     readonly partyId: string;
     readonly purpose: string;
@@ -132,22 +135,33 @@ export async function serviceStatements(
     // (art. 119: «من تاريخ تبليغه الأمر»; س106), unless it benefits from legal aid; the challenge limit against each
     // party served with an expertise (art. 126). Each by its length in the table.
     const investigation = envelope.documentId
-      ? await db.investigation.findUnique({ where: { orderDocumentId: envelope.documentId }, select: { id: true, kind: true, depositPartyId: true, legalAidGrantId: true, depositedAt: true, depositDueFrom: true, abandonedAt: true, withdrawnAt: true, heldAt: true } })
+      ? await db.investigation.findUnique({ where: { orderDocumentId: envelope.documentId }, select: { id: true, kind: true, depositPartyId: true, legalAidGrantId: true, depositedAt: true, depositDueFrom: true, abandonedAt: true, withdrawnAt: true, heldAt: true, latest: true, byAgreement: true, challengeUpheldAt: true, declinedAt: true, recusedAt: true } })
       : null;
     if (!investigation) return null;
-    // An order served after its measure ended (abandoned, withdrawn or held) opens nothing.
-    if (investigation.abandonedAt !== null || investigation.withdrawnAt !== null || investigation.heldAt !== null) return { codes: [], limits: {} };
-    const statement: LimitStatement = { ...base, ...(extra.length > 0 ? { uncertainties: [...extra] } : {}) };
+    // An order served after its measure ended (abandoned, withdrawn or held), or after its expert was replaced or another
+    // measure ordered (lot 4و), opens nothing.
+    if (!investigation.latest || investigation.abandonedAt !== null || investigation.withdrawnAt !== null || investigation.heldAt !== null) return { codes: [], limits: {} };
+    const statement: LimitStatement = { ...base, investigationId: investigation.id, ...(extra.length > 0 ? { uncertainties: [...extra] } : {}) };
     const codes: DeadlineCode[] = [];
-    if (envelope.personal === true && investigation.depositPartyId === envelope.partyId && investigation.legalAidGrantId === null && investigation.depositedAt === null) {
+    if (envelope.personal === true && investigation.depositPartyId === envelope.partyId && investigation.legalAidGrantId === null && investigation.depositedAt === null && investigation.depositDueFrom === null) {
       codes.push('INVESTIGATION_DEPOSIT');
-      // The sum is due from this service, of this measure (the fact DEPOSIT_DUE, snapshot.ts): written once.
-      if (investigation.depositDueFrom === null) await db.investigation.update({ where: { id: investigation.id }, data: { depositDueFrom: servedAt } });
+      // The sum is due from this service, of this measure (the fact DEPOSIT_DUE, snapshot.ts): written once, and carried by
+      // the measure that replaces its expert, whose order opens no second limit (lot 4و).
+      await db.investigation.update({ where: { id: investigation.id }, data: { depositDueFrom: servedAt } });
     }
-    if (investigation.kind === 'EXPERTISE') codes.push('EXPERT_CHALLENGE');
+    // Never against an expert the parties agreed on, nor one who is gone already (art. 126; lot 4و).
+    const challengeable = investigation.kind === 'EXPERTISE' && !investigation.byAgreement && investigation.challengeUpheldAt === null && investigation.declinedAt === null && investigation.recusedAt === null;
+    if (challengeable) codes.push('EXPERT_CHALLENGE');
     const limits: LimitStatements = {};
     for (const code of codes.filter((c) => declared.includes(c))) (limits as Record<string, LimitStatement[]>)[code] = [statement];
     return { codes: codes.filter((c) => declared.includes(c)), limits };
+  }
+  if (envelope.purpose === 'FEE_ORDER') {
+    // The ten days of each party to object to the fees, from its own service (art. 197), while they are not paid out.
+    const order = envelope.documentId ? await db.expertFeeOrder.findUnique({ where: { documentId: envelope.documentId }, select: { investigationId: true, authorizedAt: true } }) : null;
+    if (!order) return null;
+    if (order.authorizedAt !== null) return { codes: [], limits: {} };
+    return { codes: ['FEE_OBJECTION'], limits: { FEE_OBJECTION: [{ ...base, investigationId: order.investigationId, ...(extra.length > 0 ? { uncertainties: [...extra] } : {}) }] } };
   }
   // A limit the judge fixed runs by the days he fixed, from the day of the service (art. 77).
   if (envelope.fixedDays === null) return null;

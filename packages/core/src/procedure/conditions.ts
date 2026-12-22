@@ -26,6 +26,8 @@ export type Relation =
   | 'EXPERT'
   /** the expert the measure under way names, who accepts or declines and reads nothing of the file yet (lot 4هـ) */
   | 'APPOINTED_EXPERT'
+  /** an expert who deposited a report on the file, under whichever of its measures: he keeps it, and his fees (lot 4و) */
+  | 'FILING_EXPERT'
   /** a party with its own account that accepted electronic service */
   | 'LITIGANT'
   /** the institutional account of a public-law party */
@@ -164,6 +166,7 @@ export function subjectMayHold(subject: UserSubject, relation: Relation): boolea
       return false;
     case 'EXPERT':
     case 'APPOINTED_EXPERT':
+    case 'FILING_EXPERT':
     case 'LITIGANT':
     case 'NEXT_SIGNER':
     case 'MINUTES_SIGNER':
@@ -211,6 +214,8 @@ export function holdsRelation(subject: UserSubject, snapshot: CaseSnapshot, rela
       return snapshot.expertUserId === user;
     case 'APPOINTED_EXPERT':
       return (snapshot.appointedExpertUserId ?? null) === user;
+    case 'FILING_EXPERT':
+      return (snapshot.filingExperts ?? []).some((e) => e.userId === user);
     case 'PRESIDENT_DEPUTY':
       // The judge the president delegated, while the delegation is in force, and only on a file that
       // waits for its rapporteur: once assigned, the file is no longer his (owner's decision, decision 114).

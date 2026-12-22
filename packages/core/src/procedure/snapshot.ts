@@ -55,6 +55,31 @@ export const CASE_FACTS = [
   'FEE_STATEMENT_FILED',
   'FEES_ORDERED',
   'FEES_PAID',
+  // Lot 4و (derived, never written). Of the latest measure, an expertise: its expert still appointed (EXPERT_STANDING),
+  // named by the parties' agreement and never challenged (EXPERT_BY_AGREEMENT; art. 126), a challenge of him waiting for
+  // its ruling, or upheld; he withdrew after accepting; his report's limit ran out with no report (EXPERT_LATE; art. 125);
+  // a longer limit he asked for, once, and not decided (EXTENSION_ASKED, EXTENSION_PENDING); someone may still challenge
+  // him, or an order naming him waits for its service (CHALLENGE_WINDOW_OPEN: F4-15). REPORT_DEPOSITED and
+  // INVESTIGATION_HELD never count the report of an expert removed, nor INVESTIGATION_HELD one returned and not completed.
+  'EXPERT_STANDING',
+  'EXPERT_BY_AGREEMENT',
+  'CHALLENGE_PENDING',
+  'CHALLENGE_UPHELD',
+  'CHALLENGE_WINDOW_OPEN',
+  'EXPERT_RECUSED',
+  'EXPERT_LATE',
+  'EXTENSION_ASKED',
+  'EXTENSION_PENDING',
+  // The fees, of any measure of the file (arts. 119, 120 and 195 to 197): more asked for and not decided; a report whose
+  // fees are not fixed; an objection waiting for the president; fees fixed that nothing holds back any more, waiting for
+  // the judge's leave; fees authorized and not paid.
+  'FEE_RAISE_PENDING',
+  'FEES_TO_FIX',
+  // such a report whose expert has not stated his fees yet
+  'FEE_STATEMENT_DUE',
+  'FEE_OBJECTION_PENDING',
+  'FEES_SETTLED',
+  'FEES_PAYABLE',
   'MINUTES_RECORDED',
   'MINUTES_SIGNED',
   'JUDGMENT_DRAFTED',
@@ -108,6 +133,12 @@ export const PARTY_FACTS = [
   'DEPOSIT_DUE',
   'DEPOSIT_AWAITED',
   'DEPOSIT_AUTHORIZED',
+  // Of the latest measure, derived and never written (lot 4و): the party challenged its expert already (art. 126); a
+  // service of the measure to it failed and none is served nor on its way (art. 86; F4-16); the rapporteur established
+  // that service exhausted.
+  'EXPERT_CHALLENGED',
+  'MEASURE_SERVICE_FAILED',
+  'MEASURE_EXHAUSTED',
   'REMOTE_REQUESTED',
   'ATTENDED_PRONOUNCEMENT',
   'JUDGMENT_SERVED',
@@ -212,6 +243,8 @@ export interface CaseSnapshot {
   readonly appointedExpertUserId?: string | null;
   /** what the mission of that expert opens to him (lot 4هـ); absent without an expert */
   readonly mission?: MissionScope | null;
+  /** each expert who deposited a report on the file, under any of its measures, and the documents he filed (F4-17) */
+  readonly filingExperts?: readonly { readonly userId: string; readonly documentIds: readonly string[] }[];
   readonly facts: readonly CaseFact[];
   readonly parties: readonly PartySnapshot[];
   /** the time limits of the file that are not closed */

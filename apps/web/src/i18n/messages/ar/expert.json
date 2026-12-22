@@ -167,5 +167,19 @@
   "expert.dashboard.title": "مهامكم",
   "expert.dashboard.empty": "لا مهمة تنتظر إجراء منكم.",
   "expert.dashboard.cut": "جميع المهام في فضاء الخبير",
-  "expert.listSeparator": "، "
+  "expert.listSeparator": "، ",
+  "expert.ground.INTEREST": "مصلحة شخصية مباشرة أو غير مباشرة في النزاع للخبير أو لزوجه أو لأحد أصولهما أو فروعهما",
+  "expert.ground.KINSHIP": "قرابة أو مصاهرة بين الخبير أو زوجه وأحد الأطراف إلى غاية الدرجة الرابعة",
+  "expert.ground.LAWSUIT": "دعوى قائمة أو انتهت منذ أقل من سنتين بين الخبير أو زوجه أو أصولهما أو فروعهما وأحد الأطراف",
+  "expert.ground.FRIENDSHIP_OR_ENMITY": "صداقة أو علاقة تبعية أو عداوة مشهورة بين الخبير أو زوجه وأحد الأطراف أو زوجه",
+  "expert.ground.OUTSIDE_SPECIALTY": "التعيين لإنجاز الخبرة في غير مجال تخصص الخبير",
+  "expert.ground.PRIOR_OPINION": "سبق تقديم استشارة أو النظر في النزاع كمحكم أو إبداء رأي فيه أو الإدلاء بشهادة في موضوعه",
+  "expert.ground.DEBT": "كون الخبير أو زوجه دائنا أو مدينا لأحد الأطراف",
+  "expert.ground.FORMER_ADVISER": "سبق أن كان الخبير مستشارا لأحد الأطراف أو نائبا قانونيا له",
+  "expert.ground.ASSOCIATION": "العضوية في جمعية لها مصلحة في النزاع",
+  "expert.ground.OTHER_SERIOUS": "سبب خطير آخر",
+  "expert.replacementGround.DECLINED": "اعتذار الخبير عن المهمة أو تنحيه عنها",
+  "expert.replacementGround.CHALLENGED": "قبول طلب تجريح الخبير",
+  "expert.replacementGround.LATE": "عدم إنجاز المهمة داخل الأجل المحدد",
+  "expert.replacementGround.IMPEDED": "تعذر إنجاز المهمة على الخبير"
 }

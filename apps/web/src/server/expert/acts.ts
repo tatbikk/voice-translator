@@ -12,6 +12,7 @@ import {
   stripInvisible,
   type CaseSnapshot,
   type ConciliationOutcome,
+  type DeadlineCode,
   type LegalBasis,
   type UserSubject,
 } from '@mahkama/core';
@@ -24,7 +25,8 @@ import type { LimitStatements } from '../cases/effects';
 import { fileSignedOrder, fileSignedRecord, type Order } from '../cases/summons';
 import { createCaseDocument } from '../documents/service';
 import { releaseSuperseded } from '../envelopes/designation';
-import { appendEvent, type EventActor } from '../events/append';
+import { getDb } from '../db';
+import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
 import { counselSummoned, noticeBefore, servedInTime } from './notice';
 
@@ -41,8 +43,8 @@ import { counselSummoned, noticeBefore, servedInTime } from './notice';
 
 type Tx = Prisma.TransactionClient;
 
-const secret = z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional();
-const text = (max: number) => z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(max));
+export const secret = z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional();
+export const text = (max: number) => z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(max));
 const uniqueIds = (max: number) =>
   z
     .array(z.uuid())
@@ -93,11 +95,21 @@ export interface MinutesFiling {
 }
 
 export type Outcome<T> =
-  | { readonly ok: true; readonly value: T; readonly limits?: LimitStatements }
+  | {
+      readonly ok: true;
+      readonly value: T;
+      readonly limits?: LimitStatements;
+      /** what the services the act made in an account opened at once, as its order declares it on service (lot 4و) */
+      readonly onService?: readonly DeadlineCode[];
+      /** the parties whose limits the act meets or closes, when it is one party's (lot 4و) */
+      readonly endsLimitsOf?: readonly string[];
+      /** the expert whose report the act concerns, told in his space (target FILING_EXPERT; lot 4و) */
+      readonly filingExpertUserId?: string;
+    }
   | { readonly ok: false; readonly reason: string; readonly status: number; readonly code: ErrorCode };
-const refuse = (reason: string, status = 422, code: ErrorCode = 'INVALID_INPUT') => ({ ok: false, reason, status, code }) as const;
+export const refuse = (reason: string, status = 422, code: ErrorCode = 'INVALID_INPUT') => ({ ok: false, reason, status, code }) as const;
 
-interface ActInput {
+export interface ActInput {
   readonly caseFileId: string;
   readonly snapshot: CaseSnapshot;
   readonly subject: UserSubject;
@@ -106,20 +118,27 @@ interface ActInput {
   readonly legalBasis: LegalBasis;
 }
 
-const orderOf = (tx: Tx, input: ActInput): Order => ({ tx, caseFileId: input.caseFileId, subject: input.subject, actor: input.actor, now: input.now, legalBasis: input.legalBasis });
-const signed = (input: ActInput) => ({ actorUserId: input.subject.userId, actorRole: input.subject.role, at: input.now.toISOString() });
+export const orderOf = (tx: Tx, input: ActInput): Order => ({ tx, caseFileId: input.caseFileId, subject: input.subject, actor: input.actor, now: input.now, legalBasis: input.legalBasis });
+export const signed = (input: ActInput) => ({ actorUserId: input.subject.userId, actorRole: input.subject.role, at: input.now.toISOString() });
 
-/** The expertise under way of the file (the latest measure, not ended nor reported), locked. */
-async function expertiseOf(tx: Tx, caseFileId: string) {
+/**
+ * The expertise under way of the file (the latest measure, not ended nor reported), locked; or, `returned`, the one whose
+ * report was returned to its expert and is not completed (art. 128; lot 4و).
+ */
+export async function expertiseOf(tx: Tx, caseFileId: string, which: 'WORKING' | 'RETURNED' | 'EITHER' = 'WORKING') {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM "Investigation" WHERE "caseFileId" = ${caseFileId}::uuid AND latest AND kind = 'EXPERTISE'
-      AND "abandonedAt" IS NULL AND "withdrawnAt" IS NULL AND "reportDepositedAt" IS NULL FOR UPDATE`;
+      AND "abandonedAt" IS NULL AND "withdrawnAt" IS NULL FOR UPDATE`;
   const id = rows[0]?.id;
   if (!id) return null;
-  return tx.investigation.findUniqueOrThrow({
+  const found = await tx.investigation.findUniqueOrThrow({
     where: { id },
     select: {
       id: true,
+      reportDepositedAt: true,
+      extensionRequestedAt: true,
+      extensionDecidedAt: true,
+      returns: { where: { supplementedAt: null }, select: { id: true, reportId: true, returnedAt: true } },
       expertUserId: true,
       depositAmountCents: true,
       acceptedAt: true,
@@ -131,14 +150,17 @@ async function expertiseOf(tx: Tx, caseFileId: string) {
       expertRollEntry: { select: { fullName: true, specialty: true } },
     },
   });
+  const returned = found.returns.length > 0;
+  const working = found.reportDepositedAt === null;
+  return (which === 'EITHER' ? working || returned : which === 'RETURNED' ? returned : working) ? found : null;
 }
-type Expertise = NonNullable<Awaited<ReturnType<typeof expertiseOf>>>;
-const none = refuse('NO_EXPERTISE', 409, 'NO_CHANGE');
+export type Expertise = NonNullable<Awaited<ReturnType<typeof expertiseOf>>>;
+export const none = refuse('NO_EXPERTISE', 409, 'NO_CHANGE');
 
 /** The act's expert is the one the measure names, whatever the snapshot said when it was authorized. */
-const isHis = (expertise: Expertise, input: ActInput) => expertise.expertUserId === input.subject.userId && expertise.declinedAt === null;
+export const isHis = (expertise: Expertise, input: ActInput) => expertise.expertUserId === input.subject.userId && expertise.declinedAt === null;
 /** His mission is served on him and accepted (its sum settled, or it would not have been served). */
-const isOpen = (expertise: Expertise, input: ActInput) => isHis(expertise, input) && expertise.missionNotifiedAt !== null && expertise.acceptedAt !== null;
+export const isOpen = (expertise: Expertise, input: ActInput) => isHis(expertise, input) && expertise.missionNotifiedAt !== null && expertise.acceptedAt !== null;
 
 /** «قبول المهمة» (case.expert.accept): signed, with the declaration that no ground of art. 126 exists. */
 export async function acceptMission(tx: Tx, input: ActInput): Promise<Outcome<{ documentId: string }>> {
@@ -207,7 +229,7 @@ export async function transmitMission(tx: Tx, input: ActInput & { readonly value
   });
   // The limit of the report runs from the order (art. 124), served in the expert's professional account at once.
   const fixedDate = addDays(moroccoDay(now), value.reportDays);
-  return { ok: true, value: { documentId }, limits: { EXPERT_REPORT: [{ partyId: null, trigger: now, electronic: true, fixedDate }] } };
+  return { ok: true, value: { documentId }, limits: { EXPERT_REPORT: [{ partyId: null, trigger: now, electronic: true, fixedDate, investigationId: expertise.id }] } };
 }
 
 /** «الإذن بأجل أقصر للاستدعاء» (case.expert.authorize-short-notice; art. 127, para. 2). */
@@ -279,6 +301,32 @@ export async function supersedeOpenSession(tx: Tx, input: Pick<ActInput, 'caseFi
   await releaseSuperseded(tx, { caseFileId, envelopeIds: marked, actor, legalBasis });
 }
 
+/**
+ * The summonses to a meeting that passed, still at the notification office (lot 4و): dispatched no more, or each «تنفيذ» of the
+ * file would send a party to a meeting held. The expert summons again. The worker runs it; returns how many it marked.
+ */
+export async function supersedePastMeetings(now: Date, limit = 50): Promise<number> {
+  const past = await getDb().envelope.findMany({
+    where: { status: 'READY', purpose: { in: ['EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL'] }, investigation: { is: { sessions: { some: { meetingAt: { lte: now } } } } } },
+    select: { id: true, caseFileId: true, documentId: true },
+    take: limit,
+  });
+  let marked = 0;
+  for (const envelope of past) {
+    marked += await eventTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${envelope.caseFileId}::uuid FOR UPDATE`;
+      const session = envelope.documentId ? await tx.expertSession.findUnique({ where: { summonsDocumentId: envelope.documentId }, select: { meetingAt: true } }) : null;
+      if (!session || session.meetingAt.getTime() > now.getTime()) return 0;
+      const done = await tx.envelope.updateMany({ where: { id: envelope.id, status: 'READY' }, data: { status: 'SUPERSEDED' } });
+      if (done.count !== 1) return 0;
+      const { partyId } = await tx.envelope.findUniqueOrThrow({ where: { id: envelope.id }, select: { partyId: true } });
+      await appendEvent(tx, { action: 'case.envelope.superseded', details: { caseFileId: envelope.caseFileId, envelopeId: envelope.id, partyId }, caseFileId: envelope.caseFileId });
+      return 1;
+    });
+  }
+  return marked;
+}
+
 /** «استدعاء الأطراف» (case.expert.summon-parties; art. 127). */
 export async function summonParties(
   tx: Tx,
@@ -319,12 +367,12 @@ export async function summonParties(
 
   // «يستدعي الأطراف ودفاعهم ووكلائهم، طبقا لمقتضيات المادة 83»: each party itself, and its counsel besides.
   const envelopes: ServedEnvelope[] = [];
-  const own = await serveToParties(tx, { ...input, documentId, purpose: 'EXPERT_SUMMONS', partyIds: snapshot.parties.map((p) => p.partyId), personal: true });
+  const own = await serveToParties(tx, { ...input, documentId, purpose: 'EXPERT_SUMMONS', partyIds: snapshot.parties.map((p) => p.partyId), personal: true, investigationId: expertise.id });
   if (!own.ok) return own;
   envelopes.push(...own.value);
   const represented = snapshot.parties.filter((p) => p.counselUserIds.length > 0).map((p) => p.partyId);
   if (represented.length > 0) {
-    const counsel = await serveToParties(tx, { ...input, documentId, purpose: 'EXPERT_SUMMONS_COUNSEL', partyIds: represented });
+    const counsel = await serveToParties(tx, { ...input, documentId, purpose: 'EXPERT_SUMMONS_COUNSEL', partyIds: represented, investigationId: expertise.id });
     if (!counsel.ok) return counsel;
     envelopes.push(...counsel.value);
   }
@@ -351,7 +399,8 @@ export async function fileMinutes(tx: Tx, input: ActInput & { readonly value: Mi
 
   // «لا يقوم بمهمته إلا بحضور أطراف النزاع ومحاميهم أو بعد التأكد من توصلهم بالاستدعاء بصفة قانونية»: every party of the file
   // and the counsel it has now attended the meeting, or were served in time; under pain of nullity, no minutes otherwise. A
-  // party whose service the rapporteur established exhausted (art. 86) holds nothing back. A counsel who came after the
+  // party whose service the rapporteur established exhausted (art. 86), then or during the expertise (F4-16), holds nothing
+  // back. A counsel who came after the
   // summons was called by none of it (R4E-1). The notice is the one the meeting was summoned by: a shorter one authorized
   // since repairs nothing (R4E-3).
   const notice = await noticeBefore(moroccoDay(session.meetingAt), now);
@@ -362,7 +411,7 @@ export async function fileMinutes(tx: Tx, input: ActInput & { readonly value: Mi
   const standing = await tx.representation.findMany({ where: { party: { is: { caseFileId } }, endedAt: null }, select: { partyId: true, startedAt: true } });
   const answered = snapshot.parties.every((party) => {
     const id = party.partyId;
-    const itself = value.attended.includes(id) || party.facts.includes('SERVICE_EXHAUSTED') || inTime(id, 'EXPERT_SUMMONS');
+    const itself = value.attended.includes(id) || party.facts.includes('SERVICE_EXHAUSTED') || party.facts.includes('MEASURE_EXHAUSTED') || inTime(id, 'EXPERT_SUMMONS');
     const counsel = standing.filter((r) => r.partyId === id);
     return itself && (counsel.length === 0 || value.attendedCounsel.includes(id) || (counselSummoned(counsel, session.createdAt) && inTime(id, 'EXPERT_SUMMONS_COUNSEL')));
   });
@@ -444,11 +493,19 @@ export interface ReportReceipt {
   readonly envelopes: readonly ServedEnvelope[];
 }
 
+type ReportInput = ActInput & { readonly value: { readonly draftId: string } };
+
 /** «إيداع التقرير» (case.expert.deposit-report; arts. 124, 127 and 631): the expert's draft, once, without copies. */
-export async function depositReport(tx: Tx, input: ActInput & { readonly value: { readonly draftId: string } }): Promise<Outcome<ReportReceipt>> {
+export const depositReport = (tx: Tx, input: ReportInput): Promise<Outcome<ReportReceipt>> => fileReport(tx, input, false);
+
+/** «تدارك النقص» (case.expert.supplement; art. 128; lot 4و): a report that completes the one returned, which never changes. */
+export const supplementReport = (tx: Tx, input: ReportInput): Promise<Outcome<ReportReceipt>> => fileReport(tx, input, true);
+
+async function fileReport(tx: Tx, input: ReportInput, supplement: boolean): Promise<Outcome<ReportReceipt>> {
   const { caseFileId, snapshot, subject, actor, now, legalBasis, value } = input;
-  const expertise = await expertiseOf(tx, caseFileId);
+  const expertise = await expertiseOf(tx, caseFileId, supplement ? 'RETURNED' : 'WORKING');
   if (!expertise || !isOpen(expertise, input)) return none;
+  const returned = supplement ? (expertise.returns[0] ?? null) : null;
   await tx.$queryRaw`SELECT id FROM "ExpertReportDraft" WHERE id = ${value.draftId}::uuid FOR UPDATE`;
   const draft = await tx.expertReportDraft.findUnique({ where: { id: value.draftId }, include: { annexes: { where: { removedAt: null }, orderBy: { position: 'asc' } } } });
   // Another's draft, one of another mission, one deposited: one that does not exist for him.
@@ -485,18 +542,18 @@ export async function depositReport(tx: Tx, input: ActInput & { readonly value: 
     documents.push({ id, sha256: annex.sha256, title: annex.title });
   }
   // The minutes are annexed to the report by the platform (art. 127: «في محضر مرفق بالتقرير»).
-  const minuted = await tx.expertSession.findMany({ where: { investigationId: expertise.id, minutesFiledAt: { not: null } }, orderBy: { meetingAt: 'asc' }, select: { minutesDocument: { select: { id: true, sha256: true } } } });
+  const minuted = supplement ? [] : await tx.expertSession.findMany({ where: { investigationId: expertise.id, minutesFiledAt: { not: null } }, orderBy: { meetingAt: 'asc' }, select: { minutesDocument: { select: { id: true, sha256: true } } } });
   const minutes = minuted.map((s) => s.minutesDocument).filter((d): d is { id: string; sha256: string } => d !== null);
-  if (minutes.length === 0) return refuse('NO_MINUTES', 409, 'NO_CHANGE');
+  if (!supplement && minutes.length === 0) return refuse('NO_MINUTES', 409, 'NO_CHANGE');
   // Late: once the limit of this very mission ran out (art. 125 lets it be replaced, never forfeits it).
-  const limit = await tx.timeLimit.findFirst({ where: { caseFileId, ruleCode: 'EXPERT_REPORT', startsAt: { gte: expertise.missionNotifiedAt ?? now } }, orderBy: { startsAt: 'desc' }, select: { endsAt: true } });
+  const limit = await tx.timeLimit.findFirst({ where: { investigationId: expertise.id, ruleCode: 'EXPERT_REPORT' }, orderBy: [{ startsAt: 'desc' }, { endsAt: 'desc' }], select: { endsAt: true } });
   const late = limit !== null && limit.endsAt.getTime() <= now.getTime();
   const hash = paragraphs.length > 0 ? textSha256(paragraphs) : null;
   const reportId = randomUUID();
   const recordDocumentId = await fileSignedRecord(
     orderOf(tx, input),
     {
-      act: 'EXPERT_REPORT',
+      act: supplement ? 'EXPERT_SUPPLEMENT' : 'EXPERT_REPORT',
       caseFileId,
       investigationId: expertise.id,
       reportId,
@@ -525,16 +582,18 @@ export async function depositReport(tx: Tx, input: ActInput & { readonly value: 
       filedByUserId: subject.userId,
       filedAt: now,
       late,
+      supplementsReportId: returned?.reportId ?? null,
     },
   });
   await tx.expertReportDraft.update({ where: { id: draft.id }, data: { filedAt: now, updatedAt: now } });
-  await tx.investigation.update({ where: { id: expertise.id }, data: { reportDepositedAt: now, reportDocumentId: documentId ?? recordDocumentId } });
+  if (returned) await tx.expertReportReturn.update({ where: { id: returned.id }, data: { supplementedAt: now, supplementId: reportId } });
+  else await tx.investigation.update({ where: { id: expertise.id }, data: { reportDepositedAt: now, reportDocumentId: documentId ?? recordDocumentId } });
   await supersedeOpenSession(tx, input, expertise.id);
   // «تشعر كتابة الضبط الأطراف بمجرد وضع التقرير المذكور بها لتسلم نسخة منه» (art. 124): each party by its channel (conception, 331).
-  const served = await serveToParties(tx, { ...input, documentId: recordDocumentId, purpose: 'EXPERT_REPORT', partyIds: snapshot.parties.map((p) => p.partyId) });
+  const served = await serveToParties(tx, { ...input, documentId: recordDocumentId, purpose: 'EXPERT_REPORT', partyIds: snapshot.parties.map((p) => p.partyId), investigationId: expertise.id });
   if (!served.ok) return served;
   await appendEvent(tx, {
-    action: 'case.expert.report-deposited',
+    action: supplement ? 'case.expert.report-supplemented' : 'case.expert.report-deposited',
     details: { caseFileId, investigationId: expertise.id, reportId, documentId: recordDocumentId, paragraphs: paragraphs.length, annexes: annexDocumentIds.length, late, ...(hash !== null ? { textSha256: hash } : {}) },
     caseFileId,
     actor,

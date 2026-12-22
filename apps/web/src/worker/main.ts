@@ -4,6 +4,7 @@
 // and signed that were not registered (decision 120) and the cleanup of expired
 // security records. Platform time drives the jobs; there is no host cron.
 import { runDeemedServices } from '@/server/cases/deemed';
+import { supersedePastMeetings } from '@/server/expert/acts';
 import { runMonthCounterLapses } from '@/server/briefs/month-counter';
 import { reprintMissingMinutes } from '@/server/cases/service-failure';
 import { clock } from '@/server/clock';
@@ -52,6 +53,8 @@ async function main(): Promise<void> {
   // The tenth day after a refusal (art. 85; lot 6ج): each envelope whose day has come is deemed served, once.
   scheduler.every(THROTTLE_EVERY_MS, 'deemed-services', () => runDeemedServices(clock.now()));
   // The month counter of art. 104 run out (lot 4ج; س105): told to the rapporteur and the president, once.
+  // The summonses of an expert to a meeting that passed, still at the office: dispatched no more (lot 4و).
+  scheduler.every(THROTTLE_EVERY_MS, 'past-expert-meetings', () => supersedePastMeetings(clock.now()));
   scheduler.every(THROTTLE_EVERY_MS, 'month-counter-lapses', () => runMonthCounterLapses(clock.now()));
   // The minutes of impossible service signed and never printed, put back in the queue (lot 7, F3-39).
   scheduler.every(MAINTENANCE_EVERY_MS, 'reprint-service-minutes', () => reprintMissingMinutes());

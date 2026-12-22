@@ -31,7 +31,13 @@ const PARTY_PENDING: Readonly<Record<string, string>> = {
   // «الإشعار بتكملة الرسوم»: Phase 4
   PAYMENT_DUE: 'Phase 4',
 };
-const PARTY_FROM_DATA: readonly PartyFact[] = ['E_SERVICE_ACCEPTED', 'SERVICE_PENDING'];
+const PARTY_FROM_DATA: readonly PartyFact[] = [
+  'E_SERVICE_ACCEPTED',
+  'SERVICE_PENDING',
+  // Lot 4و: read from the envelopes of the latest measure and from its service established exhausted (art. 86; F4-16).
+  'MEASURE_SERVICE_FAILED',
+  'MEASURE_EXHAUSTED',
+];
 
 function partyFacts(condition: PartyCondition): PartyFact[] {
   return [...(condition.facts ?? []), ...(condition.anyOf ?? []).flatMap(partyFacts)];

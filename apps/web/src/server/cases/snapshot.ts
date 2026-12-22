@@ -9,6 +9,7 @@ import {
   type CaseSnapshot,
   SERVICE_ENVELOPE_PURPOSES,
   appointedExpertOf,
+  MEASURE_DEADLINES,
   missionExpertOf,
   type MissionScope,
   type DeadlineCode,
@@ -75,8 +76,27 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'ATTENDANCE_MINUTES_FILED',
   'REPORT_DEPOSITED',
   'REPORT_RETURNED',
+  'FEE_STATEMENT_FILED',
   'FEES_ORDERED',
   'FEES_PAID',
+  // lot 4و: the expert of the latest measure and his fees, each from its own rows (core, CASE_FACTS); «تم تحقيق الدعوى» too, so
+  // that the report of an expert removed, or one returned and not completed, never counts.
+  'INVESTIGATION_HELD',
+  'EXPERT_STANDING',
+  'EXPERT_BY_AGREEMENT',
+  'CHALLENGE_PENDING',
+  'CHALLENGE_UPHELD',
+  'CHALLENGE_WINDOW_OPEN',
+  'EXPERT_RECUSED',
+  'EXPERT_LATE',
+  'EXTENSION_ASKED',
+  'EXTENSION_PENDING',
+  'FEE_RAISE_PENDING',
+  'FEES_TO_FIX',
+  'FEE_STATEMENT_DUE',
+  'FEE_OBJECTION_PENDING',
+  'FEES_SETTLED',
+  'FEES_PAYABLE',
   'HEARING_SET',
   'HEARING_HELD',
   'HEARING_UPCOMING',
@@ -102,10 +122,10 @@ export const INVESTIGATION_FACT_COLUMNS = {
   FEE_RAISE_REQUESTED: 'feeRaiseRequestedAt',
   EXPERT_PARTIES_SUMMONED: 'partiesSummonedAt',
   ATTENDANCE_MINUTES_FILED: 'minutesFiledAt',
-  REPORT_DEPOSITED: 'reportDepositedAt',
-  REPORT_RETURNED: 'returnedAt',
-  FEES_ORDERED: 'feesOrderedCents',
-  FEES_PAID: 'feesPaidAt',
+  // lot 4و
+  CHALLENGE_UPHELD: 'challengeUpheldAt',
+  EXPERT_RECUSED: 'recusedAt',
+  EXTENSION_ASKED: 'extensionRequestedAt',
 } as const satisfies Partial<Record<CaseFact, keyof Prisma.InvestigationWhereInput>>;
 
 /**
@@ -121,8 +141,134 @@ const STILL_TO_COME = {
   ],
 } satisfies Prisma.EnvelopeWhereInput;
 export const REPLY_ORDER_TO_COME = { purpose: 'REPLY_ORDER', ...STILL_TO_COME } satisfies Prisma.EnvelopeWhereInput;
-/** An order of a measure that may still be served, whose party's time to challenge the expert is yet to run (lot 4هـ; س47). */
-export const INVESTIGATION_ORDER_TO_COME = { purpose: 'INVESTIGATION_ORDER', ...STILL_TO_COME } satisfies Prisma.EnvelopeWhereInput;
+
+// Lot 4و: what the lists read as the snapshot does (scope.ts), each a where clause on the measures of the file.
+
+/** A measure not given up: neither abandoned nor withdrawn. */
+const NOT_ENDED = { abandonedAt: null, withdrawnAt: null } satisfies Prisma.InvestigationWhereInput;
+/** The latest measure, its expert still appointed (core, appointedExpertOf). */
+export const EXPERT_STANDS = {
+  latest: true,
+  expertUserId: { not: null },
+  declinedAt: null,
+  recusedAt: null,
+  challengeUpheldAt: null,
+  replacedAt: null,
+  ...NOT_ENDED,
+} satisfies Prisma.InvestigationWhereInput;
+/** A challenge of its expert waits for its ruling (art. 126). */
+export const CHALLENGED = { challenges: { some: { ruledAt: null } } } satisfies Prisma.InvestigationWhereInput;
+const OPEN_RETURN = { returns: { some: { supplementedAt: null } } } satisfies Prisma.InvestigationWhereInput;
+/** A report that stands: its expert was not removed (art. 126). */
+const REPORT_STANDS = { reportDepositedAt: { not: null }, challengeUpheldAt: null } satisfies Prisma.InvestigationWhereInput;
+/** A report that stands, returned to nobody: «تم تحقيق الدعوى» (arts. 106 and 128). */
+const REPORT_WHOLE = { ...REPORT_STANDS, returns: { none: { supplementedAt: null } } } satisfies Prisma.InvestigationWhereInput;
+/**
+ * An order of a measure not served on its party: on its way, refused and its tenth day not come, or failed; never once the
+ * rapporteur established the service exhausted. Only while no other envelope of the order was served on that party
+ * (F4-16): asked of the parties, below.
+ */
+const ORDER_OF_LATEST = { purpose: 'INVESTIGATION_ORDER', investigation: { is: { latest: true } } } satisfies Prisma.EnvelopeWhereInput;
+const SERVED = { OR: [{ status: 'SERVED' }, { deemedServedAt: { not: null } }] } satisfies Prisma.EnvelopeWhereInput;
+/** The parties whose order of the latest measure is neither served nor its service exhausted. */
+export const ORDER_NOT_SERVED = {
+  NOT: { facts: { has: 'SERVICE_EXHAUSTED' } },
+  serviceExhaustions: { none: { investigation: { is: { latest: true } } } },
+  envelopes: { some: ORDER_OF_LATEST, none: { AND: [ORDER_OF_LATEST, SERVED] } },
+} satisfies Prisma.CasePartyWhereInput;
+/** The purposes of the envelopes of a measure whose failure the rapporteur may establish (art. 86): to the party itself. */
+const MEASURE_PURPOSES = ['INVESTIGATION_ORDER', 'EXPERT_SUMMONS'];
+const FAILED = { in: ['FAILED_UNKNOWN', 'FAILED_MOVED'] } satisfies Prisma.EnumEnvelopeStatusFilter;
+/**
+ * The parties a service of the latest measure failed on: its order, or the summons to a meeting that still stands, with no
+ * other envelope of the same document served, ready or on its way (serve-again leaves one).
+ */
+export const MEASURE_SERVICE_FAILED = {
+  OR: MEASURE_PURPOSES.map((purpose) => ({
+    envelopes: {
+      some: { purpose, status: FAILED, supersededAt: null, investigation: { is: { latest: true } } },
+      none: { purpose, supersededAt: null, investigation: { is: { latest: true } }, OR: [{ deemedServedAt: { not: null } }, { status: { in: ['SERVED', 'READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] } }] },
+    },
+  })),
+} satisfies Prisma.CasePartyWhereInput;
+
+/** A report that stands whose fees are not fixed, nothing waited of its expert nor of a challenge of him (arts. 126, 128 and 195). */
+const FEES_WAITED = { ...REPORT_WHOLE, kind: 'EXPERTISE', feeOrder: { is: null }, replacedAt: null, challenges: { none: { ruledAt: null } }, ...NOT_ENDED } satisfies Prisma.InvestigationWhereInput;
+
+/** The facts of the file read from the rows of its measures, each as a clause on the file (lot 4و). */
+export const MEASURE_FACTS = {
+  EXPERT_STANDING: () => ({ investigations: { some: EXPERT_STANDS } }),
+  EXPERT_BY_AGREEMENT: () => ({ investigations: { some: { latest: true, byAgreement: true } } }),
+  CHALLENGE_PENDING: () => ({ investigations: { some: { ...EXPERT_STANDS, ...CHALLENGED } } }),
+  // F4-15: his expert may still be challenged, or his challenge waits, or an order naming him is not served.
+  CHALLENGE_WINDOW_OPEN: (now: Date) => ({
+    investigations: { some: { ...EXPERT_STANDS, kind: 'EXPERTISE' } },
+    OR: [
+      { investigations: { some: { latest: true, ...CHALLENGED } } },
+      { investigations: { some: { latest: true, timeLimits: { some: { ruleCode: 'EXPERT_CHALLENGE', status: 'RUNNING', endsAt: { gt: now } } } } } },
+      { parties: { some: ORDER_NOT_SERVED } },
+    ],
+  }),
+  REPORT_DEPOSITED: () => ({ investigations: { some: { latest: true, ...REPORT_STANDS } } }),
+  REPORT_RETURNED: () => ({ investigations: { some: { latest: true, ...REPORT_STANDS, ...OPEN_RETURN } } }),
+  INVESTIGATION_HELD: () => ({ investigations: { some: { OR: [{ heldAt: { not: null } }, REPORT_WHOLE] } } }),
+  // Art. 125: the limit of this very measure ran out, and no report came, nor the completion of one returned.
+  EXPERT_LATE: (now: Date) => ({
+    investigations: {
+      some: {
+        ...EXPERT_STANDS,
+        missionNotifiedAt: { not: null },
+        OR: [{ reportDepositedAt: null }, OPEN_RETURN],
+        timeLimits: { some: { ruleCode: 'EXPERT_REPORT' }, none: { ruleCode: 'EXPERT_REPORT', status: 'RUNNING', endsAt: { gt: now } } },
+      },
+    },
+  }),
+  EXTENSION_PENDING: () => ({ investigations: { some: { latest: true, extensionRequestedAt: { not: null }, extensionDecidedAt: null } } }),
+  // The mission may be served: the sum deposited; under legal aid, every time to challenge him run out and his order served
+  // on every party, or that service exhausted (س47; F4-16).
+  MISSION_READY: (now: Date) => ({
+    OR: [
+      { investigations: { some: { ...EXPERT_STANDS, kind: 'EXPERTISE', reportDepositedAt: null, depositedAt: { not: null } } } },
+      {
+        investigations: {
+          some: {
+            ...EXPERT_STANDS,
+            kind: 'EXPERTISE',
+            reportDepositedAt: null,
+            legalAidGrantId: { not: null },
+            timeLimits: { none: { ruleCode: 'EXPERT_CHALLENGE', status: 'RUNNING', endsAt: { gt: now } } },
+          },
+        },
+        parties: { none: ORDER_NOT_SERVED },
+      },
+    ],
+  }),
+  // The fees of any measure of the file.
+  FEE_STATEMENT_FILED: () => ({ investigations: { some: { feeStatementAt: { not: null } } } }),
+  FEE_RAISE_PENDING: () => ({ investigations: { some: { feeRaiseRequestedAt: { not: null }, feeRaiseDecidedAt: null, feeOrder: { is: null }, challengeUpheldAt: null, recusedAt: null, replacedAt: null, ...NOT_ENDED } } }),
+  FEES_TO_FIX: () => ({ investigations: { some: FEES_WAITED } }),
+  FEE_STATEMENT_DUE: () => ({ investigations: { some: { ...FEES_WAITED, feeStatementAt: null } } }),
+  FEES_ORDERED: () => ({ feeOrders: { some: {} } }),
+  FEE_OBJECTION_PENDING: () => ({ feeOrders: { some: { authorizedAt: null, objections: { some: { ruledAt: null } } } } }),
+  // No objection may come any more nor waits: every limit of the order run out, and none of its services on its way.
+  FEES_SETTLED: (now: Date) => ({ feeOrders: { some: feesSettled(now) } }),
+  FEES_PAYABLE: () => ({ feeOrders: { some: { authorizedAt: { not: null }, paidAt: null } } }),
+  FEES_PAID: () => ({ feeOrders: { some: { paidAt: { not: null } } } }),
+} as const satisfies Partial<Record<CaseFact, (now: Date) => Prisma.CaseFileWhereInput>>;
+
+/** A fee order the judge may authorize the payment of (arts. 120 and 197), asked again of the one order he names. */
+export function feesSettled(now: Date) {
+  return {
+    authorizedAt: null,
+    objections: { none: { ruledAt: null } },
+    investigation: {
+      is: {
+        timeLimits: { none: { ruleCode: 'FEE_OBJECTION', status: 'RUNNING', endsAt: { gt: now } } },
+        envelopes: { none: { purpose: 'FEE_ORDER', supersededAt: null, deemedServedAt: null, status: { in: ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] } } },
+      },
+    },
+  } satisfies Prisma.ExpertFeeOrderWhereInput;
+}
 
 /** The decisions whose fields and signature circle make the judgment's facts. */
 export const JUDGMENT_DECISION_KINDS: readonly string[] = ['JUDGMENT', 'APPELLATE_DECISION'];
@@ -181,6 +327,18 @@ async function missionScopeOf(
   };
 }
 
+/** Each expert who deposited a report on the file, and what he filed himself with its printed copies (F4-17; lot 4و). */
+async function filingExpertsOf(db: Pick<Prisma.TransactionClient, 'document' | 'investigation'>, caseFileId: string): Promise<NonNullable<CaseSnapshot['filingExperts']>> {
+  const reported = await db.investigation.findMany({ where: { caseFileId, reportDepositedAt: { not: null }, expertUserId: { not: null } }, select: { expertUserId: true } });
+  const users = [...new Set(reported.map((r) => r.expertUserId).filter((id): id is string => id !== null))];
+  if (users.length === 0) return [];
+  const rows = await db.document.findMany({
+    where: { caseFileId, withdrawnAt: null, OR: [{ depositedByUserId: { in: users } }, { attests: { is: { depositedByUserId: { in: users } } } }] },
+    select: { id: true, depositedByUserId: true, attests: { select: { depositedByUserId: true } } },
+  });
+  return users.map((userId) => ({ userId, documentIds: rows.filter((r) => (r.depositedByUserId ?? r.attests?.depositedByUserId) === userId).map((r) => r.id) }));
+}
+
 export async function caseSnapshot(
   caseFileId: string,
   now: Date,
@@ -201,7 +359,7 @@ export async function caseSnapshot(
         },
       },
       // Every limit with its stored status: one recorded ELAPSED must not read as absent (review P1-S-02).
-      timeLimits: { select: { ruleCode: true, partyId: true, endsAt: true, status: true, outageIds: true, computation: true } },
+      timeLimits: { select: { investigationId: true, ruleCode: true, partyId: true, endsAt: true, status: true, outageIds: true, computation: true } },
       // The latest investigation, as the database marks it (decision 76): its expert, and the facts
       // its columns record (review of the IR-10 fix).
       investigations: {
@@ -233,9 +391,12 @@ export async function caseSnapshot(
           sessions: { where: { supersededAt: null, minutesFiledAt: null }, select: { id: true }, take: 1 },
           partiesSummonedAt: true,
           reportDepositedAt: true,
-          returnedAt: true,
-          feesOrderedCents: true,
-          feesPaidAt: true,
+          recusedAt: true,
+          replacedAt: true,
+          challengeUpheldAt: true,
+          extensionRequestedAt: true,
+          challenges: { select: { partyId: true, ruledAt: true } },
+          exhaustions: { select: { partyId: true } },
         },
       },
       envelopes: { where: { status: 'READY' }, take: 1, select: { id: true } },
@@ -313,17 +474,15 @@ export async function caseSnapshot(
       if (investigation[column] !== null) facts.add(fact);
     }
   }
-  const appointedExpert = appointedExpertOf(investigation);
-  if (investigation && appointedExpert !== null && investigation.kind === 'EXPERTISE' && investigation.reportDepositedAt === null) {
-    // «عند أداء المصاريف… يبلغ المقرر المأمورية إلى الخبير» (ت-228); under legal aid, once every party's time to challenge
-    // him ran out and no order is on its way to one (س47): MISSION_READY, as the lists read it (scope.ts).
-    const settled =
-      investigation.depositedAt !== null ||
-      (investigation.legalAidGrantId !== null &&
-        !file.timeLimits.some((t) => t.ruleCode === 'EXPERT_CHALLENGE' && t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime()) &&
-        !(await db.envelope.findFirst({ where: { caseFileId, ...INVESTIGATION_ORDER_TO_COME }, select: { id: true } })));
-    if (settled) facts.add('MISSION_READY');
+  // Lot 4و: the facts read from the rows of the measures, by the very clauses the lists read (scope.ts).
+  for (const [fact, where] of Object.entries(MEASURE_FACTS) as [CaseFact, (now: Date) => Prisma.CaseFileWhereInput][]) {
+    if (file.investigations.length === 0) break;
+    if (await db.caseFile.findFirst({ where: { AND: [{ id: caseFileId }, where(now)] }, select: { id: true } })) facts.add(fact);
   }
+  const failedOn = new Set(investigation ? (await db.caseParty.findMany({ where: { AND: [{ caseFileId }, MEASURE_SERVICE_FAILED] }, select: { id: true } })).map((p) => p.id) : []);
+  // Its expert, suspended while a challenge of him is pending (art. 126).
+  const measure = investigation ? { ...investigation, challengePending: investigation.challenges.some((c) => c.ruledAt === null) } : undefined;
+  const appointedExpert = appointedExpertOf(measure);
   // A meeting summoned, its minutes not filed (art. 127; lot 4هـ).
   if (investigation && investigation.sessions.length > 0) facts.add('EXPERT_SESSION_OPEN');
   const hearing = file.nextHearing;
@@ -373,9 +532,10 @@ export async function caseSnapshot(
     administrativeCourt: file.court.specialty === 'ADMINISTRATIVE',
     rapporteurUserId: file.rapporteurUserId,
     // The expert reaches the file only once his mission is open (lots 4د and 4هـ; arts. 119 and 625), and then what it opens.
-    expertUserId: missionExpertOf(investigation),
+    expertUserId: missionExpertOf(measure),
     appointedExpertUserId: appointedExpert,
-    mission: investigation && missionExpertOf(investigation) !== null ? await missionScopeOf(db, caseFileId, investigation) : null,
+    mission: investigation && missionExpertOf(measure) !== null ? await missionScopeOf(db, caseFileId, investigation) : null,
+    filingExperts: file.investigations.length > 0 ? await filingExpertsOf(db, caseFileId) : [],
     facts: [...facts],
     parties: file.parties.map((p) => {
       const partyFacts = new Set<PartyFact>(asFacts(p.facts, PARTY_FACT_SET));
@@ -394,6 +554,11 @@ export async function caseSnapshot(
         else if (investigation.orderDocumentId !== null) partyFacts.add('DEPOSIT_AWAITED');
       }
       if (awaitsDeposit && investigation.otherDepositPartyId === p.id) partyFacts.add('DEPOSIT_AUTHORIZED');
+      // Lot 4و, of the latest measure alone, never stored.
+      for (const fact of ['EXPERT_CHALLENGED', 'MEASURE_SERVICE_FAILED', 'MEASURE_EXHAUSTED'] as const) partyFacts.delete(fact);
+      if (investigation?.challenges.some((c) => c.partyId === p.id)) partyFacts.add('EXPERT_CHALLENGED');
+      if (failedOn.has(p.id)) partyFacts.add('MEASURE_SERVICE_FAILED');
+      if (investigation?.exhaustions.some((e) => e.partyId === p.id)) partyFacts.add('MEASURE_EXHAUSTED');
       return {
         partyId: p.id,
         side: p.side,
@@ -406,6 +571,8 @@ export async function caseSnapshot(
     }),
     deadlines: file.timeLimits
       .filter((t) => DEADLINE_SET.has(t.ruleCode))
+      // The limits of a measure's expert are read of the latest one alone (lot 4و).
+      .filter((t) => !(MEASURE_DEADLINES as readonly string[]).includes(t.ruleCode) || t.investigationId === (investigation?.id ?? null))
       .map((t) => ({ code: t.ruleCode as DeadlineCode, partyId: t.partyId, endsAt: t.endsAt, status: t.status })),
     nextSignerUserIds,
     nextSignerDocumentIds,

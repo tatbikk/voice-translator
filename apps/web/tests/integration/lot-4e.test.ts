@@ -474,7 +474,8 @@ describe('lot 4هـ: the minutes and the report (arts. 106, 124, 127 and 631)', 
     expect(receipt.documents).toHaveLength(1);
     const state = await one<{ status: string; facts: string[] }>(`SELECT status::text AS status, facts FROM "CaseFile" WHERE id = $1`, [file]);
     expect(state.status).toBe('IN_PREPARATION');
-    expect(state.facts).toContain('INVESTIGATION_HELD');
+    // «تم تحقيق الدعوى» is read from the report itself, never stored (lot 4و: a report returned or of an expert removed does not count).
+    expect((await caseSnapshot(file, clock.now()))?.facts).toContain('INVESTIGATION_HELD');
     expect(state.facts).not.toContain('INVESTIGATION_ONGOING');
     expect((await sql<{ status: string }>(`SELECT status::text AS status FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = 'EXPERT_REPORT'`, [file])).map((l) => l.status)).toEqual(['MET']);
     expect(await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'EXPERT_REPORT' AND status = 'SERVED'`, [file])).toBe(2);

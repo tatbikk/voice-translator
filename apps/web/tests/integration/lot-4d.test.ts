@@ -84,7 +84,8 @@ const expertiseOrder = (s: CaseScenario, extra: Record<string, unknown> = {}) =>
 
 const investigations = (fileId: string) => count(`SELECT count(*) FROM "Investigation" WHERE "caseFileId" = $1`, [fileId]);
 const statusOf = async (fileId: string) => (await one<{ status: string }>(`SELECT status::text AS status FROM "CaseFile" WHERE id = $1`, [fileId])).status;
-const factsOf = async (fileId: string) => (await one<{ facts: string[] }>(`SELECT facts FROM "CaseFile" WHERE id = $1`, [fileId])).facts;
+/** The facts of the file as the core reads them: «تم تحقيق الدعوى» is derived from its measures (lot 4و). */
+const factsOf = async (fileId: string): Promise<readonly string[]> => (await caseSnapshot(fileId, clock.now()))?.facts ?? [];
 const limits = (fileId: string, code: string) =>
   sql<{ partyId: string | null; status: string }>(`SELECT "partyId", status::text AS status FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = $2`, [fileId, code]);
 /** The date of the measure and the signing secret, in the upload's header (never in its address). */

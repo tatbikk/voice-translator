@@ -661,7 +661,10 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: false,
     button: false,
     holders: ['EXPERT'],
-    caseHolders: [{ roles: ['EXPERT'], relations: ['APPOINTED_EXPERT'] }],
+    caseHolders: [
+      { roles: ['EXPERT'], relations: ['APPOINTED_EXPERT'] },
+      { roles: ['EXPERT'], relations: ['FILING_EXPERT'] },
+    ],
     requires: [],
     resourceKind: 'case',
   }),
@@ -671,7 +674,10 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: false,
     button: false,
     holders: ['EXPERT'],
-    caseHolders: [{ roles: ['EXPERT'], relations: ['EXPERT'] }],
+    caseHolders: [
+      { roles: ['EXPERT'], relations: ['EXPERT'] },
+      { roles: ['EXPERT'], relations: ['FILING_EXPERT'] },
+    ],
     requires: [],
     resourceKind: 'mission-document',
   }),

@@ -24,8 +24,9 @@ export interface MissionSummary {
   readonly court: string;
   readonly specialty: string | null;
   readonly orderedAt: Date;
+  /** RETURNED: his report returned to him (art. 128); SUSPENDED: challenged, the ruling awaited (art. 126; lot 4و) */
   /** APPOINTED: to accept or decline; ACCEPTED: waiting for the mission; OPEN; REPORTED; DECLINED; ENDED: the measure given up */
-  readonly state: 'APPOINTED' | 'ACCEPTED' | 'OPEN' | 'REPORTED' | 'DECLINED' | 'ENDED';
+  readonly state: 'APPOINTED' | 'ACCEPTED' | 'OPEN' | 'REPORTED' | 'RETURNED' | 'SUSPENDED' | 'DECLINED' | 'ENDED';
   /** the state of the deposit (art. 119): made, owed by nobody under legal aid, or awaited with its limit */
   readonly depositedAt: Date | null;
   readonly legalAid: boolean;
@@ -78,6 +79,23 @@ export interface MissionReport {
   readonly annexes: readonly { readonly id: string; readonly title: string | null; readonly sha256: string }[];
 }
 
+/** The expert's fees (arts. 119 and 195 to 197; lot 4و): the raise decided, what he claimed, the order, his ten days, the payment. */
+export interface MissionFees {
+  readonly raiseDecided: { readonly grantedCents: number | null } | null;
+  readonly statement: { readonly amountCents: number; readonly detail: string; readonly filedAt: Date } | null;
+  readonly orderId: string | null;
+  readonly orderedAt: Date | null;
+  readonly amountCents: number | null;
+  readonly finalCents: number | null;
+  readonly outstandingCents: number | null;
+  readonly reason: string | null;
+  readonly objectionLimitEndsAt: Date | null;
+  readonly objectionLimitLastDay: string | null;
+  readonly objected: boolean;
+  readonly authorizedAt: Date | null;
+  readonly paidCents: number | null;
+}
+
 export interface MissionView extends MissionSummary {
   readonly parties: readonly MissionParty[];
   /** the mission is open to his work: its points and documents are shown */
@@ -91,6 +109,13 @@ export interface MissionView extends MissionSummary {
   readonly amountCents: number | null;
   readonly draft: ReportDraftView | null;
   readonly reports: readonly MissionReport[];
+  /** lot 4و: a challenge of him waits for its ruling, with its grounds; his mission is closed meanwhile (art. 126) */
+  readonly suspended: boolean;
+  readonly challenges: readonly { readonly filedAt: Date; readonly partyName: string; readonly grounds: readonly string[]; readonly statement: string; readonly outcome: string | null }[];
+  /** what the report returned to him lacks (art. 128) */
+  readonly returned: { readonly reason: string; readonly days: number; readonly returnedAt: Date } | null;
+  readonly extension: { readonly requestedAt: Date; readonly days: number; readonly granted: boolean | null } | null;
+  readonly fees: MissionFees | null;
   /** the acts the core grants him now, in the table's order */
   readonly actions: readonly string[];
 }
@@ -122,6 +147,21 @@ const select = {
   feeRaiseRequestedAt: true,
   feeRaiseCents: true,
   feeRaiseReason: true,
+  recusedAt: true,
+  replacedAt: true,
+  challengeUpheldAt: true,
+  extensionRequestedAt: true,
+  extensionDays: true,
+  extensionGranted: true,
+  feeRaiseDecidedAt: true,
+  feeRaiseGrantedCents: true,
+  feeStatementAt: true,
+  feeStatementCents: true,
+  feeStatementText: true,
+  challenges: { orderBy: { filedAt: 'asc' }, select: { filedAt: true, grounds: true, statement: true, outcome: true, party: { select: { displayName: true } } } },
+  returns: { orderBy: { returnedAt: 'desc' }, select: { reason: true, days: true, returnedAt: true, supplementedAt: true } },
+  feeOrder: { include: { objections: { where: { partyId: null }, select: { id: true } }, payout: { select: { amountCents: true } } } },
+  timeLimits: { orderBy: [{ startsAt: 'desc' }, { endsAt: 'desc' }], select: { ruleCode: true, partyId: true, endsAt: true, lastDay: true } },
   expertRollEntry: { select: { specialty: true } },
   caseFile: {
     select: {
@@ -129,7 +169,7 @@ const select = {
       code: true,
       year: true,
       court: { select: { name: true } },
-      timeLimits: { where: { ruleCode: { in: ['INVESTIGATION_DEPOSIT', 'EXPERT_REPORT'] } }, orderBy: { startsAt: 'desc' }, select: { ruleCode: true, partyId: true, startsAt: true, endsAt: true, lastDay: true } },
+      timeLimits: { where: { ruleCode: 'INVESTIGATION_DEPOSIT' }, orderBy: { startsAt: 'desc' }, select: { ruleCode: true, partyId: true, startsAt: true, endsAt: true, lastDay: true } },
     },
   },
 } satisfies Prisma.InvestigationSelect;
@@ -139,10 +179,13 @@ function rowsOf(where: { expertUserId: string; caseFileId?: string; latest?: tru
 }
 
 function summaryOf(row: Row): MissionSummary {
-  // The limits of this very measure: opened once it was ordered (the deposit) and served on the expert (the report).
-  const deposit = row.latest ? row.caseFile.timeLimits.find((l) => l.ruleCode === 'INVESTIGATION_DEPOSIT' && l.partyId === row.depositPartyId && l.startsAt >= row.createdAt) : undefined;
-  const missionNotifiedAt = row.missionNotifiedAt;
-  const report = row.latest && missionNotifiedAt ? row.caseFile.timeLimits.find((l) => l.ruleCode === 'EXPERT_REPORT' && l.startsAt >= missionNotifiedAt) : undefined;
+  // The limit of the deposit: the party's, whichever measure of the chain opened it (a replacement keeps it, lot 4و). The
+  // limit of the report: of this very measure, the last fixed.
+  const deposit = row.latest ? row.caseFile.timeLimits.find((l) => l.ruleCode === 'INVESTIGATION_DEPOSIT' && l.partyId === row.depositPartyId) : undefined;
+  const report = row.timeLimits.find((l) => l.ruleCode === 'EXPERT_REPORT');
+  const returned = row.returns.some((r) => r.supplementedAt === null);
+  const over = row.abandonedAt ?? row.withdrawnAt ?? row.replacedAt ?? row.challengeUpheldAt ?? row.recusedAt;
+  const suspended = row.challenges.some((c) => c.outcome === null);
   const open = row.missionNotifiedAt !== null && row.acceptedAt !== null && (row.depositedAt !== null || row.legalAidGrantId !== null);
   return {
     caseFileId: row.caseFileId,
@@ -151,7 +194,7 @@ function summaryOf(row: Row): MissionSummary {
     court: row.caseFile.court.name,
     specialty: row.expertRollEntry?.specialty ?? null,
     orderedAt: row.createdAt,
-    state: row.declinedAt ? 'DECLINED' : row.abandonedAt || row.withdrawnAt ? 'ENDED' : row.reportDepositedAt ? 'REPORTED' : open ? 'OPEN' : row.acceptedAt ? 'ACCEPTED' : 'APPOINTED',
+    state: row.declinedAt ? 'DECLINED' : over ? 'ENDED' : suspended ? 'SUSPENDED' : returned ? 'RETURNED' : row.reportDepositedAt ? 'REPORTED' : open ? 'OPEN' : row.acceptedAt ? 'ACCEPTED' : 'APPOINTED',
     depositedAt: row.depositedAt,
     legalAid: row.legalAidGrantId !== null,
     depositLimitEndsAt: row.depositedAt === null ? (deposit?.endsAt ?? null) : null,
@@ -161,7 +204,7 @@ function summaryOf(row: Row): MissionSummary {
   };
 }
 
-const RANK: Readonly<Record<MissionSummary['state'], number>> = { APPOINTED: 0, OPEN: 1, ACCEPTED: 2, REPORTED: 3, DECLINED: 4, ENDED: 5 };
+const RANK: Readonly<Record<MissionSummary['state'], number>> = { APPOINTED: 0, RETURNED: 1, OPEN: 1, SUSPENDED: 2, ACCEPTED: 2, REPORTED: 3, DECLINED: 4, ENDED: 5 };
 
 /** The missions given to the expert, those that await him first, then the nearest limit of the report, then the oldest. */
 export async function expertMissions(subject: UserSubject, now: Date): Promise<MissionSummary[]> {
@@ -175,7 +218,10 @@ export async function expertMissions(subject: UserSubject, now: Date): Promise<M
 export async function expertMission(subject: UserSubject, caseFileId: string, now: Date): Promise<MissionView | null> {
   const snapshot = await caseSnapshot(caseFileId, now);
   if (!snapshot || !authorize(subject, 'case.mission.view', { kind: 'case', snapshot }, context(now)).allowed) return null;
-  const [row] = await rowsOf({ expertUserId: subject.userId, caseFileId, latest: true });
+  // His mission under way; else, once he reported, that of his report (its fees, and what he filed: lot 4و, F4-17).
+  const mine = await rowsOf({ expertUserId: subject.userId, caseFileId });
+  const current = mine.find((m) => m.latest && snapshot.appointedExpertUserId === subject.userId);
+  const row = current ?? mine.find((m) => m.reportDepositedAt !== null);
   if (!row) return null;
   const db = getDb();
   const parties = await db.caseParty.findMany({
@@ -184,29 +230,62 @@ export async function expertMission(subject: UserSubject, caseFileId: string, no
     select: { id: true, displayName: true, side: true, representations: { where: { endedAt: null }, select: { lawyer: { select: { fullName: true } } } } },
   });
   const names = new Map(parties.map((p) => [p.id, p.displayName]));
-  const open = snapshot.expertUserId === subject.userId;
+  const open = current !== undefined && snapshot.expertUserId === subject.userId;
+  const returned = row.returns.find((r) => r.supplementedAt === null);
+  // What he filed stays his to read once he reported, whatever followed.
+  const filed = open || row.reportDepositedAt !== null;
   const summary = summaryOf(row);
   return {
     ...summary,
     parties: parties.map((p) => ({ id: p.id, name: p.displayName, side: p.side, counsel: p.representations.map((r) => r.lawyer.fullName) })),
     open,
     points: open ? paragraphsOf(row.points) : [],
-    documents: open ? await documentsOf(subject, snapshot) : [],
+    documents: filed ? await documentsOf(subject, snapshot) : [],
     briefs: open ? await briefsOfMission(subject, snapshot, names) : [],
     shortNoticeAuthorized: open && row.shortNoticeAt !== null,
     sessions: open ? await sessionsOf(row.id, caseFileId, names, now) : [],
     feeRaise: row.feeRaiseRequestedAt && row.feeRaiseCents !== null ? { requestedAt: row.feeRaiseRequestedAt, amountCents: Number(row.feeRaiseCents), reason: row.feeRaiseReason ?? '' } : null,
     amountCents: open && row.depositAmountCents !== null ? Number(row.depositAmountCents) : null,
-    draft: open && row.reportDepositedAt === null ? await openReportDraft(subject, row.id) : null,
-    reports: open ? await reportsOf(row.id) : [],
+    draft: open && (row.reportDepositedAt === null || returned !== undefined) ? await openReportDraft(subject, row.id) : null,
+    reports: filed ? await reportsOf(row.id) : [],
+    suspended: summary.state === 'SUSPENDED',
+    challenges: row.challenges.map((c) => ({ filedAt: c.filedAt, partyName: c.party.displayName, grounds: c.grounds, statement: c.statement, outcome: c.outcome })),
+    returned: open && returned ? { reason: returned.reason, days: returned.days, returnedAt: returned.returnedAt } : null,
+    extension: row.extensionRequestedAt && row.extensionDays !== null ? { requestedAt: row.extensionRequestedAt, days: row.extensionDays, granted: row.extensionGranted } : null,
+    fees: feesOf(row),
     actions: EXPERT_ACTS.filter((code) => executorKind(code) !== null && authorize(subject, code, { kind: 'case', snapshot }, context(now)).allowed),
+  };
+}
+
+const centsOf = (value: bigint | null | undefined) => (value === null || value === undefined ? null : Number(value));
+function feesOf(row: Row): MissionFees | null {
+  const order = row.feeOrder;
+  if (!order && row.feeRaiseDecidedAt === null && row.feeStatementAt === null) return null;
+  const limit = order ? row.timeLimits.find((l) => l.ruleCode === 'FEE_OBJECTION' && l.partyId === null) : undefined;
+  return {
+    raiseDecided: row.feeRaiseDecidedAt ? { grantedCents: centsOf(row.feeRaiseGrantedCents) } : null,
+    statement: row.feeStatementAt ? { amountCents: Number(row.feeStatementCents ?? 0n), detail: row.feeStatementText ?? '', filedAt: row.feeStatementAt } : null,
+    orderId: order?.id ?? null,
+    orderedAt: order?.orderedAt ?? null,
+    amountCents: centsOf(order?.amountCents),
+    finalCents: centsOf(order?.finalCents),
+    outstandingCents: centsOf(order?.outstandingCents),
+    reason: order?.reason ?? null,
+    objectionLimitEndsAt: limit?.endsAt ?? null,
+    objectionLimitLastDay: limit?.lastDay ?? null,
+    objected: (order?.objections.length ?? 0) > 0,
+    authorizedAt: order?.authorizedAt ?? null,
+    paidCents: centsOf(order?.payout?.amountCents),
   };
 }
 
 /** The documents of the mission the core shows him, those of the file first; never the fixed records in JSON (their copies are). */
 async function documentsOf(subject: UserSubject, snapshot: CaseSnapshot): Promise<MissionDocument[]> {
-  const scope = snapshot.mission;
-  if (!scope) return [];
+  // Of an open mission, its scope; and what he filed himself, his whatever measure followed (F4-17).
+  const own = snapshot.filingExperts?.find((e) => e.userId === subject.userId)?.documentIds ?? [];
+  const mission = snapshot.expertUserId === subject.userId ? snapshot.mission : null;
+  if (!mission && own.length === 0) return [];
+  const scope = { documentIds: mission?.documentIds ?? [], orderDocumentIds: mission?.orderDocumentIds ?? [], ownDocumentIds: [...new Set([...(mission?.ownDocumentIds ?? []), ...own])] };
   const rows = await getDb().document.findMany({
     where: { caseFileId: snapshot.caseFileId, id: { in: [...scope.documentIds, ...scope.orderDocumentIds, ...scope.ownDocumentIds] }, mediaType: { not: 'application/json' } },
     orderBy: { depositedAt: 'asc' },

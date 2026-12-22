@@ -210,7 +210,7 @@ describe('lot 4و: «طلب تجريح الخبير» (art. 126)', () => {
   });
 
   it('is refused once the party’s ten days ran out, and against an expert the parties agreed on', async () => {
-    await daysPass(12);
+    await daysPass(17);
     await refused(403, plaintiffLawyer(s), s, 'case.expert.challenge', challenge(s, { partyId: s.scenario.plaintiffPartyId }));
     const agreed = await setup({ order: { byAgreement: true } });
     await refused(403, defenseLawyer(agreed), agreed, 'case.expert.challenge', challenge(agreed));
@@ -382,7 +382,7 @@ describe('lot 4و: the fees (arts. 119, 120 and 195 to 197)', () => {
     const { id: feeOrderId } = await feeOrder(s);
     await refused(403, s.judge, s, 'case.expert.authorize-payment', { feeOrderId });
     await refused(403, cashier, s, 'case.expert.pay-fees', { feeOrderId });
-    await daysPass(12);
+    await daysPass(17);
     await refused(403, cashier, s, 'case.expert.pay-fees', { feeOrderId });
     await must(s.judge, s, 'case.expert.authorize-payment', { feeOrderId });
     expect(await told(expert, s, 'notifications.expert.fees-ready')).toBe(1);
@@ -412,7 +412,7 @@ describe('lot 4و: the fees (arts. 119, 120 and 195 to 197)', () => {
     await refused([403, 409], defenseLawyer(s), s, 'case.expert.object-fees', { feeOrderId, partyId: s.scenario.defendantPartyId, reason: 'مرة أخرى' });
     await must(expert, s, 'case.expert.object-own-fees', { feeOrderId, reason: 'أقل من العمل' });
     await refused([403, 404], second, s, 'case.expert.object-own-fees', { feeOrderId, reason: 'سبب' });
-    await daysPass(12);
+    await daysPass(17);
     await refused(403, plaintiffLawyer(s), s, 'case.expert.object-fees', { feeOrderId, partyId: s.scenario.plaintiffPartyId, reason: 'خارج الأجل' });
     await refused(403, s.judge, s, 'case.expert.authorize-payment', { feeOrderId });
     await refused(403, s.judge, s, 'case.expert.rule-fee-objection', { feeOrderId, amountCents: 600_000, reason: 'سبب' });
@@ -491,7 +491,7 @@ describe('lot 4و: a service that fails during the expertise (art. 86; F4-16; س
     const s = await legalAid();
     await fail(s);
     await sql(`UPDATE "Envelope" SET status = 'SERVED', "servedAt" = now(), "dispatchedAt" = now() WHERE "caseFileId" = $1 AND "partyId" = $2 AND status = 'READY'`, [s.file, s.scenario.plaintiffPartyId]);
-    await daysPass(12);
+    await daysPass(17);
     expect(await factsOf(s)).not.toContain('MISSION_READY');
     await refused(403, s.judge, s, 'case.expert.service-exhausted', { ...party(s), reason: 'سبب' });
     await look(s);

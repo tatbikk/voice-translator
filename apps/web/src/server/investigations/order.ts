@@ -53,6 +53,8 @@ export const InvestigationOrderBody = z
     requestedByPartyId: z.uuid().nullable(),
     points: z.array(text(MISSION_POINTS.characters)).min(MISSION_POINTS.min).max(MISSION_POINTS.max),
     expertEntryId: z.uuid().optional(),
+    /** the parties agreed on the expert (art. 123): he is never challenged (art. 126; lot 4و) */
+    byAgreement: z.boolean().optional(),
     amountCents: z.number().int().min(1).max(10_000_000_000).optional(),
     depositPartyId: z.uuid(),
     legalAidReference: text(100).optional(),
@@ -62,6 +64,7 @@ export const InvestigationOrderBody = z
   .refine((b) => (b.source === 'PRELIMINARY_JUDGMENT') === (b.judgmentDate !== undefined && b.operative !== undefined))
   // An expertise names its expert; no other measure does (art. 123).
   .refine((b) => (b.kind === 'EXPERTISE') === (b.expertEntryId !== undefined))
+  .refine((b) => b.byAgreement !== true || b.expertEntryId !== undefined)
   // A sum, unless the party charged benefits from legal aid (art. 119).
   .refine((b) => (b.legalAidReference === undefined) === (b.amountCents !== undefined))
   // The party that asked for it deposits it (art. 119: «وتأمر طالبه بإيداعه»).
@@ -117,6 +120,8 @@ async function ongoing(tx: Tx, caseFileId: string) {
       otherDepositPartyId: true,
       legalAidGrantId: true,
       reportDepositedAt: true,
+      challengeUpheldAt: true,
+      returns: { where: { supplementedAt: null }, select: { id: true } },
       createdAt: true,
     },
   });
@@ -164,6 +169,7 @@ export async function orderInvestigation(
       requestedByName: value.requestedByPartyId ? (names.get(value.requestedByPartyId) ?? '') : null,
       points: value.points.map((point, index) => ({ number: index + 1, text: point })),
       expert: expert ? { entryId: expert.entryId, fullName: expert.fullName, specialty: expert.specialty } : null,
+      byAgreement: value.byAgreement ?? false,
       amountCents: value.amountCents ?? null,
       depositPartyId: value.depositPartyId,
       depositPartyName: names.get(value.depositPartyId) ?? '',
@@ -187,6 +193,7 @@ export async function orderInvestigation(
       judgmentDate: value.judgmentDate ? new Date(`${value.judgmentDate}T00:00:00Z`) : null,
       expertRollEntryId: expert?.entryId ?? null,
       expertUserId: expert?.userId ?? null,
+      byAgreement: value.byAgreement ?? false,
       depositAmountCents: value.amountCents !== undefined ? BigInt(value.amountCents) : null,
       depositPartyId: value.depositPartyId,
       legalAidGrantId: legalAid?.id ?? null,
@@ -204,18 +211,18 @@ export async function orderInvestigation(
     for (const code of served.onService ?? []) if (!onService.includes(code)) onService.push(code);
     for (const [code, statements] of Object.entries(served.limits ?? {})) limits[code] = [...(limits[code] ?? []), ...statements];
   };
-  const own = await serveToParties(tx, { ...input, documentId, purpose: 'INVESTIGATION_ORDER', partyIds: [value.depositPartyId], personal: true });
+  const own = await serveToParties(tx, { ...input, documentId, purpose: 'INVESTIGATION_ORDER', partyIds: [value.depositPartyId], personal: true, investigationId });
   if (!own.ok) return own;
   merge(own);
   envelopes.push(...own.value);
   const counsel = snapshot.parties.find((p) => p.partyId === value.depositPartyId)?.counselUserIds ?? [];
   if (counsel.length > 0) {
-    const copy = await serveToParties(tx, { ...input, documentId, purpose: 'INVESTIGATION_COUNSEL', partyIds: [value.depositPartyId] });
+    const copy = await serveToParties(tx, { ...input, documentId, purpose: 'INVESTIGATION_COUNSEL', partyIds: [value.depositPartyId], investigationId });
     if (!copy.ok) return copy;
     envelopes.push(...copy.value);
   }
   if (others.length > 0) {
-    const rest = await serveToParties(tx, { ...input, documentId, purpose: 'INVESTIGATION_ORDER', partyIds: others });
+    const rest = await serveToParties(tx, { ...input, documentId, purpose: 'INVESTIGATION_ORDER', partyIds: others, investigationId });
     if (!rest.ok) return rest;
     merge(rest);
     envelopes.push(...rest.value);
@@ -325,7 +332,8 @@ export async function endInvestigation(
   const investigation = await ongoing(tx, caseFileId);
   if (!investigation) return refuse('NONE', 409, 'NO_CHANGE');
   if (value.how === 'ABANDONED' && investigation.depositedAt !== null) return refuse('DEPOSITED', 409, 'NO_CHANGE');
-  if (value.how === 'WITHDRAWN' && investigation.reportDepositedAt !== null) return refuse('REPORTED', 409, 'NO_CHANGE');
+  // A report stands, unless its expert was removed or it was returned to him and not completed (arts. 126 and 128; lot 4و).
+  if (value.how === 'WITHDRAWN' && investigation.reportDepositedAt !== null && investigation.challengeUpheldAt === null && investigation.returns.length === 0) return refuse('REPORTED', 409, 'NO_CHANGE');
   const documentId = await fileSignedOrder(
     orderOf(tx, input),
     {

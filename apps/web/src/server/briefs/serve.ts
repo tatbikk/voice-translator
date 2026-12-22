@@ -90,6 +90,8 @@ export async function serveToParties(
     readonly fixedDays?: number | null;
     /** served on the party itself, never at its counsel's office (art. 78; lot 4د) */
     readonly personal?: boolean;
+    /** the measure of investigation the document is of (lot 4و) */
+    readonly investigationId?: string;
   },
 ): Promise<ServeOutcome<ServedEnvelope[]>> {
   const { caseFileId, snapshot, actor, now, legalBasis, documentId, purpose } = input;
@@ -101,7 +103,7 @@ export async function serveToParties(
   for (const partyId of input.partyIds) {
     const channel = channels.get(partyId) ?? 'BAILIFF';
     const envelopeId = randomUUID();
-    await tx.envelope.create({ data: { id: envelopeId, caseFileId, partyId, purpose, channel, status: 'READY', documentId, fixedDays, personal, createdAt: now } });
+    await tx.envelope.create({ data: { id: envelopeId, caseFileId, partyId, purpose, channel, status: 'READY', documentId, fixedDays, personal, investigationId: input.investigationId ?? null, createdAt: now } });
     await appendEvent(tx, { action: 'case.envelope.prepared', details: { caseFileId, envelopeId, partyId, purpose, channel }, caseFileId, actor, legalBasis });
     if (channel === 'ELECTRONIC') {
       // An account is served at once: «تلقائيا وفوريا» (conception, line 266); no «تنفيذ» stands between.

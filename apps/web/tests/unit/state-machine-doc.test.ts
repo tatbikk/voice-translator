@@ -23,6 +23,7 @@ const RELATIONS: Readonly<Record<string, string>> = {
   COMMISSIONER: 'أحيل عليه أمام المحكمة الإدارية',
   EXPERT: 'مهمته مفتوحة',
   APPOINTED_EXPERT: 'الخبير المعين',
+  FILING_EXPERT: 'خبير أودع تقريره في الملف',
   LITIGANT: 'طرف قبل التبليغ الإلكتروني',
   ADMIN_PARTY: 'إدارة طرف',
   GARNISHEE: 'المحجوز لديه',

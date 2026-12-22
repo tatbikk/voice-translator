@@ -69,6 +69,8 @@ export interface LimitStatement {
    * account that is not a lawyer's, open question 2; an unknown place taken as the longest, open question 88: lot 5د)
    */
   readonly uncertainties?: readonly TimeLimitUncertainty[];
+  /** the measure of investigation the limit belongs to (lot 4و): that of the expert it lets challenge, or that must report */
+  readonly investigationId?: string;
 }
 
 export type LimitStatements = Partial<Record<DeadlineCode, readonly LimitStatement[]>>;
@@ -292,6 +294,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
           ruleCode: limit,
           ruleSetId: await ruleSetId('TIME_LIMITS', rules.version),
           partyId,
+          investigationId: statement.investigationId ?? null,
           startsAt: result.startsAt,
           endsAt: result.endsAt,
           lastDay: result.lastDay,

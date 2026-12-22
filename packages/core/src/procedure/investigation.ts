@@ -21,6 +21,31 @@ export const REPORT_DAYS = { min: 1, max: 365 } as const;
 export const CONCILIATION_OUTCOMES = ['RECONCILED', 'NOT_RECONCILED'] as const;
 export type ConciliationOutcome = (typeof CONCILIATION_OUTCOMES)[number];
 
+/** The grounds on which an expert is challenged, or withdraws by himself (art. 126), in the order of the article. */
+export const CHALLENGE_GROUNDS = [
+  'INTEREST',
+  'KINSHIP',
+  'LAWSUIT',
+  'FRIENDSHIP_OR_ENMITY',
+  'OUTSIDE_SPECIALTY',
+  'PRIOR_OPINION',
+  'DEBT',
+  'FORMER_ADVISER',
+  'ASSOCIATION',
+  'OTHER_SERIOUS',
+] as const;
+export type ChallengeGround = (typeof CHALLENGE_GROUNDS)[number];
+
+/** Why an expert is replaced (arts. 125 and 126): he declined or withdrew, was challenged, is late, or cannot do it. */
+export const REPLACEMENT_GROUNDS = ['DECLINED', 'CHALLENGED', 'LATE', 'IMPEDED'] as const;
+export type ReplacementGround = (typeof REPLACEMENT_GROUNDS)[number];
+
+/**
+ * The time limits that belong to one measure and to its expert (lot 4و): a snapshot reads those of the latest measure alone,
+ * so that a former expert's limit neither lets the new one be challenged nor makes him late.
+ */
+export const MEASURE_DEADLINES = ['EXPERT_CHALLENGE', 'CHALLENGE_RULING', 'EXPERT_REPORT'] as const;
+
 interface Mission {
   readonly expertUserId: string | null;
   readonly depositedAt: Date | null;
@@ -31,26 +56,34 @@ interface Mission {
   readonly declinedAt?: Date | null;
   readonly abandonedAt?: Date | null;
   readonly withdrawnAt?: Date | null;
+  // Lot 4و (arts. 125 and 126): the challenge upheld, the expert who withdrew after accepting, the expert replaced; a
+  // challenge pending suspends him.
+  readonly challengeUpheldAt?: Date | null;
+  readonly recusedAt?: Date | null;
+  readonly replacedAt?: Date | null;
+  readonly challengePending?: boolean;
 }
 
 /**
  * The expert the file's latest measure names (relation APPOINTED_EXPERT; lot 4هـ, س75), or null: from the order until he
  * declines or the measure is given up (arts. 118 and 119). He sees the notice of his appointment, accepts or declines;
- * it opens nothing of the file.
+ * it opens nothing of the file. Nobody once his challenge is upheld, once he withdrew or is replaced (lot 4و).
  */
 export function appointedExpertOf(investigation: Mission | null | undefined): string | null {
   if (!investigation?.expertUserId || investigation.declinedAt || investigation.abandonedAt || investigation.withdrawnAt) return null;
+  if (investigation.challengeUpheldAt || investigation.recusedAt || investigation.replacedAt) return null;
   return investigation.expertUserId;
 }
 
 /**
  * The expert whose mission is open (relation EXPERT), or null: its sum deposited, or owed by nobody under legal aid (art.
  * 119; س47), the mission served on him by the rapporteur with its documents (art. 625), and accepted with the declaration of
- * art. 126. Closed again once he declines or the measure is given up.
+ * art. 126. Closed again once he declines or the measure is given up, and while a challenge is pending (art. 126: «يطلب منه
+ * التوقف مؤقتا عن إنجاز الخبرة»; lot 4و).
  */
 export function missionExpertOf(investigation: Mission | null | undefined): string | null {
   const appointed = appointedExpertOf(investigation);
-  if (!investigation || appointed === null) return null;
+  if (!investigation || appointed === null || investigation.challengePending === true) return null;
   const settled = investigation.depositedAt !== null || Boolean(investigation.legalAidGrantId);
   return settled && investigation.missionNotifiedAt && investigation.acceptedAt ? appointed : null;
 }

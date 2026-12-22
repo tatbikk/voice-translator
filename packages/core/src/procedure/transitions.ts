@@ -30,6 +30,9 @@ export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contac
  * - NOTIFICATION_OFFICE: the notification office of the file's court, which follows the envelopes (lot 6أ; 6A-R-3);
  * - SERVED_ACCOUNTS: the accounts an envelope was deposited in (art. 629; lot 5د), told by a legal notification;
  * - APPOINTED_EXPERT: the expert the latest measure names, told in his own space, never at the file (lot 4هـ; ت-108).
+ * - FILING_EXPERT: the expert who deposited the report an act concerns, whatever measure followed (lot 4و), told in his space;
+ * - CASHIER: the cashier's office of the file's court, which pays on the judge's leave (art. 120; lot 4و);
+ * - COURT_PRESIDENT: the president of the file's court, before whom the fees are objected to (art. 197; lot 4و).
  * The server resolves a target to users only once it is built; an act informing another is refused when the server loads.
  */
 export const NOTIFY_TARGETS = [
@@ -44,6 +47,9 @@ export const NOTIFY_TARGETS = [
   'NOTIFICATION_OFFICE',
   'SERVED_ACCOUNTS',
   'APPOINTED_EXPERT',
+  'FILING_EXPERT',
+  'CASHIER',
+  'COURT_PRESIDENT',
 ] as const;
 export type NotifyTarget = (typeof NOTIFY_TARGETS)[number];
 
@@ -142,6 +148,7 @@ const panelPresident = h(['PANEL_PRESIDENT'], 'PANEL');
 const staff = (role: RoleCode) => h([role], 'COURT_STAFF');
 const expert = h(['EXPERT'], 'EXPERT');
 const appointedExpert = h(['EXPERT'], 'APPOINTED_EXPERT');
+const filingExpert = h(['EXPERT'], 'FILING_EXPERT');
 const enforcementJudge = h(['ENFORCEMENT_JUDGE'], 'COURT_STAFF');
 const bank = h(['GARNISHEE_BANK'], 'GARNISHEE');
 const bailiff = h(['BAILIFF'], 'AGENT');
@@ -261,9 +268,15 @@ at(4, 'case.prosecution.refer', {
 });
 // A party the bailiff could not serve, unknown at the address or moved from it (art. 86): the ground
 // is the party's, set by the failed certificate (review R1).
+// A service of a measure of investigation that failed is looked up too (art. 127 refers to «المادة 83 أعلاه وما بعدها»; F4-16, lot 4و).
 at(4, 'case.address.lookup', {
-  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur],
-  when: [{ anyParty: { facts: ['SERVICE_FAILED'], notFacts: ['ADDRESS_LOOKED_UP', 'SERVED', 'DEEMED_SERVED', 'SERVICE_EXHAUSTED'] } }],
+  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur],
+  when: [{
+    anyParty: {
+      notFacts: ['ADDRESS_LOOKED_UP', 'SERVICE_EXHAUSTED'],
+      anyOf: [{ facts: ['SERVICE_FAILED'], notFacts: ['SERVED', 'DEEMED_SERVED'] }, { facts: ['MEASURE_SERVICE_FAILED'], notFacts: ['MEASURE_EXHAUSTED'] }],
+    },
+  }],
   articles: [86, 610], awaited: true, setsParty: ['ADDRESS_LOOKED_UP'], notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
 });
 // The clerk signs the summons before they are distributed (art. 84, decision 86); the script distributes them.
@@ -423,7 +436,8 @@ at(5, 'case.order.produce-original', {
 at(5, 'case.declare-ready', {
   statuses: ['IN_PREPARATION'], holders: [rapporteur],
   // «تم تحقيق الدعوى»: an investigation held, or the expert's report deposited (art. 124), none ongoing.
-  when: [{ notFact: 'INVESTIGATION_ONGOING' }, { anyOf: [{ fact: 'REPLIES_LAPSED' }, { fact: 'INVESTIGATION_HELD' }, { fact: 'REPORT_DEPOSITED' }] }], articles: [106],
+  // Nor while the expert may still be challenged, or an order naming one waits for its service (arts. 123 and 126; F4-15).
+  when: [{ notFact: 'INVESTIGATION_ONGOING' }, { notFact: 'CHALLENGE_WINDOW_OPEN' }, { anyOf: [{ fact: 'REPLIES_LAPSED' }, { fact: 'INVESTIGATION_HELD' }, { fact: 'REPORT_DEPOSITED' }] }], articles: [106],
   signature: true, awaited: true, nextStatus: 'READY', meets: ['RETURN_TO_HEARING'], level: 'HUMAN_DECISION',
 });
 
@@ -434,6 +448,8 @@ const expertise: readonly CaseStatus[] = ['IN_EXPERTISE'];
 const depositLapsed: Condition = {
   anyParty: { facts: ['DEPOSIT_DUE'], deadline: { code: 'INVESTIGATION_DEPOSIT', state: 'ELAPSED' } },
 };
+/** No report, or one returned to its expert and not completed yet (art. 128; lot 4و). */
+const reportAwaited: Condition = { anyOf: [{ notFact: 'REPORT_DEPOSITED' }, { fact: 'REPORT_RETURNED' }] };
 // «الأمر بإجراء تحقيق» (lot 4د; arts. 105, 116, 117, 119 and 123): the rapporteur's, signed, in preparation, none ongoing.
 // The order is served by art. 83 (arts. 105 and 123); the party charged with the sum is served itself and through its
 // counsel (art. 78; س106, decision 147). Its service opens the deposit limit against the party charged (15 days from
@@ -461,6 +477,14 @@ at(6, 'case.investigation.deposit', {
   statuses: expertise, holders: [counsel, litigant], when: [{ notFact: 'DEPOSIT_MADE' }, depositor],
   articles: [119, 628], awaited: true, meets: ['INVESTIGATION_DEPOSIT'], notifies: ['RAPPORTEUR', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
+// «تقييد أداء بصندوق المحكمة» (lot 4و; F4-14; س109; conception, line 317: «أو نقدا أمام كتابة الضبط»): the cashier records, signed,
+// what a party paid at the counter: the sum of the order, by the reference of its receipt and the day it was paid, which
+// is within the limit even when recorded after it (its executor's check).
+at(6, 'case.investigation.record-deposit', {
+  statuses: expertise, holders: [staff('CLERK_CASHIER')],
+  when: [{ notFact: 'DEPOSIT_MADE' }, { anyParty: { anyOf: [{ facts: ['DEPOSIT_DUE'] }, { facts: ['DEPOSIT_AWAITED'] }, { facts: ['DEPOSIT_AUTHORIZED'] }] } }],
+  articles: [119, 628], signature: true, meets: ['INVESTIGATION_DEPOSIT'], notifies: ['RAPPORTEUR', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
+});
 // «الإذن للطرف الآخر بالإيداع» (art. 119, para. 2): once the limit ran out with nothing deposited, signed.
 at(6, 'case.investigation.authorize-other-party', {
   statuses: expertise, holders: [rapporteur],
@@ -475,8 +499,8 @@ at(6, 'case.investigation.abandon', {
 });
 // «التراجع عن الإجراء» (art. 118): while the measure runs and no report is deposited, signed with a reason.
 at(6, 'case.investigation.withdraw', {
-  statuses: expertise, holders: [rapporteur], when: [{ fact: 'INVESTIGATION_ONGOING' }, { notFact: 'REPORT_DEPOSITED' }],
-  articles: [118], signature: true, reasonRequired: true, nextStatus: 'IN_PREPARATION', closes: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE', 'EXPERT_REPORT'], clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'],
+  statuses: expertise, holders: [rapporteur], when: [{ fact: 'INVESTIGATION_ONGOING' }, reportAwaited],
+  articles: [118], signature: true, reasonRequired: true, nextStatus: 'IN_PREPARATION', closes: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE', 'CHALLENGE_RULING', 'EXPERT_REPORT'], clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'],
   notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
 // «تسجيل إنجاز الإجراء»: a site visit, an inquiry or a handwriting check carried out, its sum deposited or owed by nobody
@@ -487,11 +511,31 @@ at(6, 'case.investigation.held', {
   articles: [106, 117], signature: true, files: 'INVESTIGATION_MINUTES', nextStatus: 'IN_PREPARATION', sets: ['INVESTIGATION_HELD'],
   clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'], level: 'HUMAN_DECISION',
 });
-// Open while the party's limit runs, the file back in preparation too: a report deposited early takes no right to challenge
-// away (arts. 123 and 126; review of lot 4هـ, R4E-2).
+// «طلب تجريح الخبير» (art. 126; lot 4و): a party's counsel or the party itself, signed, with a ground of the article, once for
+// each party, while its ten days run, the file back in preparation too (a report deposited early takes no right away:
+// R4E-2); never of an expert the parties agreed on. The expert is told and suspended: his mission is closed to him.
 at(6, 'case.expert.challenge', {
-  statuses: [...expertise, 'IN_PREPARATION'], holders: [counsel], when: [{ clientParty: { deadline: { code: 'EXPERT_CHALLENGE', state: 'OPEN' } } }],
-  articles: [126], opens: ['CHALLENGE_RULING'], level: 'HUMAN_DECISION',
+  statuses: [...expertise, 'IN_PREPARATION'], holders: [counsel, litigant],
+  when: [
+    { fact: 'EXPERT_STANDING' },
+    { notFact: 'EXPERT_BY_AGREEMENT' },
+    { clientParty: { notFacts: ['EXPERT_CHALLENGED'], deadline: { code: 'EXPERT_CHALLENGE', state: 'OPEN' } } },
+  ],
+  articles: [126], signature: true, reasonRequired: true, opens: ['CHALLENGE_RULING'], sets: ['CHALLENGE_PENDING'],
+  notifies: ['RAPPORTEUR', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
+});
+// The ruling of the court in chambers (art. 126, last paragraph: «تبت المحكمة في غرفة المشورة»), entered by the rapporteur
+// with its date and operative part, marked, as a preliminary judgment is (lot 4د). Dismissed, the expert goes on; upheld,
+// he is removed: a report he deposited stands no more, and the file is in expertise until he is replaced or the measure
+// withdrawn. The five days are the court's: past, they forfeit nothing.
+at(6, 'case.expert.challenge.dismiss', {
+  statuses: [...expertise, 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'CHALLENGE_PENDING' }],
+  articles: [126], signature: true, awaited: true, meets: ['CHALLENGE_RULING'], notifies: ['COUNSEL', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
+});
+at(6, 'case.expert.challenge.uphold', {
+  statuses: [...expertise, 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'CHALLENGE_PENDING' }],
+  articles: [126], signature: true, awaited: true, nextStatus: 'IN_EXPERTISE', closes: ['CHALLENGE_RULING', 'EXPERT_CHALLENGE', 'EXPERT_REPORT'],
+  sets: ['INVESTIGATION_ONGOING', 'CHALLENGE_UPHELD'], clears: ['CHALLENGE_PENDING', 'EXPERT_STANDING'], notifies: ['COUNSEL', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
 // «قبول المهمة» and «الاعتذار عن المهمة» (lot 4هـ; art. 126; س65, س75): the expert named by the order, from the notice of his
 // appointment, before the sum is deposited or after it. The acceptance declares that no ground of challenge exists; the
@@ -506,17 +550,24 @@ at(6, 'case.expert.decline', {
   when: [{ notFact: 'MISSION_ACCEPTED' }, { notFact: 'MISSION_DECLINED' }, { notFact: 'REPORT_DEPOSITED' }], articles: [125, 126],
   signature: true, reasonRequired: true, sets: ['MISSION_DECLINED'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
+// «التنحي عن المهمة» (art. 126: «يجب على الخبير أن يثير أسباب التجريح من تلقاء نفسه، وأن يتنحى تلقائيا»; lot 4و): once he
+// accepted, for a ground of the article, suspended or not.
+at(6, 'case.expert.recuse', {
+  statuses: expertise, holders: [appointedExpert], when: [{ fact: 'MISSION_ACCEPTED' }, reportAwaited], articles: [125, 126],
+  signature: true, reasonRequired: true, closes: ['EXPERT_CHALLENGE', 'CHALLENGE_RULING', 'EXPERT_REPORT'], sets: ['EXPERT_RECUSED'], clears: ['EXPERT_STANDING'],
+  notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
 // «تبليغ المأمورية إلى الخبير» (lot 4هـ; arts. 119, 124 and 625; ت-225 and ت-228): the rapporteur's, signed, once: the
 // documents opened to the expert, no other of the file, and the days of his report, which run from it. It never waits for
 // the acceptance: an expert who does not answer is late, and replaced (art. 125; lot 4و).
 at(6, 'case.expert.transmit-mission', {
-  statuses: expertise, holders: [rapporteur], when: [{ fact: 'MISSION_READY' }, { notFact: 'MISSION_NOTIFIED' }],
+  statuses: expertise, holders: [rapporteur], when: [{ fact: 'MISSION_READY' }, { notFact: 'MISSION_NOTIFIED' }, { notFact: 'CHALLENGE_PENDING' }],
   articles: [119, 124, 625], signature: true, awaited: true, opens: ['EXPERT_REPORT'], sets: ['MISSION_NOTIFIED'], notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
 // «الإذن بأجل أقصر للاستدعاء» (art. 127, para. 2: «ما لم تأمر المحكمة بخلاف ذلك، متى تبين لها أن هناك حالة استعجال»; س66).
 at(6, 'case.expert.authorize-short-notice', {
   statuses: expertise, holders: [rapporteur],
-  when: [{ fact: 'MISSION_NOTIFIED' }, { notFact: 'MISSION_DECLINED' }, { notFact: 'SHORT_NOTICE_AUTHORIZED' }, { notFact: 'REPORT_DEPOSITED' }],
+  when: [{ fact: 'MISSION_NOTIFIED' }, { fact: 'EXPERT_STANDING' }, { notFact: 'SHORT_NOTICE_AUTHORIZED' }, { notFact: 'REPORT_DEPOSITED' }],
   articles: [127], signature: true, reasonRequired: true, sets: ['SHORT_NOTICE_AUTHORIZED'], notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
 // «طلب رفع الأتعاب» (art. 119, para. 4): once, with its reasons; the rapporteur decides it with the fees (lot 4و).
@@ -536,8 +587,20 @@ at(6, 'case.expert.attendance-minutes', {
   statuses: expertise, holders: [expert], when: [{ fact: 'EXPERT_SESSION_OPEN' }, { notFact: 'REPORT_DEPOSITED' }],
   articles: [127], signature: true, files: 'EXPERT_MINUTES', sets: ['ATTENDANCE_MINUTES_FILED'], level: 'HUMAN_DECISION',
 });
+// «طلب تمديد الأجل» (study, «واجهة الخبير»; lot 4و), once; the rapporteur extends the limit he fixed (art. 124), asked or
+// not, to a later day, or refuses the request.
 at(6, 'case.expert.request-extension', {
-  statuses: expertise, holders: [expert], when: [{ fact: 'MISSION_ACCEPTED' }, { notFact: 'REPORT_DEPOSITED' }], articles: [124], level: 'HUMAN_DECISION',
+  statuses: expertise, holders: [expert], when: [{ notFact: 'EXTENSION_ASKED' }, reportAwaited], articles: [124],
+  signature: true, reasonRequired: true, sets: ['EXTENSION_ASKED', 'EXTENSION_PENDING'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+at(6, 'case.expert.extend-deadline', {
+  statuses: expertise, holders: [rapporteur], when: [{ fact: 'MISSION_NOTIFIED' }, { fact: 'EXPERT_STANDING' }, reportAwaited], articles: [124],
+  signature: true, reasonRequired: true, awaited: true, awaitedWhen: [{ fact: 'EXTENSION_PENDING' }], closes: ['EXPERT_REPORT'], opens: ['EXPERT_REPORT'],
+  clears: ['EXTENSION_PENDING', 'EXPERT_LATE'], notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
+});
+at(6, 'case.expert.refuse-extension', {
+  statuses: expertise, holders: [rapporteur], when: [{ fact: 'EXTENSION_PENDING' }, { fact: 'EXPERT_STANDING' }], articles: [124],
+  signature: true, reasonRequired: true, clears: ['EXTENSION_PENDING'], notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
 // «إيداع التقرير» (arts. 124, 127 and 631): with the minutes, once; the case is investigated (art. 106) and the file back
 // in preparation. Its deposit is served on the parties, who take a copy of it.
@@ -546,42 +609,84 @@ at(6, 'case.expert.deposit-report', {
   articles: [124, 127, 628, 631], signature: true, awaited: true, nextStatus: 'IN_PREPARATION', sets: ['INVESTIGATION_HELD', 'REPORT_DEPOSITED'],
   clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'], meets: ['EXPERT_REPORT'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
+// «إرجاع التقرير إلى الخبير» (art. 128; lot 4و): what it lacks, and the days to complete it, «دون مصاريف». The file is in
+// expertise again, its case investigated no more until «تدارك النقص».
+at(6, 'case.expert.return-report', {
+  statuses: ['IN_PREPARATION'], holders: [rapporteur],
+  when: [{ fact: 'REPORT_DEPOSITED' }, { notFact: 'REPORT_RETURNED' }, { fact: 'EXPERT_STANDING' }, { notFact: 'CHALLENGE_PENDING' }],
+  articles: [128], signature: true, reasonRequired: true, nextStatus: 'IN_EXPERTISE', opens: ['EXPERT_REPORT'], sets: ['INVESTIGATION_ONGOING', 'REPORT_RETURNED'],
+  notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
+});
 at(6, 'case.expert.supplement', {
-  statuses: ['IN_EXPERTISE', 'IN_PREPARATION'], holders: [expert], when: [{ fact: 'REPORT_RETURNED' }], articles: [128],
-  signature: true, awaited: true, level: 'HUMAN_DECISION',
+  statuses: expertise, holders: [expert], when: [{ fact: 'REPORT_RETURNED' }], articles: [124, 128, 631],
+  signature: true, awaited: true, nextStatus: 'IN_PREPARATION', sets: ['INVESTIGATION_HELD'], clears: ['INVESTIGATION_ONGOING', 'REPORT_RETURNED', 'DEPOSIT_OTHER_AUTHORIZED'],
+  meets: ['EXPERT_REPORT'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
-at(6, 'case.expert.fee-statement', {
-  statuses: ['IN_EXPERTISE', 'IN_PREPARATION'], holders: [expert], when: [{ fact: 'REPORT_DEPOSITED' }, { notFact: 'FEE_STATEMENT_FILED' }],
-  articles: [120], level: 'HUMAN_DECISION',
-});
+// «استبدال الخبير» (art. 125; lot 4و): of an expertise under way, whose expert is gone (declined, withdrew, removed), is late, or
+// cannot do it, by the rapporteur, «دون استدعاء الأطراف»: they are served with the new appointment (art. 123), which opens
+// their time to challenge him; the sum deposited stays, or its limit runs on.
 at(6, 'case.expert.replace', {
   statuses: expertise, holders: [rapporteur],
-  when: [
-    {
-      anyOf: [
-        { fact: 'MISSION_DECLINED' },
-        { anyOf: [{ deadline: 'EXPERT_REPORT', state: 'ELAPSED' }], },
-      ],
-    },
-    { notFact: 'REPORT_DEPOSITED' },
-  ],
-  articles: [125], signature: true, awaited: true, level: 'HUMAN_DECISION',
+  when: [{ fact: 'INVESTIGATION_ONGOING' }, reportAwaited, { anyOf: [{ fact: 'EXPERT_STANDING' }, { fact: 'MISSION_DECLINED' }, { fact: 'EXPERT_RECUSED' }, { fact: 'CHALLENGE_UPHELD' }] }],
+  articles: [123, 125], signature: true, reasonRequired: true, awaited: true,
+  awaitedWhen: [{ anyOf: [{ fact: 'MISSION_DECLINED' }, { fact: 'EXPERT_RECUSED' }, { fact: 'CHALLENGE_UPHELD' }, { fact: 'EXPERT_LATE' }] }],
+  closes: ['EXPERT_CHALLENGE', 'CHALLENGE_RULING', 'EXPERT_REPORT'], opensOnService: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE'], sets: ['EXPERT_STANDING'],
+  notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
-at(6, 'case.expert.return-report', {
-  statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'REPORT_DEPOSITED' }, { notFact: 'REPORT_RETURNED' }],
-  articles: [128], level: 'HUMAN_DECISION',
+// A service of the measure that failed (art. 86, to which art. 127 leads by art. 83; F4-16, س110; lot 4و): the order served again,
+// at the address the look-up found; then, nothing else left to try, the service established exhausted, signed. It holds
+// the expertise back no more; the counsel of the party is still served.
+const measureServiceFailed: Condition = { anyParty: { facts: ['MEASURE_SERVICE_FAILED', 'ADDRESS_LOOKED_UP'], notFacts: ['MEASURE_EXHAUSTED', 'SERVICE_EXHAUSTED'] } };
+at(6, 'case.investigation.serve-again', {
+  statuses: [...expertise, 'IN_PREPARATION'], holders: [rapporteur], when: [measureServiceFailed], articles: [83, 86, 123], level: 'HUMAN_DECISION',
+  opensOnService: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE'],
 });
+at(6, 'case.expert.service-exhausted', {
+  statuses: [...expertise, 'IN_PREPARATION'], holders: [rapporteur], when: [measureServiceFailed], articles: [86, 127],
+  signature: true, reasonRequired: true, awaited: true, notifies: ['COUNSEL'], level: 'HUMAN_DECISION',
+});
+// The fees (lot 4و; arts. 119, 120 and 195 to 197), of whichever measure of the file they are: a later measure, or the case
+// declared ready, leaves them to be fixed, objected to and paid.
+const feeStatuses: readonly CaseStatus[] = between('IN_PREPARATION', 'JUDGMENT_ISSUED');
+// «البت في طلب رفع الأتعاب» (art. 119, last paragraph): granted up to what was asked, or refused.
+at(6, 'case.expert.decide-fee-raise', {
+  statuses: feeStatuses, holders: [rapporteur], when: [{ fact: 'FEE_RAISE_PENDING' }], articles: [119],
+  signature: true, reasonRequired: true, awaited: true, notifies: ['FILING_EXPERT'], level: 'HUMAN_DECISION',
+});
+// «بيان الأتعاب» (study, «واجهة الخبير»): what he claims and for what, once; no payment is recorded by it (art. 120).
+at(6, 'case.expert.fee-statement', {
+  statuses: feeStatuses, holders: [filingExpert], when: [{ fact: 'FEE_STATEMENT_DUE' }],
+  articles: [119, 120], signature: true, sets: ['FEE_STATEMENT_FILED'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+// «أمر تقدير الأتعاب» (arts. 195 and 196): once a report stands, returned to nobody. Served by art. 83 to each party, whose
+// ten days to object run from it (art. 197), and to the expert in his professional account at once.
 at(6, 'case.expert.fix-fees', {
-  statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'FEE_STATEMENT_FILED' }, { notFact: 'FEES_ORDERED' }],
-  articles: [120, 197], signature: true, awaited: true, opens: ['FEE_OBJECTION'], level: 'HUMAN_DECISION',
+  statuses: feeStatuses, holders: [rapporteur], when: [{ fact: 'FEES_TO_FIX' }], articles: [195, 196, 197],
+  signature: true, reasonRequired: true, awaited: true, opensOnService: ['FEE_OBJECTION'], sets: ['FEES_ORDERED'], notifies: ['FILING_EXPERT'], level: 'HUMAN_DECISION',
 });
+// «الاعتراض على أمر تقدير الأتعاب» (art. 197): each party within its own ten days, the expert within his; decided by the
+// president of the court, who fixes them anew or leaves them.
 at(6, 'case.expert.object-fees', {
-  statuses: between('IN_PREPARATION', 'IN_DELIBERATION'), holders: [counsel, expert],
-  when: [{ fact: 'FEES_ORDERED' }, { deadline: 'FEE_OBJECTION', state: 'OPEN' }], articles: [197], level: 'HUMAN_DECISION',
+  statuses: feeStatuses, holders: [counsel, litigant], when: [{ fact: 'FEES_ORDERED' }, { clientParty: { deadline: { code: 'FEE_OBJECTION', state: 'OPEN' } } }], articles: [197],
+  signature: true, reasonRequired: true, sets: ['FEE_OBJECTION_PENDING'], notifies: ['COURT_PRESIDENT', 'RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+at(6, 'case.expert.object-own-fees', {
+  statuses: feeStatuses, holders: [filingExpert], when: [{ fact: 'FEES_ORDERED' }, { deadline: 'FEE_OBJECTION', state: 'OPEN' }], articles: [197],
+  signature: true, reasonRequired: true, sets: ['FEE_OBJECTION_PENDING'], notifies: ['COURT_PRESIDENT', 'RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+at(6, 'case.expert.rule-fee-objection', {
+  statuses: feeStatuses, holders: [president], when: [{ fact: 'FEE_OBJECTION_PENDING' }], articles: [197],
+  signature: true, reasonRequired: true, awaited: true, notifies: ['RAPPORTEUR', 'COUNSEL', 'FILING_EXPERT'], level: 'HUMAN_DECISION',
+});
+// «الإذن بصرف الأتعاب» (art. 120: «تحت مراقبة القاضي المقرر»; ت-224): once no objection may come or waits; then «صرف أتعاب الخبير»
+// by the cashier, signed, once, from what the court holds for the measure.
+at(6, 'case.expert.authorize-payment', {
+  statuses: feeStatuses, holders: [rapporteur], when: [{ fact: 'FEES_SETTLED' }], articles: [120],
+  signature: true, awaited: true, sets: ['FEES_PAYABLE'], notifies: ['CASHIER', 'FILING_EXPERT'], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.pay-fees', {
-  statuses: between('IN_PREPARATION', 'JUDGMENT_ISSUED'), holders: [staff('CLERK_CASHIER')],
-  when: [{ fact: 'FEES_ORDERED' }, { notFact: 'FEES_PAID' }], articles: [120], level: 'SCRIPT', awaited: true,
+  statuses: feeStatuses, holders: [staff('CLERK_CASHIER')], when: [{ fact: 'FEES_PAYABLE' }], articles: [120],
+  signature: true, awaited: true, sets: ['FEES_PAID'], notifies: ['RAPPORTEUR', 'FILING_EXPERT'], level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------

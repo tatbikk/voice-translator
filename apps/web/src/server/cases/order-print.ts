@@ -26,7 +26,8 @@ import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { dirhamsText } from '../filings/generated';
 import { log } from '../log';
-import { EXPERT_SIGNATURE } from './summons';
+import { expertiseIncidentBody, isExpertiseIncident } from '../expert/print';
+import { EXPERT_SIGNATURE, PARTY_SIGNATURE } from './summons';
 
 // The printed copy of a signed order of the file (decision 113, item 4; Phase 3, lot 4d): the order
 // of the assignment of station 3 and the orders of the rapporteur («إنذار بتصحيح المسطرة», lot 4d; the
@@ -66,10 +67,24 @@ export const RAPPORTEUR_ACTS = [
   // Lot 4هـ: the rapporteur's towards the expert.
   'MISSION_TRANSMISSION',
   'EXPERT_SHORT_NOTICE',
+  // Lot 4و: the expert challenged and replaced, his limit, his report returned, a service exhausted, his fees (the president's
+  // ruling on an objection to them included).
+  'EXPERT_CHALLENGE_RULING',
+  'EXPERT_REPLACEMENT',
+  'EXPERT_DEADLINE_EXTENSION',
+  'EXPERT_EXTENSION_REFUSED',
+  'EXPERT_REPORT_RETURN',
+  'EXPERT_SERVICE_EXHAUSTED',
+  'EXPERT_FEE_RAISE_DECISION',
+  'EXPERT_FEE_ORDER',
+  'EXPERT_FEE_RULING',
+  'EXPERT_FEE_AUTHORIZATION',
 ] as const;
 /** What an expert signs in a file (lot 4هـ): printed as an order is, under its own type. */
-export const EXPERT_ACTS = ['EXPERT_ACCEPTANCE', 'EXPERT_DECLINE', 'EXPERT_FEE_RAISE', 'EXPERT_SUMMONS', 'EXPERT_MINUTES', 'EXPERT_REPORT'] as const;
-type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | (typeof RAPPORTEUR_ACTS)[number] | (typeof EXPERT_ACTS)[number];
+export const EXPERT_ACTS = ['EXPERT_ACCEPTANCE', 'EXPERT_DECLINE', 'EXPERT_FEE_RAISE', 'EXPERT_SUMMONS', 'EXPERT_MINUTES', 'EXPERT_REPORT', 'EXPERT_RECUSAL', 'EXPERT_EXTENSION_REQUEST', 'EXPERT_SUPPLEMENT', 'EXPERT_FEE_STATEMENT', 'EXPERT_OWN_FEE_OBJECTION'] as const;
+/** What a party or its counsel signs in an expertise (lot 4و), printed under its own type. */
+export const PARTY_ACTS = ['EXPERT_CHALLENGE', 'EXPERT_FEE_OBJECTION'] as const;
+type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | (typeof RAPPORTEUR_ACTS)[number] | (typeof EXPERT_ACTS)[number] | (typeof PARTY_ACTS)[number];
 
 interface OrderRecord {
   readonly act: OrderAct;
@@ -81,7 +96,7 @@ function parseRecord(bytes: Uint8Array): OrderRecord | null {
     const value = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
     if (typeof value !== 'object' || value === null) return null;
     const act = (value as { act?: unknown }).act;
-    return (RAPPORTEUR_ACTS as readonly unknown[]).includes(act) || (ASSIGNMENT_ACTS as readonly unknown[]).includes(act) || (EXPERT_ACTS as readonly unknown[]).includes(act) ? (value as OrderRecord) : null;
+    return (RAPPORTEUR_ACTS as readonly unknown[]).includes(act) || (ASSIGNMENT_ACTS as readonly unknown[]).includes(act) || (EXPERT_ACTS as readonly unknown[]).includes(act) || (PARTY_ACTS as readonly unknown[]).includes(act) ? (value as OrderRecord) : null;
   } catch {
     return null;
   }
@@ -270,6 +285,7 @@ function investigationBody(record: OrderRecord, signer: string, signerRole: stri
       ...(judged ? [t('documents.orderCopy.investigation.operative', { text: text(record.operative) })] : []),
       ...(text(record.requestedByName) !== '' ? [t('documents.orderCopy.investigation.requested', { party: text(record.requestedByName) })] : []),
       ...(expert ? [t('documents.orderCopy.investigation.expert', { expert: text(expert.fullName) })] : []),
+      ...(record.byAgreement === true ? [t('documents.orderCopy.investigation.agreed')] : []),
       ...points.map((point) => t('documents.orderCopy.investigation.point', { number: typeof point.number === 'number' ? point.number : 0, text: text(point.text) })),
       amount !== null ? t('documents.orderCopy.investigation.sum', { amount: dirhamsText(amount), party }) : t('documents.orderCopy.investigation.legalAid', { party }),
     ],
@@ -334,7 +350,7 @@ function expertBody(record: OrderRecord, signer: string, signerRole: string, bas
       const file: { sha256?: unknown } | null = record.document ?? null;
       return {
         title,
-        intro: t(`${T}.report`, { ...own([124, 631]), ...at(record.at) }),
+        intro: t(record.act === 'EXPERT_SUPPLEMENT' ? `${T}.supplement` : `${T}.report`, { ...own(record.act === 'EXPERT_SUPPLEMENT' ? [128, 631] : [124, 631]), ...at(record.at) }),
         paragraphs: [
           ...(text(record.textSha256) !== '' ? [t(`${T}.reportText`, { count: typeof record.paragraphs === 'number' ? record.paragraphs : 0, hash: text(record.textSha256) })] : []),
           ...(file ? [t(`${T}.reportFile`, { hash: text(file.sha256) })] : []),
@@ -349,10 +365,15 @@ function expertBody(record: OrderRecord, signer: string, signerRole: string, bas
 }
 
 const isExpertAct = (act: OrderAct): boolean => (EXPERT_ACTS as readonly string[]).includes(act);
+/** The type of the document an act is signed on, and of its printed copy: a judge's, an expert's or a party's. */
+const docTypeOf = (act: OrderAct): 'ORDER' | 'EXPERT_RECORD' | 'PARTY_REQUEST' => (isExpertAct(act) ? 'EXPERT_RECORD' : (PARTY_ACTS as readonly string[]).includes(act) ? 'PARTY_REQUEST' : 'ORDER');
+/** What the signer declares or asks, not a judge's order: its copy says so. */
+const isRecord = (act: OrderAct): boolean => docTypeOf(act) !== 'ORDER';
 
 const INVESTIGATION_ACTS: ReadonlySet<string> = new Set(RAPPORTEUR_ACTS.filter((act) => act.startsWith('INVESTIGATION_')));
 
 async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind, addressee: string | null = null): Promise<Body> {
+  if (isExpertiseIncident(record.act)) return expertiseIncidentBody(record, { signer, role: signerRole, basis: (articles) => basisText(basis, articles), days: daysText, sum: dirhamsText });
   if (isExpertAct(record.act) || record.act === 'MISSION_TRANSMISSION' || record.act === 'EXPERT_SHORT_NOTICE') return expertBody(record, signer, signerRole, basis);
   if (INVESTIGATION_ACTS.has(record.act)) return investigationBody(record, signer, signerRole, basis);
   if (record.act === 'BRIEF_SERVICE' || record.act === 'REPLY_DEADLINE' || record.act === 'CASE_READY') return exchangeBody(record, signer, signerRole, basis);
@@ -425,18 +446,18 @@ async function signedOrder(documentId: string): Promise<SignedOrder | null> {
       depositedAt: true,
       caseFile: { select: { number: true, code: true, year: true, nationalRef: true, kind: true, court: { select: { name: true, degree: true } } } },
       circles: {
-        where: { status: 'COMPLETED', purpose: { in: ['RAPPORTEUR_ORDER', EXPERT_SIGNATURE] } },
+        where: { status: 'COMPLETED', purpose: { in: ['RAPPORTEUR_ORDER', EXPERT_SIGNATURE, PARTY_SIGNATURE] } },
         orderBy: { openedAt: 'asc' },
         select: { documentSha256: true, signatures: { orderBy: { position: 'asc' }, select: { signerUserId: true, signerRole: true, signedAt: true, provider: true } } },
       },
     },
   });
-  if (doc?.docType !== 'ORDER' && doc?.docType !== 'EXPERT_RECORD') return null;
+  if (doc?.docType !== 'ORDER' && doc?.docType !== 'EXPERT_RECORD' && doc?.docType !== 'PARTY_REQUEST') return null;
   const circle = doc.circles.find((c) => c.documentSha256 === doc.sha256 && c.signatures.length > 0);
   const stored = await documentStore().get(doc.storageKey);
   const parsed = stored && sha256Hex(stored) === doc.sha256 ? parseRecord(stored) : null;
   // What an expert signs is his alone, and an order a judge's: the act and the type of its document agree (lot 4هـ).
-  const record = parsed && isExpertAct(parsed.act) === (doc.docType === 'EXPERT_RECORD') ? parsed : null;
+  const record = parsed && docTypeOf(parsed.act) === doc.docType ? parsed : null;
   if (!circle || !record) {
     // Nothing to print: an order unsigned, or a record that is not the one signed.
     log.warn('order copy not printed', { documentId, signed: Boolean(circle), intact: Boolean(record) });
@@ -482,9 +503,9 @@ async function orderCopyBytes(order: SignedOrder, legalBasis: LegalBasis | null,
         { label: t('documents.signatureCertificate.signedAt'), value: s.when },
         { label: t('documents.signatureCertificate.kind'), value: s.stamp },
       ]),
-      hashLabel: t(isExpertAct(record.act) ? 'documents.recordCopy.hash' : 'documents.orderCopy.hash'),
+      hashLabel: t(isRecord(record.act) ? 'documents.recordCopy.hash' : 'documents.orderCopy.hash'),
       hash: doc.sha256,
-      closing: `${body.closing} ${t(addressee !== null ? 'documents.cureCopy.attests' : isExpertAct(record.act) ? 'documents.recordCopy.attests' : 'documents.orderCopy.attests')}`,
+      closing: `${body.closing} ${t(addressee !== null ? 'documents.cureCopy.attests' : isRecord(record.act) ? 'documents.recordCopy.attests' : 'documents.orderCopy.attests')}`,
     },
     signatures: signers.map((s) => ({ role: s.role, name: s.name, stamp: s.stamp, when: s.when, pendingText: '' })),
     environmentLine: t('documents.environmentLine'),
@@ -505,7 +526,7 @@ async function orderCopyBytes(order: SignedOrder, legalBasis: LegalBasis | null,
 /** Prints the copy of the signed order `documentId`, once. */
 export async function printOrderCopy(documentId: string, context: PrintContext = { lastAttempt: true }, legalBasis: LegalBasis | null = null): Promise<void> {
   const db = getDb();
-  if (await db.document.findFirst({ where: { attestsDocumentId: documentId, docType: { in: ['ORDER_COPY', 'EXPERT_RECORD_COPY'] } }, select: { id: true } })) return;
+  if (await db.document.findFirst({ where: { attestsDocumentId: documentId, docType: { in: ['ORDER_COPY', 'EXPERT_RECORD_COPY', 'PARTY_REQUEST_COPY'] } }, select: { id: true } })) return;
   const order = await signedOrder(documentId);
   if (!order) return;
   const { doc } = order;
@@ -519,7 +540,7 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
   await eventTransaction(async (tx) => {
     // The order is locked: one copy, whatever runs at the same time.
     await tx.$queryRaw`SELECT id FROM "Document" WHERE id = ${doc.id}::uuid FOR UPDATE`;
-    if (await tx.document.findFirst({ where: { attestsDocumentId: doc.id, docType: { in: ['ORDER_COPY', 'EXPERT_RECORD_COPY'] } }, select: { id: true } })) return;
+    if (await tx.document.findFirst({ where: { attestsDocumentId: doc.id, docType: { in: ['ORDER_COPY', 'EXPERT_RECORD_COPY', 'PARTY_REQUEST_COPY'] } }, select: { id: true } })) return;
     await createCaseDocument(
       tx,
       {
@@ -529,7 +550,7 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
         sha256: digest,
         byteSize: bytes.byteLength,
         mediaType: 'application/pdf',
-        docType: isExpertAct(order.record.act) ? 'EXPERT_RECORD_COPY' : 'ORDER_COPY',
+        docType: `${docTypeOf(order.record.act)}_COPY`,
         title: printed.title,
         declaredNature: null,
         channel: 'ELECTRONIC',

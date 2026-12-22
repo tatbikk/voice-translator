@@ -157,6 +157,7 @@ function snapshot(options: SnapshotOptions): CaseSnapshot {
     // Lot 4هـ: the expert is appointed from the order; his mission is open once served on him and accepted.
     appointedExpertUserId: options.expert ? id('الخبير') : null,
     expertUserId: options.expert && ((options.facts?.includes('MISSION_NOTIFIED') && options.facts.includes('MISSION_ACCEPTED')) || options.facts?.includes('REPORT_DEPOSITED')) ? id('الخبير') : null,
+    filingExperts: options.expert && options.facts?.includes('REPORT_DEPOSITED') ? [{ userId: id('الخبير'), documentIds: [] }] : [],
     facts: options.facts ?? [],
     parties: kind === 'ENFORCEMENT' ? enforcementParties(options) : parties(options),
     deadlines: (options.deadlines ?? []).map((d) => ({ code: d.code, partyId: d.partyId ?? null, endsAt: days(d.endsInDays) })),
@@ -226,7 +227,7 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   S08: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING'],
     ...defenseServed,
     a: ['SERVED', 'DEPOSIT_DUE'],
     deadlines: [
@@ -239,7 +240,7 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   S09: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING'],
     ...defenseServed,
     a: ['SERVED', 'DEPOSIT_DUE'],
     deadlines: [
@@ -252,7 +253,7 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   S10: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_READY'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_READY'],
     ...defenseServed,
     deadlines: [
       { code: 'EXPERT_CHALLENGE', partyId: PARTY_A, endsInDays: 2 },
@@ -263,42 +264,43 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   S11: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_READY', 'MISSION_NOTIFIED', 'MISSION_ACCEPTED'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_READY', 'MISSION_NOTIFIED', 'MISSION_ACCEPTED'],
     ...defenseServed,
     deadlines: [{ code: 'EXPERT_REPORT', endsInDays: 30 }],
   }),
   S12: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_READY', 'MISSION_NOTIFIED', 'MISSION_ACCEPTED', 'EXPERT_PARTIES_SUMMONED', 'EXPERT_SESSION_OPEN'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_READY', 'MISSION_NOTIFIED', 'MISSION_ACCEPTED', 'EXPERT_PARTIES_SUMMONED', 'EXPERT_SESSION_OPEN'],
     ...defenseServed,
     deadlines: [{ code: 'EXPERT_REPORT', endsInDays: 20 }],
   }),
   S13: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_READY', 'MISSION_NOTIFIED', 'MISSION_ACCEPTED', 'EXPERT_PARTIES_SUMMONED', 'ATTENDANCE_MINUTES_FILED'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_ONGOING', 'DEPOSIT_MADE', 'MISSION_READY', 'MISSION_NOTIFIED', 'MISSION_ACCEPTED', 'EXPERT_PARTIES_SUMMONED', 'ATTENDANCE_MINUTES_FILED', 'EXPERT_LATE'],
     ...defenseServed,
     deadlines: [{ code: 'EXPERT_REPORT', endsInDays: -2 }],
   }),
   S14: snapshot({
     status: 'IN_PREPARATION',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REPORT_DEPOSITED'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_HELD', 'REPORT_DEPOSITED', 'FEES_TO_FIX', 'FEE_STATEMENT_DUE'],
     ...defenseServed,
   }),
   S15: snapshot({
     status: 'IN_PREPARATION',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REPORT_DEPOSITED', 'FEE_STATEMENT_FILED'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_HELD', 'REPORT_DEPOSITED', 'FEE_STATEMENT_FILED', 'FEES_TO_FIX'],
     ...defenseServed,
   }),
   S16: snapshot({
     status: 'IN_PREPARATION',
     expert: true,
-    facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REPORT_DEPOSITED', 'FEE_STATEMENT_FILED', 'FEES_ORDERED'],
+    facts: ['EXPERT_STANDING', 'HEARING_SET', 'ELECTRONIC_DOCUMENT', 'INVESTIGATION_HELD', 'REPORT_DEPOSITED', 'FEE_STATEMENT_FILED', 'FEES_ORDERED'],
     ...defenseServed,
-    deadlines: [{ code: 'FEE_OBJECTION', endsInDays: 7 }],
+    // The ten days of each: the parties', and the expert's (against no party; art. 197, lot 4و).
+    deadlines: [PARTY_A, PARTY_B, PARTY_J, null].map((partyId) => ({ code: 'FEE_OBJECTION' as const, partyId, endsInDays: 7 })),
   }),
   S17: snapshot({
     status: 'READY',

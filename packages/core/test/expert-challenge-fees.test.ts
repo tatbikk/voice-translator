@@ -220,7 +220,8 @@ describe('lot 4و: the fees (arts. 119, 120 and 195 to 197)', () => {
     expect(can(rapporteur, 'case.expert.fix-fees', at([]))).toBe(false);
     for (const other of [expert, counsel, cashier, president]) expect(can(other, 'case.expert.fix-fees', at(['FEES_TO_FIX']))).toBe(false);
     expect(declared('case.expert.fix-fees')).toMatchObject({ signature: true, reasonRequired: true });
-    expect(declared('case.expert.fix-fees')?.opens).toEqual(['FEE_OBJECTION']);
+    // Every limit runs from a service, the expert's from his account at once (arts. 196 and 197).
+    expect(declared('case.expert.fix-fees')?.opens).toEqual([]);
     expect(declared('case.expert.fix-fees')?.opensOnService).toEqual(['FEE_OBJECTION']);
   });
 

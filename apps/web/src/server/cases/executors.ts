@@ -83,7 +83,58 @@ import {
   type MinutesFiling,
   type MissionValue,
   type SummonPartiesValue,
+  supplementReport,
 } from '../expert/acts';
+import {
+  ChallengeBody,
+  establishMeasureExhausted,
+  ExhaustedBody,
+  extendDeadline,
+  ExtensionBody,
+  fileChallenge,
+  recuse,
+  RecuseBody,
+  refuseExtension,
+  replaceExpert,
+  ReplaceBody,
+  requestExtension,
+  returnReport,
+  ReturnBody,
+  ruleChallenge,
+  RulingBody,
+  serveAgain,
+  ServeAgainBody,
+  type ChallengeValue,
+  type ExtensionValue,
+  type RecuseValue,
+  type ReplaceValue,
+  type ReturnValue,
+  type RulingValue,
+} from '../expert/challenge';
+import {
+  authorizePayment,
+  decideFeeRaise,
+  FeeOrderBody,
+  FeeRaiseDecisionBody,
+  FeeStatementBody,
+  fileFeeStatement,
+  fixFees,
+  FixFeesBody,
+  objectFees,
+  ObjectFeesBody,
+  ObjectOwnFeesBody,
+  payFees,
+  recordDeposit,
+  RecordDepositBody,
+  ruleFeeObjection,
+  RuleObjectionBody,
+  type FeeObjection,
+  type FeeRaiseDecision,
+  type FeeStatement,
+  type FixFees,
+  type RecordDeposit,
+  type RuleObjection,
+} from '../expert/fees';
 import {
   actExecutors,
   DeclaredEffectError,
@@ -158,6 +209,8 @@ interface InformFacts {
   readonly formerRapporteurUserId?: string | null;
   /** who designated the envelope's bailiff (lot 6أ): the plaintiff's lawyer or the plaintiff, or who filed */
   readonly designatorUserIds?: readonly string[];
+  /** the expert whose report the act concerns (lot 4و) */
+  readonly filingExpertUserId?: string | null;
 }
 
 // Every target is resolved by its own resolver; one without a resolver is refused, never sent to the
@@ -212,6 +265,21 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
     const measure = await tx.investigation.findFirst({ where: { caseFileId: snapshot.caseFileId, latest: true, declinedAt: null, expertUserId: { not: null } }, select: { expertUserId: true } });
     return measure?.expertUserId ? [measure.expertUserId] : [];
   },
+  // The expert whose report the act concerns, which the act states: his fees outlive the measure (lot 4و); told in his space.
+  FILING_EXPERT: (_tx, _snapshot, facts) => Promise.resolve(facts.filingExpertUserId ? [facts.filingExpertUserId] : []),
+  // The cashiers of the file's court, whose role stands and whose account is active (art. 120; lot 4و).
+  CASHIER: async (tx, snapshot) => {
+    const cashiers = await tx.roleAssignment.findMany({
+      where: { role: 'CLERK_CASHIER', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
+      select: { userId: true },
+    });
+    return [...new Set(cashiers.map((c) => c.userId))];
+  },
+  // The president of the file's court, before whom the fees are objected to (art. 197; lot 4و).
+  COURT_PRESIDENT: async (tx, snapshot) => {
+    const userId = await courtPresidentOf(tx, snapshot.courtId);
+    return userId ? [userId] : [];
+  },
   PROSECUTION_OF_COURT: async (tx, snapshot) => {
     const prosecutors = await tx.roleAssignment.findMany({
       where: { role: 'PUBLIC_PROSECUTOR', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
@@ -252,7 +320,7 @@ async function inform(
   if (users.size === 0) return;
   const file = await tx.caseFile.findUniqueOrThrow({ where: { id: context.caseFileId }, select: { number: true, code: true, year: true } });
   // The expert is sent to his mission: the file is not his to open (art. 625).
-  const experts = new Set(recipients.get('APPOINTED_EXPERT') ?? []);
+  const experts = new Set([...(recipients.get('APPOINTED_EXPERT') ?? []), ...(recipients.get('FILING_EXPERT') ?? [])]);
   for (const userId of users) {
     await createNotification(tx, {
       userId,
@@ -1122,6 +1190,8 @@ function expertAct<T extends object>(
   body: z.ZodType<T & { secret?: string | undefined }>,
   run: (tx: Tx, input: Omit<ActContext<T>, 'tx'> & { readonly legalBasis: LegalBasis }) => Promise<ExpertOutcome<object>>,
   told: string | null,
+  /** what the expert is told, in his own words (lot 4و); as the others when not given */
+  toldExpert: string | null = told,
 ): ActExecutor<T> {
   return {
     input: 'json',
@@ -1136,8 +1206,13 @@ function expertAct<T extends object>(
       const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
       const done = await run(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(code, context) });
       if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
-      if (told !== null) await inform(tx, context, code, told);
-      return { data: { ...done.value }, ...(done.limits ? { limits: done.limits } : {}) };
+      if (told !== null) await inform(tx, context, code, told, {}, { filingExpertUserId: done.filingExpertUserId ?? null }, toldExpert ?? told);
+      return {
+        data: { ...done.value },
+        ...(done.limits && (done.onService === undefined || done.onService.length > 0) ? { limits: done.limits } : {}),
+        ...(done.onService && done.onService.length > 0 ? { onService: done.onService } : {}),
+        ...(done.endsLimitsOf ? { endsLimitsOf: done.endsLimitsOf } : {}),
+      };
     },
   };
 }
@@ -1165,6 +1240,21 @@ const expertMinutes: ActExecutor<MinutesFiling> = {
     const filed = await fileMinutes(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.expert.attendance-minutes', context) });
     if (!filed.ok) throw new InputRefused(filed.reason, filed.status, filed.code);
     return { data: filed.value };
+  },
+};
+
+/** «إعادة تبليغ الأمر» (lot 4و): no signature, the order is signed already; what it opens is the order's (opensOnService). */
+const orderServedAgain: ActExecutor<{ partyId: string }> = {
+  input: 'json',
+  prepare(input) {
+    const parsed = ServeAgainBody.safeParse(input.body ?? {});
+    return Promise.resolve(parsed.success ? { ok: true, value: parsed.data } : invalid('BODY'));
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const done = await serveAgain(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.investigation.serve-again', context) });
+    if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
+    return { data: { ...done.value }, ...(done.onService && done.onService.length > 0 ? { onService: done.onService, limits: done.limits ?? {} } : {}) };
   },
 };
 
@@ -1265,6 +1355,28 @@ const EXECUTORS = actExecutors({
   'case.expert.summon-parties': expertAct<SummonPartiesValue>('case.expert.summon-parties', SummonPartiesBody, summonParties, null) as ActExecutor<never>,
   'case.expert.attendance-minutes': expertMinutes as ActExecutor<never>,
   'case.expert.deposit-report': expertAct<{ draftId: string }>('case.expert.deposit-report', ReportBody, depositReport, 'notifications.case.expert-report') as ActExecutor<never>,
+  // Lot 4و: the expert challenged, replaced, his limit and his report returned (expert/challenge.ts), his fees (expert/fees.ts).
+  'case.expert.challenge': expertAct<ChallengeValue>('case.expert.challenge', ChallengeBody, fileChallenge, 'notifications.case.expert-challenged', 'notifications.expert.challenged') as ActExecutor<never>,
+  'case.expert.challenge.dismiss': expertAct<RulingValue>('case.expert.challenge.dismiss', RulingBody, (tx, input) => ruleChallenge(tx, input, false), 'notifications.case.expert-challenge-dismissed', 'notifications.expert.challenge-dismissed') as ActExecutor<never>,
+  'case.expert.challenge.uphold': expertAct<RulingValue>('case.expert.challenge.uphold', RulingBody, (tx, input) => ruleChallenge(tx, input, true), 'notifications.case.expert-challenge-upheld', 'notifications.expert.challenge-upheld') as ActExecutor<never>,
+  'case.expert.recuse': expertAct<RecuseValue>('case.expert.recuse', RecuseBody, recuse, 'notifications.case.expert-recused') as ActExecutor<never>,
+  'case.expert.replace': expertAct<ReplaceValue>('case.expert.replace', ReplaceBody, replaceExpert, 'notifications.expert.appointed') as ActExecutor<never>,
+  'case.expert.request-extension': expertAct<ExtensionValue>('case.expert.request-extension', ExtensionBody, requestExtension, 'notifications.case.expert-extension-requested') as ActExecutor<never>,
+  'case.expert.extend-deadline': expertAct<ExtensionValue>('case.expert.extend-deadline', ExtensionBody, extendDeadline, 'notifications.expert.deadline-extended') as ActExecutor<never>,
+  'case.expert.refuse-extension': expertAct<{ reason: string }>('case.expert.refuse-extension', ReasonBody, refuseExtension, 'notifications.expert.extension-refused') as ActExecutor<never>,
+  'case.expert.return-report': expertAct<ReturnValue>('case.expert.return-report', ReturnBody, returnReport, 'notifications.expert.report-returned') as ActExecutor<never>,
+  'case.expert.supplement': expertAct<{ draftId: string }>('case.expert.supplement', ReportBody, supplementReport, 'notifications.case.expert-supplement') as ActExecutor<never>,
+  'case.investigation.serve-again': orderServedAgain as ActExecutor<never>,
+  'case.expert.service-exhausted': expertAct<{ partyId: string; reason: string }>('case.expert.service-exhausted', ExhaustedBody, establishMeasureExhausted, 'notifications.case.expert-service-exhausted') as ActExecutor<never>,
+  'case.investigation.record-deposit': expertAct<RecordDeposit>('case.investigation.record-deposit', RecordDepositBody, recordDeposit, 'notifications.case.investigation-deposited', 'notifications.expert.deposited') as ActExecutor<never>,
+  'case.expert.decide-fee-raise': expertAct<FeeRaiseDecision>('case.expert.decide-fee-raise', FeeRaiseDecisionBody, decideFeeRaise, 'notifications.expert.fee-raise-decided') as ActExecutor<never>,
+  'case.expert.fee-statement': expertAct<FeeStatement>('case.expert.fee-statement', FeeStatementBody, fileFeeStatement, 'notifications.case.expert-fee-statement') as ActExecutor<never>,
+  'case.expert.fix-fees': expertAct<FixFees>('case.expert.fix-fees', FixFeesBody, fixFees, 'notifications.expert.fees-ordered') as ActExecutor<never>,
+  'case.expert.object-fees': expertAct<FeeObjection>('case.expert.object-fees', ObjectFeesBody, objectFees, 'notifications.case.expert-fees-objected') as ActExecutor<never>,
+  'case.expert.object-own-fees': expertAct<FeeObjection>('case.expert.object-own-fees', ObjectOwnFeesBody, objectFees, 'notifications.case.expert-fees-objected') as ActExecutor<never>,
+  'case.expert.rule-fee-objection': expertAct<RuleObjection>('case.expert.rule-fee-objection', RuleObjectionBody, ruleFeeObjection, 'notifications.case.expert-fee-ruled', 'notifications.expert.fee-ruled') as ActExecutor<never>,
+  'case.expert.authorize-payment': expertAct<{ feeOrderId: string }>('case.expert.authorize-payment', FeeOrderBody, authorizePayment, 'notifications.case.expert-fees-to-pay', 'notifications.expert.fees-ready') as ActExecutor<never>,
+  'case.expert.pay-fees': expertAct<{ feeOrderId: string }>('case.expert.pay-fees', FeeOrderBody, payFees, 'notifications.case.expert-fees-paid', 'notifications.expert.fees-paid') as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
   'auto.preparation.month': preparationMonth,

@@ -87,7 +87,8 @@ export async function openReportDraft(subject: UserSubject, investigationId: str
 export async function createReportDraft(subject: UserSubject, actor: EventActor, caseFileId: string, now: Date): Promise<Outcome<{ draftId: string }>> {
   return eventTransaction(async (tx) => {
     // The measure is locked: two requests at once open one draft.
-    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Investigation" WHERE "caseFileId" = ${caseFileId}::uuid AND latest AND "expertUserId" = ${subject.userId}::uuid AND "reportDepositedAt" IS NULL FOR UPDATE`;
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Investigation" WHERE "caseFileId" = ${caseFileId}::uuid AND latest AND "expertUserId" = ${subject.userId}::uuid
+      AND ("reportDepositedAt" IS NULL OR EXISTS (SELECT 1 FROM "ExpertReportReturn" r WHERE r."investigationId" = "Investigation".id AND r."supplementedAt" IS NULL)) FOR UPDATE`;
     const investigationId = rows[0]?.id;
     if (!investigationId) return refuse(404, 'NOT_FOUND');
     const open = await tx.expertReportDraft.findFirst({ where: { investigationId, ownerUserId: subject.userId, filedAt: null }, select: { id: true } });

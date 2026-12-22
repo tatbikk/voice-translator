@@ -676,6 +676,8 @@ model CaseFile {
   legalAidGrants          LegalAidGrant[]
   expertSessions          ExpertSession[]
   expertReports           ExpertReport[]
+  expertChallenges        ExpertChallenge[]
+  feeOrders               ExpertFeeOrder[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -777,8 +779,11 @@ model CaseParty {
   timeLimits               TimeLimit[]
   channelOrders            ServiceChannelOrder[]
   legalAidGrants           LegalAidGrant[]
-  investigationsCharged    Investigation[]       @relation("InvestigationCharged")
-  investigationsAuthorized Investigation[]       @relation("InvestigationAuthorized")
+  investigationsCharged    Investigation[]           @relation("InvestigationCharged")
+  investigationsAuthorized Investigation[]           @relation("InvestigationAuthorized")
+  expertChallenges         ExpertChallenge[]
+  serviceExhaustions       ExpertServiceExhaustion[]
+  feeObjections            ExpertFeeObjection[]
 
   @@unique([id, caseFileId])
   @@index([caseFileId])
@@ -948,27 +953,39 @@ model Document {
   briefId               String?            @db.Uuid
   brief                 Brief?             @relation("BriefExhibits", fields: [briefId], references: [id], onDelete: Restrict)
 
-  briefFiledAs       Brief?                 @relation("BriefDocument")
-  briefServedBy      Brief?                 @relation("BriefServiceOrder")
-  circles            SignatureCircle[]
-  paragraphs         DocumentParagraph[]
-  certificateOf      DeliveryCertificate?   @relation("DeliveryCertificateScan")
-  attestations       Document[]             @relation("DocumentAttestation")
-  assignmentOrders   RapporteurAssignment[]
-  channelOrders      ServiceChannelOrder[]
-  receiptNotice      ReceiptNotice?         @relation("ReceiptNoticePrint")
-  investigationOrder Investigation?         @relation("InvestigationOrder")
-  investigationEnds  Investigation[]        @relation("InvestigationEnd")
-  expertAcceptance   Investigation?         @relation("InvestigationAcceptance")
-  expertDecline      Investigation?         @relation("InvestigationDecline")
-  expertMission      Investigation?         @relation("InvestigationMission")
-  expertShortNotice  Investigation?         @relation("InvestigationShortNotice")
-  expertFeeRaise     Investigation?         @relation("InvestigationFeeRaise")
-  expertSummons      ExpertSession?         @relation("ExpertSessionSummons")
-  expertMinutes      ExpertSession?         @relation("ExpertSessionMinutes")
-  expertMinutesAct   ExpertSession?         @relation("ExpertSessionMinutesRecord")
-  expertReportFile   ExpertReport?          @relation("ExpertReportFile")
-  expertReportAct    ExpertReport?          @relation("ExpertReportRecord")
+  briefFiledAs                  Brief?                   @relation("BriefDocument")
+  briefServedBy                 Brief?                   @relation("BriefServiceOrder")
+  circles                       SignatureCircle[]
+  paragraphs                    DocumentParagraph[]
+  certificateOf                 DeliveryCertificate?     @relation("DeliveryCertificateScan")
+  attestations                  Document[]               @relation("DocumentAttestation")
+  assignmentOrders              RapporteurAssignment[]
+  channelOrders                 ServiceChannelOrder[]
+  receiptNotice                 ReceiptNotice?           @relation("ReceiptNoticePrint")
+  investigationOrder            Investigation?           @relation("InvestigationOrder")
+  investigationEnds             Investigation[]          @relation("InvestigationEnd")
+  expertAcceptance              Investigation?           @relation("InvestigationAcceptance")
+  expertDecline                 Investigation?           @relation("InvestigationDecline")
+  expertMission                 Investigation?           @relation("InvestigationMission")
+  expertShortNotice             Investigation?           @relation("InvestigationShortNotice")
+  expertFeeRaise                Investigation?           @relation("InvestigationFeeRaise")
+  expertSummons                 ExpertSession?           @relation("ExpertSessionSummons")
+  expertMinutes                 ExpertSession?           @relation("ExpertSessionMinutes")
+  expertMinutesAct              ExpertSession?           @relation("ExpertSessionMinutesRecord")
+  expertReportFile              ExpertReport?            @relation("ExpertReportFile")
+  expertReportAct               ExpertReport?            @relation("ExpertReportRecord")
+  investigationRecusal          Investigation?           @relation("InvestigationRecusal")
+  investigationExtension        Investigation?           @relation("InvestigationExtension")
+  investigationFeeRaiseDecision Investigation?           @relation("InvestigationFeeRaiseDecision")
+  investigationFeeStatement     Investigation?           @relation("InvestigationFeeStatement")
+  expertChallenge               ExpertChallenge?         @relation("ExpertChallengeRequest")
+  expertChallengeRuling         ExpertChallenge?         @relation("ExpertChallengeRuling")
+  expertReportReturn            ExpertReportReturn?      @relation("ExpertReportReturnOrder")
+  expertServiceExhaustion       ExpertServiceExhaustion? @relation("ExpertServiceExhaustionOrder")
+  expertFeeOrder                ExpertFeeOrder?          @relation("ExpertFeeOrder")
+  expertFeeAuthorization        ExpertFeeOrder?          @relation("ExpertFeeAuthorization")
+  expertFeeObjection            ExpertFeeObjection?      @relation("ExpertFeeObjection")
+  expertFeeRulings              ExpertFeeObjection[]     @relation("ExpertFeeRuling")
 
   @@index([caseFileId])
   @@index([attestsDocumentId])
@@ -1007,6 +1024,10 @@ model TimeLimit {
   extensionConfirmedAt       DateTime?       @db.Timestamptz(3)
   extensionConfirmedByUserId String?         @db.Uuid
   extensionConfirmedBy       User?           @relation("TimeLimitExtensionConfirmedBy", fields: [extensionConfirmedByUserId], references: [id])
+
+  /// the measure of investigation it belongs to (lot 4و): a limit of a former expert binds nobody after him
+  investigationId String?        @db.Uuid
+  investigation   Investigation? @relation(fields: [investigationId], references: [id], onDelete: Restrict)
 
   @@index([caseFileId])
   @@index([status, endsAt])
@@ -1089,6 +1110,9 @@ model Envelope {
   supersededAt    DateTime?           @db.Timestamptz(3)
   /// served on the party itself, never at its counsel's office (art. 78; س106; lot 4د)
   personal        Boolean             @default(false)
+  /// the measure of investigation it serves a document of (lot 4و)
+  investigationId String?             @db.Uuid
+  investigation   Investigation?      @relation(fields: [investigationId], references: [id], onDelete: Restrict)
 
   certificate DeliveryCertificate?
   receipt     ReceiptNotice?
@@ -1265,84 +1289,129 @@ model Decision {
 }
 
 model Investigation {
-  id                    String           @id @default(uuid()) @db.Uuid
-  caseFileId            String           @db.Uuid
-  caseFile              CaseFile         @relation(fields: [caseFileId], references: [id])
-  kind                  String
-  orderDecisionId       String?          @db.Uuid
-  expertUserId          String?          @db.Uuid
-  mission               String?
-  depositAmountCents    BigInt?
-  depositPartyId        String?          @db.Uuid
-  depositParty          CaseParty?       @relation("InvestigationCharged", fields: [depositPartyId], references: [id])
-  depositedAt           DateTime?        @db.Timestamptz(3)
-  acceptedAt            DateTime?        @db.Timestamptz(3)
-  declinedAt            DateTime?        @db.Timestamptz(3)
-  partiesSummonedAt     DateTime?        @db.Timestamptz(3)
-  reportDocumentId      String?          @db.Uuid
-  reportDepositedAt     DateTime?        @db.Timestamptz(3)
-  returnedAt            DateTime?        @db.Timestamptz(3)
-  feesOrderedCents      BigInt?
-  feesPaidAt            DateTime?        @db.Timestamptz(3)
-  createdAt             DateTime         @db.Timestamptz(3)
+  id                     String                    @id @default(uuid()) @db.Uuid
+  caseFileId             String                    @db.Uuid
+  caseFile               CaseFile                  @relation(fields: [caseFileId], references: [id])
+  kind                   String
+  orderDecisionId        String?                   @db.Uuid
+  expertUserId           String?                   @db.Uuid
+  mission                String?
+  depositAmountCents     BigInt?
+  depositPartyId         String?                   @db.Uuid
+  depositParty           CaseParty?                @relation("InvestigationCharged", fields: [depositPartyId], references: [id])
+  depositedAt            DateTime?                 @db.Timestamptz(3)
+  acceptedAt             DateTime?                 @db.Timestamptz(3)
+  declinedAt             DateTime?                 @db.Timestamptz(3)
+  partiesSummonedAt      DateTime?                 @db.Timestamptz(3)
+  reportDocumentId       String?                   @db.Uuid
+  reportDepositedAt      DateTime?                 @db.Timestamptz(3)
+  returnedAt             DateTime?                 @db.Timestamptz(3)
+  feesOrderedCents       BigInt?
+  feesPaidAt             DateTime?                 @db.Timestamptz(3)
+  createdAt              DateTime                  @db.Timestamptz(3)
   /// lot 4د: the rapporteur's order (ORDER) or the panel's preliminary judgment he entered (PRELIMINARY_JUDGMENT, art. 117)
-  source                String           @default("ORDER")
+  source                 String                    @default("ORDER")
   /// the party that asked for it, or null when ordered by the court on its own motion (art. 119)
-  requestedByPartyId    String?          @db.Uuid
+  requestedByPartyId     String?                   @db.Uuid
   /// its elements, numbered points (art. 105, para. 2); technical questions for an expertise (art. 123)
-  points                Json?
+  points                 Json?
   /// the signed order (or the judgment entered), written once with everything above (trigger Investigation_guard)
-  orderDocumentId       String?          @unique @db.Uuid
-  orderDocument         Document?        @relation("InvestigationOrder", fields: [orderDocumentId], references: [id])
-  judgmentDate          DateTime?        @db.Date
-  expertRollEntryId     String?          @db.Uuid
-  expertRollEntry       ExpertRollEntry? @relation(fields: [expertRollEntryId], references: [id])
+  orderDocumentId        String?                   @unique @db.Uuid
+  orderDocument          Document?                 @relation("InvestigationOrder", fields: [orderDocumentId], references: [id])
+  judgmentDate           DateTime?                 @db.Date
+  expertRollEntryId      String?                   @db.Uuid
+  expertRollEntry        ExpertRollEntry?          @relation(fields: [expertRollEntryId], references: [id])
   /// the party charged with the sum benefits from legal aid (art. 119; س47): no sum, no deposit limit
-  legalAidGrantId       String?          @db.Uuid
-  legalAidGrant         LegalAidGrant?   @relation(fields: [legalAidGrantId], references: [id])
+  legalAidGrantId        String?                   @db.Uuid
+  legalAidGrant          LegalAidGrant?            @relation(fields: [legalAidGrantId], references: [id])
   /// the day the order was served on the party charged, itself: the sum is due from it (art. 119; written once)
-  depositDueFrom        DateTime?        @db.Timestamptz(3)
-  depositPaymentId      String?          @unique @db.Uuid
-  depositPayment        Payment?         @relation(fields: [depositPaymentId], references: [id])
+  depositDueFrom         DateTime?                 @db.Timestamptz(3)
+  depositPaymentId       String?                   @unique @db.Uuid
+  depositPayment         Payment?                  @relation(fields: [depositPaymentId], references: [id])
   /// the other party the rapporteur authorized to deposit (art. 119, para. 2)
-  otherDepositPartyId   String?          @db.Uuid
-  otherDepositParty     CaseParty?       @relation("InvestigationAuthorized", fields: [otherDepositPartyId], references: [id])
+  otherDepositPartyId    String?                   @db.Uuid
+  otherDepositParty      CaseParty?                @relation("InvestigationAuthorized", fields: [otherDepositPartyId], references: [id])
   /// lot 4هـ: the expert's acceptance (art. 126) or refusal (س65), signed; its reason is the court's side's to read
-  acceptanceDocumentId  String?          @unique @db.Uuid
-  acceptanceDocument    Document?        @relation("InvestigationAcceptance", fields: [acceptanceDocumentId], references: [id], onDelete: Restrict)
-  declineReason         String?
-  declineDocumentId     String?          @unique @db.Uuid
-  declineDocument       Document?        @relation("InvestigationDecline", fields: [declineDocumentId], references: [id], onDelete: Restrict)
+  acceptanceDocumentId   String?                   @unique @db.Uuid
+  acceptanceDocument     Document?                 @relation("InvestigationAcceptance", fields: [acceptanceDocumentId], references: [id], onDelete: Restrict)
+  declineReason          String?
+  declineDocumentId      String?                   @unique @db.Uuid
+  declineDocument        Document?                 @relation("InvestigationDecline", fields: [declineDocumentId], references: [id], onDelete: Restrict)
   /// «تبليغ المأمورية إلى الخبير» (arts. 124 and 625): its signed order, and the documents and briefs it opens to him
-  missionNotifiedAt     DateTime?        @db.Timestamptz(3)
-  missionDocumentId     String?          @unique @db.Uuid
-  missionDocument       Document?        @relation("InvestigationMission", fields: [missionDocumentId], references: [id], onDelete: Restrict)
-  missionDocumentIds    String[]         @default([]) @db.Uuid
-  missionBriefIds       String[]         @default([]) @db.Uuid
+  missionNotifiedAt      DateTime?                 @db.Timestamptz(3)
+  missionDocumentId      String?                   @unique @db.Uuid
+  missionDocument        Document?                 @relation("InvestigationMission", fields: [missionDocumentId], references: [id], onDelete: Restrict)
+  missionDocumentIds     String[]                  @default([]) @db.Uuid
+  missionBriefIds        String[]                  @default([]) @db.Uuid
   /// a summons shorter than the five days of art. 127, authorized for urgency
-  shortNoticeAt         DateTime?        @db.Timestamptz(3)
-  shortNoticeDocumentId String?          @unique @db.Uuid
-  shortNoticeDocument   Document?        @relation("InvestigationShortNotice", fields: [shortNoticeDocumentId], references: [id], onDelete: Restrict)
+  shortNoticeAt          DateTime?                 @db.Timestamptz(3)
+  shortNoticeDocumentId  String?                   @unique @db.Uuid
+  shortNoticeDocument    Document?                 @relation("InvestigationShortNotice", fields: [shortNoticeDocumentId], references: [id], onDelete: Restrict)
   /// the first minutes of a meeting (art. 127); each meeting keeps its own
-  minutesFiledAt        DateTime?        @db.Timestamptz(3)
+  minutesFiledAt         DateTime?                 @db.Timestamptz(3)
   /// «طلب رفع الأتعاب» (art. 119, para. 4), once
-  feeRaiseRequestedAt   DateTime?        @db.Timestamptz(3)
-  feeRaiseCents         BigInt?
-  feeRaiseReason        String?
-  feeRaiseDocumentId    String?          @unique @db.Uuid
-  feeRaiseDocument      Document?        @relation("InvestigationFeeRaise", fields: [feeRaiseDocumentId], references: [id], onDelete: Restrict)
-  sessions              ExpertSession[]
-  reports               ExpertReport[]
+  feeRaiseRequestedAt    DateTime?                 @db.Timestamptz(3)
+  feeRaiseCents          BigInt?
+  feeRaiseReason         String?
+  feeRaiseDocumentId     String?                   @unique @db.Uuid
+  feeRaiseDocument       Document?                 @relation("InvestigationFeeRaise", fields: [feeRaiseDocumentId], references: [id], onDelete: Restrict)
+  sessions               ExpertSession[]
+  reports                ExpertReport[]
   /// how it ended, one way, once: abandoned (art. 119, para. 3), withdrawn (art. 118) or held (its minutes)
-  abandonedAt           DateTime?        @db.Timestamptz(3)
-  withdrawnAt           DateTime?        @db.Timestamptz(3)
-  heldAt                DateTime?        @db.Timestamptz(3)
-  heldOn                DateTime?        @db.Date
-  endDocumentId         String?          @db.Uuid
-  endDocument           Document?        @relation("InvestigationEnd", fields: [endDocumentId], references: [id])
+  abandonedAt            DateTime?                 @db.Timestamptz(3)
+  withdrawnAt            DateTime?                 @db.Timestamptz(3)
+  heldAt                 DateTime?                 @db.Timestamptz(3)
+  heldOn                 DateTime?                 @db.Date
+  endDocumentId          String?                   @db.Uuid
+  endDocument            Document?                 @relation("InvestigationEnd", fields: [endDocumentId], references: [id])
+  /// lot 4و: the parties agreed on the expert (art. 126): never challenged
+  byAgreement            Boolean                   @default(false)
+  /// the measure whose expert this one replaces (art. 125), and the first of the chain, whose sum it keeps
+  replacesId             String?                   @unique @db.Uuid
+  replaces               Investigation?            @relation("InvestigationReplaces", fields: [replacesId], references: [id], onDelete: Restrict)
+  replacedBy             Investigation?            @relation("InvestigationReplaces")
+  rootId                 String?                   @db.Uuid
+  root                   Investigation?            @relation("InvestigationRoot", fields: [rootId], references: [id], onDelete: Restrict)
+  chain                  Investigation[]           @relation("InvestigationRoot")
+  replacedAt             DateTime?                 @db.Timestamptz(3)
+  replacementGround      String?
+  /// a challenge of its expert upheld by the court in chambers (art. 126)
+  challengeUpheldAt      DateTime?                 @db.Timestamptz(3)
+  /// the expert withdrew after accepting (art. 126); its grounds and reason are the court's side's to read
+  recusedAt              DateTime?                 @db.Timestamptz(3)
+  recusalGrounds         String[]                  @default([])
+  recusalReason          String?
+  recusalDocumentId      String?                   @unique @db.Uuid
+  recusalDocument        Document?                 @relation("InvestigationRecusal", fields: [recusalDocumentId], references: [id], onDelete: Restrict)
+  /// «طلب تمديد الأجل», once, and its decision
+  extensionRequestedAt   DateTime?                 @db.Timestamptz(3)
+  extensionDays          Int?
+  extensionReason        String?
+  extensionDocumentId    String?                   @unique @db.Uuid
+  extensionDocument      Document?                 @relation("InvestigationExtension", fields: [extensionDocumentId], references: [id], onDelete: Restrict)
+  extensionDecidedAt     DateTime?                 @db.Timestamptz(3)
+  extensionGranted       Boolean?
+  /// the decision on the raise asked for (art. 119): the sum granted, or null when refused
+  feeRaiseDecidedAt      DateTime?                 @db.Timestamptz(3)
+  feeRaiseGrantedCents   BigInt?
+  feeRaiseDecisionId     String?                   @unique @db.Uuid
+  feeRaiseDecision       Document?                 @relation("InvestigationFeeRaiseDecision", fields: [feeRaiseDecisionId], references: [id], onDelete: Restrict)
+  /// «بيان الأتعاب», once
+  feeStatementAt         DateTime?                 @db.Timestamptz(3)
+  feeStatementCents      BigInt?
+  feeStatementText       String?
+  feeStatementDocumentId String?                   @unique @db.Uuid
+  feeStatementDocument   Document?                 @relation("InvestigationFeeStatement", fields: [feeStatementDocumentId], references: [id], onDelete: Restrict)
+  challenges             ExpertChallenge[]
+  returns                ExpertReportReturn[]
+  exhaustions            ExpertServiceExhaustion[]
+  feeOrder               ExpertFeeOrder?
+  timeLimits             TimeLimit[]
+  envelopes              Envelope[]
+  payouts                TreasuryEntry[]
   /// the file's investigation created last (decision 76): marked by the database alone, by a trigger, one per file
   /// (partial unique index Investigation_latest_per_case_key); the application never writes it
-  latest                Boolean          @default(false)
+  latest                 Boolean                   @default(false)
 
   @@index([caseFileId])
   @@index([expertUserId])
@@ -1424,6 +1493,12 @@ model TreasuryEntry {
   beneficiary            String?
   authorizedByDecisionId String?   @db.Uuid
   at                     DateTime  @db.Timestamptz(3)
+
+  /// the expert's fees paid out (art. 120; lot 4و): of which measure, on which order, once (trigger TreasuryEntry_expert_fees)
+  investigationId String?         @db.Uuid
+  investigation   Investigation?  @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  feeOrderId      String?         @unique @db.Uuid
+  feeOrder        ExpertFeeOrder? @relation(fields: [feeOrderId], references: [id], onDelete: Restrict)
 
   @@index([caseFileId])
   @@index([courtId, at])
@@ -2101,6 +2176,123 @@ model ExpertReport {
   /// deposited once the limit the rapporteur fixed ran out (art. 125)
   late               Boolean           @default(false)
 
+  /// «تدارك النقص» (art. 128): the report this one completes
+  supplementsReportId String?        @db.Uuid
+  supplements         ExpertReport?  @relation("ExpertReportSupplement", fields: [supplementsReportId], references: [id], onDelete: Restrict)
+  supplementedBy      ExpertReport[] @relation("ExpertReportSupplement")
+
   @@index([investigationId])
+  @@index([caseFileId])
+}
+
+/// «طلب تجريح الخبير» (art. 126; Phase 4, lot 4و): one per party and measure; the ruling of the court in chambers entered once
+/// (trigger ExpertChallenge_guard).
+model ExpertChallenge {
+  id               String        @id @default(uuid()) @db.Uuid
+  investigationId  String        @db.Uuid
+  investigation    Investigation @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  caseFileId       String        @db.Uuid
+  caseFile         CaseFile      @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  partyId          String        @db.Uuid
+  party            CaseParty     @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  filedByUserId    String        @db.Uuid
+  filedAt          DateTime      @db.Timestamptz(3)
+  grounds          String[]
+  statement        String
+  documentId       String        @unique @db.Uuid
+  document         Document      @relation("ExpertChallengeRequest", fields: [documentId], references: [id], onDelete: Restrict)
+  /// UPHELD or DISMISSED
+  outcome          String?
+  ruledAt          DateTime?     @db.Timestamptz(3)
+  rulingDate       DateTime?     @db.Date
+  operative        String?
+  rulingDocumentId String?       @unique @db.Uuid
+  rulingDocument   Document?     @relation("ExpertChallengeRuling", fields: [rulingDocumentId], references: [id], onDelete: Restrict)
+
+  @@unique([investigationId, partyId])
+  @@index([caseFileId])
+}
+
+/// «إرجاع التقرير إلى الخبير» (art. 128; lot 4و): what the report lacks; completed once by «تدارك النقص».
+model ExpertReportReturn {
+  id              String        @id @default(uuid()) @db.Uuid
+  investigationId String        @db.Uuid
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  caseFileId      String        @db.Uuid
+  reportId        String        @db.Uuid
+  reason          String
+  days            Int
+  documentId      String        @unique @db.Uuid
+  document        Document      @relation("ExpertReportReturnOrder", fields: [documentId], references: [id], onDelete: Restrict)
+  returnedAt      DateTime      @db.Timestamptz(3)
+  supplementedAt  DateTime?     @db.Timestamptz(3)
+  supplementId    String?       @unique @db.Uuid
+
+  @@index([investigationId])
+  @@index([caseFileId])
+}
+
+/// «إثبات استنفاد التبليغ أثناء الخبرة» (art. 86; F4-16; lot 4و), written once.
+model ExpertServiceExhaustion {
+  id              String        @id @default(uuid()) @db.Uuid
+  investigationId String        @db.Uuid
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  partyId         String        @db.Uuid
+  party           CaseParty     @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  documentId      String        @unique @db.Uuid
+  document        Document      @relation("ExpertServiceExhaustionOrder", fields: [documentId], references: [id], onDelete: Restrict)
+  establishedAt   DateTime      @db.Timestamptz(3)
+
+  @@unique([investigationId, partyId])
+}
+
+/// «أمر تقدير الأتعاب» (arts. 195 to 197; lot 4و), one per measure; its sum after the objections, the judge's leave to pay it and
+/// its payment, each written once (trigger ExpertFeeOrder_guard).
+model ExpertFeeOrder {
+  id                      String               @id @default(uuid()) @db.Uuid
+  investigationId         String               @unique @db.Uuid
+  investigation           Investigation        @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  caseFileId              String               @db.Uuid
+  caseFile                CaseFile             @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  expertUserId            String               @db.Uuid
+  amountCents             BigInt
+  /// the sum after the president's last ruling on the objections (art. 197)
+  finalCents              BigInt
+  /// what the sum held for the measure does not cover (art. 196, para. 2)
+  outstandingCents        BigInt
+  reason                  String
+  documentId              String               @unique @db.Uuid
+  document                Document             @relation("ExpertFeeOrder", fields: [documentId], references: [id], onDelete: Restrict)
+  orderedAt               DateTime             @db.Timestamptz(3)
+  authorizedAt            DateTime?            @db.Timestamptz(3)
+  authorizationDocumentId String?              @unique @db.Uuid
+  authorizationDocument   Document?            @relation("ExpertFeeAuthorization", fields: [authorizationDocumentId], references: [id], onDelete: Restrict)
+  paidAt                  DateTime?            @db.Timestamptz(3)
+  paidByUserId            String?              @db.Uuid
+  objections              ExpertFeeObjection[]
+  payout                  TreasuryEntry?
+
+  @@index([caseFileId])
+  @@index([expertUserId])
+}
+
+/// «الاعتراض على أمر تقدير الأتعاب» (art. 197; lot 4و): one per party, and one of the expert (partyId null); ruled once.
+model ExpertFeeObjection {
+  id               String         @id @default(uuid()) @db.Uuid
+  feeOrderId       String         @db.Uuid
+  feeOrder         ExpertFeeOrder @relation(fields: [feeOrderId], references: [id], onDelete: Restrict)
+  caseFileId       String         @db.Uuid
+  partyId          String?        @db.Uuid
+  party            CaseParty?     @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  filedByUserId    String         @db.Uuid
+  filedAt          DateTime       @db.Timestamptz(3)
+  reason           String
+  documentId       String         @unique @db.Uuid
+  document         Document       @relation("ExpertFeeObjection", fields: [documentId], references: [id], onDelete: Restrict)
+  ruledAt          DateTime?      @db.Timestamptz(3)
+  rulingDocumentId String?        @db.Uuid
+  rulingDocument   Document?      @relation("ExpertFeeRuling", fields: [rulingDocumentId], references: [id], onDelete: Restrict)
+
+  @@index([feeOrderId])
   @@index([caseFileId])
 }

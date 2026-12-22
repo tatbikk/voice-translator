@@ -485,6 +485,65 @@ const RUNS: Readonly<Record<string, ActRun>> = {
       return json('case.expert.deposit-report', { draftId: created.data.draftId, secret: await expertSecret() })(client, caseFileId);
     },
   },
+  // Lot 4و: the expert challenged, replaced, his report returned, his fees.
+  'case.expert.challenge': { file: () => expertFile('OPEN'), as: () => lawyerClient(), run: async (client: Client, caseFileId: string) => json('case.expert.challenge', challengeOf(caseFileId))(client, caseFileId) },
+  'case.expert.challenge.dismiss': { file: () => challengedFile(), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.challenge.dismiss', await rulingOf(caseFileId))(client, caseFileId) },
+  'case.expert.challenge.uphold': { file: () => challengedFile(), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.challenge.uphold', await rulingOf(caseFileId))(client, caseFileId) },
+  'case.expert.recuse': { file: () => expertFile('OPEN'), as: () => expertClient(), run: async (client: Client, caseFileId: string) => json('case.expert.recuse', { grounds: ['DEBT'], reason: 'سبب طرأ', secret: await expertSecret() })(client, caseFileId) },
+  'case.expert.replace': { file: () => expertFile('OPEN'), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.replace', { ground: 'IMPEDED', expertEntryId: await otherExpertEntry(), reason: 'تعذر الإنجاز', secret: await judgeSecret() })(client, caseFileId) },
+  'case.expert.request-extension': { file: () => expertFile('OPEN'), as: () => expertClient(), run: async (client: Client, caseFileId: string) => json('case.expert.request-extension', { days: 300, reason: 'وثائق كثيرة', secret: await expertSecret() })(client, caseFileId) },
+  'case.expert.extend-deadline': { file: () => expertFile('OPEN'), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.extend-deadline', { days: 300, reason: 'وثائق كثيرة', secret: await judgeSecret() })(client, caseFileId) },
+  'case.expert.refuse-extension': {
+    file: async () => step(await expertFile('OPEN'), 'case.expert.request-extension'),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.expert.refuse-extension', { reason: 'الأجل كاف', secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.expert.return-report': { file: () => reportedFile(), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.return-report', { reason: 'نقص في الجواب', reportDays: 15, secret: await judgeSecret() })(client, caseFileId) },
+  'case.expert.supplement': {
+    file: async () => step(await reportedFile(), 'case.expert.return-report'),
+    as: () => expertClient(),
+    run: async (client: Client, caseFileId: string) => {
+      const created = await client.post<{ draftId: string }>(`/api/v1/expert/missions/${caseFileId}/report-drafts`, {});
+      if (!created.data) throw new Error(describeResponse(created));
+      await client.post(`/api/v1/report-drafts/${created.data.draftId}/text`, { text: 'تدارك النقص.' });
+      return json('case.expert.supplement', { draftId: created.data.draftId, secret: await expertSecret() })(client, caseFileId);
+    },
+  },
+  'case.investigation.serve-again': { file: () => unservedFile(), as: () => judgeClient(), run: (client: Client, caseFileId: string) => json('case.investigation.serve-again', { partyId: opponentOf.get(caseFileId) })(client, caseFileId) },
+  'case.expert.service-exhausted': { file: () => unservedFile(), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.service-exhausted', { partyId: opponentOf.get(caseFileId), reason: 'مجهول بالعنوان', secret: await judgeSecret() })(client, caseFileId) },
+  'case.investigation.record-deposit': {
+    file: () => measureFile(),
+    as: async () => login(await officerOf('CLERK_CASHIER')),
+    run: async (client: Client, caseFileId: string) => json('case.investigation.record-deposit', { partyId: partyOf.get(caseFileId), receiptReference: 'ACT-1', paidOn: moroccoDay(clock.now()), secret: await officerSecret('CLERK_CASHIER') })(client, caseFileId),
+  },
+  'case.expert.decide-fee-raise': {
+    file: async () => step(await expertFile('OPEN'), 'case.expert.request-fee-raise'),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.expert.decide-fee-raise', { investigationId: await measureIdOf(caseFileId), grantedCents: null, reason: 'المبلغ كاف', secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.expert.fee-statement': { file: () => reportedFile(), as: () => expertClient(), run: async (client: Client, caseFileId: string) => json('case.expert.fee-statement', { amountCents: 100_000, detail: 'عمل أسبوعين', secret: await expertSecret() })(client, caseFileId) },
+  'case.expert.fix-fees': { file: () => reportedFile(), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.fix-fees', { investigationId: await measureIdOf(caseFileId), amountCents: 100_000, reason: 'بحسب العمل', secret: await judgeSecret() })(client, caseFileId) },
+  'case.expert.object-fees': {
+    file: async () => step(await reportedFile(), 'case.expert.fix-fees'),
+    as: () => lawyerClient(),
+    run: async (client: Client, caseFileId: string) => json('case.expert.object-fees', { feeOrderId: await feeOrderIdOf(caseFileId), partyId: partyOf.get(caseFileId), reason: 'مبالغ فيها', secret })(client, caseFileId),
+  },
+  'case.expert.object-own-fees': {
+    file: async () => step(await reportedFile(), 'case.expert.fix-fees'),
+    as: () => expertClient(),
+    run: async (client: Client, caseFileId: string) => json('case.expert.object-own-fees', { feeOrderId: await feeOrderIdOf(caseFileId), reason: 'أقل من العمل', secret: await expertSecret() })(client, caseFileId),
+  },
+  'case.expert.rule-fee-objection': {
+    file: async () => step(await step(await reportedFile(), 'case.expert.fix-fees'), 'case.expert.object-fees'),
+    as: async () => login(await officerOf('COURT_PRESIDENT')),
+    run: async (client: Client, caseFileId: string) => json('case.expert.rule-fee-objection', { feeOrderId: await feeOrderIdOf(caseFileId), amountCents: 90_000, reason: 'تخفيض', secret: await officerSecret('COURT_PRESIDENT') })(client, caseFileId),
+  },
+  'case.expert.authorize-payment': { file: () => settledFile(), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.authorize-payment', { feeOrderId: await feeOrderIdOf(caseFileId), secret: await judgeSecret() })(client, caseFileId) },
+  'case.expert.pay-fees': {
+    file: async () => step(await settledFile(), 'case.expert.authorize-payment'),
+    as: async () => login(await officerOf('CLERK_CASHIER')),
+    run: async (client: Client, caseFileId: string) => json('case.expert.pay-fees', { feeOrderId: await feeOrderIdOf(caseFileId), secret: await officerSecret('CLERK_CASHIER') })(client, caseFileId),
+  },
   // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(
     (['served', 'refused', 'failed'] as const).map((outcome) => [
@@ -631,6 +690,62 @@ async function measureFile(state?: 'LAPSED' | 'DEPOSITED'): Promise<string> {
   }
   return caseFileId;
 }
+// Lot 4و: the files its acts run on, each left there by the runs before it.
+/** Runs another act of the table on the file, as whoever holds it. */
+async function step(caseFileId: string, code: string): Promise<string> {
+  const run = RUNS[code];
+  if (!run) throw new Error(`no run for ${code}`);
+  const res = await run.run(await run.as(), caseFileId);
+  if (res.status !== 200) throw new Error(`${code}: ${describeResponse(res)}`);
+  return caseFileId;
+}
+const measureIdOf = async (caseFileId: string) => (await one<{ id: string }>(`SELECT id FROM "Investigation" WHERE "caseFileId" = $1 AND latest`, [caseFileId])).id;
+const feeOrderIdOf = async (caseFileId: string) => (await one<{ id: string }>(`SELECT id FROM "ExpertFeeOrder" WHERE "caseFileId" = $1`, [caseFileId])).id;
+const challengeOf = (caseFileId: string) => ({ partyId: partyOf.get(caseFileId), grounds: ['KINSHIP'], statement: 'قرابة بين الخبير والطرف الآخر', secret });
+const challengedFile = async () => step(await expertFile('OPEN'), 'case.expert.challenge');
+const rulingOf = async (caseFileId: string) => ({
+  challengeId: (await one<{ id: string }>(`SELECT id FROM "ExpertChallenge" WHERE "caseFileId" = $1`, [caseFileId])).id,
+  rulingDate: moroccoDay(clock.now()),
+  operative: 'قررت المحكمة بغرفة المشورة',
+  secret: await judgeSecret(),
+});
+/** A file whose expert deposited his report. */
+const reportedFile = async () => {
+  const run = RUNS['case.expert.deposit-report'];
+  if (!run) throw new Error('no run for the report');
+  return step(await run.file(), 'case.expert.deposit-report');
+};
+/** The same, its fees fixed, every time to object run out and every service of the order done. */
+async function settledFile(): Promise<string> {
+  const caseFileId = await step(await reportedFile(), 'case.expert.fix-fees');
+  await sql(`UPDATE "TimeLimit" SET "endsAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "ruleCode" = 'FEE_OBJECTION'`, [caseFileId]);
+  await sql(`UPDATE "Envelope" SET status = 'SERVED', "dispatchedAt" = now(), "servedAt" = now() WHERE "caseFileId" = $1 AND purpose = 'FEE_ORDER' AND status = 'READY'`, [caseFileId]);
+  return caseFileId;
+}
+/** An expertise whose order failed to reach the plaintiff, its address looked up. */
+async function unservedFile(): Promise<string> {
+  const caseFileId = await expertFile('APPOINTED');
+  await sql(`UPDATE "Envelope" SET status = 'FAILED_MOVED', "dispatchedAt" = now() WHERE "caseFileId" = $1 AND "partyId" = $2 AND purpose = 'INVESTIGATION_ORDER'`, [caseFileId, opponentOf.get(caseFileId)]);
+  await sql(`UPDATE "CaseParty" SET facts = array_append(facts, 'ADDRESS_LOOKED_UP') WHERE id = $1`, [opponentOf.get(caseFileId)]);
+  return caseFileId;
+}
+const officers = new Map<string, Promise<TestUser>>();
+/** The cashier and the president of the court. */
+const officerOf = (role: 'CLERK_CASHIER' | 'COURT_PRESIDENT'): Promise<TestUser> => {
+  const known = officers.get(role) ?? (async () => createUser({ roles: [{ role, courtId: (await theCourt()).id }], label: 'fees-officer' }))();
+  officers.set(role, known);
+  return known;
+};
+const officerSecret = async (role: 'CLERK_CASHIER' | 'COURT_PRESIDENT') => giveSigningSecret((await officerOf(role)).id, secret);
+let otherEntry: Promise<string> | undefined;
+const otherExpertEntry = () =>
+  (otherEntry ??= (async () => {
+    const user = await createUser({ roles: ['EXPERT'], label: 'expert-replacing' });
+    const id = randomUUID();
+    await sql(`INSERT INTO "ExpertRollEntry" (id, "fullName", specialty, "userId", "createdAt") VALUES ($1, 'الخبيرة باء', 'ACCOUNTING', $2, now())`, [id, user.id]);
+    return id;
+  })());
+
 let namedExpert: Promise<TestUser> | undefined;
 /** The expert of the roll the expertises of lot 4هـ name. */
 const expertNamed = () =>
@@ -965,9 +1080,9 @@ describe('the applier of what an act declares (independent review IR-10, decisio
       'MISSION_DECLINED',
       'EXPERT_PARTIES_SUMMONED',
       'REPORT_DEPOSITED',
-      'REPORT_RETURNED',
-      'FEES_ORDERED',
-      'FEES_PAID',
+      'EXPERT_RECUSED',
+      'CHALLENGE_UPHELD',
+      'EXTENSION_ASKED',
     ];
     await sql(`UPDATE "CaseFile" SET facts = $2::text[] WHERE id = $1`, [scenario.caseFileId, [...investigationFacts, 'ENVELOPES_READY']]);
     const facts = async () => (await snapshotOf(scenario.caseFileId)).facts;
@@ -982,7 +1097,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     const older = await insert('2026-10-01T08:00:00Z');
     await sql(
       `UPDATE "Investigation" SET "depositedAt" = now(), "declinedAt" = now(), "partiesSummonedAt" = now(), "reportDepositedAt" = now(),
-         "returnedAt" = now(), "feesOrderedCents" = 100000, "feesPaidAt" = now() WHERE id = $1`,
+         "challengeUpheldAt" = now() WHERE id = $1`,
       [older],
     );
     const latest = await insert('2026-10-15T08:00:00Z');
@@ -993,9 +1108,8 @@ describe('the applier of what an act declares (independent review IR-10, decisio
       ['"acceptedAt" = now()', 'MISSION_ACCEPTED'],
       ['"partiesSummonedAt" = now()', 'EXPERT_PARTIES_SUMMONED'],
       ['"reportDepositedAt" = now()', 'REPORT_DEPOSITED'],
-      ['"returnedAt" = now()', 'REPORT_RETURNED'],
-      ['"feesOrderedCents" = 250000', 'FEES_ORDERED'],
-      ['"feesPaidAt" = now()', 'FEES_PAID'],
+      // Lot 4و: a removed expert's report stands no more, so his removal comes last (REPORT_DEPOSITED, MEASURE_FACTS).
+      ['"challengeUpheldAt" = now()', 'CHALLENGE_UPHELD'],
     ];
     for (const [set, fact] of columns) {
       await sql(`UPDATE "Investigation" SET ${set} WHERE id = $1`, [latest]);
