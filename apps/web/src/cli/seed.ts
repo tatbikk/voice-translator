@@ -30,6 +30,7 @@ import { seedLot7 } from './seed-lot7';
 import { seedBriefs } from './seed-briefs';
 import { seedExpertRoll, seedLegalAid } from './seed-investigations';
 import { seedExpertFiles } from './seed-expert';
+import { seedProsecutionFiles } from './seed-prosecution';
 import { seedBailiffFiles, seedFailedServiceFiles, seedNationalIdEntries } from './seed-lot6';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
@@ -370,10 +371,13 @@ async function main(): Promise<void> {
   // Phase 4, lot 4هـ: the files of «فضاء الخبير», brought to their states by the acts themselves (seed-expert.ts).
   const expertFiles = await seedExpertFiles(courtIds, env.SEED_DEMO_PASSWORD);
 
+  // Phase 4, lot 4ز: the files presented to the prosecution and the plea of incompetence, by the acts themselves (seed-prosecution.ts).
+  const prosecutionFiles = await seedProsecutionFiles(courtIds, env.SEED_DEMO_PASSWORD);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles }));
   await closeDb();
 }
 

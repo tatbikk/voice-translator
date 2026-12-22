@@ -19,6 +19,9 @@ import { ExchangeTimeline, type ExchangeLimit } from '@/components/case/Exchange
 import { InvestigationActButton, InvestigationDepositPanel } from '@/components/case/InvestigationActs';
 import { InvestigationRegister } from '@/components/case/InvestigationRegister';
 import { expertIncidentActs } from '@/components/case/expert-incident-acts';
+import { prosecutionActs } from '@/components/case/prosecution-acts';
+import { IncompetencePanel, PresentationPanel } from '@/components/case/ProsecutionPanels';
+import { incompetenceTrackOf, presentationOf } from '@/server/prosecution/view';
 import { expertRoll, investigationRegister, missionChoice } from '@/server/investigations/view';
 import { exchangePartiesOf, type BriefView } from '@/server/briefs/view';
 import { readyHearingsOf } from '@/server/briefs/ready-hearings';
@@ -87,6 +90,17 @@ const ACT_PAGES: Readonly<Record<string, string>> = {
   'case.brief.file': 'briefs/new',
   'case.brief.file-paper': 'briefs/new',
 };
+
+/** The acts of lot 4ز, offered beside the panel they belong to; her conclusions stay in the bar, as before. */
+const PANEL_ACTS: readonly string[] = [
+  'case.prosecution.present',
+  'case.prosecution.receive',
+  'case.prosecution.request-time',
+  'case.prosecution.grant-time',
+  'case.incompetence.confirm',
+  'case.incompetence.raise',
+  'case.incompetence.record-judgment',
+];
 
 /** The acts of lot 4و offered beside each party too, for that party alone (plan decision 7). */
 const PARTY_ACTS = ['case.summons.reissue', 'case.service.order-channel'] as const;
@@ -240,7 +254,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     }
   }
   // «إنهاء النيابة» is taken beside each counsel of a party (lot 4ب), not in the bar.
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.'));
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !PANEL_ACTS.includes(a.code) && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.'));
   const endCounselAct = actions.find((a) => a.code === 'case.counsel.end');
   const courtSide = onCourtSide(context.subject, resource.snapshot);
   // The three acts of the exchange of briefs (lot 4ج), each only when the core listed it for this subject.
@@ -380,6 +394,11 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       </>
     ) : null;
 
+  // Lot 4ز: the file presented to the prosecution and the track of the plea of incompetence, each as the server gives it.
+  const presentation = await presentationOf(context.subject, resource.snapshot, clock.now());
+  const track = await incompetenceTrackOf(context.subject, resource.snapshot, clock.now());
+  const prosecution = prosecutionActs({ t, dict: actDict, caseFileId, actions, linesOf, presentation, track, briefs: view.briefs });
+
   // The tabs of the subject's row in the table of the core (decision 93).
   const all: (TabItem & { id: CaseTab })[] = [
     { id: 'timeline', label: t('case.tabs.timeline'), content: <Timeline t={t} view={view} courtDegree={h.courtDegree} /> },
@@ -489,6 +508,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       <FailedServiceParties rows={failedParties} caseFileId={resource.snapshot.caseFileId} lines={failureLines} t={t} dict={actDict} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
+          <IncompetencePanel t={t} caseFileId={caseFileId} track={track} now={clock.now()} buttons={prosecution.incompetenceButtons} />
+          <PresentationPanel t={t} caseFileId={caseFileId} view={presentation} now={clock.now()} buttons={prosecution.presentationButtons} />
           {investigationSection}
           <Tabs items={tabs} label={t('case.tabs.label')} />
         </div>
@@ -539,6 +560,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       {...(a.code === 'case.hearing.set' ? hearingProps : {})}
                       {...summonsProps(a.code)}
                       {...(a.code === 'case.prosecution.refer' ? { referralGrounds } : {})}
+                      {...(a.code === 'case.prosecution.conclusions' ? { uploadNotice: t('case.prosecution.uploadNotice') } : {})}
                       {...(a.code === 'case.envelopes.dispatch' ? { dispatchEnvelopes } : {})}
                       {...(a.code === 'case.bailiff.designate' ? { bailiffs } : {})}
                       lines={linesOf(a)}

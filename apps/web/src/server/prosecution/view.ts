@@ -40,7 +40,7 @@ export interface IncompetenceTrack {
   readonly brief: { readonly id: string; readonly partyName: string; readonly served: boolean } | null;
   /** the eight days of the court (art. 27, para. 3) */
   readonly limit: LimitView | null;
-  readonly judgment: { readonly date: string; readonly competent: boolean; readonly operative: string; readonly documentId: string } | null;
+  readonly judgment: { readonly date: string; readonly competent: boolean; readonly operative: string; /** its printed copy, once the worker printed it */ readonly copyDocumentId: string | null } | null;
 }
 
 function limitView(limit: { lastDay: string; endsAt: Date; status: string } | null, now: Date): LimitView | null {
@@ -103,6 +103,7 @@ export async function incompetenceTrackOf(subject: UserSubject, snapshot: CaseSn
   // Met or not by the date of the judgment, whenever it was entered (R4G-5).
   const judgedOn = plea.judgmentDate?.toISOString().slice(0, 10);
   const limit: LimitView | null = ruling && judgedOn !== undefined ? { ...ruling, state: judgedOn <= ruling.lastDay ? 'MET' : 'LAPSED' } : ruling;
+  const copy = plea.judgmentDocumentId === null ? null : await getDb().document.findFirst({ where: { caseFileId: snapshot.caseFileId, attestsDocumentId: plea.judgmentDocumentId, docType: 'ORDER_COPY', withdrawnAt: null }, select: { id: true } });
   // Ruled on before the brief was served, the plea is known, the brief still not: its author and itself stay unnamed.
   const readsBrief = plea.brief !== null && incompetenceVisible(subject, snapshot, { brief: plea.brief, judged: false });
   return {
@@ -112,8 +113,8 @@ export async function incompetenceTrackOf(subject: UserSubject, snapshot: CaseSn
     brief: plea.brief && readsBrief ? { id: plea.brief.id, partyName: plea.brief.party.displayName, served: plea.brief.servedAt !== null } : null,
     limit,
     judgment:
-      plea.judgmentDate !== null && plea.competent !== null && plea.operative !== null && plea.judgmentDocumentId !== null
-        ? { date: plea.judgmentDate.toISOString().slice(0, 10), competent: plea.competent, operative: plea.operative, documentId: plea.judgmentDocumentId }
+      plea.judgmentDate !== null && plea.competent !== null && plea.operative !== null
+        ? { date: plea.judgmentDate.toISOString().slice(0, 10), competent: plea.competent, operative: plea.operative, copyDocumentId: copy?.id ?? null }
         : null,
   };
 }

@@ -21,6 +21,8 @@ export interface Choice {
   readonly disabled?: boolean;
   /** shown only while another field holds this value */
   readonly group?: string;
+  /** said under the field while this choice is held */
+  readonly note?: string;
 }
 
 interface FieldBase {
@@ -30,8 +32,8 @@ interface FieldBase {
   readonly hint?: string;
   /** what is said when the field is left empty */
   readonly missing: string;
-  /** asked only while another field holds this value */
-  readonly showWhen?: { readonly name: string; readonly value: string };
+  /** asked only while another field holds this value, or one of these */
+  readonly showWhen?: { readonly name: string; readonly value: string | readonly string[] };
 }
 
 export type Field = FieldBase &
@@ -43,7 +45,7 @@ export type Field = FieldBase &
     /** typed in dirhams, sent in cents */
     | { readonly kind: 'amount' }
     | { readonly kind: 'select'; readonly choices: readonly Choice[]; readonly placeholder: string; /** chooses among the choices of this field alone, never sent */ readonly local?: boolean }
-    | { readonly kind: 'radio'; readonly choices: readonly Choice[]; /** the choices of the group that field holds */ readonly groupBy?: string; readonly empty?: string; readonly local?: boolean }
+    | { readonly kind: 'radio'; readonly choices: readonly Choice[]; /** the choices of the group that field holds */ readonly groupBy?: string; readonly empty?: string; readonly local?: boolean; /** the choices are 'true' and 'false', sent as a boolean */ readonly boolean?: boolean }
     | { readonly kind: 'ticks'; readonly choices: readonly Choice[] }
   );
 
@@ -53,6 +55,12 @@ function centsOf(text: string): number | null {
   if (!match) return null;
   const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
   return cents >= 1 ? cents : null;
+}
+
+/** What is said of the choice held, when the field has something to say of any: mounted empty first, so that it is announced. */
+function Note({ choices, held }: { choices: readonly Choice[]; held: string | undefined }) {
+  if (!choices.some((c) => c.note)) return null;
+  return <p role="status" aria-live="polite" className="mt-2 text-sm">{choices.find((c) => c.value === held)?.note ?? ''}</p>;
 }
 
 export function SignedActWindow({
@@ -97,7 +105,12 @@ export function SignedActWindow({
   const [ticks, setTicks] = useState<Readonly<Record<string, readonly string[]>>>({});
   const requestKey = useRef('');
 
-  const shown = (field: Field) => !field.showWhen || values[field.showWhen.name] === field.showWhen.value;
+  const shown = (field: Field) => {
+    if (!field.showWhen) return true;
+    const { name, value } = field.showWhen;
+    const held = values[name];
+    return typeof value === 'string' ? held === value : held !== undefined && value.includes(held);
+  };
   const set = (name: string, value: string) => { setValues((v) => ({ ...v, [name]: value })); };
 
   const read = (field: Field): unknown => {
@@ -112,6 +125,7 @@ export function SignedActWindow({
       const days = Number(raw);
       return Number.isInteger(days) && days >= field.min && days <= field.max ? days : null;
     }
+    if (field.kind === 'radio' && field.boolean) return raw === 'true';
     return raw;
   };
 
@@ -179,6 +193,7 @@ export function SignedActWindow({
               </div>
             );
           })}
+          {field.kind === 'radio' ? <Note choices={choices} held={values[field.name]} /> : null}
         </fieldset>
       );
     }
@@ -199,10 +214,13 @@ export function SignedActWindow({
         {field.kind === 'days' ? <input type="number" min={field.min} max={field.max} dir="ltr" {...common} /> : null}
         {field.kind === 'amount' ? <input type="text" inputMode="decimal" dir="ltr" {...common} /> : null}
         {field.kind === 'select' ? (
-          <select {...common}>
-            <option value="">{field.placeholder}</option>
-            {field.choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
+          <>
+            <select {...common}>
+              <option value="">{field.placeholder}</option>
+              {field.choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+            <Note choices={field.choices} held={values[field.name]} />
+          </>
         ) : null}
       </div>
     );

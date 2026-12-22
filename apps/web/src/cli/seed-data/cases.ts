@@ -571,6 +571,70 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     ],
   },
   {
+    number: 1237,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أشغال تهيئة',
+    rapporteur: 'judge.rapporteur.sixth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد ذال شين', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 52', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.opposing', account: 'litigant' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'المؤسسة العمومية النموذجية للتجهيز', quality: 'مدعى عليها', legalForm: 'مؤسسة عمومية', address: 'الدار البيضاء، شارع المثال، رقم 54', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.service' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 58_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1238,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريد معدات',
+    rapporteur: 'judge.rapporteur.sixth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد ظاء ميم', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 56', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.opposing', account: 'litigant' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'المؤسسة العمومية النموذجية للنقل', quality: 'مدعى عليها', legalForm: 'مؤسسة عمومية', address: 'الدار البيضاء، شارع المثال، رقم 58', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.service' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 73_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1239,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أشغال كهرباء',
+    rapporteur: 'judge.rapporteur.sixth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد غين راء', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 60', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.opposing', account: 'litigant' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد ضاد فاء', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 62', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.service', account: 'litigant.self' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 44_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1240,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أشغال حدادة',
+    rapporteur: 'judge.rapporteur.sixth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد خاء لام', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 64', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.opposing', account: 'litigant' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد زاي تاء', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 66', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.service', account: 'litigant.self' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 29_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
     number: 312,
     kind: 'APPEAL',
     // the judgment appealed is a payment under a commercial contract

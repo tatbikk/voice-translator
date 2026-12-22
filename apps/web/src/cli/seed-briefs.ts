@@ -30,7 +30,7 @@ export async function seedBriefs(courtIds: Record<DemoCourtKey, string>, signing
   return (filed ? 1 : 0) + exchanged;
 }
 
-async function fileDemoBrief(courtIds: Record<DemoCourtKey, string>, signingSecret: string, demo: DemoBrief): Promise<boolean> {
+export async function fileDemoBrief(courtIds: Record<DemoCourtKey, string>, signingSecret: string, demo: DemoBrief): Promise<boolean> {
   const db = getDb();
   const file = await db.caseFile.findFirst({
     where: { courtId: courtIds.firstInstance, number: demo.file, isDemo: true },

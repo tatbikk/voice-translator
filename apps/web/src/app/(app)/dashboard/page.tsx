@@ -270,6 +270,7 @@ function ReferralList({ t, title, page, cut }: { t: Translator; title: string; p
               <span className="block text-text-muted">
                 {t(`prosecution.reason.${r.reasonCode}`)} — {t(r.item ? 'prosecution.basisItem' : 'prosecution.basis', { article: r.article, item: r.item ?? '' })}
               </span>
+              {r.presentation ? <span className="block" data-testid="referral-presentation">{presentationLine(t, r.presentation)}</span> : null}
               {/* The study's button: «الاطلاع على الملف» (audit G083), where the table offers it, as the conclusions. */}
               {r.conclusionsOpen ? (
                 <a href={`/cases/${r.caseFileId}`} className={buttonClass('secondary', 'mt-2')}>
@@ -285,6 +286,13 @@ function ReferralList({ t, title, page, cut }: { t: Translator; title: string; p
       <ListCut lines={cut} />
     </div>
   );
+}
+
+/** Where the presentation of the file to her stands, in one line (lot 4ز). */
+function presentationLine(t: Translator, p: NonNullable<ReferredFile['presentation']>): string {
+  if (p.concludedAt) return t(p.late ? 'prosecution.row.concludedLate' : 'prosecution.row.concluded');
+  if (!p.receivedAt) return t('prosecution.row.awaitingReceipt');
+  return p.limit ? t('prosecution.row.lastDay', { day: longDay(p.limit.lastDay) }) : t('prosecution.row.received');
 }
 
 /** «مهامكم»: the expert's missions to answer or to work on, each linked to its page. */

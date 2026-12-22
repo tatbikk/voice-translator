@@ -680,3 +680,23 @@ export const INCIDENTS = {
   saveText: 'حفظ النص',
   secret: 'الرمز السري للتوقيع',
 } as const;
+
+/** The file presented to the prosecution and the plea of incompetence (Phase 4, lot 4ز), as case.json and offices.json state them. */
+export const PROSECUTION = {
+  ok: 'تأكيد',
+  secret: 'الرمز السري للتوقيع',
+  awaitingReceipt: 'في انتظار تسجيل التوصل',
+  late: 'أودعت بعد المهلة',
+  conclusionsAct: 'إيداع مستنتجات كتابية',
+  uploadNotice: 'يقرأ الأطراف مستنتجاتكم الكتابية',
+  brief: /مذكرة جوابية/,
+  provisional: 'قيمة مؤقتة غير مؤكدة',
+  competent: 'المحكمة مختصة نوعيا',
+  entered: /أدخله القاضي المقرر/,
+  awaitingJudgment: 'لم يدخل الحكم بعد.',
+  operativeField: 'منطوق الحكم',
+  unservedField: 'سبب البت قبل تبليغ المذكرة',
+  operative: 'تصرح المحكمة باختصاصها النوعي (منطوق مفترض لبيئة العرض).',
+  unservedReason: 'دعت ضرورة الأجل إلى البت قبل تبليغ المذكرة (سبب مفترض لبيئة العرض).',
+  dashboard: /آخر يوم في مهلة الاطلاع|توصلتم بالملف|عرض عليكم الملف|أودعت المستنتجات/,
+} as const;

@@ -23,6 +23,7 @@ import { clearRequestKey, requestKeyFor } from '@/components/client/request-key'
 import { errorText, tr, type Dict } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog';
+import { Notice } from '@/components/ui/Notice';
 import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
 
 // A procedural act executed from a button (decision 46): the server listed it
@@ -161,6 +162,8 @@ export interface ActButtonProps {
   readonly dispatchEnvelopes?: readonly DispatchEnvelopeChoice[];
   /** for «تعيين المفوض القضائي»: the bailiffs of the directory of the file's court (art. 87; lot 6أ) */
   readonly bailiffs?: readonly BailiffChoice[];
+  /** for an upload: what is said of the file before it is chosen */
+  readonly uploadNotice?: string;
   /** the id of a warning shown beside the button, linked to it with aria-describedby */
   readonly describedBy?: string;
 }
@@ -198,6 +201,7 @@ export function CaseActionButton({
   summonsParties = [],
   fixedPartyIds,
   channels = ORDERED_CHANNELS,
+  uploadNotice,
   referralGrounds = [],
   dispatchEnvelopes = [],
   bailiffs = [],
@@ -873,6 +877,11 @@ export function CaseActionButton({
         ) : null}
         {kind === 'upload' ? (
           <div>
+            {uploadNotice ? (
+              <div className="mb-3">
+                <Notice tone="warning">{uploadNotice}</Notice>
+              </div>
+            ) : null}
             <label htmlFor={`${id}-file`} className="mb-1.5 block font-medium">
               {t('case.act.file')}
             </label>

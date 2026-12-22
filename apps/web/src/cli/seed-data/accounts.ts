@@ -146,6 +146,10 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'lawyer.appearing', fullName: 'الأستاذ ضاد قاف', roles: [{ role: 'LAWYER' }] },
   { key: 'lawyer.opposing', fullName: 'الأستاذة ظاء لام', roles: [{ role: 'LAWYER' }] },
   { key: 'judge.rapporteur.fifth', fullName: 'القاضي ياء ضاد', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
+  // Phase 4, lot 4ز: a rapporteur and a second prosecutor of the court for the files presented to the prosecution and the
+  // plea of incompetence (seed-data/prosecution.ts), so that the paths of the other specs spend none of their codes.
+  { key: 'judge.rapporteur.sixth', fullName: 'القاضية ذال كاف', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
+  { key: 'prosecution.second', fullName: 'السيدة صاد نون', roles: [{ role: 'PUBLIC_PROSECUTOR', court: 'firstInstance' }] },
 ];
 
 export function demoEmail(key: string): string {
@@ -240,4 +244,10 @@ export const DEMO_CASES: readonly DemoCase[] = [
   { court: 'firstInstance', number: 1234, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 23, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1235, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 24, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1236, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 25, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4ز: the file presented to the prosecution and the plea of incompetence, written in preparation and brought
+  // to their states by the acts (seed-prosecution.ts).
+  { court: 'firstInstance', number: 1237, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 26, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1238, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 27, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1239, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 28, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1240, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 29, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

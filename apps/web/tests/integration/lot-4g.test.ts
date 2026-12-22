@@ -415,7 +415,12 @@ describe('lot 4ز: the separate judgment entered by the rapporteur (art. 27, par
     await must(s.judge, s, JUDGE, ruling());
     expect((await limits(s, 'INCOMPETENCE_RULING')).map((l) => l.status)).toEqual(['MET']);
     for (const user of [s.scenario.users.plaintiffLawyer, s.scenario.users.defenseLawyer, s.prosecutor]) expect(await told(user, s, 'notifications.case.incompetence-judged'), user.id).toBe(1);
-    expect((await viewOf(s.scenario.users.plaintiffLawyer, s)).track).toMatchObject({ judgment: { competent: true, date: today() } });
+    expect((await viewOf(s.scenario.users.plaintiffLawyer, s)).track).toMatchObject({ judgment: { competent: true, date: today(), copyDocumentId: null } });
+    // Its link is its printed copy, never the signed record it was printed from.
+    await runJobs();
+    const copyId = (await viewOf(s.scenario.users.plaintiffLawyer, s)).track?.judgment?.copyDocumentId ?? null;
+    expect(await one<{ docType: string; mediaType: string }>(`SELECT "docType", "mediaType" FROM "Document" WHERE id = $1`, [copyId])).toEqual({ docType: 'ORDER_COPY', mediaType: 'application/pdf' });
+    expect(await readsFile(s.scenario.users.plaintiffLawyer, s, copyId)).toBe(200);
     await refused(403, s.judge, s, JUDGE, ruling({ competent: false }));
     await refused(403, s.judge, s, CONFIRM, { briefId });
   });
