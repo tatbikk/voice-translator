@@ -502,6 +502,8 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   'envelope.accept',
   'envelope.decline',
   'envelope.start',
+  // The expert's request for more money (art. 119, lot 4هـ): its sum and grounds are the court's to weigh.
+  'case.expert.request-fee-raise',
 ]);
 /**
  * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
@@ -518,6 +520,7 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'envelope.started',
   // A payment of a measure's sum that failed (review R4D-8): the payer saw it; the other party never reads it.
   'case.investigation.deposit-failed',
+  'case.expert.fee-raise-requested',
   'case.envelope.prepared',
   'case.envelope.superseded',
   'case.envelope.superseded-on-its-way',
