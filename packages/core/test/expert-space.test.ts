@@ -130,6 +130,7 @@ describe('lot 4هـ: «قبول المهمة» and «الاعتذار عن ال�
     }
     expect(declaredOf('case.expert.accept')?.signature).toBe(true);
     expect(declaredOf('case.expert.decline')?.reasonRequired).toBe(true);
+    expect(declaredOf('case.expert.decline')?.signature).toBe(true);
   });
 });
 
@@ -180,7 +181,7 @@ describe('lot 4هـ: what the expert reads (art. 625; the prompt, rule 8)', () =
     expect(allowed(expert, 'case.mission.view', snapshot())).toBe(true);
     for (const other of [otherExpert, counsel, rapporteur]) expect(allowed(other, 'case.mission.view', snapshot())).toBe(false);
     expect(allowed(expert, 'case.mission.view', snapshot({ appointed: null }))).toBe(false);
-    expect(ACTIONS['expert.missions.list']?.holders).toEqual(['EXPERT']);
+    expect(ACTIONS['expert.missions.list'].holders).toEqual(['EXPERT']);
   });
 });
 
@@ -254,6 +255,7 @@ describe('lot 4هـ: money (arts. 119 and 120)', () => {
     expect(allowed(expert, code, snapshot())).toBe(false);
     for (const other of [otherExpert, counsel, rapporteur]) expect(allowed(other, code, open())).toBe(false);
     expect(declaredOf(code)?.reasonRequired).toBe(true);
+    expect(declaredOf(code)?.signature).toBe(true);
     const held = PROCEDURE_ACTIONS.filter((a) => a.holders.some((h) => h.roles.includes('EXPERT'))).map((a) => a.code);
     expect(held.filter((c) => /pay|deposit(?!-report)|collect/.test(c))).toEqual([]);
   });

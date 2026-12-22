@@ -78,6 +78,19 @@ const rapporteurCase: Resource = {
   snapshot: { ...counselledCase.snapshot, status: 'RAPPORTEUR_ASSIGNED', courtId: COURT_ID, rapporteurUserId: USER_ID, parties: [] },
 };
 
+// A file whose open mission is the subject's, an expert (lot 4هـ).
+const missionCase = {
+  kind: 'case' as const,
+  snapshot: {
+    ...counselledCase.snapshot,
+    status: 'IN_EXPERTISE' as const,
+    parties: [],
+    expertUserId: USER_ID,
+    appointedExpertUserId: USER_ID,
+    mission: { documentIds: [OTHER_ID], briefIds: [], orderDocumentIds: [], ownDocumentIds: [] },
+  },
+};
+
 const passingResource: Partial<Record<string, Resource>> = {
   'notifications.mark-read-own': { kind: 'notification', ownerUserId: USER_ID },
   // The envelope of the subject, a bailiff, whatever its status (lot 6أ).
@@ -121,6 +134,10 @@ const passingResource: Partial<Record<string, Resource>> = {
   // Lot 4ب: a file the subject is counsel in, in preparation; a draft of his own there.
   'brief.draft.create': counselledCase,
   'brief.draft.edit': { kind: 'brief-draft', snapshot: (counselledCase as { snapshot: CaseSnapshot }).snapshot, ownerUserId: USER_ID, channel: 'ELECTRONIC', filed: false },
+  'case.mission.view': missionCase,
+  'case.mission.document.read': { kind: 'mission-document', snapshot: missionCase.snapshot, documentId: OTHER_ID },
+  'case.mission.report-draft.create': missionCase,
+  'case.mission.report-draft.edit': { kind: 'report-draft', snapshot: missionCase.snapshot, ownerUserId: USER_ID, filed: false },
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
   // Phase 3, lot 7: the subject's own organisation, and a staff member of its litigation service.
   'organization.space.view': { kind: 'organization', organizationId: ORGANIZATION_ID },
@@ -259,6 +276,11 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // (test/brief-visibility.test.ts).
   'brief.draft.create': ['LAWYER'],
   'brief.draft.edit': ['LAWYER'],
+  'expert.missions.list': ['EXPERT'],
+  'case.mission.view': ['EXPERT'],
+  'case.mission.document.read': ['EXPERT'],
+  'case.mission.report-draft.create': ['EXPERT'],
+  'case.mission.report-draft.edit': ['EXPERT'],
 };
 
 describe('authorization matrix: every role against every action', () => {

@@ -32,6 +32,12 @@ export async function documentResource(caseFileId: string, documentId: string, n
     : null;
 }
 
+/** A document asked for by the expert of the file's mission (lot 4هـ): the core decides it on the mission in the snapshot. */
+export async function missionDocumentResource(caseFileId: string, documentId: string, now: Date): Promise<Resource | null> {
+  const snapshot = await caseSnapshot(caseFileId, now);
+  return snapshot ? { kind: 'mission-document', snapshot, documentId } : null;
+}
+
 /** An envelope, as the core reads it to decide the bailiff's access and acts (lot 6أ). */
 export async function envelopeResource(envelopeId: string): Promise<Resource | null> {
   const snapshot = await envelopeSnapshot(envelopeId);

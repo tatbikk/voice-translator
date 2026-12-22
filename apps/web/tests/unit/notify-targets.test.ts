@@ -7,8 +7,9 @@ import { NOTIFY_TARGETS, PROCEDURE_ACTIONS } from '@mahkama/core';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from '@/server/cases/notify-targets';
 
 describe('the recipients of an act', () => {
-  it('resolves today the rapporteur, the president before him, the lawyers of the parties, the registry office, the former rapporteur (lot 3c), the prosecution of the court (lot 4هـ), the accounts of a deposit (lot 5د), and the bailiff and who designated him (lot 6أ)', () => {
+  it('resolves today the rapporteur, the president before him, the lawyers of the parties, the registry office, the former rapporteur (lot 3c), the prosecution of the court (lot 4هـ), the accounts of a deposit (lot 5د), the bailiff and who designated him (lot 6أ), and the expert the measure names (phase 4, lot 4هـ)', () => {
     expect([...RESOLVED_NOTIFY_TARGETS].sort()).toEqual([
+      'APPOINTED_EXPERT',
       'COUNSEL',
       'DESIGNATED_BAILIFF',
       'DESIGNATOR',

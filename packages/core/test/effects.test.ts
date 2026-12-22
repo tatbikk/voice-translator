@@ -106,7 +106,7 @@ describe('the effects an act declares, checked on the snapshot after it (indepen
   });
 
   it('names a fact the act clears that is still true after it', () => {
-    const report: ProcedureAction = { ...declared('case.expert.deposit-report'), clears: ['INVESTIGATION_ONGOING'] };
+    const report: ProcedureAction = { ...declared('case.expert.deposit-report'), sets: [], clears: ['INVESTIGATION_ONGOING'] };
     const before: CaseSnapshot = { ...base, status: 'IN_EXPERTISE', facts: ['INVESTIGATION_ONGOING', 'EXPERT_PARTIES_SUMMONED'] };
     const kept: CaseSnapshot = { ...before, status: 'IN_PREPARATION' };
     expect(effectViolations(report, before, kept, [], NOW)).toEqual([{ kind: 'NOT_CLEARED', fact: 'INVESTIGATION_ONGOING' }]);

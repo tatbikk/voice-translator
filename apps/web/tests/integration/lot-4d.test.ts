@@ -192,8 +192,11 @@ describe('lot 4د: «الأمر بإجراء تحقيق» is the rapporteur’s,
 
   it('keeps the expert out of the file before the deposit', async () => {
     const client = await as(expertOfRoll);
-    // Not even the acts of his mission: he knows nothing of the file yet.
-    expect((await client.get(`/api/v1/cases/${s.scenario.caseFileId}/available-actions`)).status).toBe(404);
+    // Appointed only (lot 4هـ; س75): he accepts or declines, and no act nor document of the file is his.
+    const listed = await client.get<{ actions: { code: string }[] }>(`/api/v1/cases/${s.scenario.caseFileId}/available-actions`);
+    expect(listed.data?.actions.map((a) => a.code).sort()).toEqual(['case.expert.accept', 'case.expert.decline']);
+    expect((await client.get(`/api/v1/cases/${s.scenario.caseFileId}/documents/${s.scenario.applicationDocumentId}/file`)).status).toBe(404);
+    expect((await client.get(`/api/v1/expert/missions/${s.scenario.caseFileId}/documents/${s.scenario.applicationDocumentId}`)).status).toBe(404);
   });
 
   it('is refused while a measure runs', async () => {

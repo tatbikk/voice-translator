@@ -96,5 +96,20 @@
   "actions.brief.draft.create.notified": "لا أحد.",
   "actions.brief.draft.edit.label": "تحرير مسودة المذكرة",
   "actions.brief.draft.edit.effect": "يحفظ نص المذكرة أو ملفها ومستنداتها في المسودة، ولا يطلع عليها غيركم حتى تودع.",
-  "actions.brief.draft.edit.notified": "لا أحد."
+  "actions.brief.draft.edit.notified": "لا أحد.",
+  "actions.expert.missions.list.label": "فضاء الخبير",
+  "actions.expert.missions.list.effect": "تعرض المهام المسندة إليكم وحدها.",
+  "actions.expert.missions.list.notified": "لا يبلغ به أحد.",
+  "actions.case.mission.view.label": "الاطلاع على المهمة",
+  "actions.case.mission.view.effect": "يعرض إشعار تعيينكم، ثم المهمة متى فتحت، دون باقي الملف.",
+  "actions.case.mission.view.notified": "لا يبلغ به أحد.",
+  "actions.case.mission.document.read.label": "الاطلاع على وثيقة المهمة",
+  "actions.case.mission.document.read.effect": "تعرض وثيقة أتاحها لكم القاضي المقرر أو أودعتموها.",
+  "actions.case.mission.document.read.notified": "لا يبلغ به أحد.",
+  "actions.case.mission.report-draft.create.label": "تحرير تقرير الخبرة",
+  "actions.case.mission.report-draft.create.effect": "تنشأ مسودة تقرير لا يطلع عليها غيركم حتى تودع.",
+  "actions.case.mission.report-draft.create.notified": "لا يبلغ به أحد.",
+  "actions.case.mission.report-draft.edit.label": "تحرير مسودة التقرير",
+  "actions.case.mission.report-draft.edit.effect": "يحفظ نص التقرير أو ملفه ومرفقاته في المسودة، ولا يطلع عليها غيركم حتى تودع.",
+  "actions.case.mission.report-draft.edit.notified": "لا يبلغ به أحد."
 }

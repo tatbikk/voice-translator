@@ -19,7 +19,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { DERIVED_CASE_FACTS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, PENDING_SUMMONS, REPLY_ORDER_TO_COME } from './snapshot';
+import { DERIVED_CASE_FACTS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, PENDING_SUMMONS, REPLY_ORDER_TO_COME, INVESTIGATION_ORDER_TO_COME } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -137,6 +137,27 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     };
     return { holds: where, not: { NOT: where } };
   },
+  // Lot 4هـ, as snapshot.ts derives them.
+  MISSION_READY: (t) => {
+    const expertise = { latest: true, kind: 'EXPERTISE', expertUserId: { not: null }, declinedAt: null, abandonedAt: null, withdrawnAt: null, reportDepositedAt: null };
+    const where: Where = {
+      OR: [
+        { investigations: { some: { ...expertise, depositedAt: { not: null } } } },
+        {
+          AND: [
+            { investigations: { some: { ...expertise, legalAidGrantId: { not: null } } } },
+            { timeLimits: { none: { ruleCode: 'EXPERT_CHALLENGE', status: 'RUNNING', endsAt: { gt: t.now } } } },
+            { envelopes: { none: INVESTIGATION_ORDER_TO_COME } },
+          ],
+        },
+      ],
+    };
+    return { holds: where, not: { NOT: where } };
+  },
+  EXPERT_SESSION_OPEN: () => {
+    const where: Where = { investigations: { some: { latest: true, sessions: { some: { supersededAt: null, minutesFiledAt: null } } } } };
+    return { holds: where, not: { NOT: where } };
+  },
   DEFENDANT_CONCLUDED: () => {
     const where: Where = { briefs: { some: { filedAfterReady: false, party: { is: { side: { in: ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'] } } } } } };
     return { holds: where, not: { NOT: where } };
@@ -209,7 +230,23 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
   PROSECUTION: ({ courtId }) => (courtId ? { courtId, referredToProsecutionAt: { not: null } } : NOTHING),
   COMMISSIONER: ({ courtId }) => (courtId ? { courtId, referredToCommissionerAt: { not: null }, court: { specialty: 'ADMINISTRATIVE' } } : NOTHING),
   // The expert of the latest measure whose mission is open: its sum deposited (lot 4د; missionExpertOf in the core).
-  EXPERT: ({ userId }) => ({ investigations: { some: { latest: true, expertUserId: userId, depositedAt: { not: null }, abandonedAt: null, withdrawnAt: null } } }),
+  // Served on him with its documents and accepted, its sum deposited or owed by nobody under legal aid (lot 4هـ).
+  EXPERT: ({ userId }) => ({
+    investigations: {
+      some: {
+        latest: true,
+        expertUserId: userId,
+        declinedAt: null,
+        abandonedAt: null,
+        withdrawnAt: null,
+        missionNotifiedAt: { not: null },
+        acceptedAt: { not: null },
+        OR: [{ depositedAt: { not: null } }, { legalAidGrantId: { not: null } }],
+      },
+    },
+  }),
+  // The expert the latest measure names, until he declines or it is given up (lot 4هـ; appointedExpertOf in the core).
+  APPOINTED_EXPERT: ({ userId }) => ({ investigations: { some: { latest: true, expertUserId: userId, declinedAt: null, abandonedAt: null, withdrawnAt: null } } }),
   LITIGANT: ({ userId }) => ({ parties: { some: { litigantUserId: userId, OR: [{ eServiceAcceptedAt: { not: null } }, { facts: { has: 'E_SERVICE_ACCEPTED' } }] } } }),
   // Within the subject's scope in its organisation, as the core reads it (institution.ts; Phase 3, lot 7).
   ADMIN_PARTY: (subject) => {

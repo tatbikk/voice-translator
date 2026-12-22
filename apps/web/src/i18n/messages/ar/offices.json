@@ -563,5 +563,19 @@
   "notifications.case.investigation-abandoned": "صرف القاضي المقرر في الملف رقم {number} النظر عن إجراء التحقيق لعدم إيداع مبلغه داخل الأجل.",
   "notifications.case.investigation-withdrawn": "تراجع القاضي المقرر في الملف رقم {number} عن إجراء التحقيق.",
   "notifications.case.investigation-held": "سجل القاضي المقرر في الملف رقم {number} إنجاز إجراء التحقيق، وضم محضره إلى الملف.",
-  "notifications.case.month-lapsed": "انصرم في الملف رقم {number} يوم {day} أجل الشهر لإحالة القضية على الجلسة (المادة 104). لا يغلق الملف بانصرامه."
+  "notifications.case.month-lapsed": "انصرم في الملف رقم {number} يوم {day} أجل الشهر لإحالة القضية على الجلسة (المادة 104). لا يغلق الملف بانصرامه.",
+  "bailiff.kind.EXPERT_SUMMONS": "استدعاء لحضور الخبرة",
+  "bailiff.kind.EXPERT_SUMMONS_COUNSEL": "استدعاء المحامي لحضور الخبرة",
+  "bailiff.kind.EXPERT_REPORT": "إشعار بإيداع تقرير الخبرة",
+  "notifications.case.deposited.expert-summons": "تبليغ قانوني: وجه إليكم الخبير في الملف رقم {number} استدعاء لحضور إنجاز الخبرة، وصدر به إشعار بالتوصل. تجدونه في وثائق الملف.",
+  "notifications.case.deposited.expert-report": "تبليغ قانوني: أودع الخبير تقريره في الملف رقم {number}، وصدر بذلك إشعار بالتوصل. تجدون التقرير ومحضره ومرفقاته في الملف.",
+  "notifications.case.expert-accepted": "قبل الخبير المهمة المسندة إليه في الملف رقم {number}، وصرح بانتفاء أسباب التجريح.",
+  "notifications.case.expert-declined": "اعتذر الخبير عن المهمة المسندة إليه في الملف رقم {number}. تجدون سبب الاعتذار في سجل إجراءات التحقيق.",
+  "notifications.case.expert-fee-raise": "طلب الخبير في الملف رقم {number} رفع أتعابه. تجدون المبلغ والأسباب في سجل إجراءات التحقيق.",
+  "notifications.case.expert-report": "أودع الخبير تقريره في الملف رقم {number}، ورجع الملف إلى التجهيز.",
+  "notifications.expert.appointed": "عينتم خبيرا في الملف رقم {number}. اطلعوا على إشعار التعيين في فضائكم، واقبلوا المهمة أو اعتذروا عنها.",
+  "notifications.expert.deposited": "أودع مبلغ الخبرة بصندوق المحكمة في الملف رقم {number}. تفتح المهمة بعد أن يبلغ القاضي المقرر المأمورية إليكم.",
+  "notifications.expert.mission": "بلغت إليكم المأمورية في الملف رقم {number} بوثائقها وأجل وضع التقرير.",
+  "notifications.expert.short-notice": "أذن القاضي المقرر في الملف رقم {number} باستدعاء الأطراف داخل أجل يقل عن خمسة أيام.",
+  "notifications.expert.ended": "انتهى إجراء الخبرة في الملف رقم {number} بأمر القاضي المقرر، وأقفلت المهمة."
 }

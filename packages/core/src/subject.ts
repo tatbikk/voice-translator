@@ -78,6 +78,10 @@ export type Resource =
       /** the party that filed it: a document of visibility PARTY_AND_COURT is read by whoever stands for it (lot 4ب) */
       readonly depositorPartyId?: string | null;
     }
+  /** one document of a file, asked for by the expert of its mission (Phase 4, lot 4هـ; art. 625) */
+  | { readonly kind: 'mission-document'; readonly snapshot: CaseSnapshot; readonly documentId: string }
+  /** the report an expert drafts, his alone, before he deposits it (Phase 4, lot 4هـ) */
+  | { readonly kind: 'report-draft'; readonly snapshot: CaseSnapshot; readonly ownerUserId: string; readonly filed: boolean }
   /** a bailiff's envelope */
   | { readonly kind: 'envelope'; readonly snapshot: EnvelopeSnapshot }
   /** a filing not yet made (Phase 2) */

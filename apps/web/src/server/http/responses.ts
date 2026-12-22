@@ -79,6 +79,12 @@ export type ErrorCode =
   | 'UNSERVED_REASON_REQUIRED'
   // Lot 4د: the payment of an investigation's sum did not complete at the gateway; nothing was deposited.
   | 'PAYMENT_NOT_COMPLETED'
+  // Lot 4هـ: the expert's account or role no longer stands; a date that leaves no five whole days (art. 127); minutes before
+  // the meeting; a party neither attending nor served in time (art. 127, under pain of nullity).
+  | 'EXPERT_UNAVAILABLE'
+  | 'EXPERT_NOTICE_TOO_SHORT'
+  | 'EXPERT_MEETING_TO_COME'
+  | 'EXPERT_PARTY_NOT_SERVED'
   | 'LAST_ADMINISTRATOR'
   | 'NO_SERVICE_ACCOUNT'
   | 'UNKNOWN_REFERRAL_GROUND'

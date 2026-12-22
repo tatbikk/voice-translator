@@ -458,6 +458,33 @@ const RUNS: Readonly<Record<string, ActRun>> = {
         },
       }),
   },
+  // Lot 4هـ: the expert's acts from his own space, and the rapporteur's towards him.
+  'case.expert.accept': { file: () => expertFile('APPOINTED'), as: () => expertClient(), run: async (client: Client, caseFileId: string) => json('case.expert.accept', { noGround: true, secret: await expertSecret() })(client, caseFileId) },
+  'case.expert.decline': { file: () => expertFile('APPOINTED'), as: () => expertClient(), run: async (client: Client, caseFileId: string) => json('case.expert.decline', { reason: 'تعذر الإنجاز', secret: await expertSecret() })(client, caseFileId) },
+  'case.expert.transmit-mission': { file: () => expertFile('ACCEPTED'), as: async () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.transmit-mission', { documentIds: [], briefIds: [], reportDays: 30, secret: await judgeSecret() })(client, caseFileId) },
+  'case.expert.authorize-short-notice': { file: () => expertFile('OPEN'), as: async () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.expert.authorize-short-notice', { reason: 'خطر تلف الدفاتر', secret: await judgeSecret() })(client, caseFileId) },
+  'case.expert.request-fee-raise': { file: () => expertFile('OPEN'), as: () => expertClient(), run: async (client: Client, caseFileId: string) => json('case.expert.request-fee-raise', { amountCents: 900_000_000, reason: 'تعدد الحسابات', secret: await expertSecret() })(client, caseFileId) },
+  'case.expert.summon-parties': {
+    file: () => expertFile('OPEN'),
+    as: () => expertClient(),
+    run: async (client: Client, caseFileId: string) => json('case.expert.summon-parties', { date: moroccoDay(new Date(clock.now().getTime() + 20 * 86_400_000)), time: '10:00', place: 'مكتب الخبير', secret: await expertSecret() })(client, caseFileId),
+  },
+  'case.expert.attendance-minutes': { file: () => expertFile('MET'), as: () => expertClient(), run: (client: Client, caseFileId: string) => fileExpertMinutes(client, caseFileId) },
+  'case.expert.deposit-report': {
+    file: async () => {
+      const caseFileId = await expertFile('MET');
+      const filed = await fileExpertMinutes(await expertClient(), caseFileId);
+      if (filed.status !== 200) throw new Error(describeResponse(filed));
+      return caseFileId;
+    },
+    as: () => expertClient(),
+    run: async (client: Client, caseFileId: string) => {
+      const created = await client.post<{ draftId: string }>(`/api/v1/expert/missions/${caseFileId}/report-drafts`, {});
+      if (!created.data) throw new Error(describeResponse(created));
+      await client.post(`/api/v1/report-drafts/${created.data.draftId}/text`, { text: 'خلاصة الخبرة.' });
+      return json('case.expert.deposit-report', { draftId: created.data.draftId, secret: await expertSecret() })(client, caseFileId);
+    },
+  },
   // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(
     (['served', 'refused', 'failed'] as const).map((outcome) => [
@@ -604,6 +631,60 @@ async function measureFile(state?: 'LAPSED' | 'DEPOSITED'): Promise<string> {
   }
   return caseFileId;
 }
+let namedExpert: Promise<TestUser> | undefined;
+/** The expert of the roll the expertises of lot 4هـ name. */
+const expertNamed = () =>
+  (namedExpert ??= (async () => {
+    const user = await createUser({ roles: ['EXPERT'], label: 'expert-named' });
+    await sql(`INSERT INTO "ExpertRollEntry" (id, "fullName", specialty, "userId", "createdAt") VALUES (gen_random_uuid(), 'الخبير ألف', 'ACCOUNTING', $1, now())`, [user.id]);
+    return user;
+  })());
+let expertSession: Promise<Client> | undefined;
+const expertClient = () => (expertSession ??= (async () => login(await expertNamed()))());
+const expertSecret = async () => giveSigningSecret((await expertNamed()).id, 'Expert-secret-2026');
+/** An expertise at the state asked for: ordered, accepted with its sum deposited, its mission served, a meeting held yesterday. */
+async function expertFile(state: 'APPOINTED' | 'ACCEPTED' | 'OPEN' | 'MET'): Promise<string> {
+  const caseFileId = await exchangeFile({ brief: false });
+  const litigant = await createUser({ roles: ['LITIGANT'], label: 'charged-party' });
+  await sql(`UPDATE "CaseParty" SET "litigantUserId" = $1, "eServiceAcceptedAt" = now() WHERE id = $2`, [litigant.id, partyOf.get(caseFileId)]);
+  const entry = await one<{ id: string }>(`SELECT id FROM "ExpertRollEntry" WHERE "userId" = $1`, [(await expertNamed()).id]);
+  const done = async (step: Promise<{ status: number }>) => {
+    const res = await step;
+    if (res.status !== 200) throw new Error(describeResponse(res as Parameters<typeof describeResponse>[0]));
+  };
+  await done(json('case.investigation.order', { ...measure(caseFileId), kind: 'EXPERTISE', expertEntryId: entry.id, secret: await judgeSecret() })(await judgeClient(), caseFileId));
+  if (state === 'APPOINTED') return caseFileId;
+  await done(json('case.investigation.deposit', { outcome: 'SUCCEEDED' })(await lawyerClient(), caseFileId));
+  await done(json('case.expert.accept', { noGround: true, secret: await expertSecret() })(await expertClient(), caseFileId));
+  if (state === 'ACCEPTED') return caseFileId;
+  await done(json('case.expert.transmit-mission', { documentIds: [], briefIds: [], reportDays: 30, secret: await judgeSecret() })(await judgeClient(), caseFileId));
+  if (state === 'OPEN') return caseFileId;
+  // A meeting held yesterday, its summons served ten days before it.
+  const measureId = (await one<{ id: string }>(`SELECT id FROM "Investigation" WHERE "caseFileId" = $1 AND latest`, [caseFileId])).id;
+  const summons = randomUUID();
+  await sql(
+    `INSERT INTO "Document" (id, "caseFileId", "docType", "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt")
+     VALUES ($1, $2, 'EXPERT_RECORD', 'application/json', 2, repeat('a', 64), $3, 'CASE', 'ELECTRONIC', true, now() - interval '11 days')`,
+    [summons, caseFileId, `test/${summons}`],
+  );
+  await sql(`INSERT INTO "ExpertSession" (id, "investigationId", "caseFileId", "meetingAt", place, "summonsDocumentId", "createdAt") VALUES (gen_random_uuid(), $1, $2, now() - interval '1 day', 'مكتب الخبير', $3, now() - interval '11 days')`, [measureId, caseFileId, summons]);
+  await sql(
+    `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "dispatchedAt", "servedAt", "documentId", personal, "createdAt")
+     SELECT gen_random_uuid(), $1, p.id, 'EXPERT_SUMMONS', 'ELECTRONIC', 'SERVED', now() - interval '11 days', now() - interval '11 days', $2, true, now() - interval '11 days' FROM "CaseParty" p WHERE p."caseFileId" = $1`,
+    [caseFileId, summons],
+  );
+  await sql(`UPDATE "Investigation" SET "partiesSummonedAt" = now() - interval '11 days' WHERE id = $1`, [measureId]);
+  return caseFileId;
+}
+const fileExpertMinutes = async (client: Client, caseFileId: string) =>
+  client.post(`/api/v1/cases/${caseFileId}/uploads/case.expert.attendance-minutes`, undefined, {
+    query: { name: 'minutes.pdf' },
+    rawBody: Buffer.from(pdfBytes('minutes')),
+    headers: {
+      'content-type': 'application/octet-stream',
+      'x-certificate': Buffer.from(JSON.stringify({ secret: await expertSecret(), conciliation: 'NOT_RECONCILED', attended: '', attendedCounsel: '' }), 'utf8').toString('base64url'),
+    },
+  });
 const rapporteurSecret = async () => giveSigningSecret((await assigners()).judges[1].id, 'Summons-secret-2026');
 /** A file of the rapporteur in the given status, a hearing of its panel set, and one defendant (lot 4و). */
 async function summonedFile(status: string): Promise<string> {
@@ -839,7 +920,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     // ends with the expert's report (the next phase declares it), and the file may be declared ready.
     scenario = await caseScenario({ status: 'IN_EXPERTISE' });
     await sql(`UPDATE "CaseFile" SET facts = ARRAY['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'] WHERE id = $1`, [scenario.caseFileId]);
-    const report: ProcedureAction = { ...declaration('case.expert.deposit-report'), clears: ['INVESTIGATION_ONGOING' satisfies CaseFact] };
+    const report: ProcedureAction = { ...declaration('case.expert.deposit-report'), sets: [], clears: ['INVESTIGATION_ONGOING' satisfies CaseFact] };
     const { events } = await capturingEvents(() => apply(scenario.caseFileId, report, actorOf(scenario.users.expert, 'EXPERT')));
     expect(await storedFacts(scenario.caseFileId)).toEqual(['DEPOSIT_OTHER_AUTHORIZED']);
     const after = await snapshotOf(scenario.caseFileId);
@@ -892,7 +973,7 @@ describe('the applier of what an act declares (independent review IR-10, decisio
       ).then((r) => r[0]!.id);
     const older = await insert('2026-10-01T08:00:00Z');
     await sql(
-      `UPDATE "Investigation" SET "depositedAt" = now(), "acceptedAt" = now(), "declinedAt" = now(), "partiesSummonedAt" = now(), "reportDepositedAt" = now(),
+      `UPDATE "Investigation" SET "depositedAt" = now(), "declinedAt" = now(), "partiesSummonedAt" = now(), "reportDepositedAt" = now(),
          "returnedAt" = now(), "feesOrderedCents" = 100000, "feesPaidAt" = now() WHERE id = $1`,
       [older],
     );
@@ -902,7 +983,6 @@ describe('the applier of what an act declares (independent review IR-10, decisio
     const columns: readonly [string, CaseFact][] = [
       ['"depositedAt" = now()', 'DEPOSIT_MADE'],
       ['"acceptedAt" = now()', 'MISSION_ACCEPTED'],
-      ['"declinedAt" = now()', 'MISSION_DECLINED'],
       ['"partiesSummonedAt" = now()', 'EXPERT_PARTIES_SUMMONED'],
       ['"reportDepositedAt" = now()', 'REPORT_DEPOSITED'],
       ['"returnedAt" = now()', 'REPORT_RETURNED'],
@@ -913,6 +993,12 @@ describe('the applier of what an act declares (independent review IR-10, decisio
       await sql(`UPDATE "Investigation" SET ${set} WHERE id = $1`, [latest]);
       expect(await facts(), fact).toContain(fact);
     }
+
+    // A mission is accepted or declined, never both (Investigation_mission_answer_once, lot 4هـ): the refusal on a later one.
+    const declined = await insert('2026-10-16T08:00:00Z');
+    expect(await facts()).not.toContain('MISSION_ACCEPTED');
+    await sql(`UPDATE "Investigation" SET "declinedAt" = now() WHERE id = $1`, [declined]);
+    expect(await facts()).toContain('MISSION_DECLINED');
 
     // «ENVELOPES_READY»: an envelope of the file still ready to be sent, and no longer once sent.
     expect(await facts()).not.toContain('ENVELOPES_READY');

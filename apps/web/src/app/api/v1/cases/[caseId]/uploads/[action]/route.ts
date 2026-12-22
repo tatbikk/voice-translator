@@ -27,8 +27,12 @@ const CERTIFICATE_FIELDS = [
   'secret',
   // lot 4د: the day a measure of investigation was carried out, with its minutes
   'heldOn',
+  // lot 4هـ: who attended the expertise, by the identifiers of the parties, and the outcome of the conciliation (art. 127)
+  'conciliation',
+  'attended',
+  'attendedCounsel',
 ] as const;
-const CertificateHeader = z.partialRecord(z.enum(CERTIFICATE_FIELDS), z.string().max(200));
+const CertificateHeader = z.partialRecord(z.enum(CERTIFICATE_FIELDS), z.string().max(2000));
 
 function certificateFields(req: Request): Record<string, string> | null {
   const raw = req.headers.get(CERTIFICATE_HEADER);

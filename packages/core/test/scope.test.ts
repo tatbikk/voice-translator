@@ -133,6 +133,7 @@ describe('what a relation asks of the subject alone', () => {
     administrativeCourt: true,
     rapporteurUserId: USER,
     expertUserId: USER,
+    appointedExpertUserId: USER,
     facts: ['REFERRED_TO_PROSECUTION', 'REFERRED_TO_COMMISSIONER'],
     parties: [party(counsel)],
     deadlines: [],
@@ -145,7 +146,7 @@ describe('what a relation asks of the subject alone', () => {
     presidentDeputyUserIds: [],
   });
   const RELATIONS: readonly Relation[] = [
-    'COUNSEL', 'SUMMONS_HOLDER', 'RAPPORTEUR', 'PANEL', 'COURT_STAFF', 'PROSECUTION', 'COMMISSIONER', 'EXPERT', 'LITIGANT',
+    'COUNSEL', 'SUMMONS_HOLDER', 'RAPPORTEUR', 'PANEL', 'COURT_STAFF', 'PROSECUTION', 'COMMISSIONER', 'EXPERT', 'APPOINTED_EXPERT', 'LITIGANT',
     'ADMIN_PARTY', 'GARNISHEE', 'NEXT_SIGNER', 'MINUTES_SIGNER', 'CASSATION_ACCREDITED', 'AGENT',
   ];
 

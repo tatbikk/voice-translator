@@ -21,7 +21,7 @@ export function powerTextSha256(text: string): string {
 export interface TextReport {
   /** how many texts were compared with their event */
   readonly checked: number;
-  /** the brief or appearance whose text no longer matches the hash of its event */
+  /** the brief, appearance or expert's report whose text no longer matches the hash of its event */
   readonly mismatches: readonly string[];
 }
 
@@ -48,6 +48,15 @@ export async function verifyRecordedTexts(): Promise<TextReport> {
   for (const row of powers) {
     checked += 1;
     if (powerTextSha256(row.powerText) !== row.textSha256) mismatches.push(row.recordId);
+  }
+  // The report an expert deposited as a text (lot 4هـ).
+  const reports = await db.$queryRaw<{ recordId: string; paragraphs: unknown; textSha256: string }[]>`
+    SELECT r."id" AS "recordId", r."paragraphs", e."details"->>'textSha256' AS "textSha256"
+      FROM "ExpertReport" r JOIN "Event" e ON e."action" = 'case.expert.report-deposited' AND e."details"->>'reportId' = r."id"::text
+     WHERE e."details" ? 'textSha256'`;
+  for (const row of reports) {
+    checked += 1;
+    if (textSha256(paragraphsOf(row.paragraphs as Parameters<typeof paragraphsOf>[0])) !== row.textSha256) mismatches.push(row.recordId);
   }
   return { checked, mismatches };
 }

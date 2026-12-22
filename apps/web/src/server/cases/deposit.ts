@@ -70,11 +70,15 @@ const DEPOSITED_TEMPLATE: Readonly<Record<string, string>> = {
   REPLY_ORDER: 'notifications.case.deposited.reply-order',
   INVESTIGATION_ORDER: 'notifications.case.deposited.investigation',
   INVESTIGATION_COUNSEL: 'notifications.case.deposited.investigation-counsel',
+  // Lot 4هـ: the expert's summons to a party and to its counsel (art. 127), and his report deposited (art. 124).
+  EXPERT_SUMMONS: 'notifications.case.deposited.expert-summons',
+  EXPERT_SUMMONS_COUNSEL: 'notifications.case.deposited.expert-summons',
+  EXPERT_REPORT: 'notifications.case.deposited.expert-report',
 };
 
 /** What a receipt notice or minutes say was deposited, by the purpose of its envelope. */
 export function depositedLabelKey(purpose: string): string {
-  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL'];
+  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT'];
   return `documents.receiptNotice.purpose.${known.includes(purpose) ? purpose : 'CURE_DEFECTS'}`;
 }
 

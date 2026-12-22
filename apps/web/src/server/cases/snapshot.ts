@@ -8,7 +8,9 @@ import {
   type CaseFact,
   type CaseSnapshot,
   SERVICE_ENVELOPE_PURPOSES,
+  appointedExpertOf,
   missionExpertOf,
+  type MissionScope,
   type DeadlineCode,
   type PartyFact,
   type UserSubject,
@@ -63,7 +65,14 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'MEASURE_TO_RECORD',
   'MISSION_ACCEPTED',
   'MISSION_DECLINED',
+  // lot 4هـ: the mission served on the expert, what his work left, and whether it may be served
+  'MISSION_READY',
+  'MISSION_NOTIFIED',
+  'SHORT_NOTICE_AUTHORIZED',
+  'EXPERT_SESSION_OPEN',
+  'FEE_RAISE_REQUESTED',
   'EXPERT_PARTIES_SUMMONED',
+  'ATTENDANCE_MINUTES_FILED',
   'REPORT_DEPOSITED',
   'REPORT_RETURNED',
   'FEES_ORDERED',
@@ -88,7 +97,11 @@ export const INVESTIGATION_FACT_COLUMNS = {
   DEPOSIT_MADE: 'depositedAt',
   MISSION_ACCEPTED: 'acceptedAt',
   MISSION_DECLINED: 'declinedAt',
+  MISSION_NOTIFIED: 'missionNotifiedAt',
+  SHORT_NOTICE_AUTHORIZED: 'shortNoticeAt',
+  FEE_RAISE_REQUESTED: 'feeRaiseRequestedAt',
   EXPERT_PARTIES_SUMMONED: 'partiesSummonedAt',
+  ATTENDANCE_MINUTES_FILED: 'minutesFiledAt',
   REPORT_DEPOSITED: 'reportDepositedAt',
   REPORT_RETURNED: 'returnedAt',
   FEES_ORDERED: 'feesOrderedCents',
@@ -99,8 +112,7 @@ export const INVESTIGATION_FACT_COLUMNS = {
  * An order granting time to reply that may still be served (F4-09): refused, it is deemed served on the tenth day (art. 85),
  * save for a party whose service the rapporteur established exhausted, whom no tenth day serves (review R4D-1).
  */
-export const REPLY_ORDER_TO_COME = {
-  purpose: 'REPLY_ORDER',
+const STILL_TO_COME = {
   deemedServedAt: null,
   supersededAt: null,
   OR: [
@@ -108,6 +120,9 @@ export const REPLY_ORDER_TO_COME = {
     { status: 'REFUSED', NOT: { party: { is: { facts: { has: 'SERVICE_EXHAUSTED' } } } } },
   ],
 } satisfies Prisma.EnvelopeWhereInput;
+export const REPLY_ORDER_TO_COME = { purpose: 'REPLY_ORDER', ...STILL_TO_COME } satisfies Prisma.EnvelopeWhereInput;
+/** An order of a measure that may still be served, whose party's time to challenge the expert is yet to run (lot 4هـ; س47). */
+export const INVESTIGATION_ORDER_TO_COME = { purpose: 'INVESTIGATION_ORDER', ...STILL_TO_COME } satisfies Prisma.EnvelopeWhereInput;
 
 /** The decisions whose fields and signature circle make the judgment's facts. */
 export const JUDGMENT_DECISION_KINDS: readonly string[] = ['JUDGMENT', 'APPELLATE_DECISION'];
@@ -125,6 +140,45 @@ const DEADLINE_SET: ReadonlySet<string> = new Set(DEADLINE_CODES);
 /** Stored facts are kept only when the core knows them. */
 function asFacts<T extends string>(values: readonly string[], allowed: ReadonlySet<string>): T[] {
   return values.filter((v): v is T => allowed.has(v));
+}
+
+/**
+ * What the open mission shows its expert (core, missionDocumentVisible; art. 625): the documents and briefs the rapporteur
+ * chose, less those withdrawn since; the printed copies of the orders given to him; and what he filed, with its copies.
+ */
+async function missionScopeOf(
+  db: Pick<Prisma.TransactionClient, 'document'>,
+  caseFileId: string,
+  investigation: {
+    readonly expertUserId: string | null;
+    readonly orderDocumentId: string | null;
+    readonly missionDocumentId: string | null;
+    readonly shortNoticeDocumentId: string | null;
+    readonly missionDocumentIds: readonly string[];
+    readonly missionBriefIds: readonly string[];
+  },
+): Promise<MissionScope> {
+  const orders = [investigation.orderDocumentId, investigation.missionDocumentId, investigation.shortNoticeDocumentId].filter((id): id is string => id !== null);
+  const rows = await db.document.findMany({
+    where: {
+      caseFileId,
+      withdrawnAt: null,
+      OR: [
+        { id: { in: [...investigation.missionDocumentIds] } },
+        { attestsDocumentId: { in: orders }, docType: 'ORDER_COPY' },
+        { depositedByUserId: investigation.expertUserId },
+        { attests: { is: { depositedByUserId: investigation.expertUserId } } },
+      ],
+    },
+    select: { id: true, attestsDocumentId: true, depositedByUserId: true },
+  });
+  const chosen = new Set(investigation.missionDocumentIds);
+  return {
+    documentIds: rows.filter((r) => chosen.has(r.id)).map((r) => r.id),
+    briefIds: [...investigation.missionBriefIds],
+    orderDocumentIds: rows.filter((r) => r.attestsDocumentId !== null && orders.includes(r.attestsDocumentId)).map((r) => r.id),
+    ownDocumentIds: rows.filter((r) => !chosen.has(r.id) && !(r.attestsDocumentId !== null && orders.includes(r.attestsDocumentId))).map((r) => r.id),
+  };
 }
 
 export async function caseSnapshot(
@@ -154,6 +208,7 @@ export async function caseSnapshot(
         where: { latest: true },
         take: 1,
         select: {
+          id: true,
           expertUserId: true,
           kind: true,
           depositPartyId: true,
@@ -167,6 +222,15 @@ export async function caseSnapshot(
           depositedAt: true,
           acceptedAt: true,
           declinedAt: true,
+          missionNotifiedAt: true,
+          missionDocumentId: true,
+          missionDocumentIds: true,
+          missionBriefIds: true,
+          shortNoticeAt: true,
+          shortNoticeDocumentId: true,
+          feeRaiseRequestedAt: true,
+          minutesFiledAt: true,
+          sessions: { where: { supersededAt: null, minutesFiledAt: null }, select: { id: true }, take: 1 },
           partiesSummonedAt: true,
           reportDepositedAt: true,
           returnedAt: true,
@@ -249,6 +313,19 @@ export async function caseSnapshot(
       if (investigation[column] !== null) facts.add(fact);
     }
   }
+  const appointedExpert = appointedExpertOf(investigation);
+  if (investigation && appointedExpert !== null && investigation.kind === 'EXPERTISE' && investigation.reportDepositedAt === null) {
+    // «عند أداء المصاريف… يبلغ المقرر المأمورية إلى الخبير» (ت-228); under legal aid, once every party's time to challenge
+    // him ran out and no order is on its way to one (س47): MISSION_READY, as the lists read it (scope.ts).
+    const settled =
+      investigation.depositedAt !== null ||
+      (investigation.legalAidGrantId !== null &&
+        !file.timeLimits.some((t) => t.ruleCode === 'EXPERT_CHALLENGE' && t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime()) &&
+        !(await db.envelope.findFirst({ where: { caseFileId, ...INVESTIGATION_ORDER_TO_COME }, select: { id: true } })));
+    if (settled) facts.add('MISSION_READY');
+  }
+  // A meeting summoned, its minutes not filed (art. 127; lot 4هـ).
+  if (investigation && investigation.sessions.length > 0) facts.add('EXPERT_SESSION_OPEN');
   const hearing = file.nextHearing;
   if (hearing) {
     facts.add('HEARING_SET');
@@ -295,8 +372,10 @@ export async function caseSnapshot(
     // From the court's specialty (review P1-A-04, in part).
     administrativeCourt: file.court.specialty === 'ADMINISTRATIVE',
     rapporteurUserId: file.rapporteurUserId,
-    // The expert reaches the file only once his mission is open (lot 4د; art. 119).
+    // The expert reaches the file only once his mission is open (lots 4د and 4هـ; arts. 119 and 625), and then what it opens.
     expertUserId: missionExpertOf(investigation),
+    appointedExpertUserId: appointedExpert,
+    mission: investigation && missionExpertOf(investigation) !== null ? await missionScopeOf(db, caseFileId, investigation) : null,
     facts: [...facts],
     parties: file.parties.map((p) => {
       const partyFacts = new Set<PartyFact>(asFacts(p.facts, PARTY_FACT_SET));

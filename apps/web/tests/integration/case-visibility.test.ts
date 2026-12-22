@@ -115,11 +115,11 @@ describe('«الإجراءات المتاحة» answers whoever acts in the file
       `INSERT INTO "Investigation" (id, "caseFileId", kind, "expertUserId", "createdAt") VALUES (gen_random_uuid(), $1, 'EXPERTISE', $2, now())`,
       [scenario.caseFileId, scenario.users.expert.id],
     );
-    // Appointed, and his mission not open yet: he knows nothing of the file before the sum is deposited (lot 4د; art. 119).
-    expect((await (await login(scenario.users.expert)).get(`/api/v1/cases/${scenario.caseFileId}/available-actions`)).status).toBe(404);
-    await sql(`UPDATE "Investigation" SET "depositedAt" = now() WHERE "caseFileId" = $1`, [scenario.caseFileId]);
-    const res = await (await login(scenario.users.expert)).get(`/api/v1/cases/${scenario.caseFileId}/available-actions`);
+    // Appointed: he accepts or declines (lot 4هـ; art. 126; س75), and knows nothing more of the file.
+    await sql(`UPDATE "CaseFile" SET status = 'IN_EXPERTISE' WHERE id = $1`, [scenario.caseFileId]);
+    const res = await (await login(scenario.users.expert)).get<{ actions: { code: string }[] }>(`/api/v1/cases/${scenario.caseFileId}/available-actions`);
     expect(res.status).toBe(200);
+    expect(res.data?.actions.map((a) => a.code).sort()).toEqual(['case.expert.accept', 'case.expert.decline']);
     const snapshot = await caseSnapshot(scenario.caseFileId, new Date());
     if (!snapshot) throw new Error('no snapshot');
     const view = authorize(await subjectOf(scenario.users.expert), 'case.view', { kind: 'case', snapshot }, { mode: 'demo', demoToolsEnabled: true, now: new Date() });

@@ -59,7 +59,7 @@ function grantedActs(subject: UserSubject, snapshot: EnvelopeSnapshot, now: Date
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /** The envelopes whose document is a rapporteur's order, printed for the bailiff (lots 4ج and 4د). */
-const ORDER_COPY_PURPOSES: readonly string[] = ['BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL'];
+const ORDER_COPY_PURPOSES: readonly string[] = ['BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT'];
 
 /**
  * F4-08 (lot 4د): the documents an envelope carries besides its order: for a brief served, the brief and its exhibits as
@@ -111,7 +111,7 @@ export async function envelopeCopy(envelopeId: string): Promise<StoredDocument |
     envelope.purpose === SUMMONS
       ? { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'SUMMONS_COPY' as const }
       : ORDER_COPY_PURPOSES.includes(envelope.purpose)
-        ? { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'ORDER_COPY' as const }
+        ? { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: { in: ['ORDER_COPY', 'EXPERT_RECORD_COPY'] } }
         : { caseFileId: envelope.caseFileId, attestsDocumentId: envelope.documentId, docType: 'CURE_DEFECTS_COPY' as const, addresseePartyId: envelope.partyId };
   return db.document.findFirst({
     where,

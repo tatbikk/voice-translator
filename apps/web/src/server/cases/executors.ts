@@ -15,6 +15,7 @@ import {
   SECURITY_POLICY,
   stripInvisible,
   type CaseSnapshot,
+  type LegalBasis,
   type NotifyTarget,
   type UserSubject,
 } from '@mahkama/core';
@@ -61,6 +62,28 @@ import {
   type HeldFiling,
   type InvestigationOrderValue,
 } from '../investigations/order';
+import {
+  AcceptBody,
+  acceptMission,
+  authorizeShortNotice,
+  declineMission,
+  depositReport,
+  FeeRaiseBody,
+  fileMinutes,
+  MinutesQuery,
+  MissionBody,
+  ReasonBody,
+  ReportBody,
+  requestFeeRaise,
+  SummonPartiesBody,
+  summonParties,
+  transmitMission,
+  type FeeRaiseValue,
+  type Outcome as ExpertOutcome,
+  type MinutesFiling,
+  type MissionValue,
+  type SummonPartiesValue,
+} from '../expert/acts';
 import {
   actExecutors,
   DeclaredEffectError,
@@ -183,6 +206,12 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
     });
     return [...new Set(clerks.map((c) => c.userId))];
   },
+  // The expert the file's latest measure names, whether it runs or just ended, unless he declined it (lot 4هـ; ت-108): told
+  // in his own space, never at the file he may not open (inform, below).
+  APPOINTED_EXPERT: async (tx, snapshot) => {
+    const measure = await tx.investigation.findFirst({ where: { caseFileId: snapshot.caseFileId, latest: true, declinedAt: null, expertUserId: { not: null } }, select: { expertUserId: true } });
+    return measure?.expertUserId ? [measure.expertUserId] : [];
+  },
   PROSECUTION_OF_COURT: async (tx, snapshot) => {
     const prosecutors = await tx.roleAssignment.findMany({
       where: { role: 'PUBLIC_PROSECUTOR', courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
@@ -213,6 +242,8 @@ async function inform(
   templateKey: string,
   params: Record<string, string | number> = {},
   facts: InformFacts = {},
+  /** what the expert is told, in his own words (lot 4هـ); the act's text when not given */
+  expertTemplateKey: string = templateKey,
 ): Promise<void> {
   const targets = ACTIONS[code]?.procedure?.notifies ?? [];
   const recipients = await recipientsOf(tx, facts.snapshot ?? context.snapshot, targets, facts);
@@ -220,13 +251,15 @@ async function inform(
   users.delete(context.subject.userId);
   if (users.size === 0) return;
   const file = await tx.caseFile.findUniqueOrThrow({ where: { id: context.caseFileId }, select: { number: true, code: true, year: true } });
+  // The expert is sent to his mission: the file is not his to open (art. 625).
+  const experts = new Set(recipients.get('APPOINTED_EXPERT') ?? []);
   for (const userId of users) {
     await createNotification(tx, {
       userId,
       kind: 'INFORMATION',
-      templateKey,
+      templateKey: experts.has(userId) ? expertTemplateKey : templateKey,
       params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}`, ...params },
-      targetPath: `/cases/${context.caseFileId}`,
+      targetPath: experts.has(userId) ? '/expert' : `/cases/${context.caseFileId}`,
       caseFileId: context.caseFileId,
     });
   }
@@ -988,6 +1021,8 @@ const investigationOrder: ActExecutor<InvestigationOrderValue> = {
     const ordered = await orderInvestigation(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.investigation.order', context) });
     if (!ordered.ok) throw new InputRefused(ordered.reason, ordered.status, ordered.code);
     const opened = ordered.onService && ordered.onService.length > 0 ? { onService: ordered.onService, limits: ordered.limits ?? {} } : {};
+    // «إشعار التعيين» (lot 4هـ): the expert of an expertise; nobody for another measure.
+    await inform(tx, context, 'case.investigation.order', 'notifications.expert.appointed');
     return {
       data: { investigationId: ordered.value.investigationId, documentId: ordered.value.documentId, envelopes: ordered.value.envelopes },
       ...opened,
@@ -1005,7 +1040,7 @@ const investigationDeposit: ActExecutor<{ outcome: 'SUCCEEDED' | 'FAILED' | 'CAN
     const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
     const deposited = await depositSum(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.investigation.deposit', context) });
     if (!deposited.ok) throw new InputRefused(deposited.reason, deposited.status, deposited.code, 'record' in deposited ? deposited.record : null);
-    await inform(tx, context, 'case.investigation.deposit', 'notifications.case.investigation-deposited');
+    await inform(tx, context, 'case.investigation.deposit', 'notifications.case.investigation-deposited', {}, {}, 'notifications.expert.deposited');
     return { data: deposited.value };
   },
 };
@@ -1045,6 +1080,7 @@ function investigationEnd(code: 'case.investigation.abandon' | 'case.investigati
       const ended = await endInvestigation(tx, { caseFileId, snapshot, subject, actor, now, value: { how, reason: value.reason }, legalBasis: basisOfAct(code, context) });
       if (!ended.ok) throw new InputRefused(ended.reason, ended.status, ended.code);
       for (const party of snapshot.parties) await informParty(tx, context, party.partyId, how === 'ABANDONED' ? 'notifications.case.investigation-abandoned' : 'notifications.case.investigation-withdrawn');
+      await inform(tx, context, code, 'notifications.expert.ended');
       return { data: ended.value };
     },
   };
@@ -1073,6 +1109,62 @@ const investigationHeld: ActExecutor<HeldFiling> = {
     if (!held.ok) throw new InputRefused(held.reason, held.status, held.code);
     for (const party of snapshot.parties) await informParty(tx, context, party.partyId, 'notifications.case.investigation-held');
     return { data: held.value };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Station 6 (Phase 4, lot 4هـ): the expert's acts from his own space, and the rapporteur's towards him, each signed with
+// his secret, checked here before the transaction; what they write is server/expert/acts.ts's (arts. 119, 124 to 127).
+
+/** An act of the lot with a JSON body: its body parsed, its secret checked, its outcome answered and told. */
+function expertAct<T extends object>(
+  code: string,
+  body: z.ZodType<T & { secret?: string | undefined }>,
+  run: (tx: Tx, input: Omit<ActContext<T>, 'tx'> & { readonly legalBasis: LegalBasis }) => Promise<ExpertOutcome<object>>,
+  told: string | null,
+): ActExecutor<T> {
+  return {
+    input: 'json',
+    async prepare(input, _caseFileId, _now, subject) {
+      const parsed = body.safeParse(input.body ?? {});
+      if (!parsed.success) return invalid('BODY');
+      const { secret, ...value } = parsed.data;
+      const refusedSigning = await signingRefusal(subject.userId, secret);
+      return refusedSigning ?? { ok: true, value: value as unknown as T };
+    },
+    async run(context) {
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+      const done = await run(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(code, context) });
+      if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
+      if (told !== null) await inform(tx, context, code, told);
+      return { data: { ...done.value }, ...(done.limits ? { limits: done.limits } : {}) };
+    },
+  };
+}
+
+const expertMinutes: ActExecutor<MinutesFiling> = {
+  input: 'upload',
+  async prepare(input, caseFileId, _now, subject) {
+    const parsed = MinutesQuery.safeParse(input.query);
+    if (!parsed.success) return invalid('QUERY');
+    const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+    if (refusedSigning) return refusedSigning;
+    const scan = input.bytes ?? new Uint8Array();
+    if (scan.byteLength === 0) return invalid('EMPTY', 422, 'FILE_TYPE_MISMATCH');
+    const name = parsed.data.name ?? 'minutes.pdf';
+    const inspected = inspectUpload(scan, { declaredName: name, accept: ['pdf'] });
+    if (!inspected.ok) return invalid(inspected.reason, 422, inspected.reason === 'UNSAFE' ? 'FILE_UNSAFE' : 'FILE_TYPE_NOT_ACCEPTED');
+    const documentId = randomUUID();
+    const storageKey = `cases/${caseFileId}/${documentId}`;
+    await documentStore().put(storageKey, scan, inspected.mediaType);
+    const { conciliation, attended, attendedCounsel } = parsed.data;
+    return { ok: true, value: { conciliation, attended, attendedCounsel, scan: { documentId, storageKey, sha256: sha256Hex(scan), byteSize: scan.byteLength, mediaType: inspected.mediaType, title: uploadTitle(name) } } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    const filed = await fileMinutes(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.expert.attendance-minutes', context) });
+    if (!filed.ok) throw new InputRefused(filed.reason, filed.status, filed.code);
+    return { data: filed.value };
   },
 };
 
@@ -1165,6 +1257,14 @@ const EXECUTORS = actExecutors({
   'case.investigation.abandon': investigationEnd('case.investigation.abandon') as ActExecutor<never>,
   'case.investigation.withdraw': investigationEnd('case.investigation.withdraw') as ActExecutor<never>,
   'case.investigation.held': investigationHeld as ActExecutor<never>,
+  'case.expert.accept': expertAct<{ noGround: true }>('case.expert.accept', AcceptBody, acceptMission, 'notifications.case.expert-accepted') as ActExecutor<never>,
+  'case.expert.decline': expertAct<{ reason: string }>('case.expert.decline', ReasonBody, declineMission, 'notifications.case.expert-declined') as ActExecutor<never>,
+  'case.expert.transmit-mission': expertAct<MissionValue>('case.expert.transmit-mission', MissionBody, transmitMission, 'notifications.expert.mission') as ActExecutor<never>,
+  'case.expert.authorize-short-notice': expertAct<{ reason: string }>('case.expert.authorize-short-notice', ReasonBody, authorizeShortNotice, 'notifications.expert.short-notice') as ActExecutor<never>,
+  'case.expert.request-fee-raise': expertAct<FeeRaiseValue>('case.expert.request-fee-raise', FeeRaiseBody, requestFeeRaise, 'notifications.case.expert-fee-raise') as ActExecutor<never>,
+  'case.expert.summon-parties': expertAct<SummonPartiesValue>('case.expert.summon-parties', SummonPartiesBody, summonParties, null) as ActExecutor<never>,
+  'case.expert.attendance-minutes': expertMinutes as ActExecutor<never>,
+  'case.expert.deposit-report': expertAct<{ draftId: string }>('case.expert.deposit-report', ReportBody, depositReport, 'notifications.case.expert-report') as ActExecutor<never>,
 }, {
   'auto.hearing.roll': hearingRoll,
   'auto.preparation.month': preparationMonth,

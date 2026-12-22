@@ -273,7 +273,7 @@ export interface Order {
 }
 
 /** Stores a fixed record and files it as a generated document of the file, for the court alone. */
-async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS', content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
+async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS' | 'EXPERT_RECORD', content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
   const { tx, caseFileId, subject, actor, now, legalBasis } = order;
   const bytes = orderBytes(content);
   // A summons holds its code: deposited by nobody, it is the court's side's alone, never a rapporteur's
@@ -310,14 +310,32 @@ async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS'
 
 /** Files the order and signs it by the rapporteur alone, in the act's transaction; its copy is printed by the worker. */
 export async function fileSignedOrder(order: Order, content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
+  return fileSigned(order, 'ORDER', 'RAPPORTEUR_ORDER', content, visibility);
+}
+
+/** The purpose of the signature of an expert on what he files (lot 4هـ): his acceptance, his summons, his minutes, his report. */
+export const EXPERT_SIGNATURE = 'EXPERT_RECORD';
+
+/** Files what an expert signs, as an order is filed and signed: a fixed record, his signature alone, its copy printed. */
+export async function fileSignedRecord(order: Order, content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
+  return fileSigned(order, 'EXPERT_RECORD', EXPERT_SIGNATURE, content, visibility);
+}
+
+async function fileSigned(
+  order: Order,
+  docType: 'ORDER' | 'EXPERT_RECORD',
+  purpose: 'RAPPORTEUR_ORDER' | typeof EXPERT_SIGNATURE,
+  content: Readonly<Record<string, unknown>>,
+  visibility: 'DEPOSITOR_AND_COURT' | 'CASE',
+): Promise<string> {
   const documentId = randomUUID();
-  const sha256 = await fileRecord(order, documentId, 'ORDER', content, visibility);
+  const sha256 = await fileRecord(order, documentId, docType, content, visibility);
   const { tx, caseFileId, subject, actor, legalBasis } = order;
   await signAloneInTransaction(tx, {
     documentId,
     documentSha256: sha256,
     caseFileId,
-    purpose: 'RAPPORTEUR_ORDER',
+    purpose,
     signer: { userId: subject.userId, roleAssignmentId: subject.roleAssignmentId, role: subject.role },
     actor,
     legalBasis,

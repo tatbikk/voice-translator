@@ -183,12 +183,13 @@ describe('lot 4د: «تسجيل إنجاز الإجراء» and «التراجع
 });
 
 describe('lot 4د: the expert reaches the file only on an open mission', () => {
-  it('is no expert of the file before the deposit, and is once it is made', () => {
-    expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: null })).toBeNull();
-    expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: NOW })).toBe(EXPERT);
-    expect(missionExpertOf({ expertUserId: null, depositedAt: NOW })).toBeNull();
+  it('is no expert of the file before the deposit, and is once it is made (and, from lot 4هـ, served on him and accepted)', () => {
+    const served = { missionNotifiedAt: NOW, acceptedAt: NOW };
+    expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: null, ...served })).toBeNull();
+    expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: NOW, ...served })).toBe(EXPERT);
+    expect(missionExpertOf({ expertUserId: null, depositedAt: NOW, ...served })).toBeNull();
     // The measure given up closes it again (review R4D-6).
-    expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: NOW, withdrawnAt: NOW })).toBeNull();
+    expect(missionExpertOf({ expertUserId: EXPERT, depositedAt: NOW, ...served, withdrawnAt: NOW })).toBeNull();
     expect(allowed(expert, 'case.view', snapshot({ expertUserId: null }))).toBe(false);
   });
 });

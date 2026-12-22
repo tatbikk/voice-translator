@@ -2,6 +2,7 @@
 // which actions are available (study, «المسطرة آلة حالات»). The server builds
 // it from the database for every request (src/server/cases/snapshot.ts); the
 // core never reads the database, the clock or the request.
+import type { MissionScope } from './investigation';
 import type { CaseKind, CaseStatus } from './states';
 
 /** Facts about the whole file, read from its data. */
@@ -38,6 +39,15 @@ export const CASE_FACTS = [
   'DEPOSIT_OTHER_AUTHORIZED',
   'MISSION_ACCEPTED',
   'MISSION_DECLINED',
+  // Lot 4هـ (derived, never written). MISSION_READY: the expertise under way may be served on its expert, its sum deposited,
+  // or, under legal aid, every challenge limit run out and no order still on its way (س47); MISSION_NOTIFIED: served on
+  // him, with its documents; SHORT_NOTICE_AUTHORIZED: a summons shorter than the five days of art. 127, for urgency;
+  // EXPERT_SESSION_OPEN: a meeting summoned, not superseded, without its minutes; FEE_RAISE_REQUESTED (art. 119, para. 4).
+  'MISSION_READY',
+  'MISSION_NOTIFIED',
+  'SHORT_NOTICE_AUTHORIZED',
+  'EXPERT_SESSION_OPEN',
+  'FEE_RAISE_REQUESTED',
   'EXPERT_PARTIES_SUMMONED',
   'ATTENDANCE_MINUTES_FILED',
   'REPORT_DEPOSITED',
@@ -196,7 +206,12 @@ export interface CaseSnapshot {
   readonly panelId: string | null;
   readonly administrativeCourt: boolean;
   readonly rapporteurUserId: string | null;
+  /** the expert whose mission is open (investigation.ts, missionExpertOf) */
   readonly expertUserId: string | null;
+  /** the expert the measure under way names, his mission open or not (appointedExpertOf; lot 4هـ) */
+  readonly appointedExpertUserId?: string | null;
+  /** what the mission of that expert opens to him (lot 4هـ); absent without an expert */
+  readonly mission?: MissionScope | null;
   readonly facts: readonly CaseFact[];
   readonly parties: readonly PartySnapshot[];
   /** the time limits of the file that are not closed */

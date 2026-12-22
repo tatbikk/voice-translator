@@ -21,6 +21,7 @@ import { paymentGateway } from '../payments/gateway';
 import { fileSignedOrder } from '../cases/summons';
 import type { LimitStatements } from '../cases/effects';
 import { serveToParties, type ServedEnvelope } from '../briefs/serve';
+import { supersedeOpenSession, supersedeWaiting } from '../expert/acts';
 
 // The measures of investigation under the rapporteur (Phase 4, lot 4د; arts. 78, 105, 116 to 119 and 123; decision 147).
 //
@@ -342,13 +343,9 @@ export async function endInvestigation(
   const data = value.how === 'ABANDONED' ? { abandonedAt: now, endDocumentId: documentId } : { withdrawnAt: now, endDocumentId: documentId };
   await tx.investigation.update({ where: { id: investigation.id }, data });
   // Its order still at the office is dispatched no more: it would call a party to deposit for nothing (review R4D-10).
-  const waiting = investigation.orderDocumentId
-    ? await tx.envelope.findMany({ where: { caseFileId, documentId: investigation.orderDocumentId, status: 'READY' }, select: { id: true, partyId: true } })
-    : [];
-  for (const envelope of waiting) {
-    await tx.envelope.update({ where: { id: envelope.id }, data: { status: 'SUPERSEDED' } });
-    await appendEvent(tx, { action: 'case.envelope.superseded', details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId }, caseFileId, actor, legalBasis });
-  }
+  await supersedeWaiting(tx, input, investigation.orderDocumentId ? [investigation.orderDocumentId] : []);
+  // Nor the meeting its expert summoned the parties to (lot 4هـ).
+  await supersedeOpenSession(tx, input, investigation.id);
   await appendEvent(tx, {
     action: value.how === 'ABANDONED' ? 'case.investigation.abandoned' : 'case.investigation.withdrawn',
     details: { caseFileId, investigationId: investigation.id, documentId },

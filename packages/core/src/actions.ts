@@ -86,6 +86,13 @@ export const ACTION_CODES = [
   // «إيداع مذكرة» (lot 4ب): a brief drafted, then filed by its act (case.brief.file or case.brief.file-paper).
   'brief.draft.create',
   'brief.draft.edit',
+  // Phase 4, lot 4هـ: «فضاء الخبير» (arts. 119, 120 and 625): his missions, the notice of one, a document of it, and the
+  // report he drafts; never the case page.
+  'expert.missions.list',
+  'case.mission.view',
+  'case.mission.document.read',
+  'case.mission.report-draft.create',
+  'case.mission.report-draft.edit',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -327,7 +334,8 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     confirm: false,
     button: false,
     holders: [...CASE_VIEW_HOLDERS.flatMap((h) => h.roles), 'EXPERT', 'GARNISHEE_BANK'],
-    caseHolders: [...CASE_VIEW_HOLDERS, { roles: ['EXPERT'], relations: ['EXPERT'] }, { roles: ['GARNISHEE_BANK'], relations: ['GARNISHEE'] }],
+    // The expert from his appointment, whose acts begin with accepting or declining it (lot 4هـ).
+    caseHolders: [...CASE_VIEW_HOLDERS, { roles: ['EXPERT'], relations: ['APPOINTED_EXPERT'] }, { roles: ['GARNISHEE_BANK'], relations: ['GARNISHEE'] }],
     requires: [],
     resourceKind: 'case',
   }),
@@ -634,6 +642,58 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['BAILIFF'],
     requires: [],
     resourceKind: null,
+  }),
+  // «فضاء الخبير» (conception, lines 319 to 331; study, «واجهة الخبير»; Phase 4, lot 4هـ): the missions given to the expert,
+  // each opened by the core on its file; the notice of an appointment, a document of the open mission, and the report he
+  // drafts (authorize.ts: missionDocumentVisible; art. 625: the conception: «فلا يطلع على باقي الملف»).
+  'expert.missions.list': rule('expert.missions.list', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(120, 625),
+    confirm: false,
+    button: false,
+    holders: ['EXPERT'],
+    requires: [],
+    resourceKind: null,
+  }),
+  'case.mission.view': rule('case.mission.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(119, 625),
+    confirm: false,
+    button: false,
+    holders: ['EXPERT'],
+    caseHolders: [{ roles: ['EXPERT'], relations: ['APPOINTED_EXPERT'] }],
+    requires: [],
+    resourceKind: 'case',
+  }),
+  'case.mission.document.read': rule('case.mission.document.read', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(625),
+    confirm: false,
+    button: false,
+    holders: ['EXPERT'],
+    caseHolders: [{ roles: ['EXPERT'], relations: ['EXPERT'] }],
+    requires: [],
+    resourceKind: 'mission-document',
+  }),
+  'case.mission.report-draft.create': rule('case.mission.report-draft.create', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(124, 631),
+    confirm: false,
+    button: false,
+    holders: ['EXPERT'],
+    caseHolders: [{ roles: ['EXPERT'], relations: ['EXPERT'] }],
+    requires: [],
+    resourceKind: 'case',
+  }),
+  'case.mission.report-draft.edit': rule('case.mission.report-draft.edit', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(124, 631),
+    confirm: false,
+    button: false,
+    holders: ['EXPERT'],
+    caseHolders: [{ roles: ['EXPERT'], relations: ['EXPERT'] }],
+    requires: [],
+    resourceKind: 'report-draft',
   }),
   // One envelope and the printed copy of its document, to its bailiff alone (conception: «فلا يطلع على باقي الملف»).
   'envelope.view': rule('envelope.view', {

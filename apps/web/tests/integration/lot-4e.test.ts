@@ -191,7 +191,7 @@ describe('lot 4هـ: the appointment (arts. 119 and 126)', () => {
     await accept(s);
     const again = await act(expert, s.scenario.caseFileId, 'case.expert.accept', { noGround: true, secret: SECRET });
     expect(again.status, describeResponse(again)).toBe(403);
-    const decline = await act(expert, s.scenario.caseFileId, 'case.expert.decline', { reason: 'سبب' });
+    const decline = await act(expert, s.scenario.caseFileId, 'case.expert.decline', { reason: 'سبب', secret: SECRET });
     expect(decline.status, describeResponse(decline)).toBe(403);
     expect(await told(s.scenario.users.rapporteur, s, 'notifications.case.expert-accepted')).toBe(1);
     const signed = await one<{ n: number }>(
@@ -201,7 +201,7 @@ describe('lot 4هـ: the appointment (arts. 119 and 126)', () => {
     expect(signed.n).toBe(1);
     expect((await read(expert, s, s.scenario.applicationDocumentId)).status).toBe(404);
     // No act of the work before the mission is served.
-    for (const [code, body] of [['case.expert.summon-parties', summons(20)], ['case.expert.request-fee-raise', { amountCents: 900_000, reason: 'سبب' }], ['case.expert.deposit-report', { draftId: randomUUID(), secret: SECRET }]] as const) {
+    for (const [code, body] of [['case.expert.summon-parties', summons(20)], ['case.expert.request-fee-raise', { amountCents: 900_000, reason: 'سبب', secret: SECRET }], ['case.expert.deposit-report', { draftId: randomUUID(), secret: SECRET }]] as const) {
       const res = await act(expert, s.scenario.caseFileId, code, body);
       expect([403, 404], `${code}: ${describeResponse(res)}`).toContain(res.status);
     }
@@ -214,9 +214,9 @@ describe('lot 4هـ: «الاعتذار عن المهمة» (س65)', () => {
     const s = await setup();
     await order(s);
     const file = s.scenario.caseFileId;
-    expect((await act(expert, file, 'case.expert.decline', { reason: '  ' })).status).toBe(422);
-    expect([403, 404]).toContain((await act(otherExpert, file, 'case.expert.decline', { reason: 'سبب' })).status);
-    await must(expert, file, 'case.expert.decline', { reason: 'علاقة عمل سابقة بأحد الأطراف' });
+    expect((await act(expert, file, 'case.expert.decline', { reason: '  ', secret: SECRET })).status).toBe(422);
+    expect([403, 404]).toContain((await act(otherExpert, file, 'case.expert.decline', { reason: 'سبب', secret: SECRET })).status);
+    await must(expert, file, 'case.expert.decline', { reason: 'علاقة عمل سابقة بأحد الأطراف', secret: SECRET });
     expect(await told(s.scenario.users.rapporteur, s, 'notifications.case.expert-declined')).toBe(1);
     // The matter is back with the rapporteur: the expert no longer knows the file.
     expect((await act(expert, file, 'case.expert.accept', { noGround: true, secret: SECRET })).status).toBe(404);
@@ -338,12 +338,12 @@ describe('lot 4هـ: «طلب رفع الأتعاب» (art. 119)', () => {
   it('is asked once, above the sum fixed, with reasons, and changes no sum', async () => {
     const s = await openMission();
     const file = s.scenario.caseFileId;
-    for (const body of [{ amountCents: 800_000, reason: 'سبب' }, { amountCents: 900_000, reason: ' ' }, { amountCents: -1, reason: 'سبب' }, { amountCents: 900_000, reason: 'سبب', paidByPartyId: s.scenario.plaintiffPartyId }]) {
+    for (const body of [{ amountCents: 800_000, reason: 'سبب', secret: SECRET }, { amountCents: 900_000, reason: ' ', secret: SECRET }, { amountCents: -1, reason: 'سبب', secret: SECRET }, { amountCents: 900_000, reason: 'سبب' }, { amountCents: 900_000, reason: 'سبب', secret: SECRET, paidByPartyId: s.scenario.plaintiffPartyId }]) {
       const res = await act(expert, file, 'case.expert.request-fee-raise', body);
       expect(res.status, `${JSON.stringify(body)}: ${describeResponse(res)}`).toBe(422);
     }
-    await must(expert, file, 'case.expert.request-fee-raise', { amountCents: 1_200_000, reason: 'تعدد الحسابات موضوع الخبرة' });
-    expect((await act(expert, file, 'case.expert.request-fee-raise', { amountCents: 1_300_000, reason: 'سبب' })).status).toBe(403);
+    await must(expert, file, 'case.expert.request-fee-raise', { amountCents: 1_200_000, reason: 'تعدد الحسابات موضوع الخبرة', secret: SECRET });
+    expect((await act(expert, file, 'case.expert.request-fee-raise', { amountCents: 1_300_000, reason: 'سبب', secret: SECRET })).status).toBe(403);
     expect(Number((await one<{ sum: bigint }>(`SELECT "depositAmountCents" AS sum FROM "Investigation" WHERE "caseFileId" = $1`, [file])).sum)).toBe(800_000);
     expect(await count(`SELECT count(*) FROM "Payment" WHERE "caseFileId" = $1`, [file])).toBe(1);
     expect(await told(s.scenario.users.rapporteur, s, 'notifications.case.expert-fee-raise')).toBe(1);
@@ -362,7 +362,7 @@ describe('lot 4هـ: a party without an account (arts. 83 and 127)', () => {
       const res = await act(expert, file, 'case.expert.summon-parties', summons(days));
       expect(res.status, `${String(days)}: ${describeResponse(res)}`).toBe(409);
     }
-    for (const extra of [{ place: ' ' }, { time: '25:00' }, { date: 'غدا' }, { secret: 'not-the-secret' }, { feesOnSite: true }]) {
+    for (const extra of [{ place: ' ' }, { time: '25:00' }, { date: 'غدا' }, { feesOnSite: true }]) {
       const res = await act(expert, file, 'case.expert.summon-parties', summons(20, extra));
       expect(res.status, `${JSON.stringify(extra)}: ${describeResponse(res)}`).toBe(422);
     }
@@ -465,7 +465,7 @@ describe('lot 4هـ: the minutes and the report (arts. 106, 124, 127 and 631)', 
     expect(word.status, describeResponse(word)).toBe(200);
     const annex = await client.post(draftPath('/annexes'), undefined, { query: { name: 'ledger.pdf', title: 'كشف الحساب' }, ...raw(pdfBytes('ledger')) });
     expect(annex.status, describeResponse(annex)).toBe(200);
-    expect((await act(expert, file, 'case.expert.deposit-report', { draftId, secret: 'not-the-secret' })).status).toBe(422);
+    expect((await act(expert, file, 'case.expert.deposit-report', { draftId })).status).toBe(422);
     expect((await act(expert, file, 'case.expert.deposit-report', { draftId, secret: SECRET, copies: 3 })).status).toBe(422);
     const receipt = await must(expert, file, 'case.expert.deposit-report', { draftId, secret: SECRET });
     expect(receipt).toMatchObject({ late: false });

@@ -767,6 +767,24 @@ export const EVENT_TYPES = {
   'case.investigation.withdrawn': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id }) },
   /** a measure recorded held with its minutes (the document): «تم تحقيق الدعوى» */
   'case.investigation.held': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id }) },
+  // Phase 4, lot 4هـ (arts. 119, 124 to 127, 625 and 631): identifiers, counts, days and hashes, never a reason, a place, a
+  // sum asked for, nor a paragraph of a report.
+  'case.expert.accepted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id }) },
+  'case.expert.declined': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id }) },
+  'case.expert.mission-transmitted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id, documents: count, briefs: count, days: count }) },
+  'case.expert.short-notice-authorized': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, documentId: id }) },
+  'case.expert.fee-raise-requested': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id }) },
+  'case.expert.parties-summoned': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, sessionId: id, documentId: id, envelopes: count, shortNotice: z.boolean() }) },
+  'case.expert.minutes-filed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, investigationId: id, sessionId: id, documentId: id, recordDocumentId: id }) },
+  'case.expert.report-deposited': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, investigationId: id, reportId: id, documentId: id, paragraphs: count, annexes: count, late: z.boolean(), textSha256: hash.exactOptional() }),
+  },
+  'expert.report-draft.created': { outcome: 'DONE', details: detailsOf({ caseFileId: id, draftId: id }) },
+  'expert.report-draft.updated': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, draftId: id, part: z.enum(['TEXT', 'MAIN', 'ANNEX_ADDED', 'ANNEX_REMOVED']), paragraphs: count, sha256: hash.exactOptional() }),
+  },
   'rules.closed': {
     outcome: 'DONE',
     details: detailsOf({ kind: code, version: code, validTo: z.iso.date(), previousSha256: hash, contentSha256: hash }),

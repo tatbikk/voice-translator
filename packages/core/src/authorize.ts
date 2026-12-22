@@ -11,6 +11,7 @@ import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, PRESIDENT_DEPUTY_HOLDER
 import { CONDITIONS } from './conditions';
 import { INSTITUTION_ROLES, seesOrganizationParty } from './institution';
 import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
+import { missionUnderWay } from './procedure/investigation';
 import type { CaseSnapshot } from './procedure/snapshot';
 import type { RoleCode } from './roles';
 import type { AuthorizationContext, DocumentVisibility, Resource, Subject, UserSubject } from './subject';
@@ -40,12 +41,13 @@ function holds(subject: UserSubject, snapshot: CaseSnapshot, holder: Holder): bo
 /**
  * Whether the subject knows the file at all: it may open the case page, or it
  * acts on the file from its own space (the expert on the mission, the bank on
- * the garnishment, a lawyer holding the summons code).
+ * the garnishment, a lawyer holding the summons code). Knowing it opens none of its content: the case page, its documents
+ * and its briefs ask case.view, and the expert's mission its own actions (lot 4هـ).
  */
 export function knowsCase(subject: UserSubject, snapshot: CaseSnapshot): boolean {
   if (NEVER_CASE_CONTENT.includes(subject.role)) return false;
   if (CASE_VIEW_HOLDERS.some((h) => holds(subject, snapshot, h))) return true;
-  return (['EXPERT', 'GARNISHEE', 'SUMMONS_HOLDER'] as const).some((r) => holdsRelation(subject, snapshot, r));
+  return (['EXPERT', 'APPOINTED_EXPERT', 'GARNISHEE', 'SUMMONS_HOLDER'] as const).some((r) => holdsRelation(subject, snapshot, r));
 }
 
 /**
@@ -128,10 +130,31 @@ export function documentVisible(
  * parties, their counsel, the prosecution or the royal commissioner. Whoever may never read a file never reads it.
  */
 export function briefVisible(subject: UserSubject, snapshot: CaseSnapshot, brief: { readonly partyId: string; readonly servedAt: Date | null }): boolean {
-  if (!knowsCase(subject, snapshot)) return false;
+  // The expert reads the briefs of his mission by it alone (missionBriefVisible; art. 625), never as one who knows the file.
+  if (!knowsCase(subject, snapshot) || subject.role === 'EXPERT') return false;
   if (brief.servedAt !== null) return true;
   return onCourtSide(subject, snapshot) || standsFor(subject, snapshot, brief.partyId);
 }
+
+/**
+ * Whether a document of the file is of the expert's mission (Phase 4, lot 4هـ; art. 625; the prompt, rule 8): on an open mission
+ * (relation EXPERT), the orders given to him and what he filed; the documents the rapporteur chose, while he works on it.
+ */
+export function missionDocumentVisible(subject: UserSubject, snapshot: CaseSnapshot, documentId: string): boolean {
+  if (subject.role !== 'EXPERT' || !holdsRelation(subject, snapshot, 'EXPERT') || !snapshot.mission) return false;
+  const { documentIds, orderDocumentIds, ownDocumentIds } = snapshot.mission;
+  if (orderDocumentIds.includes(documentId) || ownDocumentIds.includes(documentId)) return true;
+  return missionUnderWay(snapshot.facts) && documentIds.includes(documentId);
+}
+
+/** Whether the text of a brief is of the expert's mission: chosen by the rapporteur, while he works on it (lot 4هـ). */
+export function missionBriefVisible(subject: UserSubject, snapshot: CaseSnapshot, briefId: string): boolean {
+  if (subject.role !== 'EXPERT' || !holdsRelation(subject, snapshot, 'EXPERT') || !snapshot.mission) return false;
+  return missionUnderWay(snapshot.facts) && snapshot.mission.briefIds.includes(briefId);
+}
+
+/** Whether the expert may draft his report on the file now: on an open mission, before it is deposited. */
+const draftsReport = (snapshot: CaseSnapshot): boolean => snapshot.status === 'IN_EXPERTISE' && !snapshot.facts.includes('REPORT_DEPOSITED');
 
 /**
  * Whether the subject stands for the party in the file: its counsel, the litigant himself whose account receives
@@ -176,7 +199,7 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
     return { allowed: true, rule };
   }
 
-  if (resource?.kind !== 'case' && resource?.kind !== 'case-document') return deny('NOT_FOUND');
+  if (resource?.kind !== 'case' && resource?.kind !== 'case-document' && resource?.kind !== 'mission-document' && resource?.kind !== 'report-draft') return deny('NOT_FOUND');
   const snapshot = resource.snapshot;
   if (!knowsCase(subject, snapshot)) return deny('NOT_FOUND');
 
@@ -186,6 +209,10 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
     const holders = rule.caseHolders ?? [];
     if (!holders.some((h) => holds(subject, snapshot, h))) return deny('NOT_FOUND');
     if (resource.kind === 'case-document' && !documentVisible(subject, snapshot, resource.visibility, resource.documentId, resource.depositorUserId, resource.addresseePartyId ?? null, resource.depositorPartyId ?? null)) return deny('NOT_FOUND');
+    if (resource.kind === 'mission-document' && !missionDocumentVisible(subject, snapshot, resource.documentId)) return deny('NOT_FOUND');
+    // The report's draft is its author's alone, while he may deposit it (lot 4هـ).
+    if (resource.kind === 'report-draft' && (resource.ownerUserId !== subject.userId || resource.filed || !draftsReport(snapshot))) return deny('NOT_FOUND');
+    if (rule.code === 'case.mission.report-draft.create' && !draftsReport(snapshot)) return deny('NOT_FOUND');
     return { allowed: true, rule };
   }
   if (!context.now) throw new Error('authorize: platform time is required for a case file');

@@ -26,6 +26,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { dirhamsText } from '../filings/generated';
 import { log } from '../log';
+import { EXPERT_SIGNATURE } from './summons';
 
 // The printed copy of a signed order of the file (decision 113, item 4; Phase 3, lot 4d): the order
 // of the assignment of station 3 and the orders of the rapporteur («إنذار بتصحيح المسطرة», lot 4d; the
@@ -62,8 +63,13 @@ export const RAPPORTEUR_ACTS = [
   'INVESTIGATION_ABANDONED',
   'INVESTIGATION_WITHDRAWN',
   'INVESTIGATION_HELD',
+  // Lot 4هـ: the rapporteur's towards the expert.
+  'MISSION_TRANSMISSION',
+  'EXPERT_SHORT_NOTICE',
 ] as const;
-type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | (typeof RAPPORTEUR_ACTS)[number];
+/** What an expert signs in a file (lot 4هـ): printed as an order is, under its own type. */
+export const EXPERT_ACTS = ['EXPERT_ACCEPTANCE', 'EXPERT_DECLINE', 'EXPERT_FEE_RAISE', 'EXPERT_SUMMONS', 'EXPERT_MINUTES', 'EXPERT_REPORT'] as const;
+type OrderAct = (typeof ASSIGNMENT_ACTS)[number] | (typeof RAPPORTEUR_ACTS)[number] | (typeof EXPERT_ACTS)[number];
 
 interface OrderRecord {
   readonly act: OrderAct;
@@ -75,7 +81,7 @@ function parseRecord(bytes: Uint8Array): OrderRecord | null {
     const value = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
     if (typeof value !== 'object' || value === null) return null;
     const act = (value as { act?: unknown }).act;
-    return (RAPPORTEUR_ACTS as readonly unknown[]).includes(act) || (ASSIGNMENT_ACTS as readonly unknown[]).includes(act) ? (value as OrderRecord) : null;
+    return (RAPPORTEUR_ACTS as readonly unknown[]).includes(act) || (ASSIGNMENT_ACTS as readonly unknown[]).includes(act) || (EXPERT_ACTS as readonly unknown[]).includes(act) ? (value as OrderRecord) : null;
   } catch {
     return null;
   }
@@ -274,9 +280,80 @@ function investigationBody(record: OrderRecord, signer: string, signerRole: stri
 /** A calendar day of a record (YYYY-MM-DD) as the documents write a date. */
 const dayText = (value: unknown): string => (text(value) === '' ? '' : formatMoroccoDate(new Date(`${text(value)}T12:00:00Z`)));
 
+/** The orders towards the expert and what he signs (lot 4هـ; arts. 119, 124 to 127 and 631). */
+function expertBody(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Body {
+  const T = 'documents.orderCopy.expert';
+  const expertName = text(record.expertName);
+  const judge = (articles: readonly number[]) => ({ judge: signer, role: signerRole, basis: basisText(basis, articles), expert: expertName });
+  const own = (articles: readonly number[]) => ({ expert: signer, basis: basisText(basis, articles) });
+  const title = t(`documents.title.order-copy.${record.act}`);
+  const reason = text(record.reason) !== '' ? [t(`${T}.reason`, { reason: text(record.reason) })] : [];
+  const at = (value: unknown) => {
+    const instant = new Date(text(value));
+    return { date: formatMoroccoDate(instant), time: formatMoroccoTime(instant) };
+  };
+  const files = (value: unknown) => (Array.isArray(value) ? value : []) as { title?: unknown; docType?: unknown; sha256?: unknown; kind?: unknown; textSha256?: unknown }[];
+  switch (record.act) {
+    case 'MISSION_TRANSMISSION': {
+      const documents = files(record.documents).map((d, i) => t(`${T}.missionDocument`, { number: i + 1, title: text(d.title) !== '' ? text(d.title) : t(`case.docType.${text(d.docType)}`), hash: text(d.sha256) }));
+      const briefs = files(record.briefs).map((b, i) => t(`${T}.missionBrief`, { number: documents.length + i + 1, kind: t(`briefs.kind.${text(b.kind)}`), hash: text(b.textSha256) }));
+      const listed = [...documents, ...briefs];
+      return { title, intro: t(`${T}.mission`, judge([124, 625])), paragraphs: listed.length > 0 ? listed : [t(`${T}.missionNoDocument`)], closing: t(`${T}.missionClosing`, { days: daysText(typeof record.days === 'number' ? record.days : 0) }) };
+    }
+    case 'EXPERT_SHORT_NOTICE':
+      return { title, intro: t(`${T}.shortNotice`, judge([127])), paragraphs: reason, closing: t(`${T}.shortNoticeClosing`) };
+    case 'EXPERT_ACCEPTANCE':
+      return { title, intro: t(`${T}.acceptance`, own([126])), paragraphs: [], closing: t(`${T}.acceptanceClosing`) };
+    case 'EXPERT_DECLINE':
+      return { title, intro: t(`${T}.decline`, own([125, 126])), paragraphs: reason, closing: t(`${T}.declineClosing`) };
+    case 'EXPERT_FEE_RAISE':
+      return { title, intro: t(`${T}.feeRaise`, { ...own([119]), amount: dirhamsText(typeof record.amountCents === 'number' ? record.amountCents : 0) }), paragraphs: reason, closing: t(`${T}.feeRaiseClosing`) };
+    case 'EXPERT_SUMMONS':
+      return {
+        title,
+        intro: t(`${T}.summons`, { ...own([83, 127]), ...at(record.meetingAt), place: text(record.place), addressees: texts(record.partyNames).join(t('documents.orderCopy.separator')) }),
+        paragraphs: [t(`${T}.summonsAssist`), ...(record.shortNotice === true ? [t(`${T}.summonsShort`)] : [])],
+        closing: t(`${T}.summonsClosing`),
+      };
+    case 'EXPERT_MINUTES': {
+      const attended = texts(record.attendedNames);
+      const counsel = texts(record.attendedCounselNames);
+      const minutes: { sha256?: unknown } | null = record.minutes ?? null;
+      return {
+        title,
+        intro: t(`${T}.minutes`, { ...own([127]), ...at(record.meetingAt), place: text(record.place) }),
+        paragraphs: [
+          attended.length > 0 ? t(`${T}.minutesAttended`, { names: attended.join(t('documents.orderCopy.separator')) }) : t(`${T}.minutesNobody`),
+          ...(counsel.length > 0 ? [t(`${T}.minutesCounsel`, { names: counsel.join(t('documents.orderCopy.separator')) })] : []),
+          t(`${T}.conciliation.${record.conciliation === 'RECONCILED' ? 'RECONCILED' : 'NOT_RECONCILED'}`),
+        ],
+        closing: t(`${T}.minutesClosing`, { hash: text(minutes?.sha256) }),
+      };
+    }
+    default: {
+      const file: { sha256?: unknown } | null = record.document ?? null;
+      return {
+        title,
+        intro: t(`${T}.report`, { ...own([124, 631]), ...at(record.at) }),
+        paragraphs: [
+          ...(text(record.textSha256) !== '' ? [t(`${T}.reportText`, { count: typeof record.paragraphs === 'number' ? record.paragraphs : 0, hash: text(record.textSha256) })] : []),
+          ...(file ? [t(`${T}.reportFile`, { hash: text(file.sha256) })] : []),
+          ...files(record.minutes).map((m) => t(`${T}.reportMinutes`, { hash: text(m.sha256) })),
+          ...files(record.annexes).map((a) => t(`${T}.reportAnnex`, { title: text(a.title), hash: text(a.sha256) })),
+          ...(record.late === true ? [t(`${T}.reportLate`)] : []),
+        ],
+        closing: t(`${T}.reportClosing`),
+      };
+    }
+  }
+}
+
+const isExpertAct = (act: OrderAct): boolean => (EXPERT_ACTS as readonly string[]).includes(act);
+
 const INVESTIGATION_ACTS: ReadonlySet<string> = new Set(RAPPORTEUR_ACTS.filter((act) => act.startsWith('INVESTIGATION_')));
 
 async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind, addressee: string | null = null): Promise<Body> {
+  if (isExpertAct(record.act) || record.act === 'MISSION_TRANSMISSION' || record.act === 'EXPERT_SHORT_NOTICE') return expertBody(record, signer, signerRole, basis);
   if (INVESTIGATION_ACTS.has(record.act)) return investigationBody(record, signer, signerRole, basis);
   if (record.act === 'BRIEF_SERVICE' || record.act === 'REPLY_DEADLINE' || record.act === 'CASE_READY') return exchangeBody(record, signer, signerRole, basis);
   if (record.act === 'SUMMONS' || record.act === 'SUMMONS_REISSUE' || record.act === 'SERVICE_CHANNEL') return summonsBody(record, signer, signerRole, basis);
@@ -348,16 +425,18 @@ async function signedOrder(documentId: string): Promise<SignedOrder | null> {
       depositedAt: true,
       caseFile: { select: { number: true, code: true, year: true, nationalRef: true, kind: true, court: { select: { name: true, degree: true } } } },
       circles: {
-        where: { status: 'COMPLETED', purpose: 'RAPPORTEUR_ORDER' },
+        where: { status: 'COMPLETED', purpose: { in: ['RAPPORTEUR_ORDER', EXPERT_SIGNATURE] } },
         orderBy: { openedAt: 'asc' },
         select: { documentSha256: true, signatures: { orderBy: { position: 'asc' }, select: { signerUserId: true, signerRole: true, signedAt: true, provider: true } } },
       },
     },
   });
-  if (doc?.docType !== 'ORDER') return null;
+  if (doc?.docType !== 'ORDER' && doc?.docType !== 'EXPERT_RECORD') return null;
   const circle = doc.circles.find((c) => c.documentSha256 === doc.sha256 && c.signatures.length > 0);
   const stored = await documentStore().get(doc.storageKey);
-  const record = stored && sha256Hex(stored) === doc.sha256 ? parseRecord(stored) : null;
+  const parsed = stored && sha256Hex(stored) === doc.sha256 ? parseRecord(stored) : null;
+  // What an expert signs is his alone, and an order a judge's: the act and the type of its document agree (lot 4هـ).
+  const record = parsed && isExpertAct(parsed.act) === (doc.docType === 'EXPERT_RECORD') ? parsed : null;
   if (!circle || !record) {
     // Nothing to print: an order unsigned, or a record that is not the one signed.
     log.warn('order copy not printed', { documentId, signed: Boolean(circle), intact: Boolean(record) });
@@ -403,9 +482,9 @@ async function orderCopyBytes(order: SignedOrder, legalBasis: LegalBasis | null,
         { label: t('documents.signatureCertificate.signedAt'), value: s.when },
         { label: t('documents.signatureCertificate.kind'), value: s.stamp },
       ]),
-      hashLabel: t('documents.orderCopy.hash'),
+      hashLabel: t(isExpertAct(record.act) ? 'documents.recordCopy.hash' : 'documents.orderCopy.hash'),
       hash: doc.sha256,
-      closing: `${body.closing} ${t(addressee !== null ? 'documents.cureCopy.attests' : 'documents.orderCopy.attests')}`,
+      closing: `${body.closing} ${t(addressee !== null ? 'documents.cureCopy.attests' : isExpertAct(record.act) ? 'documents.recordCopy.attests' : 'documents.orderCopy.attests')}`,
     },
     signatures: signers.map((s) => ({ role: s.role, name: s.name, stamp: s.stamp, when: s.when, pendingText: '' })),
     environmentLine: t('documents.environmentLine'),
@@ -426,7 +505,7 @@ async function orderCopyBytes(order: SignedOrder, legalBasis: LegalBasis | null,
 /** Prints the copy of the signed order `documentId`, once. */
 export async function printOrderCopy(documentId: string, context: PrintContext = { lastAttempt: true }, legalBasis: LegalBasis | null = null): Promise<void> {
   const db = getDb();
-  if (await db.document.findFirst({ where: { attestsDocumentId: documentId, docType: 'ORDER_COPY' }, select: { id: true } })) return;
+  if (await db.document.findFirst({ where: { attestsDocumentId: documentId, docType: { in: ['ORDER_COPY', 'EXPERT_RECORD_COPY'] } }, select: { id: true } })) return;
   const order = await signedOrder(documentId);
   if (!order) return;
   const { doc } = order;
@@ -440,7 +519,7 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
   await eventTransaction(async (tx) => {
     // The order is locked: one copy, whatever runs at the same time.
     await tx.$queryRaw`SELECT id FROM "Document" WHERE id = ${doc.id}::uuid FOR UPDATE`;
-    if (await tx.document.findFirst({ where: { attestsDocumentId: doc.id, docType: 'ORDER_COPY' }, select: { id: true } })) return;
+    if (await tx.document.findFirst({ where: { attestsDocumentId: doc.id, docType: { in: ['ORDER_COPY', 'EXPERT_RECORD_COPY'] } }, select: { id: true } })) return;
     await createCaseDocument(
       tx,
       {
@@ -450,7 +529,7 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
         sha256: digest,
         byteSize: bytes.byteLength,
         mediaType: 'application/pdf',
-        docType: 'ORDER_COPY',
+        docType: isExpertAct(order.record.act) ? 'EXPERT_RECORD_COPY' : 'ORDER_COPY',
         title: printed.title,
         declaredNature: null,
         channel: 'ELECTRONIC',
