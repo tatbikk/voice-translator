@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '@mahkama/core';
 import { translate } from '@/i18n/translate';
-import { timelineVisible } from '@/server/cases/view';
+import { exchangeLimitVisible, timelineVisible } from '@/server/cases/view';
 
 const FILE = '00000000-0000-4000-8000-000000000001';
 const DOCUMENT = '00000000-0000-4000-8000-000000000002';
@@ -55,5 +55,25 @@ describe('the repairs of a release on the timeline', () => {
     const shown = Object.keys(EVENT_TYPES).filter((action) => action.startsWith('case.investigation.') || action.startsWith('case.expert.'));
     expect(shown.length).toBeGreaterThan(12);
     for (const action of shown) expect(translate('ar', `case.timeline.event.${action}`), action).not.toBe(`case.timeline.event.${action}`);
+  });
+});
+
+describe('the limits a party may not read leave its timeline (review of lot 4ز, R4G-3 and R4G-10)', () => {
+  const LIMIT = '30000000-0000-4000-8000-000000000001';
+  const shown = (action: string, details: Record<string, unknown>, courtSide: boolean, limits: string[]) => timelineVisible(action, details, new Set(), false, courtSide, new Set(), new Set(), new Set(limits));
+
+  it('hides every event of a limit not shown to it, an extension by an outage included', () => {
+    for (const action of ['case.time-limit.opened', 'case.time-limit.extended', 'case.time-limit.extension-confirmed', 'case.time-limit.met']) {
+      expect(shown(action, { timeLimitId: LIMIT }, false, []), action).toBe(false);
+      expect(shown(action, { timeLimitId: LIMIT }, false, [LIMIT]), action).toBe(true);
+      expect(shown(action, { timeLimitId: LIMIT }, true, []), action).toBe(true);
+    }
+  });
+
+  it('shows a party neither an event nor a limit this version does not know', () => {
+    expect(shown('case.of-a-later-version', {}, false, [])).toBe(false);
+    expect(shown('case.of-a-later-version', {}, true, [])).toBe(true);
+    expect(exchangeLimitVisible({ ruleCode: 'OF_A_LATER_VERSION', partyId: null }, () => true)).toBe(false);
+    expect(exchangeLimitVisible({ ruleCode: 'APPEAL', partyId: null }, () => true)).toBe(true);
   });
 });

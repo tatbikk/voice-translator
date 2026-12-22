@@ -400,7 +400,7 @@ describe('lot 4ز: raised by the court of its own motion (art. 27, para. 1; ت-0
 });
 
 describe('lot 4ز: the separate judgment entered by the rapporteur (art. 27, para. 3; س113)', () => {
-  const ruling = (extra: Record<string, unknown> = {}) => ({ judgmentDate: today(), competent: true, operative: 'حكمت المحكمة باختصاصها النوعي', ...extra });
+  const ruling = (extra: Record<string, unknown> = {}) => ({ judgmentDate: today(), competent: true, operative: 'حكمت المحكمة باختصاصها النوعي', unservedReason: 'تعذر تبليغ المذكرة قبل البت', ...extra });
 
   it('waits for a plea, is dated between it and today, and is entered once', async () => {
     const s = await setup({ referred: false });
@@ -450,7 +450,7 @@ describe('lot 4ز: what the database keeps, and what the lists select', () => {
     await expect(sql(`UPDATE "ProsecutionPresentation" SET "briefIds" = '{}' WHERE "caseFileId" = $1`, [s.file])).rejects.toThrow();
     await receive(s);
     await expect(sql(`UPDATE "ProsecutionPresentation" SET "receivedAt" = now() - interval '5 days' WHERE "caseFileId" = $1`, [s.file])).rejects.toThrow();
-    await must(s.judge, s, JUDGE, { judgmentDate: today(), competent: true, operative: 'منطوق' });
+    await must(s.judge, s, JUDGE, { judgmentDate: today(), competent: true, operative: 'منطوق', unservedReason: 'سبب' });
     await expect(sql(`UPDATE "IncompetencePlea" SET competent = false WHERE "caseFileId" = $1`, [s.file])).rejects.toThrow();
     await expect(getDb().incompetencePlea.deleteMany({ where: { caseFileId: s.file } })).rejects.toThrow();
   });
@@ -474,7 +474,7 @@ describe('lot 4ز: what the database keeps, and what the lists select', () => {
       expect((await conclude(s.prosecutor, s)).status).toBe(200);
     }]);
     await at([confirm], { referred: false });
-    await at([confirm, (s) => must(s.judge, s, JUDGE, { judgmentDate: today(), competent: false, operative: 'منطوق' })], { referred: false });
+    await at([confirm, (s) => must(s.judge, s, JUDGE, { judgmentDate: today(), competent: false, operative: 'منطوق', unservedReason: 'سبب' })], { referred: false });
     const codes = [PRESENT, RECEIVE, ASK, GRANT, CONFIRM, RAISE, JUDGE, 'case.declare-ready', 'case.investigation.order'];
     expect(codes.filter((c) => !PROCEDURE_ACTIONS.some((a) => a.code === c))).toEqual([]);
     const granted = new Set<string>();
@@ -492,5 +492,82 @@ describe('lot 4ز: what the database keeps, and what the lists select', () => {
       }
     }
     for (const code of codes.slice(0, 7)) expect([...granted], code).toContain(code);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The independent review of the lot (docs/security/phase-4-review.md, «الشطر 4ز»), each written before its repair.
+
+describe('lot 4ز, review: a plea ruled on before its brief was served (R4G-1), and what the prosecution wrote of it (R4G-2)', () => {
+  it('asks the rapporteur why the brief was not served, and records it with the judgment', async () => {
+    const s = await setup({ referred: false });
+    const { briefId } = await brief(s);
+    await must(s.judge, s, CONFIRM, { briefId });
+    const judgment = { judgmentDate: today(), competent: true, operative: 'منطوق' };
+    const res = await act(s.judge, s, JUDGE, judgment);
+    expect([res.status, res.error?.code], describeResponse(res)).toEqual([422, 'PLEA_UNSERVED_REASON_REQUIRED']);
+    await must(s.judge, s, 'case.brief.serve', { briefId, partyIds: [s.scenario.plaintiffPartyId] });
+    await must(s.judge, s, JUDGE, judgment);
+  });
+
+  it('keeps conclusions filed on it from the opponent until the brief is served or the plea ruled on', async () => {
+    const s = await setup({ referred: false });
+    const { briefId } = await brief(s);
+    await must(s.judge, s, CONFIRM, { briefId });
+    const { plaintiffLawyer, defenseLawyer, panelPresident } = s.scenario.users;
+    const documentId = (await conclude(s.prosecutor, s)).data?.documentId ?? '';
+    expect(await readsFile(plaintiffLawyer, s, documentId)).toBe(404);
+    expect((await viewOf(plaintiffLawyer, s)).view.documents.map((d) => d.id)).not.toContain(documentId);
+    expect(await told(plaintiffLawyer, s, 'notifications.case.document-filed')).toBe(0);
+    for (const user of [defenseLawyer, s.judge, s.prosecutor, panelPresident]) expect(await readsFile(user, s, documentId), user.id).toBe(200);
+    expect(await told(defenseLawyer, s, 'notifications.case.document-filed')).toBe(1);
+    await must(s.judge, s, 'case.brief.serve', { briefId, partyIds: [s.scenario.plaintiffPartyId] });
+    expect(await readsFile(plaintiffLawyer, s, documentId)).toBe(200);
+  });
+});
+
+describe('lot 4ز, review: what is late, and what is in time (R4G-4, R4G-5), and what the log keeps (R4G-8)', () => {
+  it('marks each conclusions by its own day and time, whatever presentation or outage came after', async () => {
+    const s = await setup();
+    await must(s.judge, s, PRESENT);
+    await receive(s);
+    await ask(s, 2);
+    await must(s.judge, s, GRANT, { days: 2 });
+    const first = (await conclude(s.prosecutor, s)).data?.documentId;
+    await daysPass(12);
+    const second = (await conclude(s.prosecutor, s)).data?.documentId;
+    const marks = async () => (await viewOf(s.judge, s)).presentation?.conclusions.map((c) => [c.documentId, c.late]);
+    expect(await marks()).toEqual([[first, false], [second, true]]);
+    await must(s.judge, s, PRESENT);
+    expect(await marks()).toEqual([[first, false], [second, true]]);
+    // An outage recorded since extends the last day past the second (art. 639): late no more.
+    await sql(`UPDATE "TimeLimit" SET "endsAt" = $2 WHERE "caseFileId" = $1 AND "ruleCode" = 'PROSECUTION_REVIEW'`, [s.file, new Date(clock.now().getTime() + 86_400_000)]);
+    expect(await marks()).toEqual([[first, false], [second, false]]);
+  });
+
+  it('counts the judgment by its own date, not by the day it was entered', async () => {
+    const s = await setup({ referred: false });
+    const raisedOn = today();
+    await must(s.judge, s, RAISE, { raisedOn, reason: 'سبب' });
+    await daysPass(20);
+    await must(s.judge, s, JUDGE, { judgmentDate: addDays(raisedOn, 3), competent: true, operative: 'منطوق' });
+    expect((await viewOf(s.judge, s)).track?.limit).toMatchObject({ state: 'MET' });
+    const late = await setup({ referred: false });
+    await must(late.judge, late, RAISE, { raisedOn: today(), reason: 'سبب' });
+    await daysPass(20);
+    await must(late.judge, late, JUDGE, { judgmentDate: today(), competent: true, operative: 'منطوق' });
+    expect((await viewOf(late.judge, late)).track?.limit).toMatchObject({ state: 'LAPSED' });
+  });
+
+  it('records the referral of the plea with its rule, and presents the file by a signed list, kept from the parties', async () => {
+    const s = await setup({ referred: false });
+    await must(s.judge, s, RAISE, { raisedOn: today(), reason: 'سبب' });
+    const [referred] = await sql<{ details: { ruleVersion: string; article: number; item: number } }>(`SELECT details FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.prosecution.referred'`, [s.file]);
+    expect(referred?.details).toMatchObject({ article: 20, item: 2, ruleVersion: '2026-12-22.1' });
+    const row = await one<{ list: string; plea: string }>(`SELECT p."orderDocumentId" AS list, i."orderDocumentId" AS plea FROM "ProsecutionPresentation" p JOIN "IncompetencePlea" i USING ("caseFileId") WHERE p."caseFileId" = $1`, [s.file]);
+    expect(row.list).not.toBe(row.plea);
+    const documents = (await viewOf(s.scenario.users.plaintiffLawyer, s)).view.documents.map((d) => d.id);
+    expect(documents).toContain(row.plea);
+    expect(documents).not.toContain(row.list);
   });
 });

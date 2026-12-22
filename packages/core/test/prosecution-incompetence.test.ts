@@ -209,6 +209,18 @@ describe('lot 4ز: the plea that the court has no jurisdiction over the subject 
     expect(can(rapporteur, 'case.investigation.order', snapshot(['INCOMPETENCE_RAISED', 'COURT_INCOMPETENT']))).toBe(false);
   });
 
+  it('is never left undecided by a case reserved for deliberation (review R4G-6)', () => {
+    for (const fact of ['INCOMPETENCE_PENDING', 'COURT_INCOMPETENT'] as const) expect(declared('case.hearing.reserve')?.when, fact).toContainEqual({ notFact: fact });
+  });
+
+  it('keeps from an opponent the conclusions of the prosecution on a plea he may not know of (review R4G-2)', () => {
+    const s = { ...snapshot(PRESENTED, { presented: true }), withheldConclusions: { documentIds: [EXHIBIT], partyId: DEFENDANT } };
+    const read = (subject: UserSubject) => documentVisible(subject, s, 'CASE', EXHIBIT, prosecutor.userId);
+    expect(read(plaintiffCounsel)).toBe(false);
+    for (const subject of [defenseCounsel, rapporteur, prosecutor]) expect(read(subject), subject.role).toBe(true);
+    expect(documentVisible(plaintiffCounsel, s, 'CASE', ORDER, null)).toBe(true);
+  });
+
   it('is not told to a party that may not read the brief it was made in, until it is served or ruled on', () => {
     const plea = (servedAt: Date | null, judged = false) => ({ brief: { id: BRIEF, partyId: DEFENDANT, servedAt }, judged });
     const s = snapshot(PRESENTED, { presented: true });
