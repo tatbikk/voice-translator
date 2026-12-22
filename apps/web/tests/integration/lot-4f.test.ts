@@ -547,6 +547,132 @@ describe('lot 4و: an expert’s summons left at the office past its meeting', (
   });
 });
 
+// ---------------------------------------------------------------------------
+// Independent review of the lot, written before the repairs (docs/security/phase-4-review.md, «الشطر 4و»).
+
+describe('lot 4و, review: another measure, and the fees, wait for the challenge of the expert who reported (R4F-1, R4F-2)', () => {
+  const visit = (s: Setup) => ({ kind: 'SITE_VISIT', source: 'ORDER', requestedByPartyId: null, points: ['معاينة المحل'], amountCents: 100_000, depositPartyId: s.scenario.plaintiffPartyId });
+
+  it('orders no other measure and fixes no fees while a party may still challenge him, or its challenge waits', async () => {
+    const s = await reported({ soon: true });
+    const investigationId = (await latest(s)).id;
+    await refused(403, s.judge, s, 'case.investigation.order', visit(s));
+    await refused([403, 409], s.judge, s, 'case.expert.fix-fees', { investigationId, amountCents: 700_000, reason: 'سبب' });
+    await must(defenseLawyer(s), s, 'case.expert.challenge', challenge(s));
+    await refused(403, s.judge, s, 'case.investigation.order', visit(s));
+    await must(s.judge, s, 'case.expert.challenge.dismiss', await ruling(s));
+    await daysPass(17);
+    await must(s.judge, s, 'case.expert.fix-fees', { investigationId, amountCents: 700_000, reason: 'سبب' });
+    await must(s.judge, s, 'case.investigation.order', visit(s));
+  });
+
+  it('pays nothing for a report returned and not completed, even authorized before; nor does the database', async () => {
+    const s = await reported();
+    await fix(s);
+    const { id: feeOrderId } = await feeOrder(s);
+    await daysPass(17);
+    await must(s.judge, s, 'case.expert.authorize-payment', { feeOrderId });
+    await must(s.judge, s, 'case.expert.return-report', { reason: 'لم يجب عن النقطة الأولى', reportDays: 15 });
+    await refused(403, cashier, s, 'case.expert.pay-fees', { feeOrderId });
+    const { id: investigationId } = await latest(s);
+    const out = () =>
+      sql(`INSERT INTO "TreasuryEntry" (id, "caseFileId", "courtId", direction, "amountCents", purpose, "investigationId", "feeOrderId", at) SELECT gen_random_uuid(), id, "courtId", 'OUT', 700000, 'EXPERT_FEES', $2, $3, now() FROM "CaseFile" WHERE id = $1`, [s.file, investigationId, feeOrderId]);
+    await expect(out()).rejects.toThrow(/report/);
+    await must(expert, s, 'case.expert.supplement', { draftId: await draft(s, 'تدارك.') });
+    await must(cashier, s, 'case.expert.pay-fees', { feeOrderId });
+  });
+
+  it('authorizes no payment for a report returned after its fees were fixed', async () => {
+    const s = await reported();
+    await fix(s);
+    const { id: feeOrderId } = await feeOrder(s);
+    await daysPass(17);
+    await must(s.judge, s, 'case.expert.return-report', { reason: 'لم يجب عن النقطة الأولى', reportDays: 15 });
+    expect(await factsOf(s)).not.toContain('FEES_SETTLED');
+    await refused([403, 409], s.judge, s, 'case.expert.authorize-payment', { feeOrderId });
+  });
+});
+
+describe('lot 4و, review: a meeting and its services (R4F-3, R4F-5)', () => {
+  it('sees the failure of the summons to the meeting that stands, though an earlier one was served', async () => {
+    const s = await openMission({ defendantAccount: false });
+    const envelopes = (status: string, extra = '') => sql(`UPDATE "Envelope" SET status = '${status}', "dispatchedAt" = now()${extra} WHERE "caseFileId" = $1 AND purpose = 'EXPERT_SUMMONS' AND "partyId" = $2 AND status = 'READY'`, [s.file, s.scenario.defendantPartyId]);
+    await sql(`UPDATE "Envelope" SET status = 'SERVED', "dispatchedAt" = now(), "servedAt" = now() WHERE "caseFileId" = $1 AND purpose = 'INVESTIGATION_ORDER' AND status = 'READY'`, [s.file]);
+    await summon(s);
+    await envelopes('SERVED', ', "servedAt" = now()');
+    await summon(s, expert, 20);
+    await envelopes('FAILED_MOVED');
+    const failedOn = async () => (await caseSnapshot(s.file, clock.now()))?.parties.find((p) => p.partyId === s.scenario.defendantPartyId)?.facts ?? [];
+    expect(await failedOn()).toContain('MEASURE_SERVICE_FAILED');
+    // The meeting replaced by a third takes its failure with it.
+    await summon(s, expert, 30);
+    expect(await failedOn()).not.toContain('MEASURE_SERVICE_FAILED');
+  });
+
+  it('calls off a meeting to come when the expert is challenged, and keeps one already held', async () => {
+    const s = await openMission();
+    await summon(s, expert, 8);
+    await must(defenseLawyer(s), s, 'case.expert.challenge', challenge(s));
+    expect(await told(plaintiffLawyer(s), s, 'notifications.case.expert-challenged')).toBe(1);
+    await daysPass(9);
+    await must(s.judge, s, 'case.expert.challenge.dismiss', await ruling(s));
+    // The meeting fell while he was asked to stop: he summons the parties again.
+    expect([403, 409]).toContain((await minutes(s)).status);
+    const held = await openMission();
+    await summon(held, expert, 7);
+    await daysPass(8);
+    await must(defenseLawyer(held), held, 'case.expert.challenge', challenge(held));
+    await must(held.judge, held, 'case.expert.challenge.dismiss', await ruling(held));
+    const filed = await minutes(held);
+    expect(filed.status, describeResponse(filed)).toBe(200);
+  });
+});
+
+describe('lot 4و, review: the services and the limits of the fees (R4F-4, R4F-6, R4F-7, R4F-8)', () => {
+  it('waits for no tenth day that never comes: a refusal of a party whose service was established exhausted', async () => {
+    const s = await reported();
+    await fix(s);
+    await sql(`UPDATE "CaseParty" SET facts = array_append(facts, 'SERVICE_EXHAUSTED') WHERE id = $1`, [s.scenario.defendantPartyId]);
+    await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "dispatchedAt", "documentId", "investigationId", "createdAt")
+               SELECT gen_random_uuid(), "caseFileId", $2, 'FEE_ORDER', 'BAILIFF', 'REFUSED', now(), "documentId", "investigationId", now() FROM "ExpertFeeOrder" WHERE "caseFileId" = $1`, [s.file, s.scenario.defendantPartyId]);
+    await daysPass(17);
+    expect(await factsOf(s)).toContain('FEES_SETTLED');
+  });
+
+  it('ties a limit and an envelope written without their measure to it (the version running during the release, the seed)', async () => {
+    const s = await setup();
+    const { id } = await latest(s);
+    const row = await one<{ investigationId: string | null }>(
+      `INSERT INTO "TimeLimit" (id, "caseFileId", "ruleCode", "ruleSetId", "partyId", "startsAt", "endsAt", "lastDay", status, computation)
+       VALUES (gen_random_uuid(), $1, 'EXPERT_CHALLENGE', gen_random_uuid(), $2, $3, $3::timestamptz + interval '10 days', '2030-01-01', 'RUNNING', '{}'::jsonb) RETURNING "investigationId"`,
+      [s.file, s.scenario.defendantPartyId, clock.now()],
+    );
+    expect(row.investigationId).toBe(id);
+    const envelope = await one<{ investigationId: string | null }>(
+      `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "documentId", "createdAt")
+       SELECT gen_random_uuid(), "caseFileId", $2, 'INVESTIGATION_ORDER', 'BAILIFF', 'READY', "orderDocumentId", now() FROM "Investigation" WHERE id = $1 RETURNING "investigationId"`,
+      [id, s.scenario.defendantPartyId],
+    );
+    expect(envelope.investigationId).toBe(id);
+  });
+
+  it('tells a party without counsel what became of its request', async () => {
+    const s = await openMission();
+    await sql(`UPDATE "Representation" SET "endedAt" = now() WHERE "partyId" = $1`, [s.scenario.defendantPartyId]);
+    const { litigantUserId } = await one<{ litigantUserId: string }>(`SELECT "litigantUserId" FROM "CaseParty" WHERE id = $1`, [s.scenario.defendantPartyId]);
+    await must(plaintiffLawyer(s), s, 'case.expert.challenge', challenge(s, { partyId: s.scenario.plaintiffPartyId }));
+    await must(s.judge, s, 'case.expert.challenge.dismiss', await ruling(s));
+    expect(await count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = 'notifications.case.expert-challenge-dismissed'`, [litigantUserId, s.file])).toBe(1);
+  });
+
+  it('shows each party its own time to object alone', async () => {
+    const { exchangeLimitVisible } = await import('@/server/cases/view');
+    const mine = (id: string) => id === 'mine';
+    expect(exchangeLimitVisible({ ruleCode: 'FEE_OBJECTION', partyId: 'mine' }, mine)).toBe(true);
+    for (const partyId of ['other', null]) expect(exchangeLimitVisible({ ruleCode: 'FEE_OBJECTION', partyId }, mine)).toBe(false);
+  });
+});
+
 describe('lot 4و: a list holds the files the core grants, and no other', () => {
   it('for each act of a measure, of whoever holds it, on every file the tests above left', async () => {
     const files = await getDb().caseFile.findMany({ select: { id: true, rapporteurUserId: true } });

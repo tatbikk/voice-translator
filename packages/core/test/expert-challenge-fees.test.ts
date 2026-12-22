@@ -302,3 +302,11 @@ describe('lot 4و: what an expert who reported keeps (F4-17; art. 625)', () => {
     expect(SERVICE_ENVELOPE_PURPOSES).toContain('FEE_ORDER');
   });
 });
+
+// Independent review of the lot, written before the repairs (docs/security/phase-4-review.md, «الشطر 4و»).
+describe('lot 4و, review: no other measure buries a challenge (art. 126; R4F-1)', () => {
+  it('orders none while the expert of the last may still be challenged, or his challenge waits', () => {
+    expect(can(rapporteur, 'case.investigation.order', snapshot(REPORTED, { status: 'IN_PREPARATION' }))).toBe(true);
+    expect(can(rapporteur, 'case.investigation.order', snapshot([...REPORTED, 'CHALLENGE_WINDOW_OPEN'], { status: 'IN_PREPARATION' }))).toBe(false);
+  });
+});
