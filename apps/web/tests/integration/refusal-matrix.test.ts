@@ -21,6 +21,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ROLE_CODES, moroccoCalendarDate, moroccoDay, type RoleCode } from '@mahkama/core';
 import { accountDraft, activationLinkFor, adminSession, createAccount, emailIds } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor, wrongCode } from '../helpers/auth';
+import { openExpertMission } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql, type EventRow } from '../helpers/db';
 import {
   createCaseFile,
@@ -214,6 +215,13 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/envelopes/:envelopeId/uploads/:action': caseOpen,
   'GET /api/v1/envelopes/:envelopeId/document': caseOpen,
   'GET /api/v1/envelopes/:envelopeId/attachments/:documentId': caseOpen,
+  // Lot 4هـ: an expert's mission and his report's draft are unknown to anyone but him, the staff of the court included.
+  'GET /api/v1/expert/missions/:caseId/documents/:documentId': caseOpen,
+  'POST /api/v1/expert/missions/:caseId/report-drafts': caseOpen,
+  'POST /api/v1/report-drafts/:draftId/text': caseOpen,
+  'POST /api/v1/report-drafts/:draftId/main': caseOpen,
+  'POST /api/v1/report-drafts/:draftId/annexes': caseOpen,
+  'POST /api/v1/report-drafts/:draftId/annexes/:annexId/remove': caseOpen,
   'GET /api/v1/cases/:caseId/documents/:documentId/file': caseRead,
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
@@ -316,6 +324,12 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/envelopes/:envelopeId/uploads/:action': { kinds: ['named-action'] },
   'GET /api/v1/envelopes/:envelopeId/document': { kinds: ['action'], action: 'envelope.view' },
   'GET /api/v1/envelopes/:envelopeId/attachments/:documentId': { kinds: ['action'], action: 'envelope.view' },
+  'GET /api/v1/expert/missions/:caseId/documents/:documentId': { kinds: ['action'], action: 'case.mission.document.read' },
+  'POST /api/v1/expert/missions/:caseId/report-drafts': { kinds: ['action'], action: 'case.mission.report-draft.create' },
+  'POST /api/v1/report-drafts/:draftId/text': { kinds: ['action'], action: 'case.mission.report-draft.edit' },
+  'POST /api/v1/report-drafts/:draftId/main': { kinds: ['action'], action: 'case.mission.report-draft.edit' },
+  'POST /api/v1/report-drafts/:draftId/annexes': { kinds: ['action'], action: 'case.mission.report-draft.edit' },
+  'POST /api/v1/report-drafts/:draftId/annexes/:annexId/remove': { kinds: ['action'], action: 'case.mission.report-draft.edit' },
   'GET /api/v1/cases/:caseId/documents/:documentId/file': { kinds: ['action'], action: 'case.document.read' },
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
   'POST /api/v1/cases/:caseId/uploads/:action': { kinds: ['named-action'] },
@@ -432,6 +446,23 @@ const addExhibitTo = (client: Client, draftId: string) =>
     headers: { 'content-type': 'application/octet-stream' },
   });
 
+/** An expert on his open mission, with the draft of his report when asked (lot 4هـ). */
+async function expertOnMission(): Promise<{ client: Client; caseFileId: string }> {
+  const { caseFileId } = await counselOfFile();
+  const { expert } = await openExpertMission(caseFileId);
+  const client = await login(expert);
+  await client.csrf();
+  return { client, caseFileId };
+}
+async function reportDraftOf(): Promise<{ client: Client; draftId: string }> {
+  const { client, caseFileId } = await expertOnMission();
+  const created = await client.post<{ draftId: string }>(`/api/v1/expert/missions/${caseFileId}/report-drafts`, {});
+  if (!created.data) throw new Error(describeResponse(created));
+  return { client, draftId: created.data.draftId };
+}
+const addAnnexTo = (client: Client, draftId: string) =>
+  client.post<{ annexes: { id: string }[] }>(`/api/v1/report-drafts/${draftId}/annexes`, undefined, { query: { name: 'annex.pdf', title: 'كشف الحساب' }, rawBody: Buffer.from(pdfBytes('annex')), headers: { 'content-type': 'application/octet-stream' } });
+
 const PROBES: Readonly<Record<string, Probe>> = {
   'GET /healthz': ({ client }) => client.get('/healthz'),
   'POST /api/v1/access': ({ client }) => client.post('/api/v1/access', { code: accessCode() }),
@@ -488,6 +519,13 @@ const PROBES: Readonly<Record<string, Probe>> = {
       headers: { 'content-type': 'application/octet-stream' },
     }),
   'GET /api/v1/envelopes/:envelopeId/document': ({ client }) => client.get(`/api/v1/envelopes/${fixtures.envelopeId}/document`),
+  'GET /api/v1/expert/missions/:caseId/documents/:documentId': ({ client }) => client.get(`/api/v1/expert/missions/${fixtures.caseFile.id}/documents/${randomUUID()}`),
+  'POST /api/v1/expert/missions/:caseId/report-drafts': ({ client }) => client.post(`/api/v1/expert/missions/${fixtures.caseFile.id}/report-drafts`, {}),
+  'POST /api/v1/report-drafts/:draftId/text': ({ client }) => client.post(`/api/v1/report-drafts/${randomUUID()}/text`, { text: 'نص' }),
+  'POST /api/v1/report-drafts/:draftId/main': ({ client }) =>
+    client.post(`/api/v1/report-drafts/${randomUUID()}/main`, undefined, { query: { name: 'report.pdf' }, rawBody: Buffer.from(pdfBytes('matrix report')), headers: { 'content-type': 'application/octet-stream' } }),
+  'POST /api/v1/report-drafts/:draftId/annexes': ({ client }) => addAnnexTo(client, randomUUID()),
+  'POST /api/v1/report-drafts/:draftId/annexes/:annexId/remove': ({ client }) => client.post(`/api/v1/report-drafts/${randomUUID()}/annexes/${randomUUID()}/remove`, {}),
   'GET /api/v1/envelopes/:envelopeId/attachments/:documentId': ({ client }) => client.get(`/api/v1/envelopes/${fixtures.envelopeId}/attachments/${randomUUID()}`),
   'POST /api/v1/account/contact/verify': ({ client }) => client.post('/api/v1/account/contact/verify', { channel: 'EMAIL' }),
   'POST /api/v1/account/contact/verify/confirm': ({ client }) => client.post('/api/v1/account/contact/verify/confirm', { channel: 'EMAIL', code: '000000' }),
@@ -737,7 +775,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
 
     it('reaches a case file only through its reading and the two endpoints that name the action (Phase 1 memo row 9, Phase 2)', () => {
       // and the opening of a file by its rapporteur (lot 4a), which writes a record of its own and no act of the file.
-      const reads = ['case.view', 'case.actions.list', 'case.document.read', 'case.file.open'];
+      // The expert's mission is read by its own two endpoints, never the file (lot 4هـ).
+      const reads = ['case.view', 'case.actions.list', 'case.document.read', 'case.file.open', 'case.mission.document.read', 'case.mission.report-draft.create', 'case.mission.report-draft.edit'];
       for (const endpoint of ENDPOINTS) {
         const action = endpoint.access.action ?? '';
         if (action.startsWith('case.')) expect(reads, endpoint.id).toContain(action);
@@ -774,6 +813,9 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
             ? `${key} passes every check`
             : `${key} answers ${String(expected.status)}${expected.code ? ` ${expected.code}` : ''}`;
         it(label, async () => {
+          // The refusals recorded per session and minute are capped (SECURITY_POLICY.refusals, 60): the registry holds more
+          // endpoints than one session may be refused, so the subject takes a new one halfway.
+          if (subject.hasSession && ENDPOINTS.indexOf(endpoint) === Math.floor(ENDPOINTS.length / 2)) main = await prepare(subject);
           const state = !subject.hasSession || changesSession(key, subject) || !main ? await prepare(subject) : main;
           const { result: res, events } = await capturingEvents(() => probe(state));
           results.set(key, res);
@@ -1216,6 +1258,30 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const { client, draftId } = await briefDraftOf();
         const added = await addExhibitTo(client, draftId);
         return { run: () => client.post(`/api/v1/brief-drafts/${draftId}/exhibits/${(added.data as { exhibitId: string }).exhibitId}/remove`, {}), actions: ['brief.draft.updated'] };
+      },
+      'POST /api/v1/expert/missions/:caseId/report-drafts': async () => {
+        const { client, caseFileId } = await expertOnMission();
+        return { run: () => client.post(`/api/v1/expert/missions/${caseFileId}/report-drafts`, {}), actions: ['expert.report-draft.created'] };
+      },
+      'POST /api/v1/report-drafts/:draftId/text': async () => {
+        const { client, draftId } = await reportDraftOf();
+        return { run: () => client.post(`/api/v1/report-drafts/${draftId}/text`, { text: 'خلاصة الخبرة.' }), actions: ['expert.report-draft.updated'] };
+      },
+      'POST /api/v1/report-drafts/:draftId/main': async () => {
+        const { client, draftId } = await reportDraftOf();
+        return {
+          run: () => client.post(`/api/v1/report-drafts/${draftId}/main`, undefined, { query: { name: 'report.pdf' }, rawBody: Buffer.from(pdfBytes('report')), headers: { 'content-type': 'application/octet-stream' } }),
+          actions: ['expert.report-draft.updated'],
+        };
+      },
+      'POST /api/v1/report-drafts/:draftId/annexes': async () => {
+        const { client, draftId } = await reportDraftOf();
+        return { run: () => addAnnexTo(client, draftId), actions: ['expert.report-draft.updated'] };
+      },
+      'POST /api/v1/report-drafts/:draftId/annexes/:annexId/remove': async () => {
+        const { client, draftId } = await reportDraftOf();
+        const added = await addAnnexTo(client, draftId);
+        return { run: () => client.post(`/api/v1/report-drafts/${draftId}/annexes/${added.data?.annexes[0]?.id ?? ''}/remove`, {}), actions: ['expert.report-draft.updated'] };
       },
       'POST /api/v1/cases/:caseId/open': async () => {
         const court = await theCourt();

@@ -15,7 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { moroccoDay } from '@mahkama/core';
 import { accountDraft, adminSession, createAccount } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor } from '../helpers/auth';
-import { caseScenario } from '../helpers/cases';
+import { caseScenario, openExpertMission } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
@@ -133,6 +133,15 @@ async function briefDraft(): Promise<{ c: Client; draftId: string }> {
   const scenario = await caseScenario({ status: 'IN_PREPARATION' });
   const c = await login(scenario.users.defenseLawyer);
   const created = await c.post<{ draftId: string }>(`/api/v1/cases/${scenario.caseFileId}/brief-drafts`, { partyId: scenario.defendantPartyId, kind: 'REPLY' });
+  expect(created.status, describeResponse(created)).toBe(200);
+  return { c, draftId: created.data!.draftId };
+}
+
+/** A report's draft of the expert of an open mission (lot 4هـ). */
+async function reportDraft(): Promise<{ c: Client; draftId: string }> {
+  const scenario = await caseScenario({ status: 'IN_PREPARATION' });
+  const c = await login((await openExpertMission(scenario.caseFileId)).expert);
+  const created = await c.post<{ draftId: string }>(`/api/v1/expert/missions/${scenario.caseFileId}/report-drafts`, {});
   expect(created.status, describeResponse(created)).toBe(200);
   return { c, draftId: created.data!.draftId };
 }
@@ -446,6 +455,28 @@ const PROBES: Readonly<Record<string, Probe>> = {
       witness: 'changes',
       send: (o) => c.post('/api/v1/appearances', { courtId: scenario.courtId, ...row, party: { idNumber: 'CS445566' }, powerText: 'نيابة مكتوبة', secret }, o),
     };
+  },
+  'expert.report-drafts.create': async () => {
+    const scenario = await caseScenario({ status: 'IN_PREPARATION' });
+    const c = await login((await openExpertMission(scenario.caseFileId)).expert);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/expert/missions/${scenario.caseFileId}/report-drafts`, {}, o) };
+  },
+  'report-drafts.text': async () => {
+    const { c, draftId } = await reportDraft();
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/report-drafts/${draftId}/text`, { text: 'خلاصة الخبرة.' }, o) };
+  },
+  'report-drafts.main': async () => {
+    const { c, draftId } = await reportDraft();
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/report-drafts/${draftId}/main`, undefined, { ...o, ...pdfBody('report'), query: { name: 'report.pdf' } }) };
+  },
+  'report-drafts.annexes.add': async () => {
+    const { c, draftId } = await reportDraft();
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/report-drafts/${draftId}/annexes`, undefined, { ...o, ...pdfBody('annex'), query: { name: 'annex.pdf', title: 'كشف الحساب' } }) };
+  },
+  'report-drafts.annexes.remove': async () => {
+    const { c, draftId } = await reportDraft();
+    const added = await c.post<{ annexes: { id: string }[] }>(`/api/v1/report-drafts/${draftId}/annexes`, undefined, { ...pdfBody('annex'), query: { name: 'annex.pdf', title: 'كشف الحساب' } });
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/report-drafts/${draftId}/annexes/${added.data!.annexes[0]!.id}/remove`, {}, o) };
   },
   'brief-drafts.create': async () => {
     const scenario = await caseScenario({ status: 'IN_PREPARATION' });

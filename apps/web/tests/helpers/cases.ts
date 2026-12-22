@@ -124,3 +124,25 @@ export async function caseScenario(options: { status?: string } = {}): Promise<C
     draftDocumentId: draft.id,
   };
 }
+
+/**
+ * An expertise of the file whose mission is open to an expert of its own (Phase 4, lot 4هـ): its sum deposited, served on him
+ * and accepted, no document opened to him, no meeting summoned. The file goes to «في الخبرة».
+ */
+export async function openExpertMission(caseFileId: string): Promise<{ expert: TestUser; investigationId: string }> {
+  const expert = await createUser({ roles: ['EXPERT'], label: 'mission-expert' });
+  const investigationId = randomUUID();
+  const orderId = randomUUID();
+  await sql(
+    `INSERT INTO "Document" (id, "caseFileId", "docType", "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt")
+     VALUES ($1, $2, 'ORDER', 'application/json', 2, repeat('a', 64), $3, 'CASE', 'ELECTRONIC', true, now())`,
+    [orderId, caseFileId, `test/${orderId}`],
+  );
+  await sql(`UPDATE "CaseFile" SET status = 'IN_EXPERTISE', facts = array_append(facts, 'INVESTIGATION_ONGOING') WHERE id = $1`, [caseFileId]);
+  await sql(
+    `INSERT INTO "Investigation" (id, "caseFileId", kind, "expertUserId", "depositedAt", "acceptedAt", "missionNotifiedAt", "missionDocumentId", "createdAt")
+     VALUES ($1, $2, 'EXPERTISE', $3, now(), now(), now(), $4, now())`,
+    [investigationId, caseFileId, expert.id, orderId],
+  );
+  return { expert, investigationId };
+}
