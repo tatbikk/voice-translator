@@ -16,3 +16,4 @@ fae53a4b84a00a4191b14f72307b82e7a67463a6:apps/web/tests/integration/outages.test
 dbb4509bf83a0992fa2be96ba5442ec1bff06955:apps/web/tests/integration/lot-4b.test.ts:generic-api-key:35
 a9413e140ac4c00d610b699fc60e40d34b2e1514:apps/web/tests/integration/lot-4c.test.ts:generic-api-key:32
 753fba76038eb25ccf765c956ed3cd7089075439:apps/web/tests/integration/lot-4d.test.ts:generic-api-key:31
+388b71f52aad62fe36c8547afd84187b94b6de67:apps/web/tests/integration/lot-4e.test.ts:generic-api-key:30

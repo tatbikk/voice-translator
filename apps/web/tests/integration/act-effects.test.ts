@@ -673,6 +673,14 @@ async function expertFile(state: 'APPOINTED' | 'ACCEPTED' | 'OPEN' | 'MET'): Pro
      SELECT gen_random_uuid(), $1, p.id, 'EXPERT_SUMMONS', 'ELECTRONIC', 'SERVED', now() - interval '11 days', now() - interval '11 days', $2, true, now() - interval '11 days' FROM "CaseParty" p WHERE p."caseFileId" = $1`,
     [caseFileId, summons],
   );
+  // Its counsel too, who already stood for the parties then (art. 127; review of lot 4هـ, R4E-1).
+  await sql(`UPDATE "Representation" SET "startedAt" = now() - interval '30 days' WHERE "partyId" IN (SELECT id FROM "CaseParty" WHERE "caseFileId" = $1)`, [caseFileId]);
+  await sql(
+    `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "dispatchedAt", "servedAt", "documentId", "createdAt")
+     SELECT DISTINCT ON (r."partyId") gen_random_uuid(), $1::uuid, r."partyId", 'EXPERT_SUMMONS_COUNSEL', 'ELECTRONIC'::"EnvelopeChannel", 'SERVED'::"EnvelopeStatus", now() - interval '11 days', now() - interval '11 days', $2::uuid, now() - interval '11 days'
+       FROM "Representation" r JOIN "CaseParty" p ON p.id = r."partyId" WHERE p."caseFileId" = $1 AND r."endedAt" IS NULL`,
+    [caseFileId, summons],
+  );
   await sql(`UPDATE "Investigation" SET "partiesSummonedAt" = now() - interval '11 days' WHERE id = $1`, [measureId]);
   return caseFileId;
 }
