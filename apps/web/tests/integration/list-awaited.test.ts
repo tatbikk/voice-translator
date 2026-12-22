@@ -148,17 +148,35 @@ interface InvestigationColumns {
   readonly createdAt: Date;
   readonly depositedAt?: Date;
   readonly declinedAt?: Date;
+  /** the fees fixed by an order (lot 4و), authorized by the judge, and paid */
   readonly feesOrderedCents?: number;
+  readonly feesAuthorizedAt?: Date;
   readonly feesPaidAt?: Date;
 }
 
 async function investigation(caseFileId: string, columns: InvestigationColumns): Promise<string> {
   const id = randomUUID();
   await sql(
-    `INSERT INTO "Investigation" (id, "caseFileId", kind, "depositedAt", "declinedAt", "feesOrderedCents", "feesPaidAt", "createdAt")
-     VALUES ($1, $2, 'EXPERTISE', $3, $4, $5, $6, $7)`,
-    [id, caseFileId, columns.depositedAt ?? null, columns.declinedAt ?? null, columns.feesOrderedCents ?? null, columns.feesPaidAt ?? null, columns.createdAt],
+    `INSERT INTO "Investigation" (id, "caseFileId", kind, "depositedAt", "declinedAt", "createdAt")
+     VALUES ($1, $2, 'EXPERTISE', $3, $4, $5)`,
+    [id, caseFileId, columns.depositedAt ?? null, columns.declinedAt ?? null, columns.createdAt],
   );
+  if (columns.feesOrderedCents !== undefined) {
+    const document = async () => {
+      const documentId = randomUUID();
+      await sql(
+        `INSERT INTO "Document" (id, "caseFileId", "docType", "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt")
+         VALUES ($1, $2, 'ORDER', 'application/json', 2, repeat('a', 64), $3, 'CASE', 'ELECTRONIC', true, now())`,
+        [documentId, caseFileId, `test/${documentId}`],
+      );
+      return documentId;
+    };
+    await sql(
+      `INSERT INTO "ExpertFeeOrder" (id, "investigationId", "caseFileId", "expertUserId", "amountCents", "finalCents", "outstandingCents", reason, "documentId", "orderedAt", "authorizedAt", "authorizationDocumentId", "paidAt", "paidByUserId")
+       VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3, $3, 0, 'x', $4, $5, $6, $7, $8, $9)`,
+      [id, caseFileId, columns.feesOrderedCents, await document(), columns.createdAt, columns.feesAuthorizedAt ?? null, columns.feesAuthorizedAt ? await document() : null, columns.feesPaidAt ?? null, columns.feesPaidAt ? randomUUID() : null],
+    );
+  }
   return id;
 }
 
@@ -220,19 +238,19 @@ beforeAll(async () => {
   await sql(`UPDATE "RoleAssignment" SET "panelId" = $2 WHERE id = $1`, [users.presidentA.roleAssignmentId, panelA]);
   const { judgeA, presidentA, clerkA, lawyerA } = users;
 
-  // The cashier: «أداء الأتعاب» once the fees are ordered on the latest investigation and not paid.
+  // The cashier: «صرف أتعاب الخبير» once the judge authorized it, of whichever measure (lot 4و), and until it is paid.
   for (let i = 0; i < NOISE; i += 1) await file(courtA, { at: daysAgo(100 - i), status: 'IN_PREPARATION' });
   const earlierFees = await file(courtA, { at: daysAgo(60), status: 'IN_PREPARATION' });
   await investigation(earlierFees, { createdAt: daysAgo(40), feesOrderedCents: 300_000 });
   await investigation(earlierFees, { createdAt: daysAgo(20) });
   seeded.twoInvestigations = earlierFees;
   const paid = await file(courtA, { at: daysAgo(55), status: 'IN_PREPARATION' });
-  await investigation(paid, { createdAt: daysAgo(30), feesOrderedCents: 300_000, feesPaidAt: daysAgo(2) });
+  await investigation(paid, { createdAt: daysAgo(30), feesOrderedCents: 300_000, feesAuthorizedAt: daysAgo(3), feesPaidAt: daysAgo(2) });
   const fees = await file(courtA, { at: daysAgo(10), status: 'IN_PREPARATION' });
-  await investigation(fees, { createdAt: daysAgo(9), feesOrderedCents: 450_000 });
+  await investigation(fees, { createdAt: daysAgo(9), feesOrderedCents: 450_000, feesAuthorizedAt: daysAgo(3) });
   awaited.cashierA.push([fees, label('case.expert.pay-fees')]);
   const feesB = await file(courtB, { at: daysAgo(12), status: 'IN_PREPARATION' });
-  await investigation(feesB, { createdAt: daysAgo(11), feesOrderedCents: 450_000 });
+  await investigation(feesB, { createdAt: daysAgo(11), feesOrderedCents: 450_000, feesAuthorizedAt: daysAgo(3) });
   awaited.cashierB.push([feesB, label('case.expert.pay-fees')]);
 
   // The judge rapporteur: under expertise, nothing awaits him while the deposit runs and the expert has not declined.
@@ -245,10 +263,10 @@ beforeAll(async () => {
   await investigation(lapsed, { createdAt: daysAgo(149) });
   await limit(lapsed, await party(lapsed, { facts: ['DEPOSIT_DUE'] }), 'INVESTIGATION_DEPOSIT', daysAgo(2));
   awaited.judgeA.push([lapsed, label('case.investigation.authorize-other-party')]);
-  const declined = await file(courtA, { at: daysAgo(140), status: 'IN_EXPERTISE', rapporteur: judgeA });
+  const declined = await file(courtA, { at: daysAgo(140), status: 'IN_EXPERTISE', rapporteur: judgeA, facts: ['INVESTIGATION_ONGOING'] });
   await investigation(declined, { createdAt: daysAgo(139), depositedAt: daysAgo(130), declinedAt: daysAgo(120) });
   awaited.judgeA.push([declined, label('case.expert.replace')]);
-  const declinedBefore = await file(courtA, { at: daysAgo(135), status: 'IN_EXPERTISE', rapporteur: judgeA });
+  const declinedBefore = await file(courtA, { at: daysAgo(135), status: 'IN_EXPERTISE', rapporteur: judgeA, facts: ['INVESTIGATION_ONGOING'] });
   await investigation(declinedBefore, { createdAt: daysAgo(134), declinedAt: daysAgo(130) });
   await investigation(declinedBefore, { createdAt: daysAgo(125), depositedAt: daysAgo(120) });
   seeded.declinedBefore = declinedBefore;
@@ -430,13 +448,13 @@ describe('the latest investigation of a file', () => {
     expect(await marks(seeded.twoInvestigations)).toEqual([false, true]);
     await investigation(seeded.twoInvestigations, { createdAt: daysAgo(50) });
     expect(await marks(seeded.twoInvestigations)).toEqual([false, false, true]);
-    const newest = await investigation(seeded.twoInvestigations, { createdAt: daysAgo(1), feesOrderedCents: 100 });
+    const newest = await investigation(seeded.twoInvestigations, { createdAt: daysAgo(1), depositedAt: daysAgo(1) });
     expect(await marks(seeded.twoInvestigations)).toEqual([false, false, false, true]);
     const snapshot = await caseSnapshot(seeded.twoInvestigations, NOW);
-    expect(snapshot?.facts).toContain('FEES_ORDERED');
+    expect(snapshot?.facts).toContain('DEPOSIT_MADE');
     await sql(`UPDATE "Investigation" SET "createdAt" = $2 WHERE id = $1`, [newest, daysAgo(80)]);
     expect(await marks(seeded.twoInvestigations)).toEqual([false, false, false, true]);
-    expect((await caseSnapshot(seeded.twoInvestigations, NOW))?.facts).not.toContain('FEES_ORDERED');
+    expect((await caseSnapshot(seeded.twoInvestigations, NOW))?.facts).not.toContain('DEPOSIT_MADE');
   });
 
   it('cannot be two in one file', async () => {

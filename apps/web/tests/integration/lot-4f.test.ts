@@ -2,10 +2,12 @@
 // (docs/phases/phase-4.md, «الشطر 4و»; arts. 83, 86, 106, 118 to 120, 123 to 128 and 195 to 197; س109, س110, س111;
 // findings F4-14 to F4-17).
 import { randomUUID } from 'node:crypto';
-import { addDays, moroccoDay, type RoleCode, type UserSubject } from '@mahkama/core';
+import { actionScope, addDays, authorize, moroccoDay, PROCEDURE_ACTIONS, type RoleCode, type UserSubject } from '@mahkama/core';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { scopesWhere } from '@/server/cases/scope';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { clock } from '@/server/clock';
+import { getDb } from '@/server/db';
 import { expertMission } from '@/server/expert/missions';
 import { setNationalIdDatabaseForTests } from '@/server/registers/national-id';
 import { login } from '../helpers/auth';
@@ -542,5 +544,32 @@ describe('lot 4و: an expert’s summons left at the office past its meeting', (
     expect(await supersedePastMeetings(clock.now())).toBeGreaterThanOrEqual(1);
     expect(await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'EXPERT_SUMMONS' AND status = 'READY'`, [s.file])).toBe(0);
     expect(await count(`SELECT count(*) FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'INVESTIGATION_ORDER' AND status = 'READY'`, [s.file])).toBe(1);
+  });
+});
+
+describe('lot 4و: a list holds the files the core grants, and no other', () => {
+  it('for each act of a measure, of whoever holds it, on every file the tests above left', async () => {
+    const files = await getDb().caseFile.findMany({ select: { id: true, rapporteurUserId: true } });
+    const now = clock.now();
+    const snapshots = await Promise.all(files.map(async (f) => ({ id: f.id, snapshot: await caseSnapshot(f.id, now) })));
+    const acts = PROCEDURE_ACTIONS.filter((a) => a.resource === 'case' && a.station === 6).map((a) => a.code);
+    const lawyers = await sql<{ id: string; assignment: string; role: string; court: string | null }>(
+      `SELECT DISTINCT ON (u.id) u.id, r.id AS assignment, r.role::text AS role, r."courtId" AS court FROM "User" u JOIN "RoleAssignment" r ON r."userId" = u.id
+        WHERE r.role IN ('LAWYER', 'JUDGE_RAPPORTEUR', 'EXPERT', 'CLERK_CASHIER', 'COURT_PRESIDENT', 'LITIGANT') ORDER BY u.id`,
+    );
+    const granted = new Set<string>();
+    for (const u of lawyers) {
+      const subject: UserSubject = { kind: 'user', userId: u.id, role: u.role as RoleCode, roleAssignmentId: u.assignment, courtId: u.court, panelId: null, organizationId: null, isDemoAccount: false, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' };
+      for (const code of acts.filter((c) => PROCEDURE_ACTIONS.find((a) => a.code === c)?.holders.some((h) => h.roles.includes(subject.role)))) {
+        // The lists keep to the files whose page the subject opens: the expert has his own space, never a list of files.
+        if (subject.role === 'EXPERT') continue;
+        const listed = (await getDb().caseFile.findMany({ where: scopesWhere(subject, now, actionScope(subject, code)), select: { id: true } })).map((f) => f.id).sort();
+        const decided = snapshots.flatMap(({ id, snapshot }) => (snapshot && authorize(subject, code, { kind: 'case', snapshot }, { mode: 'demo', demoToolsEnabled: true, now }).allowed ? [id] : [])).sort();
+        expect(listed, `${code} for ${subject.role}`).toEqual(decided);
+        if (decided.length > 0) granted.add(code);
+      }
+    }
+    // Not an empty comparison: acts of each kind were granted somewhere.
+    for (const code of ['case.expert.challenge', 'case.expert.replace', 'case.expert.fix-fees', 'case.investigation.record-deposit']) expect([...granted], code).toContain(code);
   });
 });
