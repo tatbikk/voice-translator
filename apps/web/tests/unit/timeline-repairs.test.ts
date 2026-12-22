@@ -1,6 +1,8 @@
 // The repairs a release writes in the event log are no act of the procedure: none of them shows on
 // the timeline of a file, for any reader (independent review of V-01 and V-03).
 import { describe, expect, it } from 'vitest';
+import { EVENT_TYPES } from '@mahkama/core';
+import { translate } from '@/i18n/translate';
 import { timelineVisible } from '@/server/cases/view';
 
 const FILE = '00000000-0000-4000-8000-000000000001';
@@ -29,5 +31,22 @@ describe('the repairs of a release on the timeline', () => {
   it('the opening of a file by its rapporteur is shown to the court alone', () => {
     expect(timelineVisible('case.file.opened', { caseFileId: FILE }, new Set(), false, false)).toBe(false);
     expect(timelineVisible('case.file.opened', { caseFileId: FILE }, new Set(), false, true)).toBe(true);
+  });
+
+  // Lot 4هـ (art. 119): the expert's request for more money is the court's to decide; no party reads it.
+  it('the request to raise the fees is shown to the court alone', () => {
+    for (const [action, details] of [
+      ['case.expert.fee-raise-requested', { caseFileId: FILE, investigationId: FILE }],
+      ['case.transition.recorded', { action: 'case.expert.request-fee-raise' }],
+    ] as const) {
+      expect(timelineVisible(action, details, new Set(), false, false)).toBe(false);
+      expect(timelineVisible(action, details, new Set(), false, true)).toBe(true);
+    }
+  });
+
+  it('every event of a measure and of its expert is named on the timeline', () => {
+    const shown = Object.keys(EVENT_TYPES).filter((action) => action.startsWith('case.investigation.') || action.startsWith('case.expert.'));
+    expect(shown.length).toBeGreaterThan(12);
+    for (const action of shown) expect(translate('ar', `case.timeline.event.${action}`), action).not.toBe(`case.timeline.event.${action}`);
   });
 });
