@@ -1,6 +1,7 @@
 import 'server-only';
 import { authorize, availableActions, awaitedScope, awaitsHolder, type AuthorizationContext, type CaseSnapshot, type UserSubject } from '@mahkama/core';
 import { getDb } from '../db';
+import { limitsReadable } from '../cases/limits-read';
 import { caseSnapshot } from '../cases/snapshot';
 import { OLDEST_FIRST, scopesWhere } from '../cases/scope';
 import { PAGE_SIZE, readPage, withRows, type Page } from '../lists/paging';
@@ -89,6 +90,8 @@ export async function dashboardFor(
     status: 'RUNNING' as const,
     endsAt: { gt: now, lte: new Date(now.getTime() + APPROACHING_MS) },
     caseFile: scopesWhere(subject, now),
+    // Of those files, the limits he may read (lot 4ز): the case page's own rule.
+    AND: [limitsReadable(subject)],
   };
   const limits = await readPage(PAGE_SIZE.deadlines, pages.deadlines, () => db.timeLimit.count({ where: limitsWhere }), (window) =>
     db.timeLimit.findMany({

@@ -148,6 +148,26 @@ import {
 } from './effects';
 import { designateBailiff, releaseOnDecline } from '../envelopes/designation';
 import { establishExhausted, lookUpAddress, partyMeets, PartyBody, SignedPartyBody, writeMinutes } from './service-failure';
+import {
+  concludePresentation,
+  confirmPlea,
+  ConfirmPleaBody,
+  grantTime,
+  GrantTimeBody,
+  PleaJudgmentBody,
+  PresentBody,
+  presentFile,
+  raisePlea,
+  RaisePleaBody,
+  ReceiveBody,
+  receiveFile,
+  recordPleaJudgment,
+  requestTime,
+  RequestTimeBody,
+  type ConfirmPleaValue,
+  type PleaJudgmentValue,
+  type RaisePleaValue,
+} from '../prosecution/acts';
 import { envelopeSnapshot } from '../envelopes/snapshot';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
 import { recordHearingRolls } from './hearing-roll';
@@ -281,6 +301,15 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
   COURT_PRESIDENT: async (tx, snapshot) => {
     const userId = await courtPresidentOf(tx, snapshot.courtId);
     return userId ? [userId] : [];
+  },
+  // The president of the file's panel, who presides over its hearing, in his role of that panel of the court (lot 4ز).
+  PANEL_PRESIDENT: async (tx, snapshot) => {
+    if (!snapshot.panelId) return [];
+    const presidents = await tx.roleAssignment.findMany({
+      where: { role: 'PANEL_PRESIDENT', courtId: snapshot.courtId, panelId: snapshot.panelId, revokedAt: null, user: { disabledAt: null } },
+      select: { userId: true },
+    });
+    return [...new Set(presidents.map((p) => p.userId))];
   },
   PROSECUTION_OF_COURT: async (tx, snapshot) => {
     const prosecutors = await tx.roleAssignment.findMany({
@@ -451,6 +480,8 @@ function filedDocument(code: string): ActExecutor<StoredUpload> {
         { actor, legalBasis },
       );
       await appendEvent(tx, { action: 'case.document.filed', details: { caseFileId, documentId: value.documentId, action: code }, caseFileId, actor, legalBasis });
+      // The prosecution's conclusions answer the presentation in force, late or not (art. 20; lot 4ز).
+      if (code === 'case.prosecution.conclusions') await concludePresentation(tx, { caseFileId, actor, now, legalBasis, documentId: value.documentId });
       await inform(tx, context, code, 'notifications.case.document-filed', { docTypeKey: `case.docType.${docType}` });
       return { data: { documentId: value.documentId } };
     },
@@ -1245,6 +1276,29 @@ const expertMinutes: ActExecutor<MinutesFiling> = {
   },
 };
 
+/** What the prosecution records of a file presented to her (lot 4ز), from her session, unsigned: her receipt, the time she asks for. */
+function prosecutionRecord<T extends object>(
+  code: 'case.prosecution.receive' | 'case.prosecution.request-time',
+  body: z.ZodType<T>,
+  run: (tx: Tx, input: Omit<ActContext<T>, 'tx'> & { readonly legalBasis: LegalBasis }) => Promise<ExpertOutcome<object>>,
+  told: string,
+): ActExecutor<T> {
+  return {
+    input: 'json',
+    prepare(input) {
+      const parsed = body.safeParse(input.body ?? {});
+      return Promise.resolve(parsed.success ? { ok: true, value: parsed.data } : invalid('BODY'));
+    },
+    async run(context) {
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+      const done = await run(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(code, context) });
+      if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
+      await inform(tx, context, code, told);
+      return { data: { ...done.value } };
+    },
+  };
+}
+
 /** «إعادة تبليغ الأمر» (lot 4و): no signature, the order is signed already; what it opens is the order's (opensOnService). */
 const orderServedAgain: ActExecutor<{ partyId: string }> = {
   input: 'json',
@@ -1368,6 +1422,14 @@ const EXECUTORS = actExecutors({
   'case.expert.refuse-extension': expertAct<{ reason: string }>('case.expert.refuse-extension', ReasonBody, refuseExtension, 'notifications.expert.extension-refused') as ActExecutor<never>,
   'case.expert.return-report': expertAct<ReturnValue>('case.expert.return-report', ReturnBody, returnReport, 'notifications.expert.report-returned') as ActExecutor<never>,
   'case.expert.supplement': expertAct<{ draftId: string }>('case.expert.supplement', ReportBody, supplementReport, 'notifications.case.expert-supplement') as ActExecutor<never>,
+  // Lot 4ز: the file presented to the prosecution and her time, and the plea of incompetence (prosecution/acts.ts).
+  'case.prosecution.present': expertAct<object>('case.prosecution.present', PresentBody, presentFile, 'notifications.case.prosecution-presented') as ActExecutor<never>,
+  'case.prosecution.receive': prosecutionRecord<object>('case.prosecution.receive', ReceiveBody, receiveFile, 'notifications.case.prosecution-received') as ActExecutor<never>,
+  'case.prosecution.request-time': prosecutionRecord<{ days: number }>('case.prosecution.request-time', RequestTimeBody, requestTime, 'notifications.case.prosecution-time-requested') as ActExecutor<never>,
+  'case.prosecution.grant-time': expertAct<{ days: number }>('case.prosecution.grant-time', GrantTimeBody, grantTime, 'notifications.case.prosecution-time-fixed') as ActExecutor<never>,
+  'case.incompetence.confirm': expertAct<ConfirmPleaValue>('case.incompetence.confirm', ConfirmPleaBody, confirmPlea, 'notifications.case.incompetence-confirmed') as ActExecutor<never>,
+  'case.incompetence.raise': expertAct<RaisePleaValue>('case.incompetence.raise', RaisePleaBody, raisePlea, 'notifications.case.incompetence-raised') as ActExecutor<never>,
+  'case.incompetence.record-judgment': expertAct<PleaJudgmentValue>('case.incompetence.record-judgment', PleaJudgmentBody, recordPleaJudgment, 'notifications.case.incompetence-judged') as ActExecutor<never>,
   'case.investigation.serve-again': orderServedAgain as ActExecutor<never>,
   'case.expert.service-exhausted': expertAct<{ partyId: string; reason: string }>('case.expert.service-exhausted', ExhaustedBody, establishMeasureExhausted, 'notifications.case.expert-service-exhausted') as ActExecutor<never>,
   'case.investigation.record-deposit': expertAct<RecordDeposit>('case.investigation.record-deposit', RecordDepositBody, recordDeposit, 'notifications.case.investigation-deposited', 'notifications.expert.deposited') as ActExecutor<never>,

@@ -4,6 +4,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { caseSnapshot } from '../cases/snapshot';
 import { outsideScopeWhere, scopesWhere } from '../cases/scope';
+import { presentationOf, type PresentationView } from '../prosecution/view';
 import { emptyPage, PAGE_SIZE, readSegmentedPage, withRows, type Page } from '../lists/paging';
 
 // «الإحالات» of the public prosecution (study, «واجهة النيابة العامة»: «تعرض
@@ -29,6 +30,8 @@ export interface ReferredFile {
   readonly referredAt: Date;
   /** the file is in a state where the table offers «إيداع مستنتجات كتابية» */
   readonly conclusionsOpen: boolean;
+  /** the presentation in force of the file to her, and her time, as the file shows them (lot 4ز); null when there is none */
+  readonly presentation: PresentationView | null;
 }
 
 export interface Referrals {
@@ -55,7 +58,7 @@ export async function prosecutionReferrals(
   const shown = async (caseFileId: string) => {
     if (!snapshots.has(caseFileId)) snapshots.set(caseFileId, await caseSnapshot(caseFileId, now));
     const snapshot = snapshots.get(caseFileId);
-    return snapshot ? authorize(subject, 'case.view', { kind: 'case', snapshot }, context).allowed : false;
+    return snapshot && authorize(subject, 'case.view', { kind: 'case', snapshot }, context).allowed ? snapshot : null;
   };
 
   const ground = async (name: 'PRINCIPAL_PARTY' | 'COMMUNICATION', page: number): Promise<Page<ReferredFile>> => {
@@ -77,7 +80,8 @@ export async function prosecutionReferrals(
     const read = await readSegmentedPage(PAGE_SIZE.referrals, page, [part(open, true), part(others, false)]);
     const rows: ReferredFile[] = [];
     for (const r of read.rows) {
-      if (!(await shown(r.caseFile.id))) continue;
+      const snapshot = await shown(r.caseFile.id);
+      if (!snapshot) continue;
       rows.push({
         caseFileId: r.caseFile.id,
         number: { number: r.caseFile.number, code: r.caseFile.code, year: r.caseFile.year },
@@ -86,6 +90,7 @@ export async function prosecutionReferrals(
         reasonCode: r.reasonCode,
         referredAt: r.createdAt,
         conclusionsOpen: r.conclusionsOpen,
+        presentation: await presentationOf(subject, snapshot, now),
       });
     }
     return withRows(read, rows);

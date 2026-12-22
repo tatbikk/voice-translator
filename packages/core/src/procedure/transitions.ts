@@ -13,6 +13,7 @@ import type { RoleCode } from '../roles';
 import type { Resource } from '../subject';
 import { DEPUTY_ROLES, caseConditionHolds, type Condition, type EnvelopeCondition, type Holder, type Relation } from './conditions';
 import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot, PartyFact } from './snapshot';
+import { PRESENTATION_STATUSES } from './prosecution';
 import { statusesBetween, type CaseKind, type CaseStatus } from './states';
 
 export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contact';
@@ -33,7 +34,8 @@ export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contac
  * - PARTIES: the lawyers of the parties, and the account of a party that has one, with or without counsel (lot 4و);
  * - FILING_EXPERT: the expert who deposited the report an act concerns, whatever measure followed (lot 4و), told in his space;
  * - CASHIER: the cashier's office of the file's court, which pays on the judge's leave (art. 120; lot 4و);
- * - COURT_PRESIDENT: the president of the file's court, before whom the fees are objected to (art. 197; lot 4و).
+ * - COURT_PRESIDENT: the president of the file's court, before whom the fees are objected to (art. 197; lot 4و);
+ * - PANEL_PRESIDENT: the president of the file's panel, who presides over its hearing (conception, line 367; lot 4ز).
  * The server resolves a target to users only once it is built; an act informing another is refused when the server loads.
  */
 export const NOTIFY_TARGETS = [
@@ -52,6 +54,7 @@ export const NOTIFY_TARGETS = [
   'FILING_EXPERT',
   'CASHIER',
   'COURT_PRESIDENT',
+  'PANEL_PRESIDENT',
 ] as const;
 export type NotifyTarget = (typeof NOTIFY_TARGETS)[number];
 
@@ -187,7 +190,8 @@ at(2, 'case.prosecution.view', {
 });
 at(2, 'case.prosecution.conclusions', {
   statuses: between('REGISTERED', 'READY'), holders: [h(['PUBLIC_PROSECUTOR'], 'PROSECUTION')], articles: [21],
-  files: 'PROSECUTION_CONCLUSIONS', notifies: ['RAPPORTEUR', 'COUNSEL'], level: 'HUMAN_DECISION',
+  // Told to the president of the hearing too, and met her time to read the file; past it, marked, never refused (art. 20; lot 4ز).
+  files: 'PROSECUTION_CONCLUSIONS', notifies: ['RAPPORTEUR', 'PANEL_PRESIDENT', 'COUNSEL'], meets: ['PROSECUTION_REVIEW'], level: 'HUMAN_DECISION',
 });
 at(2, 'case.commissioner.opinion', {
   statuses: between('REGISTERED', 'READY'), holders: [h(['ROYAL_COMMISSIONER'], 'COMMISSIONER')], when: [{ administrativeCourt: true }],
@@ -432,6 +436,46 @@ at(5, 'case.order.produce-document', {
 at(5, 'case.order.produce-original', {
   statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], when: [{ fact: 'ELECTRONIC_DOCUMENT' }], articles: [631], level: 'HUMAN_DECISION',
 });
+// «عرض الملف على النيابة العامة» (art. 20; lot 4ز; ت-266): the rapporteur's, signed, on a file referred to her: every document
+// and brief filed until then, listed in the order. Another presentation takes the place of the one before, and ends its
+// time. Then she records her receipt of the file, from which her time runs, asks for it («بناء على طلبها»), and the
+// rapporteur fixes it («لمدة تحددها المحكمة»): no limit before the three (س39).
+const prosecution = h(['PUBLIC_PROSECUTOR'], 'PROSECUTION');
+at(5, 'case.prosecution.present', {
+  statuses: PRESENTATION_STATUSES, holders: [rapporteur], when: [{ fact: 'REFERRED_TO_PROSECUTION' }], articles: [20],
+  signature: true, closes: ['PROSECUTION_REVIEW'], sets: ['PRESENTED_TO_PROSECUTION'], notifies: ['PROSECUTION_OF_COURT'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.prosecution.receive', {
+  statuses: PRESENTATION_STATUSES, holders: [prosecution], when: [{ fact: 'PRESENTED_TO_PROSECUTION' }, { notFact: 'PROSECUTION_RECEIVED' }, { notFact: 'PROSECUTION_CONCLUDED' }],
+  articles: [20], awaited: true, sets: ['PROSECUTION_RECEIVED'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.prosecution.request-time', {
+  statuses: PRESENTATION_STATUSES, holders: [prosecution], when: [{ fact: 'PROSECUTION_RECEIVED' }, { notFact: 'PROSECUTION_TIME_ASKED' }, { notFact: 'PROSECUTION_CONCLUDED' }],
+  articles: [20], sets: ['PROSECUTION_TIME_ASKED', 'PROSECUTION_TIME_PENDING'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.prosecution.grant-time', {
+  statuses: PRESENTATION_STATUSES, holders: [rapporteur], when: [{ fact: 'PROSECUTION_TIME_PENDING' }], articles: [20],
+  signature: true, awaited: true, opens: ['PROSECUTION_REVIEW'], clears: ['PROSECUTION_TIME_PENDING'], notifies: ['PROSECUTION_OF_COURT'], level: 'HUMAN_DECISION',
+});
+// The plea that the court has no jurisdiction over the subject matter (art. 27; lot 4ز; ت-046, ت-047, ت-316): confirmed by the
+// rapporteur on the brief it was made in, its day the brief's own (س107, decision 147), or raised by him of the court's own
+// motion on the day he fixes. Either opens the eight days, records the referral of art. 20, item 2, and presents the file to the
+// prosecution. Once a file. A plea made in a brief is told to her alone: an opponent may not read the brief yet (س74).
+const PLEA_FACTS: readonly CaseFact[] = ['REFERRED_TO_PROSECUTION', 'PRESENTED_TO_PROSECUTION', 'INCOMPETENCE_RAISED', 'INCOMPETENCE_PENDING'];
+at(5, 'case.incompetence.confirm', {
+  kinds: ['FIRST_INSTANCE'], statuses: preparation, holders: [rapporteur], when: [{ fact: 'BRIEF_FILED' }, { notFact: 'INCOMPETENCE_RAISED' }], articles: [20, 27],
+  signature: true, opens: ['INCOMPETENCE_RULING'], closes: ['PROSECUTION_REVIEW'], sets: PLEA_FACTS, notifies: ['PROSECUTION_OF_COURT'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.incompetence.raise', {
+  kinds: ['FIRST_INSTANCE'], statuses: PRESENTATION_STATUSES, holders: [rapporteur], when: [{ notFact: 'INCOMPETENCE_RAISED' }], articles: [20, 27],
+  signature: true, reasonRequired: true, opens: ['INCOMPETENCE_RULING'], closes: ['PROSECUTION_REVIEW'], sets: PLEA_FACTS, notifies: ['PARTIES', 'PROSECUTION_OF_COURT'], level: 'HUMAN_DECISION',
+});
+// The court rules «بحكم مستقل»: until the panel's judgments are built (Phase 5), the rapporteur enters its date, its operative
+// part and whether the court has jurisdiction, marked. The eight days past forfeit nothing. Its appeal is Phase 6's.
+at(5, 'case.incompetence.record-judgment', {
+  kinds: ['FIRST_INSTANCE'], statuses: PRESENTATION_STATUSES, holders: [rapporteur], when: [{ fact: 'INCOMPETENCE_PENDING' }], articles: [27],
+  signature: true, awaited: true, meets: ['INCOMPETENCE_RULING'], clears: ['INCOMPETENCE_PENDING'], notifies: ['PARTIES', 'PROSECUTION_OF_COURT'], level: 'HUMAN_DECISION',
+});
 // «اعتبار القضية جاهزة» (art. 106; decision 103; lot 4ج): «إذا تم تحقيق الدعوى، أو إذا انقضت آجال تقديم الردود»: the
 // button is not there before one of the two. The rapporteur chooses the hearing, states a reason when a brief was not
 // served (س74), signed; its notice is served to every party as a brief is. It meets the month counter (art. 104).
@@ -439,7 +483,8 @@ at(5, 'case.declare-ready', {
   statuses: ['IN_PREPARATION'], holders: [rapporteur],
   // «تم تحقيق الدعوى»: an investigation held, or the expert's report deposited (art. 124), none ongoing.
   // Nor while the expert may still be challenged, or an order naming one waits for its service (arts. 123 and 126; F4-15).
-  when: [{ notFact: 'INVESTIGATION_ONGOING' }, { notFact: 'CHALLENGE_WINDOW_OPEN' }, { anyOf: [{ fact: 'REPLIES_LAPSED' }, { fact: 'INVESTIGATION_HELD' }, { fact: 'REPORT_DEPOSITED' }] }], articles: [106],
+  // Nor before the court ruled on its jurisdiction, nor once it held it has none (art. 27; س113, lot 4ز).
+  when: [{ notFact: 'INVESTIGATION_ONGOING' }, { notFact: 'CHALLENGE_WINDOW_OPEN' }, { notFact: 'INCOMPETENCE_PENDING' }, { notFact: 'COURT_INCOMPETENT' }, { anyOf: [{ fact: 'REPLIES_LAPSED' }, { fact: 'INVESTIGATION_HELD' }, { fact: 'REPORT_DEPOSITED' }] }], articles: [106],
   signature: true, awaited: true, nextStatus: 'READY', meets: ['RETURN_TO_HEARING'], level: 'HUMAN_DECISION',
 });
 
@@ -460,7 +505,8 @@ const reportAwaited: Condition = { anyOf: [{ notFact: 'REPORT_DEPOSITED' }, { fa
 // due from its own service only: a measure that ended, or its limit run out, leaves nothing to the next one.
 at(6, 'case.investigation.order', {
   // Never over an expert who may still be challenged: another measure would bury the request (art. 126; review R4F-1).
-  statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }, { notFact: 'CHALLENGE_WINDOW_OPEN' }],
+  // Nor by a court that held it has no jurisdiction (art. 27; lot 4ز).
+  statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }, { notFact: 'CHALLENGE_WINDOW_OPEN' }, { notFact: 'COURT_INCOMPETENT' }],
   articles: [105, 116, 117, 119, 123], signature: true, nextStatus: 'IN_EXPERTISE', sets: ['INVESTIGATION_ONGOING'],
   opensOnService: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE'], notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });

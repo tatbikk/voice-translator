@@ -73,7 +73,8 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     // Station 4: the rapporteur sets the hearing, orders defects cured (art. 77, 628), or refers the file
     // to the prosecution (art. 19, IR-13; lot 4ز).
     // «إنهاء النيابة» (decision 100; lot 4ب): from the assignment to the deliberation.
-    rapporteur: ['case.counsel.end', 'case.hearing.set', 'case.order.cure-defects', 'case.prosecution.refer'],
+    // Or raises, of the court's own motion, that it has no jurisdiction over the subject matter (art. 27; lot 4ز), in every state after.
+    rapporteur: ['case.counsel.end', 'case.hearing.set', 'case.incompetence.raise', 'case.order.cure-defects', 'case.prosecution.refer'],
     registrationClerk: ['case.registration.note-to-judge'],
     // «تغيير القاضي المقرر» (art. 628, para. 4).
     courtPresident: ['case.rapporteur.change'],
@@ -86,7 +87,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     // A new hearing may be set once in notification (IR-46); the seeded file has none yet, so neither
     // new summons nor another channel (both ask a hearing set). The referral to the prosecution stays his (lot 4ز).
     // «منح أجل للتعقيب» once briefs may be filed (lot 4ج); «تبليغ المذكرة» only while one waits for its service.
-    rapporteur: ['case.counsel.end', 'case.hearing.set', 'case.order.cure-defects', 'case.order.reply-deadline', 'case.prosecution.refer'],
+    rapporteur: ['case.counsel.end', 'case.hearing.set', 'case.incompetence.raise', 'case.order.cure-defects', 'case.order.reply-deadline', 'case.prosecution.refer'],
     // «إيداع ورقي» of a brief (س63; lot 4ب), once the file is in notification.
     registrationClerk: ['case.brief.file-paper', 'case.registration.note-to-judge'],
     courtPresident: ['case.rapporteur.change'],
@@ -100,6 +101,7 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     rapporteur: [
       'case.counsel.end',
       'case.hearing.set',
+      'case.incompetence.raise',
       'case.investigation.order',
       'case.order.cure-defects',
       'case.order.produce-document',

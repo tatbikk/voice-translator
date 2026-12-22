@@ -12,6 +12,7 @@ import {
   MEASURE_DEADLINES,
   missionExpertOf,
   type MissionScope,
+  type PresentationScope,
   type DeadlineCode,
   type PartyFact,
   type UserSubject,
@@ -97,6 +98,16 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'FEE_OBJECTION_PENDING',
   'FEES_SETTLED',
   'FEES_PAYABLE',
+  // lot 4ز: the briefs of the file, the presentation in force to the prosecution, and the plea of incompetence
+  'BRIEF_FILED',
+  'PRESENTED_TO_PROSECUTION',
+  'PROSECUTION_RECEIVED',
+  'PROSECUTION_TIME_ASKED',
+  'PROSECUTION_TIME_PENDING',
+  'PROSECUTION_CONCLUDED',
+  'INCOMPETENCE_RAISED',
+  'INCOMPETENCE_PENDING',
+  'COURT_INCOMPETENT',
   'HEARING_SET',
   'HEARING_HELD',
   'HEARING_UPCOMING',
@@ -284,6 +295,52 @@ export function feesSettled(now: Date) {
   } satisfies Prisma.ExpertFeeOrderWhereInput;
 }
 
+/**
+ * Lot 4ز: the facts of the file's briefs, of the presentation in force to the prosecution (art. 20) and of the plea of
+ * incompetence (art. 27), each as the lists select it (scope.ts); the snapshot reads the same rows (prosecutionFacts).
+ */
+const PRESENTED = (step: Prisma.ProsecutionPresentationWhereInput) => () => ({ presentations: { some: { supersededAt: null, ...step } } }) satisfies Prisma.CaseFileWhereInput;
+export const PROSECUTION_FACTS = {
+  BRIEF_FILED: () => ({ briefs: { some: {} } }),
+  PRESENTED_TO_PROSECUTION: PRESENTED({}),
+  PROSECUTION_RECEIVED: PRESENTED({ receivedAt: { not: null } }),
+  PROSECUTION_TIME_ASKED: PRESENTED({ requestedAt: { not: null } }),
+  PROSECUTION_TIME_PENDING: PRESENTED({ requestedAt: { not: null }, grantedAt: null, concludedAt: null }),
+  PROSECUTION_CONCLUDED: PRESENTED({ concludedAt: { not: null } }),
+  INCOMPETENCE_RAISED: () => ({ incompetencePlea: { isNot: null } }),
+  INCOMPETENCE_PENDING: () => ({ incompetencePlea: { is: { judgedAt: null } } }),
+  // The column is compared only once it is known not to be null (scope.ts): a plea not ruled on is not «incompetent».
+  COURT_INCOMPETENT: () => ({ incompetencePlea: { is: { AND: [{ competent: { not: null } }, { competent: false }] } } }),
+} as const satisfies Partial<Record<CaseFact, () => Prisma.CaseFileWhereInput>>;
+
+function prosecutionFacts(
+  briefs: number,
+  presentation: { receivedAt: Date | null; requestedAt: Date | null; grantedAt: Date | null; concludedAt: Date | null } | undefined,
+  plea: { judgedAt: Date | null; competent: boolean | null } | null,
+): CaseFact[] {
+  const holds: Record<keyof typeof PROSECUTION_FACTS, boolean> = {
+    BRIEF_FILED: briefs > 0,
+    PRESENTED_TO_PROSECUTION: presentation !== undefined,
+    PROSECUTION_RECEIVED: Boolean(presentation?.receivedAt),
+    PROSECUTION_TIME_ASKED: Boolean(presentation?.requestedAt),
+    PROSECUTION_TIME_PENDING: Boolean(presentation?.requestedAt) && !presentation?.grantedAt && !presentation?.concludedAt,
+    PROSECUTION_CONCLUDED: Boolean(presentation?.concludedAt),
+    INCOMPETENCE_RAISED: plea !== null,
+    INCOMPETENCE_PENDING: plea !== null && plea.judgedAt === null,
+    COURT_INCOMPETENT: plea?.competent === false,
+  };
+  return (Object.keys(holds) as (keyof typeof holds)[]).filter((fact) => holds[fact]);
+}
+
+/** What the presentation in force opens to the prosecution (core, presentedTo), with the printed copies of the orders towards her. */
+async function presentationScopeOf(db: Pick<Prisma.TransactionClient, 'document' | 'prosecutionPresentation'>, caseFileId: string, current: { readonly briefIds: readonly string[]; readonly documentIds: readonly string[] }): Promise<PresentationScope> {
+  const given = await db.prosecutionPresentation.findMany({ where: { caseFileId }, select: { orderDocumentId: true, grantDocumentId: true } });
+  const orders = given.flatMap((p) => [p.orderDocumentId, ...(p.grantDocumentId ? [p.grantDocumentId] : [])]);
+  const copies = await db.document.findMany({ where: { caseFileId, withdrawnAt: null, docType: 'ORDER_COPY', attestsDocumentId: { in: orders } }, select: { id: true } });
+  const kept = await db.document.findMany({ where: { id: { in: [...current.documentIds] }, withdrawnAt: null }, select: { id: true } });
+  return { briefIds: [...current.briefIds], documentIds: kept.map((d) => d.id), orderDocumentIds: [...orders, ...copies.map((d) => d.id)] };
+}
+
 /** The decisions whose fields and signature circle make the judgment's facts. */
 export const JUDGMENT_DECISION_KINDS: readonly string[] = ['JUDGMENT', 'APPELLATE_DECISION'];
 
@@ -413,6 +470,10 @@ export async function caseSnapshot(
           exhaustions: { select: { partyId: true } },
         },
       },
+      // Lot 4ز: the presentation in force to the prosecution, and the plea of incompetence.
+      presentations: { where: { supersededAt: null }, take: 1 },
+      incompetencePlea: { select: { judgedAt: true, competent: true } },
+      briefs: { take: 1, select: { id: true } },
       envelopes: { where: { status: 'READY' }, take: 1, select: { id: true } },
       decisions: { select: { kind: true, pronouncedAt: true, final: true, provisionalEnforcement: true, signatureCircleId: true } },
       documents: { where: { generated: false, channel: 'ELECTRONIC' }, take: 1, select: { id: true } },
@@ -464,6 +525,8 @@ export async function caseSnapshot(
   });
   if (concluded) facts.add('DEFENDANT_CONCLUDED');
   if (file.timeLimits.some((t) => t.ruleCode === 'RETURN_TO_HEARING')) facts.add('PREPARATION_MONTH_OPENED');
+  const [presentation] = file.presentations;
+  for (const fact of prosecutionFacts(file.briefs.length, presentation, file.incompetencePlea)) facts.add(fact);
   const investigation = file.investigations[0];
   const awaitsDeposit =
     investigation !== undefined &&
@@ -550,6 +613,7 @@ export async function caseSnapshot(
     appointedExpertUserId: appointedExpert,
     mission: investigation && missionExpertOf(measure) !== null ? await missionScopeOf(db, caseFileId, investigation) : null,
     filingExperts: file.investigations.length > 0 ? await filingExpertsOf(db, caseFileId) : [],
+    presentation: presentation ? await presentationScopeOf(db, caseFileId, presentation) : null,
     facts: [...facts],
     parties: file.parties.map((p) => {
       const partyFacts = new Set<PartyFact>(asFacts(p.facts, PARTY_FACT_SET));

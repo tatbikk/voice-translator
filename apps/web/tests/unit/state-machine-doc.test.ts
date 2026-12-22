@@ -50,6 +50,7 @@ const NOTIFIED: Readonly<Record<string, string>> = {
   FILING_EXPERT: 'الخبير الذي أودع التقرير',
   CASHIER: 'صندوق المحكمة',
   COURT_PRESIDENT: 'رئيس المحكمة',
+  PANEL_PRESIDENT: 'رئيس الهيئة',
 };
 
 /** The envelope's states an act leads to (review R4). */

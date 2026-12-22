@@ -677,6 +677,9 @@ model CaseFile {
   expertSessions          ExpertSession[]
   expertReports           ExpertReport[]
   expertChallenges        ExpertChallenge[]
+  // lot 4ز
+  presentations           ProsecutionPresentation[]
+  incompetencePlea        IncompetencePlea?
   feeOrders               ExpertFeeOrder[]
 
   @@unique([courtId, number, code, year])
@@ -980,6 +983,11 @@ model Document {
   investigationFeeStatement     Investigation?           @relation("InvestigationFeeStatement")
   expertChallenge               ExpertChallenge?         @relation("ExpertChallengeRequest")
   expertChallengeRuling         ExpertChallenge?         @relation("ExpertChallengeRuling")
+  presentationOrder             ProsecutionPresentation? @relation("PresentationOrder")
+  presentationGrant             ProsecutionPresentation? @relation("PresentationGrant")
+  presentationConclusions       ProsecutionPresentation? @relation("PresentationConclusions")
+  pleaOrder                     IncompetencePlea?        @relation("PleaOrder")
+  pleaJudgment                  IncompetencePlea?        @relation("PleaJudgment")
   expertReportReturn            ExpertReportReturn?      @relation("ExpertReportReturnOrder")
   expertServiceExhaustion       ExpertServiceExhaustion? @relation("ExpertServiceExhaustionOrder")
   expertFeeOrder                ExpertFeeOrder?          @relation("ExpertFeeOrder")
@@ -2050,7 +2058,8 @@ model Brief {
   /// filed once the case was declared ready: kept, marked, never served (art. 106, paras. 2 and 3; lot 4ج)
   filedAfterReady       Boolean         @default(false)
 
-  exhibits Document[] @relation("BriefExhibits")
+  exhibits Document[]         @relation("BriefExhibits")
+  pleas    IncompetencePlea[]
 
   @@index([caseFileId])
 }
@@ -2299,4 +2308,66 @@ model ExpertFeeObjection {
 
   @@index([feeOrderId])
   @@index([caseFileId])
+}
+
+/// The file presented to the prosecution (art. 20, para. 2; Phase 4, lot 4ز): what was filed until then, by the rapporteur's
+/// signed order; then her receipt of it, the time she asks for and the one he fixes, and her conclusions, each written once
+/// (trigger ProsecutionPresentation_guard). One is in force at a time (index ProsecutionPresentation_current).
+model ProsecutionPresentation {
+  id                    String    @id @default(uuid()) @db.Uuid
+  caseFileId            String    @db.Uuid
+  caseFile              CaseFile  @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  orderDocumentId       String    @unique @db.Uuid
+  orderDocument         Document  @relation("PresentationOrder", fields: [orderDocumentId], references: [id], onDelete: Restrict)
+  presentedByUserId     String    @db.Uuid
+  presentedAt           DateTime  @db.Timestamptz(3)
+  briefIds              String[]  @db.Uuid
+  documentIds           String[]  @db.Uuid
+  receivedAt            DateTime? @db.Timestamptz(3)
+  receivedByUserId      String?   @db.Uuid
+  requestedAt           DateTime? @db.Timestamptz(3)
+  requestedDays         Int?
+  grantedAt             DateTime? @db.Timestamptz(3)
+  grantedDays           Int?
+  grantDocumentId       String?   @unique @db.Uuid
+  grantDocument         Document? @relation("PresentationGrant", fields: [grantDocumentId], references: [id], onDelete: Restrict)
+  concludedAt           DateTime? @db.Timestamptz(3)
+  conclusionsDocumentId String?   @unique @db.Uuid
+  conclusionsDocument   Document? @relation("PresentationConclusions", fields: [conclusionsDocumentId], references: [id], onDelete: Restrict)
+  /// her conclusions came after the time fixed: marked, never refused (art. 20)
+  concludedLate         Boolean?
+  supersededAt          DateTime? @db.Timestamptz(3)
+
+  @@index([caseFileId])
+}
+
+enum PleaMode {
+  PLEA
+  EX_OFFICIO
+}
+
+/// The plea that the court has no jurisdiction over the subject matter (art. 27; lot 4ز): confirmed by the rapporteur on the
+/// brief it was made in, or raised by him of the court's own motion, once a file; then the judgment on it, once (trigger
+/// IncompetencePlea_guard).
+model IncompetencePlea {
+  id                 String    @id @default(uuid()) @db.Uuid
+  caseFileId         String    @unique @db.Uuid
+  caseFile           CaseFile  @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  mode               PleaMode
+  briefId            String?   @db.Uuid
+  brief              Brief?    @relation(fields: [briefId], references: [id], onDelete: Restrict)
+  /// the day it was raised (س107, decision 147): the brief's filing or its stamp, or the day the rapporteur fixed
+  raisedOn           DateTime  @db.Date
+  confirmedByUserId  String    @db.Uuid
+  confirmedAt        DateTime  @db.Timestamptz(3)
+  orderDocumentId    String    @unique @db.Uuid
+  orderDocument      Document  @relation("PleaOrder", fields: [orderDocumentId], references: [id], onDelete: Restrict)
+  judgedAt           DateTime? @db.Timestamptz(3)
+  judgmentDate       DateTime? @db.Date
+  competent          Boolean?
+  operative          String?
+  judgmentDocumentId String?   @unique @db.Uuid
+  judgmentDocument   Document? @relation("PleaJudgment", fields: [judgmentDocumentId], references: [id], onDelete: Restrict)
+
+  @@index([briefId])
 }

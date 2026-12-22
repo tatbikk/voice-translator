@@ -72,8 +72,12 @@ describe('the rule files of the repository', () => {
     expect(communication.anyPublicLawPerson, 'art. 20, item 1, names any other public-law person').toBe(1);
     for (const kind of PUBLIC_ENTITY_KINDS) expect(communication.publicEntityKinds[kind], kind).toBe(1);
     // The version loaded before is closed the day its successor takes effect, never rewritten.
-    const closed = files.filter((f) => f.kind === 'REFERRALS' && f.validTo !== null);
-    expect(closed.map((f) => f.validTo)).toEqual([current[0]?.validFrom]);
+    const versions = files.filter((f) => f.kind === 'REFERRALS');
+    expect(versions.map((f) => f.validTo)).toEqual([...versions.slice(1).map((f) => f.validFrom), null]);
+    // Lot 4ز: the version in force adds the cases concerning incompetence (art. 20, item 2) and changes nothing else.
+    const { incompetence, ...before } = communication as { incompetence?: number } & typeof communication;
+    expect(incompetence).toBe(2);
+    expect((versions.at(-2)?.content as { prosecution: { communication: unknown } }).prosecution.communication).toEqual(before);
   });
 
   it('mark uncertain the districts of the table in force, and name in its source the open question on the real districts (review of IR-08)', () => {
@@ -127,9 +131,20 @@ describe('the rule files of the repository', () => {
       articles: number[];
       uncertain?: boolean;
     }
-    const current = files.filter((f) => f.kind === 'TIME_LIMITS' && f.validTo === null);
-    expect(current).toHaveLength(1);
-    const content = current[0]?.content as { source: string; settings: unknown; rules: Rule[] };
+    const versions = files.filter((f) => f.kind === 'TIME_LIMITS');
+    const inForce = versions.filter((f) => f.validTo === null);
+    expect(inForce).toHaveLength(1);
+    // The version loaded before is closed the day its successor takes effect, never rewritten.
+    expect(versions.map((f) => f.validTo)).toEqual([...versions.slice(1).map((f) => f.validFrom), null]);
+    const content = inForce[0]?.content as { source: string; settings: unknown; rules: Rule[] };
+    // Lot 4ز: the version in force adds the two limits of arts. 20 and 27, the second uncertain (س107), and changes nothing else.
+    const [first, second] = versions.map((f) => f.content as { settings: unknown; rules: Rule[] });
+    expect(content.settings).toEqual(second?.settings);
+    expect(content.rules.slice(0, second?.rules.length)).toEqual(second?.rules);
+    expect(content.rules.slice(second?.rules.length)).toEqual([
+      { code: 'PROSECUTION_REVIEW', amount: 0, unit: 'DAYS', counting: 'FULL', fixedByJudge: true, startsFrom: 'receipt', effectOnExpiry: 'conclusionsLate', articles: [20] },
+      { code: 'INCOMPETENCE_RULING', amount: 8, unit: 'DAYS', counting: 'FULL', startsFrom: 'plea', effectOnExpiry: 'incompetenceRulingDue', articles: [27, 602], uncertain: true },
+    ]);
     const rule = (code: string) => content.rules.find((r) => r.code === code);
     // Whether the ten days of art. 85 are a limit that art. 602 extends is open (س46): the
     // engine's reading (the tenth day, never extended) stays, marked.
@@ -141,15 +156,13 @@ describe('the rule files of the repository', () => {
     expect(rule('APPEARANCE_IN_DISTRICT')?.articles).toEqual([88, 602]);
     expect(rule('APPEARANCE_IN_KINGDOM')?.articles).toEqual([88, 602]);
     expect(rule('APPEARANCE_ABROAD')?.articles).toEqual([89, 602]);
-    // The version loaded before is closed the day its successor takes effect, never rewritten;
-    // nothing but these marks and articles changes: the same settings, rules, amounts and countings.
-    const closed = files.filter((f) => f.kind === 'TIME_LIMITS' && f.validTo !== null);
-    expect(closed.map((f) => f.validTo)).toEqual([current[0]?.validFrom]);
-    const before = closed[0]?.content as { settings: unknown; rules: Rule[] };
-    expect(content.settings).toEqual(before.settings);
+    // Between the first version and the second, nothing but these marks and articles changes: the same settings, rules, amounts
+    // and countings.
+    const before = first as { settings: unknown; rules: Rule[] };
+    expect(second?.settings).toEqual(before.settings);
     const bare = (rules: Rule[]) => rules.map(({ articles: _articles, uncertain: _uncertain, ...rest }) => rest);
-    expect(bare(content.rules)).toEqual(bare(before.rules));
-    const changed = content.rules.filter((r, i) => JSON.stringify(r) !== JSON.stringify(before.rules[i])).map((r) => r.code);
+    expect(bare(second?.rules ?? [])).toEqual(bare(before.rules));
+    const changed = (second?.rules ?? []).filter((r, i) => JSON.stringify(r) !== JSON.stringify(before.rules[i])).map((r) => r.code);
     expect(changed.sort()).toEqual(['APPEARANCE_ABROAD', 'APPEARANCE_IN_DISTRICT', 'APPEARANCE_IN_KINGDOM', 'DEEMED_SERVICE_AFTER_REFUSAL', 'EXPERT_SUMMONS_NOTICE']);
   });
 

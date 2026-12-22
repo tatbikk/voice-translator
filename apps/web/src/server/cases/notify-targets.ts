@@ -30,6 +30,8 @@ export const RESOLVED_NOTIFY_TARGETS: ReadonlySet<NotifyTarget> = new Set<Notify
   'FILING_EXPERT',
   'CASHIER',
   'COURT_PRESIDENT',
+  // Phase 4, lot 4ز: the president of the file's panel.
+  'PANEL_PRESIDENT',
 ]);
 
 /**

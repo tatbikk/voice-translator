@@ -122,6 +122,8 @@ export const ReferralRuleSetSchema = z
             article: z.literal(20),
             anyPublicLawPerson: z.number().int().min(1).max(5).optional(),
             publicEntityKinds: z.partialRecord(z.enum(PUBLIC_ENTITY_KINDS), z.number().int().min(1).max(5)),
+            /** art. 20, item 2: «القضايا المتعلقة بعدم الاختصاص النوعي» (since version 2026-12-22.1; lot 4ز) */
+            incompetence: z.number().int().min(1).max(5).optional(),
           })
           .strict(),
       })

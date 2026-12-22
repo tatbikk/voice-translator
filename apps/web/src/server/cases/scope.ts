@@ -20,7 +20,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, REPLY_ORDER_TO_COME } from './snapshot';
+import { DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -162,6 +162,16 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
       fact,
       (t: At) => {
         const where: Where = read(t.now);
+        return { holds: where, not: { NOT: where } };
+      },
+    ]),
+  ),
+  // Lot 4ز: the briefs, the presentation in force and the plea of incompetence.
+  ...Object.fromEntries(
+    Object.entries(PROSECUTION_FACTS).map(([fact, read]) => [
+      fact,
+      () => {
+        const where: Where = read();
         return { holds: where, not: { NOT: where } };
       },
     ]),

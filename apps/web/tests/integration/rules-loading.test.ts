@@ -103,10 +103,11 @@ describe('a version loaded open-ended is closed when its successor comes (review
    * open-ended and without its successor: the version is closed, the successor loaded, both recorded.
    */
   async function upgrade(kind: 'HOLIDAYS' | 'REFERRALS' | 'FEES' | 'TIME_LIMITS'): Promise<{ closed: (typeof files)[number]; successor: (typeof files)[number] }> {
-    const closed = files.find((f) => f.kind === kind && f.validTo !== null);
-    const successor = files.find((f) => f.kind === kind && f.validTo === null);
+    // The first version of the table, then each of its successors (two since lot 4ز for the referrals and the time limits).
+    const [closed, successor, ...later] = files.filter((f) => f.kind === kind);
     if (!closed || !successor) throw new Error(`the ${kind} table holds a closed version and its successor`);
-    expect(successor.validFrom).toBe(closed.validTo);
+    const successors = [successor, ...later];
+    expect([closed, ...successors].map((f) => f.validTo)).toEqual([...successors.map((f) => f.validFrom), null]);
 
     // The database as the earlier release left it: the first version open-ended, no successor.
     const asLoaded = { ...(closed.content as Record<string, unknown>), validTo: null };
@@ -126,7 +127,7 @@ describe('a version loaded open-ended is closed when its successor comes (review
     );
     expect(rows).toEqual([
       { version: closed.version, validTo: closed.validTo, contentSha256: closed.contentSha256, contentValidTo: closed.validTo },
-      { version: successor.version, validTo: null, contentSha256: successor.contentSha256, contentValidTo: null },
+      ...successors.map((f) => ({ version: f.version, validTo: f.validTo, contentSha256: f.contentSha256, contentValidTo: f.validTo })),
     ]);
     const appended = (await events()).filter((e) => e.seq > seq);
     expect(appended.map((e) => [e.action, e.details])).toEqual([
@@ -134,11 +135,11 @@ describe('a version loaded open-ended is closed when its successor comes (review
         'rules.closed',
         { kind, version: closed.version, validTo: closed.validTo, previousSha256: ruleContentSha256(asLoaded), contentSha256: closed.contentSha256 },
       ],
-      ['rules.loaded', { kind, version: successor.version, contentSha256: successor.contentSha256 }],
+      ...successors.map((f) => ['rules.loaded', { kind, version: f.version, contentSha256: f.contentSha256 }]),
     ]);
     // And nothing more on the next release.
     expect(loadRules().status).toBe(0);
-    expect((await events()).filter((e) => e.seq > seq)).toHaveLength(2);
+    expect((await events()).filter((e) => e.seq > seq)).toHaveLength(1 + successors.length);
     return { closed, successor };
   }
 

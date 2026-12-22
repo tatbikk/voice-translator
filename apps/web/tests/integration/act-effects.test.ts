@@ -544,6 +544,35 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     as: async () => login(await officerOf('CLERK_CASHIER')),
     run: async (client: Client, caseFileId: string) => json('case.expert.pay-fees', { feeOrderId: await feeOrderIdOf(caseFileId), secret: await officerSecret('CLERK_CASHIER') })(client, caseFileId),
   },
+  // Lot 4ز: the file presented to the prosecution and her time; the plea of incompetence.
+  'case.prosecution.present': { file: () => referredFile(), as: () => judgeClient(), run: async (client: Client, caseFileId: string) => json('case.prosecution.present', { secret: await judgeSecret() })(client, caseFileId) },
+  'case.prosecution.receive': { file: async () => step(await referredFile(), 'case.prosecution.present'), as: () => prosecutorClient(), run: json('case.prosecution.receive', {}) },
+  'case.prosecution.request-time': {
+    file: async () => step(await step(await referredFile(), 'case.prosecution.present'), 'case.prosecution.receive'),
+    as: () => prosecutorClient(),
+    run: json('case.prosecution.request-time', { days: 10 }),
+  },
+  'case.prosecution.grant-time': {
+    file: async () => step(await step(await step(await referredFile(), 'case.prosecution.present'), 'case.prosecution.receive'), 'case.prosecution.request-time'),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.prosecution.grant-time', { days: 10, secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.incompetence.confirm': {
+    file: () => exchangeFile({ brief: true }),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.incompetence.confirm', { briefId: briefOf.get(caseFileId), secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.incompetence.raise': {
+    file: () => exchangeFile({ brief: false }),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.incompetence.raise', { raisedOn: moroccoDay(clock.now()), reason: 'النزاع إداري', secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.incompetence.record-judgment': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.incompetence.raise'),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.incompetence.record-judgment', { judgmentDate: moroccoDay(clock.now()), competent: false, operative: 'حكمت المحكمة بعدم اختصاصها النوعي', secret: await judgeSecret() })(client, caseFileId),
+  },
   // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(
     (['served', 'refused', 'failed'] as const).map((outcome) => [
@@ -650,7 +679,8 @@ async function exchangeFile(options: { brief: boolean }): Promise<string> {
   await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'PLAINTIFF', 'LEGAL', 'شركة ألف للتوريدات', 0)`, [plaintiff, caseFileId]);
   opponentOf.set(caseFileId, plaintiff);
   if (options.brief) {
-    const client = await login(lawyerUser);
+    // One session for every brief: an account signed in too often within the window is locked.
+    const client = await lawyerClient();
     const created = await client.post<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId: partyOf.get(caseFileId), kind: 'REPLY' });
     const draftId = created.data?.draftId ?? '';
     await client.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: في الشكل.\nثانيا: في الموضوع.' });
@@ -665,6 +695,14 @@ const judgeSecret = async () => giveSigningSecret((await briefJudge()).id, 'Brie
 /** One session each for the acts of lot 4د: an account signed in too often within the window is locked. */
 let judgeSession: Client | null = null;
 const judgeClient = async (): Promise<Client> => (judgeSession ??= await login(await briefJudge()));
+let prosecutorSession: Client | null = null;
+const prosecutorClient = async (): Promise<Client> => (prosecutorSession ??= await login(prosecutorUser));
+/** Lot 4ز: a file of the exchange referred to the prosecution of the court. */
+async function referredFile(): Promise<string> {
+  const caseFileId = await exchangeFile({ brief: true });
+  await sql(`UPDATE "CaseFile" SET "referredToProsecutionAt" = now() WHERE id = $1`, [caseFileId]);
+  return caseFileId;
+}
 let lawyerSession: Client | null = null;
 const lawyerClient = async (): Promise<Client> => (lawyerSession ??= await login(lawyerUser));
 /** Lot 4د: a site visit ordered on the court's own motion, its sum charged on the defendant. */

@@ -5,6 +5,7 @@ import { clock } from '../clock';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import { scopesWhere } from '../cases/scope';
+import { limitsReadable } from '../cases/limits-read';
 import { caseSnapshot } from '../cases/snapshot';
 import type { SessionContext } from '../auth/sessions';
 import { checkContactCode, codeOpen, issueContactCode, type ContactChannel, type IssueOutcome } from '../accounts/contact';
@@ -164,7 +165,7 @@ export async function unifiedList(subject: UserSubject, page = 1, pageSize: numb
       nextHearing: { select: { startsAt: true } },
       parties: { where: { organizationId }, select: { id: true, side: true } },
       organizationAllocations: { where: { organizationId }, select: { unitId: true, unit: { select: { name: true } } } },
-      timeLimits: { where: { status: 'RUNNING', endsAt: { gt: now } }, orderBy: { endsAt: 'asc' }, select: { ruleCode: true, endsAt: true, partyId: true } },
+      timeLimits: { where: { status: 'RUNNING', endsAt: { gt: now }, AND: [limitsReadable(subject)] }, orderBy: { endsAt: 'asc' }, select: { ruleCode: true, endsAt: true, partyId: true } },
     },
     orderBy: { id: 'asc' },
     take: LIST_CAP + 1,

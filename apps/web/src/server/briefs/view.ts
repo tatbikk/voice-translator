@@ -113,7 +113,7 @@ async function partyNames(caseFileId: string): Promise<Map<string, string>> {
 
 /** The briefs of the file the subject reads, in the order they were filed. */
 export async function briefsOf(subject: UserSubject, snapshot: CaseSnapshot): Promise<readonly BriefView[]> {
-  const briefs = (await readBriefs(snapshot.caseFileId)).filter((b) => briefVisible(subject, snapshot, { partyId: b.partyId, servedAt: b.servedAt }));
+  const briefs = (await readBriefs(snapshot.caseFileId)).filter((b) => briefVisible(subject, snapshot, { id: b.id, partyId: b.partyId, servedAt: b.servedAt }));
   if (briefs.length === 0) return [];
   const [names, envelopes] = await Promise.all([partyNames(snapshot.caseFileId), readEnvelopes(snapshot.caseFileId)]);
   return briefs.map((b) => toView(subject, snapshot, b, names, envelopes));
@@ -122,7 +122,7 @@ export async function briefsOf(subject: UserSubject, snapshot: CaseSnapshot): Pr
 /** One brief of the file, or null when it does not exist or the subject may not read it. */
 export async function briefOf(subject: UserSubject, snapshot: CaseSnapshot, briefId: string): Promise<BriefView | null> {
   const [brief] = await readBriefs(snapshot.caseFileId, briefId);
-  if (!brief || !briefVisible(subject, snapshot, { partyId: brief.partyId, servedAt: brief.servedAt })) return null;
+  if (!brief || !briefVisible(subject, snapshot, { id: brief.id, partyId: brief.partyId, servedAt: brief.servedAt })) return null;
   return toView(subject, snapshot, brief, await partyNames(snapshot.caseFileId), await readEnvelopes(snapshot.caseFileId));
 }
 

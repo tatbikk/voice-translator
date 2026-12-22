@@ -8,6 +8,7 @@ import { scopesWhere } from '@/server/cases/scope';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
+import { dashboardFor } from '@/server/dashboard/service';
 import { getDb } from '@/server/db';
 import { incompetenceTrackOf, presentationOf } from '@/server/prosecution/view';
 import { login } from '../helpers/auth';
@@ -79,7 +80,7 @@ const CONFIRM = 'case.incompetence.confirm';
 const RAISE = 'case.incompetence.raise';
 const JUDGE = 'case.incompetence.record-judgment';
 const receive = (s: Setup) => must(s.prosecutor, s, RECEIVE, {}, { signed: false });
-const ask = (s: Setup, days = 10) => must(s.prosecutor, s, ASK, { days, reason: 'للاطلاع على المستندات' }, { signed: false });
+const ask = (s: Setup, days = 10) => must(s.prosecutor, s, ASK, { days }, { signed: false });
 
 async function conclude(user: TestUser, s: Setup) {
   return (await as(user)).post<{ documentId: string }>(`/api/v1/cases/${s.file}/uploads/case.prosecution.conclusions`, undefined, {
@@ -217,15 +218,15 @@ describe('lot 4ز: her time to read the file, from her receipt of it (art. 20, p
   it('is asked for only once the file is presented and received, each once', async () => {
     await refused(403, s.prosecutor, s, RECEIVE, {}, { signed: false });
     await must(s.judge, s, PRESENT);
-    await refused(403, s.prosecutor, s, ASK, { days: 10, reason: 'اطلاع' }, { signed: false });
+    await refused(403, s.prosecutor, s, ASK, { days: 10 }, { signed: false });
     await refused(403, s.judge, s, RECEIVE, {}, { signed: false });
     await receive(s);
     expect(await told(s.judge, s, 'notifications.case.prosecution-received')).toBe(1);
     await refused(403, s.prosecutor, s, RECEIVE, {}, { signed: false });
     await refused(403, s.judge, s, GRANT, { days: 10 });
-    for (const body of [{ days: 0, reason: 'اطلاع' }, { days: 10, reason: ' ' }, { days: 10_000, reason: 'اطلاع' }]) await refused(422, s.prosecutor, s, ASK, body, { signed: false });
+    for (const body of [{ days: 0 }, { days: 1.5 }, { days: 10_000 }, {}]) await refused(422, s.prosecutor, s, ASK, body, { signed: false });
     await ask(s);
-    await refused(403, s.prosecutor, s, ASK, { days: 5, reason: 'اطلاع' }, { signed: false });
+    await refused(403, s.prosecutor, s, ASK, { days: 5 }, { signed: false });
     expect(await limits(s, 'PROSECUTION_REVIEW')).toEqual([]);
   });
 
@@ -364,7 +365,15 @@ describe('lot 4ز: the plea confirmed by the rapporteur (art. 27; س107)', () =>
       expect(own.track, user.id).toMatchObject({ mode: 'PLEA', judgment: null });
       expect(own.view.deadlines.map((d) => d.ruleCode), user.id).toContain('INCOMPETENCE_RULING');
     }
+    // Nor by the approaching limits of his dashboard, where the month counter of that brief stays the court's too (R4C-1).
+    const near = async (user: TestUser) => (await dashboardFor(await subjectOf(user), null, { mode: 'demo', demoToolsEnabled: true, now: clock.now() })).deadlines.rows.filter((d) => d.caseFileId === s.file).map((d) => d.ruleCode);
+    await sql(`UPDATE "TimeLimit" SET "endsAt" = $2 WHERE "caseFileId" = $1 AND status = 'RUNNING'`, [s.file, new Date(clock.now().getTime() + 86_400_000)]);
+    expect(await near(plaintiffLawyer)).toEqual([]);
+    expect(await near(defenseLawyer)).toEqual(['INCOMPETENCE_RULING']);
+    expect(await near(s.prosecutor)).toEqual(['INCOMPETENCE_RULING']);
+    expect((await near(s.judge)).sort()).toEqual(['INCOMPETENCE_RULING', 'RETURN_TO_HEARING']);
     await must(s.judge, s, 'case.brief.serve', { briefId, partyIds: [s.scenario.plaintiffPartyId] });
+    expect(await near(plaintiffLawyer)).toEqual(['INCOMPETENCE_RULING']);
     expect((await viewOf(plaintiffLawyer, s)).track).toMatchObject({ mode: 'PLEA' });
   });
 });
@@ -461,7 +470,9 @@ describe('lot 4ز: what the database keeps, and what the lists select', () => {
     await at([present, receive]);
     await at([present, receive, (s) => ask(s)]);
     await at([present, receive, (s) => ask(s), (s) => must(s.judge, s, GRANT, { days: 10 })]);
-    await at([present, receive, async (s) => expect((await conclude(s.prosecutor, s)).status).toBe(200)]);
+    await at([present, receive, async (s) => {
+      expect((await conclude(s.prosecutor, s)).status).toBe(200);
+    }]);
     await at([confirm], { referred: false });
     await at([confirm, (s) => must(s.judge, s, JUDGE, { judgmentDate: today(), competent: false, operative: 'منطوق' })], { referred: false });
     const codes = [PRESENT, RECEIVE, ASK, GRANT, CONFIRM, RAISE, JUDGE, 'case.declare-ready', 'case.investigation.order'];

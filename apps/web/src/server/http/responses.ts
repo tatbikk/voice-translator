@@ -90,6 +90,12 @@ export type ErrorCode =
   // paid after its limit, and a receipt recorded already.
   | 'REPLACEMENT_GROUND_NOT_MET'
   | 'EXTENSION_NOT_LATER'
+  // Lot 4ز (arts. 20 and 27)
+  | 'PROSECUTION_TIME_PAST'
+  | 'STAMP_DATE_REQUIRED'
+  | 'STAMP_DATE_OUT_OF_RANGE'
+  | 'RAISED_DATE_OUT_OF_RANGE'
+  | 'JUDGMENT_DATE_OUT_OF_RANGE'
   | 'ADDRESS_NOT_TRIED'
   | 'FEE_RAISE_TO_DECIDE'
   | 'FEES_ABOVE_SUM'

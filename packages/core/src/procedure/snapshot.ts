@@ -3,6 +3,7 @@
 // it from the database for every request (src/server/cases/snapshot.ts); the
 // core never reads the database, the clock or the request.
 import type { MissionScope } from './investigation';
+import type { PresentationScope } from './prosecution';
 import type { CaseKind, CaseStatus } from './states';
 
 /** Facts about the whole file, read from its data. */
@@ -80,6 +81,18 @@ export const CASE_FACTS = [
   'FEE_OBJECTION_PENDING',
   'FEES_SETTLED',
   'FEES_PAYABLE',
+  // Lot 4ز (derived, never written). A brief was filed in the file; of the presentation in force to the prosecution (art. 20):
+  // made, received by her, time to read asked for, asked and not fixed yet, her conclusions filed; of the plea of
+  // incompetence (art. 27): raised, waiting for its judgment, and the court held it has no jurisdiction.
+  'BRIEF_FILED',
+  'PRESENTED_TO_PROSECUTION',
+  'PROSECUTION_RECEIVED',
+  'PROSECUTION_TIME_ASKED',
+  'PROSECUTION_TIME_PENDING',
+  'PROSECUTION_CONCLUDED',
+  'INCOMPETENCE_RAISED',
+  'INCOMPETENCE_PENDING',
+  'COURT_INCOMPETENT',
   'MINUTES_RECORDED',
   'MINUTES_SIGNED',
   'JUDGMENT_DRAFTED',
@@ -199,6 +212,9 @@ export const DEADLINE_CODES = [
   'GARNISHEE_DECLARATION',
   'GARNISHMENT_DISPUTE',
   'FUNDS_PAYMENT',
+  // lot 4ز: the prosecution's time to read the file (art. 20), and the court's to rule on its jurisdiction (art. 27)
+  'PROSECUTION_REVIEW',
+  'INCOMPETENCE_RULING',
 ] as const;
 export type DeadlineCode = (typeof DEADLINE_CODES)[number];
 
@@ -245,6 +261,8 @@ export interface CaseSnapshot {
   readonly mission?: MissionScope | null;
   /** each expert who deposited a report on the file, under any of its measures, and the documents he filed (F4-17) */
   readonly filingExperts?: readonly { readonly userId: string; readonly documentIds: readonly string[] }[];
+  /** what the presentation in force opens to the prosecution (lot 4ز); absent or null without one */
+  readonly presentation?: PresentationScope | null;
   readonly facts: readonly CaseFact[];
   readonly parties: readonly PartySnapshot[];
   /** the time limits of the file that are not closed */

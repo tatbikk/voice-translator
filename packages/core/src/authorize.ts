@@ -12,6 +12,7 @@ import { CONDITIONS } from './conditions';
 import { INSTITUTION_ROLES, seesOrganizationParty } from './institution';
 import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
 import { missionUnderWay } from './procedure/investigation';
+import { PRESENTATION_STATUSES, type PleaKnown, type PresentationScope } from './procedure/prosecution';
 import type { CaseSnapshot } from './procedure/snapshot';
 import type { RoleCode } from './roles';
 import type { AuthorizationContext, DocumentVisibility, Resource, Subject, UserSubject } from './subject';
@@ -93,6 +94,15 @@ export function seesRelatedFiles(subject: UserSubject, snapshot: CaseSnapshot): 
 }
 
 /**
+ * What the presentation in force opens to the subject (Phase 4, lot 4ز; art. 20): to the prosecution of the file's court, the
+ * file referred to her, until the case is reserved for deliberation; null for anyone else.
+ */
+function presentedTo(subject: UserSubject, snapshot: CaseSnapshot): PresentationScope | null {
+  if (subject.role !== 'PUBLIC_PROSECUTOR' || !holdsRelation(subject, snapshot, 'PROSECUTION') || !PRESENTATION_STATUSES.includes(snapshot.status)) return null;
+  return snapshot.presentation ?? null;
+}
+
+/**
  * Whether a document of the given visibility, deposited by the given user (null
  * for what the platform printed), may be shown to the subject. The application as
  * uploaded in Word is its depositor's and the court's (decision 71): the person
@@ -109,6 +119,10 @@ export function documentVisible(
   depositorPartyId: string | null = null,
 ): boolean {
   if (visibility === 'CASE') return true;
+  // Presented to the prosecution (lot 4ز): what a party filed and is not served yet, and the orders given towards her.
+  const presented = presentedTo(subject, snapshot);
+  if (presented && visibility === 'PARTY_AND_COURT' && presented.documentIds.includes(documentId)) return true;
+  if (presented && visibility === 'DEPOSITOR_AND_COURT' && presented.orderDocumentIds.includes(documentId)) return true;
   // The judge the president delegated to assign reads what the president reads to assign (review R5, decision 87).
   const court = () => COURT_SIDE_HOLDERS.some((h) => holds(subject, snapshot, h)) || holds(subject, snapshot, PRESIDENT_DEPUTY_HOLDER);
   if (visibility === 'DEPOSITOR_AND_COURT') return (depositorUserId !== null && depositorUserId === subject.userId) || court();
@@ -127,13 +141,39 @@ export function documentVisible(
 /**
  * Whether the subject reads a brief of the file (Phase 4, lot 4ب; س74): once served (lot 4ج), whoever knows the file;
  * before, the judges and staff of the file's court and whoever stands for the party that filed it, never the other
- * parties, their counsel, the prosecution or the royal commissioner. Whoever may never read a file never reads it.
+ * parties, their counsel or the royal commissioner; and the prosecution, once it was presented to her (lot 4ز; art. 20,
+ * س112). Whoever may never read a file never reads it.
  */
-export function briefVisible(subject: UserSubject, snapshot: CaseSnapshot, brief: { readonly partyId: string; readonly servedAt: Date | null }): boolean {
+export function briefVisible(subject: UserSubject, snapshot: CaseSnapshot, brief: { readonly id?: string; readonly partyId: string; readonly servedAt: Date | null }): boolean {
   // The expert reads the briefs of his mission by it alone (missionBriefVisible; art. 625), never as one who knows the file.
   if (!knowsCase(subject, snapshot) || subject.role === 'EXPERT') return false;
   if (brief.servedAt !== null) return true;
+  if (brief.id !== undefined && presentedTo(subject, snapshot)?.briefIds.includes(brief.id)) return true;
   return onCourtSide(subject, snapshot) || standsFor(subject, snapshot, brief.partyId);
+}
+
+/**
+ * Whether the subject knows of the plea of incompetence of the file, its limit and its track (lot 4ز; art. 27): one the court
+ * raised, or ruled on, whoever opens the file; one made in a brief, whoever reads that brief (س74): never an opponent before
+ * it is served on him.
+ */
+export function incompetenceVisible(subject: UserSubject, snapshot: CaseSnapshot, plea: PleaKnown): boolean {
+  if (!CASE_VIEW_HOLDERS.some((h) => holds(subject, snapshot, h))) return false;
+  return plea.judged || plea.brief === null || briefVisible(subject, snapshot, plea.brief);
+}
+
+/**
+ * From which side the subject's role reads the limits of the files he may open, for a list that asks the database before the
+ * core decides each file (lot 4ز): the court's, the prosecution's, or a party's (anyone else is read as a party: the least).
+ */
+export function limitSideOf(subject: UserSubject): 'COURT' | 'PROSECUTION' | 'PARTY' {
+  if (COURT_SIDE_HOLDERS.some((h) => h.roles.includes(subject.role))) return 'COURT';
+  return subject.role === 'PUBLIC_PROSECUTOR' ? 'PROSECUTION' : 'PARTY';
+}
+
+/** Whether the subject follows the presentation of the file and the prosecution's time (lot 4ز): the court's side, and she. */
+export function presentationVisible(subject: UserSubject, snapshot: CaseSnapshot): boolean {
+  return onCourtSide(subject, snapshot) || (subject.role === 'PUBLIC_PROSECUTOR' && holdsRelation(subject, snapshot, 'PROSECUTION'));
 }
 
 /**

@@ -617,6 +617,15 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, referralId: id, documentId: id, ruleVersion: code, ground: z.enum(COURT_REFERRAL_GROUNDS), article: count, item: count }),
   },
+  // Phase 4, lot 4ز (arts. 20 and 27): identifiers, counts and codes, never a text.
+  'case.prosecution.presented': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id, documentId: id, briefs: count, documents: count }) },
+  'case.prosecution.received': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id }) },
+  'case.prosecution.time-requested': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id, days: count }) },
+  'case.prosecution.time-granted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id, documentId: id, days: count }) },
+  'case.prosecution.concluded': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id, documentId: id, late: z.boolean() }) },
+  'case.incompetence.confirmed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, briefId: id, raisedOn: z.iso.date() }) },
+  'case.incompetence.raised': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, documentId: id, raisedOn: z.iso.date() }) },
+  'case.incompetence.judged': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, documentId: id, competent: z.boolean() }) },
   /** the printed copy of a signed order of the file, attesting it (decision 113, item 4; lot 4d) */
   'case.order.printed': {
     outcome: 'DONE',

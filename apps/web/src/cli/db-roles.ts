@@ -124,6 +124,9 @@ async function main(): Promise<void> {
     // (trigger expert_step_guard); a service established exhausted never does. None is ever deleted.
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "ExpertServiceExhaustion" FROM ${ident}`);
     await client.query(`REVOKE DELETE, TRUNCATE ON "ExpertChallenge", "ExpertReportReturn", "ExpertFeeOrder", "ExpertFeeObjection" FROM ${ident}`);
+    // Phase 4, lot 4ز: what was presented to the prosecution and the plea of incompetence change only by their later steps, each
+    // once (triggers ProsecutionPresentation_guard and IncompetencePlea_guard); neither is ever deleted.
+    await client.query(`REVOKE DELETE, TRUNCATE ON "ProsecutionPresentation", "IncompetencePlea" FROM ${ident}`);
     // Phase 3, lot 4هـ: a version of a hearing's roll is written once; a listing is never deleted (a move keeps it, IR-46).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "HearingRoll" FROM ${ident}`);
     await client.query(`REVOKE DELETE, TRUNCATE ON "HearingListing" FROM ${ident}`);

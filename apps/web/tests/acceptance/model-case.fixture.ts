@@ -222,8 +222,8 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
   D01: snapshot({ status: 'REGISTERED', rapporteur: false }),
   S07: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT'], ...defenseServed, deputy: true }),
   // Phase 4, lot 4ج: a reply brief waiting for its service; then the replies' limits run out (art. 106).
-  B01: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'BRIEF_UNSERVED', 'DEFENDANT_CONCLUDED', 'PREPARATION_MONTH_OPENED'], ...defenseServed }),
-  B02: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REPLIES_LAPSED', 'DEFENDANT_CONCLUDED', 'PREPARATION_MONTH_OPENED'], ...defenseServed }),
+  B01: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'BRIEF_FILED', 'BRIEF_UNSERVED', 'DEFENDANT_CONCLUDED', 'PREPARATION_MONTH_OPENED'], ...defenseServed }),
+  B02: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'BRIEF_FILED', 'REPLIES_LAPSED', 'DEFENDANT_CONCLUDED', 'PREPARATION_MONTH_OPENED'], ...defenseServed }),
   S08: snapshot({
     status: 'IN_EXPERTISE',
     expert: true,
@@ -512,6 +512,11 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
     ],
   }),
   P01: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REFERRED_TO_PROSECUTION'], ...defenseServed }),
+  // Lot 4ز: presented to the prosecution, received, time asked for; and a plea of incompetence confirmed.
+  P02: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REFERRED_TO_PROSECUTION', 'PRESENTED_TO_PROSECUTION'], ...defenseServed }),
+  P03: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REFERRED_TO_PROSECUTION', 'PRESENTED_TO_PROSECUTION', 'PROSECUTION_RECEIVED'], ...defenseServed }),
+  P04: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'REFERRED_TO_PROSECUTION', 'PRESENTED_TO_PROSECUTION', 'PROSECUTION_RECEIVED', 'PROSECUTION_TIME_ASKED', 'PROSECUTION_TIME_PENDING'], ...defenseServed }),
+  P05: snapshot({ status: 'IN_PREPARATION', facts: ['HEARING_SET', 'ELECTRONIC_DOCUMENT', 'BRIEF_FILED', 'REFERRED_TO_PROSECUTION', 'PRESENTED_TO_PROSECUTION', 'INCOMPETENCE_RAISED', 'INCOMPETENCE_PENDING'], ...defenseServed }),
 };
 
 const ENVELOPE = uuid(401);
