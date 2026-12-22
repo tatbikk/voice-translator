@@ -58,6 +58,10 @@ export const PAGE_TITLES = {
   // Phase 4, lot 4ب: the lawyer's search of a file and his appearance, and the brief editor
   findCase: 'الدخول إلى ملف',
   briefNew: 'إيداع مذكرة',
+  // Phase 4, lot 4هـ: study, «واجهة الخبير»: «فضاء الخبير»
+  expert: 'فضاء الخبير',
+  expertMission: 'مهمة الخبرة',
+  expertMinutesForm: 'نموذج محضر الخبرة',
 } as const;
 
 /** The path «دعوى جديدة» (study «واجهة المحامي» and «المرحلة الأولى»; prompt «الأداء»). */
@@ -608,4 +612,42 @@ export const INVESTIGATION = {
   sum1228: '8.000 درهم', // seed-data/investigations.ts, 800 000 centimes
   plaintiff1228: 'شركة غين طاء للأشغال',
   expertLine: /السيد تاء، تخصص المحاسبة/,
+} as const;
+
+/** «فضاء الخبير» (Phase 4, lot 4هـ; arts. 119, 120, 124 to 127, 625 and 631): expert.*, actions.case.expert.* and investigations.*. */
+export const EXPERT = {
+  feeNotice: /ولا تتسلموا أي مبلغ من الأطراف مباشرة/, // expert.feeNotice (art. 120)
+  accepted: 'قبلتم المهمة، وتنتظر تبليغ المأمورية',
+  open: 'المهمة مفتوحة',
+  reported: 'أودع التقرير',
+  questions: 'الأسئلة التقنية',
+  summon: 'استدعاء الأطراف', // actions.case.expert.summon-parties.label
+  date: 'تاريخ الخبرة',
+  time: 'الساعة',
+  place: 'المكان',
+  placeText: 'مكان مفترض لبيئة العرض',
+  tooShort: /لا يترك هذا الموعد خمسة أيام كاملة/, // errors.EXPERT_NOTICE_TOO_SHORT
+  minutes: 'محضر الخبرة',
+  minutesFile: 'محضر الخبرة الممسوح الموقع',
+  minutesPresent: /^حضر الطرف/,
+  notReconciled: 'لم يتصالح الأطراف',
+  form: 'طباعة نموذج محضر الخبرة',
+  start: 'بدء مسودة التقرير',
+  text: 'نص التقرير',
+  saveText: 'حفظ النص',
+  reportText: 'تحديد الأشغال المنجزة وقيمتها (تقرير مفترض لبيئة العرض).',
+  annexFile: 'ملف المرفق (مستند محمول أو صورة)',
+  annexTitle: 'عنوان المرفق',
+  annexTitleText: 'صور الأشغال (مرفق مفترض)',
+  addAnnex: 'إضافة المرفق',
+  deposit: 'إيداع التقرير',
+  receipt: 'وصل إيداع التقرير',
+  secret: 'الرمز السري للتوقيع',
+  ok: 'تأكيد',
+  transmit: 'تبليغ المأمورية إلى الخبير',
+  days: 'أجل وضع التقرير بالأيام',
+  served: /بلغت المأمورية بتاريخ/,
+  register: 'سجل إجراءات التحقيق',
+  inPreparation: 'في التجهيز', // states.IN_PREPARATION
+  download: /^تنزيل/,
 } as const;

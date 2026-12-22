@@ -1,0 +1,147 @@
+// The demo data of «فضاء الخبير» (Phase 4, lot 4هـ; arts. 119, 124 to 127 and 625; every name and number is fictitious),
+// written by the platform's own functions, never by hand in the tables. The files 1229 and 1230 go by the acts themselves
+// (executeCaseAction, through seed-lot5.ts). The meeting of 1231 is past: its steps call the same domain functions with the
+// past moment of each, and apply what the core's table declares for the act (applyDeclaredEffects), so that the statuses,
+// the facts and the limits are those the acts would have written then. Idempotent: a file that already has a measure is
+// left as the seed, the owner or a visitor brought it, for an act refused there would stop the release.
+import { lawArticles, moroccoDay, PROCEDURE_ACTIONS, type CaseSnapshot, type LegalBasis, type UserSubject } from '@mahkama/core';
+import type { Prisma } from '@/generated/prisma/client';
+import { applyDeclaredEffects, type ApplyInput } from '@/server/cases/effects';
+import { caseSnapshot } from '@/server/cases/snapshot';
+import { clock } from '@/server/clock';
+import { getDb } from '@/server/db';
+import { eventTransaction, type EventActor } from '@/server/events/append';
+import { acceptMission, summonParties, transmitMission } from '@/server/expert/acts';
+import { depositSum, orderInvestigation } from '@/server/investigations/order';
+import { demoEmail, type DemoCourtKey } from './seed-data/accounts';
+import { DEMO_EXPERT_FILES } from './seed-data/investigations';
+import { act, actingAs, type Acting } from './seed-lot5';
+
+const DAY = 86_400_000;
+type Tx = Prisma.TransactionClient;
+
+interface Stage {
+  readonly id: string;
+  readonly plaintiffPartyId: string;
+}
+
+async function stageOf(courtId: string, spec: { readonly file: number; readonly plaintiff: string }): Promise<Stage | null> {
+  const db = getDb();
+  const file = await db.caseFile.findFirst({ where: { courtId, number: spec.file, isDemo: true }, select: { id: true } });
+  if (!file) return null;
+  const party = await db.caseParty.findFirst({ where: { caseFileId: file.id, side: 'PLAINTIFF', displayName: spec.plaintiff }, select: { id: true } });
+  return party ? { id: file.id, plaintiffPartyId: party.id } : null;
+}
+
+const hasMeasure = async (caseFileId: string) => (await getDb().investigation.count({ where: { caseFileId } })) > 0;
+
+async function expertEntryId(): Promise<string> {
+  const user = await getDb().user.findUniqueOrThrow({ where: { email: demoEmail(DEMO_EXPERT_FILES.expert) }, select: { id: true } });
+  return (await getDb().expertRollEntry.findFirstOrThrow({ where: { userId: user.id }, select: { id: true } })).id;
+}
+
+const documentsOfMission = async (caseFileId: string) =>
+  (await getDb().document.findMany({ where: { caseFileId, docType: { in: ['APPLICATION', 'EXHIBIT'] }, visibility: 'CASE', mediaType: 'application/pdf' }, select: { id: true } })).map((d) => d.id);
+
+const orderBody = async (stage: Stage, secret: string) => ({
+  kind: 'EXPERTISE',
+  source: 'ORDER',
+  requestedByPartyId: stage.plaintiffPartyId,
+  points: [...DEMO_EXPERT_FILES.points],
+  expertEntryId: await expertEntryId(),
+  amountCents: DEMO_EXPERT_FILES.depositCents,
+  depositPartyId: stage.plaintiffPartyId,
+  secret,
+});
+
+/** Ordered, deposited, accepted and, for the open file, its mission served: by the acts themselves, now. */
+async function seedNow(stage: Stage, serveMission: boolean, secret: string): Promise<boolean> {
+  if (await hasMeasure(stage.id)) return false;
+  const rapporteur = await actingAs(DEMO_EXPERT_FILES.rapporteur, 'JUDGE_RAPPORTEUR');
+  const expert = await actingAs(DEMO_EXPERT_FILES.expert, 'EXPERT');
+  await act('case.investigation.order', stage.id, rapporteur, await orderBody(stage, secret));
+  await act('case.investigation.deposit', stage.id, await actingAs(DEMO_EXPERT_FILES.depositor, 'LAWYER'), { outcome: 'SUCCEEDED' });
+  await act('case.expert.accept', stage.id, expert, { noGround: true, secret });
+  if (serveMission) await act('case.expert.transmit-mission', stage.id, rapporteur, { documentIds: await documentsOfMission(stage.id), briefIds: [], reportDays: DEMO_EXPERT_FILES.reportDays, secret });
+  return true;
+}
+
+interface PastInput {
+  readonly tx: Tx;
+  readonly caseFileId: string;
+  readonly snapshot: CaseSnapshot;
+  readonly subject: UserSubject;
+  readonly actor: EventActor;
+  readonly now: Date;
+  readonly legalBasis: LegalBasis;
+}
+
+/** One act as it would have been taken at `now`: its domain function, then what the table declares for it. */
+async function past(
+  code: string,
+  caseFileId: string,
+  who: Acting,
+  now: Date,
+  run: (input: PastInput) => Promise<{ ok: boolean; reason?: string; limits?: ApplyInput['limits']; onService?: ApplyInput['onService'] }>,
+): Promise<void> {
+  const action = PROCEDURE_ACTIONS.find((a) => a.code === code);
+  if (!action) throw new Error(`seed-expert: unknown act ${code}`);
+  const legalBasis = lawArticles(...action.articles);
+  await eventTransaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
+    const snapshot = await caseSnapshot(caseFileId, now, { db: tx });
+    if (!snapshot) throw new Error('seed-expert: no file');
+    const outcome = await run({ tx, caseFileId, snapshot, subject: who.subject, actor: who.actor, now, legalBasis });
+    if (!outcome.ok) throw new Error(`seed-expert: ${code} refused (${outcome.reason ?? 'unknown'})`);
+    await applyDeclaredEffects(tx, {
+      caseFileId,
+      action,
+      before: snapshot,
+      actor: who.actor,
+      now,
+      legalBasis,
+      ...(outcome.limits ? { limits: outcome.limits } : {}),
+      ...(outcome.onService ? { onService: outcome.onService } : {}),
+    });
+  });
+}
+
+/** The file whose meeting was held yesterday, every party and its counsel served in their accounts ten days ago. */
+async function seedMet(stage: Stage): Promise<boolean> {
+  if (await hasMeasure(stage.id)) return false;
+  const { daysAgo, meetingTime } = DEMO_EXPERT_FILES.met;
+  const now = clock.now();
+  const ago = (days: number) => new Date(now.getTime() - days * DAY);
+  const rapporteur = await actingAs(DEMO_EXPERT_FILES.rapporteur, 'JUDGE_RAPPORTEUR');
+  const expert = await actingAs(DEMO_EXPERT_FILES.expert, 'EXPERT');
+  const body = await orderBody(stage, '');
+  await past('case.investigation.order', stage.id, rapporteur, ago(daysAgo.order), (input) =>
+    orderInvestigation(input.tx, {
+      ...input,
+      value: { kind: 'EXPERTISE', source: 'ORDER', requestedByPartyId: body.requestedByPartyId, points: body.points, expertEntryId: body.expertEntryId, amountCents: body.amountCents, depositPartyId: body.depositPartyId },
+    }),
+  );
+  await past('case.investigation.deposit', stage.id, await actingAs(DEMO_EXPERT_FILES.depositor, 'LAWYER'), ago(daysAgo.deposit), (input) => depositSum(input.tx, { ...input, value: { outcome: 'SUCCEEDED' } }));
+  await past('case.expert.accept', stage.id, expert, ago(daysAgo.accept), (input) => acceptMission(input.tx, input));
+  const documentIds = await documentsOfMission(stage.id);
+  await past('case.expert.transmit-mission', stage.id, rapporteur, ago(daysAgo.mission), (input) =>
+    transmitMission(input.tx, { ...input, value: { documentIds, briefIds: [], reportDays: DEMO_EXPERT_FILES.reportDays } }),
+  );
+  await past('case.expert.summon-parties', stage.id, expert, ago(daysAgo.summons), (input) =>
+    summonParties(input.tx, { ...input, value: { date: moroccoDay(ago(daysAgo.meeting)), time: meetingTime, place: DEMO_EXPERT_FILES.place } }),
+  );
+  return true;
+}
+
+/** Brings the three files to their states; returns how many it moved. */
+export async function seedExpertFiles(courtIds: Record<DemoCourtKey, string>, signingSecret: string): Promise<number> {
+  const courtId = courtIds.firstInstance;
+  let moved = 0;
+  const accepted = await stageOf(courtId, DEMO_EXPERT_FILES.accepted);
+  if (accepted && (await seedNow(accepted, false, signingSecret))) moved += 1;
+  const open = await stageOf(courtId, DEMO_EXPERT_FILES.open);
+  if (open && (await seedNow(open, true, signingSecret))) moved += 1;
+  const met = await stageOf(courtId, DEMO_EXPERT_FILES.met);
+  if (met && (await seedMet(met))) moved += 1;
+  return moved;
+}

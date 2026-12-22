@@ -29,6 +29,7 @@ import { resummonLegacyEnvelopes, seedClerkServedFiles, seedSummonedFiles } from
 import { seedLot7 } from './seed-lot7';
 import { seedBriefs } from './seed-briefs';
 import { seedExpertRoll, seedLegalAid } from './seed-investigations';
+import { seedExpertFiles } from './seed-expert';
 import { seedBailiffFiles, seedFailedServiceFiles, seedNationalIdEntries } from './seed-lot6';
 import { setSigningSecret } from '@/server/signature/service';
 import { DEMO_BAR, DEMO_REGISTER_ENTRIES } from './seed-data/filings';
@@ -316,8 +317,9 @@ async function main(): Promise<void> {
   } finally {
     await registers.end();
   }
-  // The demo lawyers sign with the demo password (decision 48), and so does the litigant who files for himself (decision 120).
-  for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self', 'lawyer.service', 'lawyer.appearing']) {
+  // The demo lawyers sign with the demo password (decision 48), and so does the litigant who files for himself (decision 120)
+  // and the demo expert (lot 4هـ).
+  for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self', 'lawyer.service', 'lawyer.appearing', 'expert.accounting']) {
     const lawyer = await db.user.findUniqueOrThrow({ where: { email: demoEmail(key) }, select: { id: true } });
     if (!(await db.signingCredential.findUnique({ where: { userId: lawyer.id }, select: { id: true } }))) await setSigningSecret(lawyer.id, env.SEED_DEMO_PASSWORD);
   }
@@ -365,10 +367,13 @@ async function main(): Promise<void> {
   // Phase 4, lot 4د: the legal-aid decision registered for the defendant of file 1227.
   const legalAid = await seedLegalAid(env.MIGRATION_DATABASE_URL, courtIds);
 
+  // Phase 4, lot 4هـ: the files of «فضاء الخبير», brought to their states by the acts themselves (seed-expert.ts).
+  const expertFiles = await seedExpertFiles(courtIds, env.SEED_DEMO_PASSWORD);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles }));
   await closeDb();
 }
 

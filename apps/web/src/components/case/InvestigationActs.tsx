@@ -1,6 +1,6 @@
 'use client';
 
-import { INVESTIGATION_KINDS, INVESTIGATION_SOURCES, MISSION_POINTS, SECURITY_POLICY } from '@mahkama/core';
+import { INVESTIGATION_KINDS, INVESTIGATION_SOURCES, MISSION_POINTS, REPORT_DAYS, SECURITY_POLICY } from '@mahkama/core';
 import { useRef, useState } from 'react';
 import { apiPost, apiPostBytes, navigate } from '@/components/client/api';
 import { errorText, money, tr, type Dict } from '@/components/client/messages';
@@ -13,7 +13,8 @@ import { Notice } from '@/components/ui/Notice';
 // listed it: the rapporteur's «الأمر بإجراء تحقيق» (the kind, the source, who asked, the numbered points, the expert of the
 // simulated roll by specialty, the sum or the legal-aid reference), «الإذن للطرف الآخر بالإيداع», «صرف النظر عن الإجراء»,
 // «التراجع عن الإجراء» and «تسجيل إنجاز الإجراء» (the scanned minutes), and the deposit panel of the party charged (the three
-// answers of the simulated gateway). The server checks everything again under the file's lock; the sum of a deposit is the
+// answers of the simulated gateway). Lot 4هـ adds the rapporteur's «تبليغ المأمورية إلى الخبير» (the documents and briefs
+// ticked, none beforehand, and the days of the report) and «الإذن بأجل أقصر للاستدعاء». The server checks everything again under the file's lock; the sum of a deposit is the
 // order's and never travels from here.
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
@@ -35,6 +36,11 @@ export interface RollChoice {
   readonly hasAccount: boolean;
 }
 
+export interface MissionDocumentChoice {
+  readonly id: string;
+  readonly label: string;
+}
+
 type Lines = Omit<ConfirmLines, 'confirm' | 'cancel' | 'title'>;
 
 interface Common {
@@ -49,7 +55,9 @@ type Props =
   | (Common & { readonly kind: 'authorize'; readonly parties: readonly InvestigationPartyChoice[] })
   | (Common & { readonly kind: 'abandon' })
   | (Common & { readonly kind: 'withdraw' })
-  | (Common & { readonly kind: 'held'; readonly maxMb: number });
+  | (Common & { readonly kind: 'held'; readonly maxMb: number })
+  | (Common & { readonly kind: 'transmit'; readonly documents: readonly MissionDocumentChoice[]; readonly briefs: readonly MissionDocumentChoice[] })
+  | (Common & { readonly kind: 'shortNotice' });
 
 const CODES = {
   order: 'case.investigation.order',
@@ -57,6 +65,8 @@ const CODES = {
   abandon: 'case.investigation.abandon',
   withdraw: 'case.investigation.withdraw',
   held: 'case.investigation.held',
+  transmit: 'case.expert.transmit-mission',
+  shortNotice: 'case.expert.authorize-short-notice',
 } as const;
 
 /** Dirhams as typed («1.500» or «1500,50» is read as 1500 and 1500,50; a thousands point is not accepted) to cents, or null. */
@@ -101,6 +111,10 @@ export function InvestigationActButton(props: Props) {
   const [reason, setReason] = useState('');
   const [heldOn, setHeldOn] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  // lot 4هـ: nothing is ticked beforehand
+  const [documentIds, setDocumentIds] = useState<readonly string[]>([]);
+  const [briefIds, setBriefIds] = useState<readonly string[]>([]);
+  const [reportDays, setReportDays] = useState('');
   const requestKey = useRef('');
 
   const expertise = orderKind === 'EXPERTISE';
@@ -126,6 +140,9 @@ export function InvestigationActButton(props: Props) {
     setReason('');
     setHeldOn('');
     setFile(null);
+    setDocumentIds([]);
+    setBriefIds([]);
+    setReportDays('');
   };
 
   const missing = (): string | null => {
@@ -143,6 +160,11 @@ export function InvestigationActButton(props: Props) {
     if (kind === 'held') {
       if (heldOn === '') return 'investigations.held.missingDate';
       if (file === null) return 'investigations.held.missingFile';
+    }
+    if (kind === 'shortNotice' && reason.trim() === '') return 'investigations.shortNotice.missing';
+    if (kind === 'transmit') {
+      const days = Number(reportDays);
+      if (!Number.isInteger(days) || days < REPORT_DAYS.min || days > REPORT_DAYS.max) return 'investigations.transmit.missingDays';
     }
     if (secret === '') return 'investigations.order.missing.secret';
     return null;
@@ -164,14 +186,15 @@ export function InvestigationActButton(props: Props) {
       };
     }
     if (kind === 'authorize') return { partyId, secret };
-    if (kind === 'withdraw') return { reason: reason.trim(), secret };
+    if (kind === 'withdraw' || kind === 'shortNotice') return { reason: reason.trim(), secret };
+    if (kind === 'transmit') return { documentIds, briefIds, reportDays: Number(reportDays), secret };
     return { secret };
   };
 
   const act = async () => {
     const gap = missing();
     if (gap) {
-      setError(t(gap));
+      setError(t(gap, { min: REPORT_DAYS.min, max: REPORT_DAYS.max }));
       return;
     }
     setBusy(true);
@@ -348,6 +371,28 @@ export function InvestigationActButton(props: Props) {
               </div>
             </>
           ) : null}
+          {kind === 'transmit' ? (
+            <>
+              <p className="text-sm text-text-muted">{t('investigations.transmit.intro')}</p>
+              <Ticks id={`${id}-document`} legend={t('investigations.transmit.documents')} choices={props.documents} picked={documentIds} onChange={setDocumentIds} />
+              {props.briefs.length > 0 ? (
+                <Ticks id={`${id}-brief`} legend={t('investigations.transmit.briefs')} choices={props.briefs} picked={briefIds} onChange={setBriefIds} />
+              ) : (
+                <p className="text-sm text-text-muted">{t('investigations.transmit.noBriefs')}</p>
+              )}
+              <div>
+                <label htmlFor={`${id}-days`} className="mb-1.5 block font-medium">{t('investigations.transmit.days')}</label>
+                <input id={`${id}-days`} type="number" min={REPORT_DAYS.min} max={REPORT_DAYS.max} dir="ltr" className={CONTROL} value={reportDays} onChange={(e) => { setReportDays(e.target.value); }} />
+              </div>
+            </>
+          ) : null}
+          {kind === 'shortNotice' ? (
+            <div>
+              <label htmlFor={`${id}-short-reason`} className="mb-1.5 block font-medium">{t('investigations.shortNotice.reason')}</label>
+              <p className="mb-2 text-sm text-text-muted">{t('investigations.shortNotice.hint')}</p>
+              <textarea id={`${id}-short-reason`} rows={4} maxLength={REASON_MAX} className={CONTROL} value={reason} onChange={(e) => { setReason(e.target.value); }} />
+            </div>
+          ) : null}
           <div>
             <label htmlFor={`${id}-secret`} className="mb-1.5 block font-medium">{t('case.act.secret')}</label>
             <p className="mb-2 text-sm text-text-muted">{t('case.act.secretHint')}</p>
@@ -356,6 +401,21 @@ export function InvestigationActButton(props: Props) {
         </div>
       </ConfirmDialog>
     </>
+  );
+}
+
+/** A list of boxes to tick, none beforehand. */
+function Ticks({ id, legend, choices, picked, onChange }: { id: string; legend: string; choices: readonly MissionDocumentChoice[]; picked: readonly string[]; onChange: (ids: readonly string[]) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 block font-medium">{legend}</legend>
+      {choices.map((c) => (
+        <div key={c.id} className="flex min-h-11 items-center gap-2">
+          <input id={`${id}-${c.id}`} type="checkbox" className="h-5 w-5" checked={picked.includes(c.id)} onChange={(e) => { onChange(e.target.checked ? [...picked, c.id] : picked.filter((v) => v !== c.id)); }} />
+          <label htmlFor={`${id}-${c.id}`}>{c.label}</label>
+        </div>
+      ))}
+    </fieldset>
   );
 }
 

@@ -227,4 +227,9 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // 1228, in expertise, its sum charged on the plaintiff and its deposit limit running (seed-data/investigations.ts).
   { court: 'firstInstance', number: 1227, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 11, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1228, code: 8201, year: 2026, status: 'IN_EXPERTISE', hearingInDays: 17, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4هـ: «فضاء الخبير»; written in preparation, then brought to their states by the acts of the expertise
+  // (seed-expert.ts): 1229 accepted, its mission not served; 1230 mission open; 1231 a meeting held yesterday.
+  { court: 'firstInstance', number: 1229, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 18, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1230, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 19, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1231, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 20, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

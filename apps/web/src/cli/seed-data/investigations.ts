@@ -30,3 +30,25 @@ export const DEMO_INVESTIGATION = {
   ],
   servedDaysAgo: 4,
 } as const;
+
+/**
+ * The files of «فضاء الخبير» (lot 4هـ), all under «القاضي ياء ضاد» and the demo expert `expert.accounting`, their sum charged
+ * on the plaintiff and deposited by his counsel `lawyer.opposing`: `accepted` waits for its mission; `open` has its mission
+ * served with two documents of the file and its report limit running; `met` had its meeting yesterday, every party served in
+ * time, and awaits its minutes. The plaintiff's name tells the file seeded from another of the same number.
+ */
+export const DEMO_EXPERT_FILES = {
+  accepted: { file: 1229, plaintiff: 'السيد قاف ميم' },
+  open: { file: 1230, plaintiff: 'السيد باء واو' },
+  met: { file: 1231, plaintiff: 'السيد ثاء ياء', daysAgo: { order: 20, deposit: 19, accept: 18, mission: 17, summons: 10, meeting: 1 }, meetingTime: '10:00' },
+  rapporteur: 'judge.rapporteur.fifth',
+  depositor: 'lawyer.opposing',
+  expert: 'expert.accounting',
+  depositCents: 600_000,
+  reportDays: 60,
+  place: 'ورش الأشغال، الدار البيضاء، حي النموذج (عنوان مفترض لبيئة العرض)',
+  points: [
+    'معاينة الأشغال المنجزة وتحديد ما لم ينجز منها مقارنة بما اتفق عليه في العقد (نقطة مفترضة لبيئة العرض).',
+    'تقدير قيمة الأشغال المنجزة وما بقي مستحقا عنها (نقطة مفترضة لبيئة العرض).',
+  ],
+} as const;

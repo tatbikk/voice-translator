@@ -29,6 +29,7 @@ export function ConfirmDialog({
   lines,
   onConfirm,
   busy,
+  confirmDisabled,
   children,
   error,
 }: {
@@ -37,6 +38,8 @@ export function ConfirmDialog({
   lines: ConfirmLines;
   onConfirm: () => void;
   busy?: boolean;
+  /** the confirmation is not offered yet (a declaration left unticked) */
+  confirmDisabled?: boolean;
   /** the fields the act needs (a case type, a note, a file), above its three lines */
   children?: ReactNode;
   /** the refusal of the last attempt, read out when it appears */
@@ -71,7 +74,7 @@ export function ConfirmDialog({
               <button
                 type="button"
                 className={buttonClass('primary')}
-                disabled={busy}
+                disabled={busy || confirmDisabled}
                 onClick={(event) => {
                   event.preventDefault();
                   onConfirm();

@@ -290,7 +290,8 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
   const parties: Party[] = [];
   for (const [index, p] of content.parties.entries()) {
     const id = randomUUID();
-    const litigantUserId = p.litigant ? await userId('litigant') : null;
+    const account = p.litigant ? 'litigant' : (p.account ?? null);
+    const litigantUserId = account ? await userId(account) : null;
     await db.caseParty.create({
       data: {
         id,
@@ -303,7 +304,7 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
         legalForm: p.legalForm ?? null,
         idNumber: p.idNumber ?? null,
         litigantUserId,
-        eServiceAcceptedAt: p.litigant ? registeredAt : null,
+        eServiceAcceptedAt: account ? registeredAt : null,
         position: index + 1,
       },
     });
@@ -318,8 +319,8 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
         validFrom: registeredAt,
       },
     });
-    if (p.litigant) {
-      await db.partyAddress.create({ data: { partyId: id, kind: 'ELECTRONIC', value: demoEmail('litigant'), source: 'PLATFORM', validFrom: registeredAt } });
+    if (account) {
+      await db.partyAddress.create({ data: { partyId: id, kind: 'ELECTRONIC', value: demoEmail(account), source: 'PLATFORM', validFrom: registeredAt } });
     }
     if (p.counsel) {
       await db.representation.create({
@@ -450,7 +451,8 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
     });
   } else if (stamped && status !== 'RAPPORTEUR_ASSIGNED') {
     for (const p of parties.slice(1)) {
-      const electronic = content.parties.find((c) => c.key === p.key)?.litigant === true;
+      const declared = content.parties.find((c) => c.key === p.key);
+      const electronic = declared?.litigant === true || declared?.account !== undefined;
       await db.envelope.create({
         data: {
           caseFileId: file.id,
@@ -574,7 +576,8 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
       addPartyFact(first.id, 'JUDGMENT_CREDITOR');
       // The judgment served: through the litigant's account, and by a bailiff.
       for (const [index, p] of parties.slice(1).entries()) {
-        const electronic = content.parties.find((c) => c.key === p.key)?.litigant === true;
+        const declared = content.parties.find((c) => c.key === p.key);
+      const electronic = declared?.litigant === true || declared?.account !== undefined;
         const servedAt = new Date(now.getTime() - (electronic ? 4 : 2) * DAY);
         await db.envelope.create({
           data: {

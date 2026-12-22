@@ -31,6 +31,8 @@ const SPACE_LINKS = [
   { href: '/service-office', action: 'court.service-office.view', labelKey: 'shell.nav.serviceOffice', onCourt: true },
   // Phase 3, شطر 6أ: «صندوق الطيات المسندة», the bailiff's own envelopes.
   { href: '/bailiff', action: 'bailiff.envelopes.view', labelKey: 'shell.nav.bailiffBox' },
+  // Phase 4, lot 4هـ: «فضاء الخبير», the expert's own missions.
+  { href: '/expert', action: 'expert.missions.list', labelKey: 'shell.nav.expert' },
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the administrator's register and the judge's files an outage met.
   { href: '/admin/accounts', action: 'admin.accounts.list', labelKey: 'shell.nav.adminAccounts' },
   { href: '/admin/outages', action: 'admin.outages.list', labelKey: 'shell.nav.adminOutages' },

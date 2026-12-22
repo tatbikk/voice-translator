@@ -56,6 +56,10 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'service-office', path: '/service-office', guard: 'page', action: 'court.service-office.view', file: '(app)/service-office/page.tsx' },
   // Phase 3, شطر 6أ: «صندوق الطيات المسندة», for the bailiff (his own envelopes, never a file).
   { id: 'bailiff', path: '/bailiff', guard: 'page', action: 'bailiff.envelopes.view', file: '(app)/bailiff/page.tsx' },
+  // Phase 4, lot 4هـ: «فضاء الخبير», the expert's missions, one of them, and the model of its minutes; never the file.
+  { id: 'expert', path: '/expert', guard: 'page', action: 'expert.missions.list', file: '(app)/expert/page.tsx' },
+  { id: 'expert.mission', path: '/expert/:caseId', guard: 'page', action: 'expert.missions.list', file: '(app)/expert/[caseId]/page.tsx' },
+  { id: 'expert.minutes-form', path: '/expert/:caseId/minutes-form', guard: 'page', action: 'expert.missions.list', file: '(app)/expert/[caseId]/minutes-form/page.tsx' },
   { id: 'admin.accounts', path: '/admin/accounts', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/page.tsx' },
   {
     id: 'admin.accounts.new',

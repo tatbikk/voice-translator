@@ -4,6 +4,9 @@ import type { Translator } from '@/i18n/translate';
 import type { InvestigationRow } from '@/server/investigations/view';
 import { cx } from '@/components/ui/cx';
 import { dirhams, longDay } from '@/components/case/format';
+import { LimitCounter } from '@/components/expert/LimitCounter';
+import { Reports } from '@/components/expert/Reports';
+import { Sessions } from '@/components/expert/Sessions';
 
 // «سجل إجراءات التحقيق» (Phase 4, lot 4د; ت-311; arts. 105, 116 to 119 and 123): each measure of the file the reader may open,
 // the latest first: its kind and its date, its source (marked «حكم تمهيدي» when it is the operative part of the panel's
@@ -28,6 +31,40 @@ function stateText(t: Translator, row: InvestigationRow): string {
   if (row.state === 'HELD') return t('investigations.state.HELD', { date: row.heldOn ? longDay(row.heldOn) : date });
   if (row.state === 'ABANDONED' || row.state === 'WITHDRAWN') return t(`investigations.state.${row.state}`, { date });
   return t(`investigations.state.${row.state}`);
+}
+
+/** Lot 4هـ: what the expert answered, what was served on him, the limit of his report, and the raise of fees he asked for. */
+function ExpertFacts({ t, row, now }: { t: Translator; row: InvestigationRow; now: Date }) {
+  return (
+    <>
+      <Fact label={t('investigations.field.acceptance')} testId="investigation-acceptance">
+        {row.declinedAt
+          ? t('investigations.acceptance.declined', { date: formatMoroccoDate(row.declinedAt) })
+          : row.acceptedAt
+            ? t('investigations.acceptance.accepted', { date: formatMoroccoDate(row.acceptedAt) })
+            : t('investigations.acceptance.waiting')}
+        {row.declineReason ? <span className="block whitespace-pre-line text-text-muted">{t('investigations.acceptance.reason', { reason: row.declineReason })}</span> : null}
+      </Fact>
+      <Fact label={t('investigations.field.mission')} testId="investigation-mission">
+        {row.missionNotifiedAt
+          ? t('investigations.mission.served', { date: formatMoroccoDate(row.missionNotifiedAt), count: row.missionDocuments })
+          : t('investigations.mission.none')}
+      </Fact>
+      {row.reportLimitEndsAt && row.reportLimitLastDay && row.state === 'ONGOING' ? (
+        <Fact label={t('investigations.field.reportLimit')}>
+          <LimitCounter t={t} endsAt={row.reportLimitEndsAt} lastDay={row.reportLimitLastDay} now={now} />
+        </Fact>
+      ) : null}
+      {row.shortNoticeAt ? <Fact label={t('investigations.field.shortNotice')}>{t('investigations.shortNotice.granted', { date: formatMoroccoDate(row.shortNoticeAt) })}</Fact> : null}
+      {row.feeRaise ? (
+        <Fact label={t('investigations.field.feeRaise')}>
+          <span className="whitespace-pre-line">
+            {t('investigations.feeRaise.line', { date: formatMoroccoDate(row.feeRaise.requestedAt), amount: dirhams(t, row.feeRaise.amountCents), reason: row.feeRaise.reason })}
+          </span>
+        </Fact>
+      ) : null}
+    </>
+  );
 }
 
 function Fact({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
@@ -81,7 +118,20 @@ export function InvestigationRegister({ t, caseId, rows, now, children }: { t: T
               ) : null}
               {r.otherDepositPartyName ? <Fact label={t('investigations.field.other')}>{r.otherDepositPartyName}</Fact> : null}
               <Fact label={t('investigations.field.state')}>{stateText(t, r)}</Fact>
+              {r.kind === 'EXPERTISE' && r.expert ? <ExpertFacts t={t} row={r} now={now} /> : null}
             </dl>
+            {r.sessions.length > 0 ? (
+              <div className="mt-4">
+                <h5 className="mb-2 font-semibold text-ink-800">{t('expert.sessions.title')}</h5>
+                <Sessions t={t} sessions={r.sessions} heading="h6" />
+              </div>
+            ) : null}
+            {r.reports.length > 0 ? (
+              <div className="mt-4">
+                <h5 className="mb-2 font-semibold text-ink-800">{t('expert.reports.title')}</h5>
+                <Reports t={t} heading="h6" reports={r.reports} hrefFor={(id) => `/api/v1/cases/${caseId}/documents/${id}/file`} />
+              </div>
+            ) : null}
             {r.orderDocumentId ? <p className="mt-3 text-sm"><a href={`/api/v1/cases/${caseId}/documents/${r.orderDocumentId}/file`}>{t('investigations.register.orderFile')}</a></p> : null}
           </li>
         ))}

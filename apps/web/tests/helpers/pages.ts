@@ -64,6 +64,10 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   // Phase 3, شطر 6أ: «صندوق الطيات المسندة», for the bailiff (conception, «واجهة المفوض القضائي»).
   { path: '/bailiff', guards: ['page'], actions: ['bailiff.envelopes.view'], title: PAGE_TITLES.bailiffBox, session: 'active' },
   { path: '/reauth', guards: ['page'], actions: ['account.view-own'], title: PAGE_TITLES.reauth, session: 'active' },
+  // Phase 4, lot 4هـ: «فضاء الخبير», one mission, and the model of its minutes; the expert's own alone.
+  { path: '/expert', guards: ['page'], actions: ['expert.missions.list'], title: PAGE_TITLES.expert, session: 'active' },
+  { path: '/expert/:caseId', guards: ['page'], actions: ['expert.missions.list'], title: PAGE_TITLES.expertMission, session: 'active' },
+  { path: '/expert/:caseId/minutes-form', guards: ['page'], actions: ['expert.missions.list'], title: PAGE_TITLES.expertMinutesForm, session: 'active' },
   {
     path: '/admin/accounts',
     guards: ['page'],

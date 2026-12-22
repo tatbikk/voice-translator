@@ -18,7 +18,7 @@ import { ExchangeActButton, type ExchangePartyChoice } from '@/components/case/E
 import { ExchangeTimeline, type ExchangeLimit } from '@/components/case/ExchangeTimeline';
 import { InvestigationActButton, InvestigationDepositPanel } from '@/components/case/InvestigationActs';
 import { InvestigationRegister } from '@/components/case/InvestigationRegister';
-import { expertRoll, investigationRegister } from '@/server/investigations/view';
+import { expertRoll, investigationRegister, missionChoice } from '@/server/investigations/view';
 import { exchangePartiesOf, type BriefView } from '@/server/briefs/view';
 import { readyHearingsOf } from '@/server/briefs/ready-hearings';
 import { buttonClass } from '@/components/ui/Button';
@@ -239,7 +239,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     }
   }
   // «إنهاء النيابة» is taken beside each counsel of a party (lot 4ب), not in the bar.
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !a.code.startsWith('case.investigation.'));
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.'));
   const endCounselAct = actions.find((a) => a.code === 'case.counsel.end');
   const courtSide = onCourtSide(context.subject, resource.snapshot);
   // The three acts of the exchange of briefs (lot 4ج), each only when the core listed it for this subject.
@@ -255,6 +255,10 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const roll = orderAct ? ((await expertRoll(context.subject, resource.snapshot)) ?? []) : [];
   const ongoing = investigations?.find((r) => r.state === 'ONGOING') ?? null;
   const depositAct = investigationActs.find((a) => a.code === 'case.investigation.deposit');
+  // Lot 4هـ: the rapporteur's two acts towards the expert, each only when the core listed it; what he may open to him.
+  const transmitAct = actions.find((a) => a.code === 'case.expert.transmit-mission');
+  const shortNoticeAct = actions.find((a) => a.code === 'case.expert.authorize-short-notice');
+  const choice = transmitAct ? await missionChoice(context.subject, resource.snapshot, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() }) : null;
   const readyHearings = readyAct ? await readyHearingsOf(resource.snapshot, clock.now()) : [];
   const unservedBriefs = view.briefs.some((b) => !b.served && !b.afterReady);
   const assessAll = { served: assessLines('served'), refused: assessLines('refused'), failed: assessLines('failed') };
@@ -328,6 +332,18 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
         ) : null}
         <InvestigationRegister t={t} caseId={caseFileId} rows={investigations ?? []} now={clock.now()}>
           {orderAct ? <InvestigationActButton kind="order" caseFileId={caseFileId} label={orderAct.label} lines={linesOf(orderAct)} dict={actDict} parties={investigationParties} roll={roll.map((r) => ({ id: r.id, name: r.fullName, specialty: r.specialty, hasAccount: r.hasAccount }))} /> : null}
+          {transmitAct && choice ? (
+            <InvestigationActButton
+              kind="transmit"
+              caseFileId={caseFileId}
+              label={transmitAct.label}
+              lines={linesOf(transmitAct)}
+              dict={actDict}
+              documents={choice.documents.map((d) => ({ id: d.id, label: `${d.title ?? t(`case.docType.${d.docType}`)} (${formatMoroccoDate(d.depositedAt)})` }))}
+              briefs={choice.briefs.map((b) => ({ id: b.id, label: t('investigations.transmit.brief', { kind: t(`briefs.kind.${b.kind}`), party: b.partyName }) }))}
+            />
+          ) : null}
+          {shortNoticeAct ? <InvestigationActButton kind="shortNotice" caseFileId={caseFileId} label={shortNoticeAct.label} lines={linesOf(shortNoticeAct)} dict={actDict} /> : null}
           {(() => {
             const a = investigationAct('case.investigation.authorize-other-party');
             return a ? <InvestigationActButton kind="authorize" caseFileId={caseFileId} label={a.label} lines={linesOf(a)} dict={actDict} parties={investigationParties.filter((p) => p.id !== chargedId)} /> : null;

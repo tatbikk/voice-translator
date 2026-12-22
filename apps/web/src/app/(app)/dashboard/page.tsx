@@ -25,6 +25,7 @@ import { emptyKeyOf, listCutLines } from '@/components/shell/list-cut-lines';
 import { screenMetadata } from '@/server/page-metadata';
 import { recentOutages } from '@/server/outages/notice';
 import { lapsedMonthCounters } from '@/server/briefs/month-counter';
+import { expertMissions } from '@/server/expert/missions';
 import { pageHref, pagesFrom, type Page } from '@/server/lists/paging';
 
 export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens.dashboard');
@@ -45,7 +46,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const { subject, session } = context;
   const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() };
   const asked = pagesFrom(await searchParams, LISTS);
-  const [data, referrals, newFiles, outages, lapsedMonths] = await Promise.all([
+  const [data, referrals, newFiles, outages, lapsedMonths, missions] = await Promise.all([
     dashboardFor(subject, session.session.previousLoginAt, authContext, asked),
     prosecutionReferrals(subject, authContext, asked),
     newFilesOf(subject, authContext, asked.newFiles),
@@ -53,6 +54,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     OUTAGE_NOTICE_SPACES.includes(ROLES[subject.role].space) ? recentOutages(authContext.now) : Promise.resolve([]),
     // «ملفات انصرم فيها أجل الشهر» (art. 104; lot 4ج): the court's president reads those of his court.
     ROLES[subject.role].space === 'court_president' && subject.courtId ? lapsedMonthCounters(subject.courtId, authContext.now) : Promise.resolve(null),
+    // «مهامكم» (study, «واجهة الخبير»; lot 4هـ): the expert's missions that await him or are open.
+    ROLES[subject.role].space === 'expert' ? expertMissions(subject, authContext.now) : Promise.resolve(null),
   ]);
   // The pages shown, so that a link to another page of one list keeps the others where they are.
   const shown: Record<(typeof LISTS)[number], number> = {
@@ -130,6 +133,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </Box>
         </div>
       ) : null}
+      {missions ? <MissionBox t={t} missions={missions.filter((m) => m.state === 'APPOINTED' || m.state === 'OPEN')} /> : null}
       <div className="grid gap-6 lg:grid-cols-3">
         <Box
           id="awaiting"
@@ -279,6 +283,31 @@ function ReferralList({ t, title, page, cut }: { t: Translator; title: string; p
         </ul>
       )}
       <ListCut lines={cut} />
+    </div>
+  );
+}
+
+/** «مهامكم»: the expert's missions to answer or to work on, each linked to its page. */
+function MissionBox({ t, missions }: { t: Translator; missions: readonly { caseFileId: string; investigationId: string; fileNumber: string; state: string }[] }) {
+  return (
+    <div className="mb-6" data-testid="expert-missions-box">
+      <Box
+        id="missions"
+        title={t('expert.dashboard.title')}
+        count={missions.length}
+        headingLabel={t('dashboard.box.headingLabel', { title: t('expert.dashboard.title'), count: missions.length })}
+        emptyText={t('expert.dashboard.empty')}
+        footer={<p className="mt-3 text-sm"><a href="/expert">{t('expert.dashboard.cut')}</a></p>}
+      >
+        <ul className="space-y-3">
+          {missions.map((m) => (
+            <li key={m.investigationId} className="text-sm">
+              <a href={`/expert/${m.caseFileId}`} className="font-semibold">{t('expert.list.file', { number: m.fileNumber })}</a>
+              <span className="block text-text-muted">{t(`expert.state.${m.state}`)}</span>
+            </li>
+          ))}
+        </ul>
+      </Box>
     </div>
   );
 }
