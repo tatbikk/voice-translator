@@ -491,6 +491,7 @@
   "documents.deliveryCertificate.signerRole": "المفوض القضائي",
   "documents.deliveryCertificate.closing": "حررت هذه الشهادة في المنصة ووقعها المفوض القضائي إلكترونيا، وتضم إلى الملف (المادة 85).",
   "case.services.status.CERTIFICATE_FILED": "أودعت شهادة التسليم، وتنتظر ترتيب أثرها",
+  "case.services.status.NOT_SUMMONED": "لم يستدع: نصب بعد الاستدعاء",
   "documents.title.service-minutes": "محضر تعذر التبليغ",
   "documents.serviceMinutes.intro": "يشهد مكتب التبليغ بالإجراءات المتخذة لتبليغ الطرف المبين أدناه ونتيجة كل منها، كما هي مسجلة في المنصة (المادة 86 من القانون رقم 58.25).",
   "documents.serviceMinutes.party": "المطلوب تبليغه",

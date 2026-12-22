@@ -101,7 +101,7 @@ export async function investigationRegister(caseFileId: string, subject: UserSub
   const work = new Map(
     await Promise.all(
       rows.map(async (r) => {
-        const sessions = await sessionsOf(r.id, caseFileId, names, r.shortNoticeAt !== null, now);
+        const sessions = await sessionsOf(r.id, caseFileId, names, now);
         // How each party was served is the court's side's to follow; the others read the meetings alone.
         return [r.id, { sessions: court ? sessions : sessions.map((s) => ({ ...s, service: [] })), reports: await reportsOf(r.id) }] as const;
       }),

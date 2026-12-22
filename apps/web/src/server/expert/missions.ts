@@ -8,7 +8,7 @@ import { textSha256 } from '../briefs/text-hash';
 import { executorKind } from '../cases/executors';
 import { caseSnapshot } from '../cases/snapshot';
 import type { StoredDocument } from '../documents/service';
-import { noticeBefore, servedInTime, type NoticeCheck } from './notice';
+import { counselSummoned, noticeBefore, servedInTime, type NoticeCheck } from './notice';
 import { openReportDraft, type ReportDraftView } from './report-drafts';
 
 // What «فضاء الخبير» shows (Phase 4, lot 4هـ; conception, lines 319 to 331; study, «واجهة الخبير»; arts. 119, 120, 124 to 127
@@ -64,7 +64,7 @@ export interface MissionSession {
   /** the last day to be served and still leave the five whole days (art. 127) */
   readonly lastServiceDay: string | null;
   readonly lastServiceDayUncertain: boolean;
-  /** how each party and each counsel called was served, and whether in time */
+  /** how each party and each counsel called was served, and whether in time; NOT_SUMMONED: a counsel who came since */
   readonly service: readonly { readonly partyId: string; readonly party: string; readonly counsel: boolean; readonly status: string; readonly servedAt: Date | null; readonly inTime: boolean }[];
 }
 
@@ -194,7 +194,7 @@ export async function expertMission(subject: UserSubject, caseFileId: string, no
     documents: open ? await documentsOf(subject, snapshot) : [],
     briefs: open ? await briefsOfMission(subject, snapshot, names) : [],
     shortNoticeAuthorized: open && row.shortNoticeAt !== null,
-    sessions: open ? await sessionsOf(row.id, caseFileId, names, row.shortNoticeAt !== null, now) : [],
+    sessions: open ? await sessionsOf(row.id, caseFileId, names, now) : [],
     feeRaise: row.feeRaiseRequestedAt && row.feeRaiseCents !== null ? { requestedAt: row.feeRaiseRequestedAt, amountCents: Number(row.feeRaiseCents), reason: row.feeRaiseReason ?? '' } : null,
     amountCents: open && row.depositAmountCents !== null ? Number(row.depositAmountCents) : null,
     draft: open && row.reportDepositedAt === null ? await openReportDraft(subject, row.id) : null,
@@ -226,7 +226,7 @@ async function briefsOfMission(subject: UserSubject, snapshot: CaseSnapshot, nam
 }
 
 /** The meetings summoned, the latest first, with how each party and counsel was served (art. 127). */
-export async function sessionsOf(investigationId: string, caseFileId: string, names: ReadonlyMap<string, string>, shortNotice: boolean, now: Date): Promise<MissionSession[]> {
+export async function sessionsOf(investigationId: string, caseFileId: string, names: ReadonlyMap<string, string>, now: Date): Promise<MissionSession[]> {
   const db = getDb();
   const rows = await db.expertSession.findMany({ where: { investigationId }, orderBy: { createdAt: 'desc' } });
   if (rows.length === 0) return [];
@@ -235,9 +235,13 @@ export async function sessionsOf(investigationId: string, caseFileId: string, na
     orderBy: [{ party: { position: 'asc' } }, { purpose: 'asc' }],
     select: { documentId: true, partyId: true, purpose: true, status: true, servedAt: true, deemedServedAt: true },
   });
+  const standing = await db.representation.findMany({ where: { party: { is: { caseFileId } }, endedAt: null }, orderBy: { party: { position: 'asc' } }, select: { partyId: true, startedAt: true } });
   const out: MissionSession[] = [];
   for (const row of rows) {
     const notice: NoticeCheck = (await noticeBefore(moroccoDay(row.meetingAt), now)) ?? { lastServiceDay: null, uncertain: true };
+    // On a meeting not minuted yet, the counsel a party took since its summons was called by none of it (R4E-1).
+    const awaited = row.supersededAt === null && row.minutesFiledAt === null;
+    const since = awaited ? [...new Set(standing.map((r) => r.partyId))].filter((id) => !counselSummoned(standing.filter((r) => r.partyId === id), row.createdAt)) : [];
     out.push({
       id: row.id,
       meetingAt: row.meetingAt,
@@ -248,12 +252,15 @@ export async function sessionsOf(investigationId: string, caseFileId: string, na
       conciliation: row.conciliation,
       lastServiceDay: notice.lastServiceDay,
       lastServiceDayUncertain: notice.uncertain,
-      service: envelopes
-        .filter((e) => e.documentId === row.summonsDocumentId)
-        .map((e) => {
-          const servedAt = e.servedAt ?? e.deemedServedAt;
-          return { partyId: e.partyId, party: names.get(e.partyId) ?? '', counsel: e.purpose === 'EXPERT_SUMMONS_COUNSEL', status: e.status, servedAt, inTime: servedInTime(servedAt, row.meetingAt, notice, shortNotice) };
-        }),
+      service: [
+        ...envelopes
+          .filter((e) => e.documentId === row.summonsDocumentId && !(e.purpose === 'EXPERT_SUMMONS_COUNSEL' && since.includes(e.partyId)))
+          .map((e) => {
+            const servedAt = e.servedAt ?? e.deemedServedAt;
+            return { partyId: e.partyId, party: names.get(e.partyId) ?? '', counsel: e.purpose === 'EXPERT_SUMMONS_COUNSEL', status: e.status, servedAt, inTime: servedInTime(servedAt, row.meetingAt, notice, row.shortNotice) };
+          }),
+        ...since.map((partyId) => ({ partyId, party: names.get(partyId) ?? '', counsel: true, status: 'NOT_SUMMONED', servedAt: null, inTime: false })),
+      ],
     });
   }
   return out;

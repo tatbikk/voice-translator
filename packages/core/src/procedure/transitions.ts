@@ -487,8 +487,10 @@ at(6, 'case.investigation.held', {
   articles: [106, 117], signature: true, files: 'INVESTIGATION_MINUTES', nextStatus: 'IN_PREPARATION', sets: ['INVESTIGATION_HELD'],
   clears: ['INVESTIGATION_ONGOING', 'DEPOSIT_OTHER_AUTHORIZED'], level: 'HUMAN_DECISION',
 });
+// Open while the party's limit runs, the file back in preparation too: a report deposited early takes no right to challenge
+// away (arts. 123 and 126; review of lot 4هـ, R4E-2).
 at(6, 'case.expert.challenge', {
-  statuses: expertise, holders: [counsel], when: [{ clientParty: { deadline: { code: 'EXPERT_CHALLENGE', state: 'OPEN' } } }],
+  statuses: [...expertise, 'IN_PREPARATION'], holders: [counsel], when: [{ clientParty: { deadline: { code: 'EXPERT_CHALLENGE', state: 'OPEN' } } }],
   articles: [126], opens: ['CHALLENGE_RULING'], level: 'HUMAN_DECISION',
 });
 // «قبول المهمة» and «الاعتذار عن المهمة» (lot 4هـ; art. 126; س65, س75): the expert named by the order, from the notice of his

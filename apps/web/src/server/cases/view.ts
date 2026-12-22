@@ -454,6 +454,9 @@ const OFF_TIMELINE: ReadonlySet<string> = new Set([
   // A brief being drafted is its author's alone (lot 4ب): the file's timeline never tells that one is being prepared.
   'brief.draft.created',
   'brief.draft.updated',
+  // Nor that a report is (review of lot 4هـ, R4E-6).
+  'expert.report-draft.created',
+  'expert.report-draft.updated',
   'signature.verified',
   'case.facts.set',
   'case.facts.cleared',

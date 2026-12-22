@@ -30,6 +30,14 @@ export async function noticeBefore(meetingDay: string, now: Date): Promise<Notic
   }
 }
 
+/**
+ * Whether a counsel who stands for the party now stood for it when the parties were summoned (art. 127; review R4E-1): the
+ * envelope sent then to its counsel's office tells nothing to one who came after, and he is summoned or attends.
+ */
+export function counselSummoned(representations: readonly { readonly startedAt: Date }[], summonedAt: Date): boolean {
+  return representations.some((r) => r.startedAt.getTime() <= summonedAt.getTime());
+}
+
 /** Whether a summons served at `servedAt` leaves the notice of the meeting: the five days, or, authorized shorter, its service before it. */
 export function servedInTime(servedAt: Date | null, meetingAt: Date, notice: NoticeCheck, shortNotice: boolean): boolean {
   if (servedAt === null) return false;

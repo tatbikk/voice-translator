@@ -167,6 +167,10 @@
     {
       "name": "20261222120000_expert_space",
       "sha256": "2220af3fd317aad4e433a9571b312f2c716b8a380c443e05b8a24d15cac306ff"
+    },
+    {
+      "name": "20261222140000_expert_summons_superseded",
+      "sha256": "cf42f161f88be950bf6f66b064813d140ec2bc166c7be1e08f629192fc9372fe"
     }
   ]
 }

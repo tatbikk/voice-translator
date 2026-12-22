@@ -23,9 +23,10 @@ import { textSha256 } from '../briefs/text-hash';
 import type { LimitStatements } from '../cases/effects';
 import { fileSignedOrder, fileSignedRecord, type Order } from '../cases/summons';
 import { createCaseDocument } from '../documents/service';
+import { releaseSuperseded } from '../envelopes/designation';
 import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
-import { noticeBefore, servedInTime } from './notice';
+import { counselSummoned, noticeBefore, servedInTime } from './notice';
 
 // «فضاء الخبير» (Phase 4, lot 4هـ; arts. 119, 120, 124 to 127, 625 and 631; س47, س65, س66 and س75): what the acts of the
 // expert, and of the rapporteur towards him, write. Each runs inside the act's transaction, after the file's lock and the
@@ -247,11 +248,35 @@ export async function supersedeWaiting(tx: Tx, input: Pick<ActInput, 'caseFileId
   }
 }
 
-/** Ends the meeting of the mission not minuted yet, when a later summons or the end of the mission leaves it no object. */
+/**
+ * Ends the meeting of the mission not minuted yet, when a later summons or the end of the mission leaves it no object. Its
+ * summonses still at the office are dispatched no more; those that left and have no effect yet are marked superseded, and
+ * have none (review R4E-4; Envelope_superseded_guard), their bailiff released or told, as for a hearing's (F3-47, R4A-1).
+ */
 export async function supersedeOpenSession(tx: Tx, input: Pick<ActInput, 'caseFileId' | 'actor' | 'legalBasis' | 'now'>, investigationId: string): Promise<void> {
   const open = await tx.expertSession.findMany({ where: { investigationId, supersededAt: null, minutesFiledAt: null }, select: { id: true, summonsDocumentId: true } });
   for (const session of open) await tx.expertSession.update({ where: { id: session.id }, data: { supersededAt: input.now } });
-  await supersedeWaiting(tx, input, open.map((s) => s.summonsDocumentId));
+  const summonses = open.map((s) => s.summonsDocumentId);
+  await supersedeWaiting(tx, input, summonses);
+  if (summonses.length === 0) return;
+  const { caseFileId, actor, legalBasis } = input;
+  const onTheirWay = {
+    caseFileId,
+    documentId: { in: summonses },
+    purpose: { in: ['EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL'] },
+    dispatchedAt: { not: null },
+    supersededAt: null,
+    deemedServedAt: null,
+    status: { in: ['DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] },
+  } satisfies Prisma.EnvelopeWhereInput;
+  const marked: string[] = [];
+  for (const envelope of await tx.envelope.findMany({ where: onTheirWay, orderBy: { id: 'asc' }, select: { id: true, partyId: true } })) {
+    const done = await tx.envelope.updateMany({ where: { ...onTheirWay, id: envelope.id }, data: { supersededAt: input.now } });
+    if (done.count !== 1) throw new Error('expert: a summons on its way changed under the lock of its file');
+    await appendEvent(tx, { action: 'case.envelope.superseded-on-its-way', details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId }, caseFileId, actor, legalBasis });
+    marked.push(envelope.id);
+  }
+  await releaseSuperseded(tx, { caseFileId, envelopeIds: marked, actor, legalBasis });
 }
 
 /** «استدعاء الأطراف» (case.expert.summon-parties; art. 127). */
@@ -318,27 +343,30 @@ export async function fileMinutes(tx: Tx, input: ActInput & { readonly value: Mi
   const { caseFileId, snapshot, subject, actor, now, legalBasis, value } = input;
   const expertise = await expertiseOf(tx, caseFileId);
   if (!expertise || !isOpen(expertise, input)) return none;
-  const session = await tx.expertSession.findFirst({ where: { investigationId: expertise.id, supersededAt: null, minutesFiledAt: null }, select: { id: true, meetingAt: true, place: true, summonsDocumentId: true } });
+  const session = await tx.expertSession.findFirst({ where: { investigationId: expertise.id, supersededAt: null, minutesFiledAt: null }, select: { id: true, meetingAt: true, place: true, shortNotice: true, summonsDocumentId: true, createdAt: true } });
   if (!session) return refuse('NO_SESSION', 409, 'NO_CHANGE');
   if (session.meetingAt.getTime() > now.getTime()) return refuse('MEETING_TO_COME', 409, 'EXPERT_MEETING_TO_COME');
   const known = new Set(snapshot.parties.map((p) => p.partyId));
   if (![...value.attended, ...value.attendedCounsel].every((id) => known.has(id))) return refuse('PARTY');
 
-  // «لا يقوم بمهمته إلا بحضور أطراف النزاع ومحاميهم أو بعد التأكد من توصلهم بالاستدعاء بصفة قانونية»: whoever the meeting called
-  // attended it, or was served in time; under pain of nullity, no minutes otherwise. A party whose service the rapporteur
-  // established exhausted (art. 86) holds nothing back, nor a counsel who represents it no more.
+  // «لا يقوم بمهمته إلا بحضور أطراف النزاع ومحاميهم أو بعد التأكد من توصلهم بالاستدعاء بصفة قانونية»: every party of the file
+  // and the counsel it has now attended the meeting, or were served in time; under pain of nullity, no minutes otherwise. A
+  // party whose service the rapporteur established exhausted (art. 86) holds nothing back. A counsel who came after the
+  // summons was called by none of it (R4E-1). The notice is the one the meeting was summoned by: a shorter one authorized
+  // since repairs nothing (R4E-3).
   const notice = await noticeBefore(moroccoDay(session.meetingAt), now);
   if (!notice) return refuse('NO_RULE', 409, 'NO_TIME_LIMIT_RULE_IN_FORCE');
-  const shortNotice = expertise.shortNoticeAt !== null;
   const called = await tx.envelope.findMany({ where: { caseFileId, documentId: session.summonsDocumentId }, select: { partyId: true, purpose: true, servedAt: true, deemedServedAt: true } });
-  const missing = called.filter((e) => {
-    const party = snapshot.parties.find((p) => p.partyId === e.partyId);
-    if (!party) return false;
-    const counsel = e.purpose === 'EXPERT_SUMMONS_COUNSEL';
-    if (counsel ? value.attendedCounsel.includes(e.partyId) || party.counselUserIds.length === 0 : value.attended.includes(e.partyId) || party.facts.includes('SERVICE_EXHAUSTED')) return false;
-    return !servedInTime(e.servedAt ?? e.deemedServedAt, session.meetingAt, notice, shortNotice);
+  const inTime = (partyId: string, purpose: 'EXPERT_SUMMONS' | 'EXPERT_SUMMONS_COUNSEL') =>
+    called.some((e) => e.partyId === partyId && e.purpose === purpose && servedInTime(e.servedAt ?? e.deemedServedAt, session.meetingAt, notice, session.shortNotice));
+  const standing = await tx.representation.findMany({ where: { party: { is: { caseFileId } }, endedAt: null }, select: { partyId: true, startedAt: true } });
+  const answered = snapshot.parties.every((party) => {
+    const id = party.partyId;
+    const itself = value.attended.includes(id) || party.facts.includes('SERVICE_EXHAUSTED') || inTime(id, 'EXPERT_SUMMONS');
+    const counsel = standing.filter((r) => r.partyId === id);
+    return itself && (counsel.length === 0 || value.attendedCounsel.includes(id) || (counselSummoned(counsel, session.createdAt) && inTime(id, 'EXPERT_SUMMONS_COUNSEL')));
   });
-  if (called.length === 0 || missing.length > 0) return refuse('NOT_SERVED_IN_TIME', 409, 'EXPERT_PARTY_NOT_SERVED');
+  if (!answered) return refuse('NOT_SERVED_IN_TIME', 409, 'EXPERT_PARTY_NOT_SERVED');
 
   await createCaseDocument(
     tx,

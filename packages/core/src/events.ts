@@ -598,7 +598,8 @@ export const EVENT_TYPES = {
    */
   'case.envelope.superseded-on-its-way': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id }),
+    // An expert's summons (lot 4هـ) names no envelope that replaces it: another meeting may be summoned, or none.
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, byEnvelopeId: id.exactOptional() }),
   },
   /**
    * «الأمر بالتبليغ بطريقة أخرى» (art. 83; decision 86; lot 4و): for one party, the channel ordered and its

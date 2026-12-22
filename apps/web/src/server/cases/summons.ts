@@ -509,12 +509,13 @@ export const SUMMONS_ON_ITS_WAY = {
 
 /**
  * Whether the service of an envelope may have an effect now (F3-47): never a summons superseded, nor a summons whose
- * hearing is no longer the file's (moved without a new summons: the rapporteur summons again first). Another envelope,
+ * hearing is no longer the file's (moved without a new summons: the rapporteur summons again first), nor an expert's summons
+ * to a meeting replaced or given up (lot 4هـ; the database marks no other purpose superseded). Another envelope,
  * or a summons that names no hearing (none is issued without one since lot 4و), is not concerned.
  */
 export function summonsEffectBarred(envelope: { readonly purpose: string; readonly supersededAt: Date | null; readonly hearingId: string | null }, fileHearingId: string | null): boolean {
-  if (envelope.purpose !== SUMMONS_PURPOSE) return false;
   if (envelope.supersededAt !== null) return true;
+  if (envelope.purpose !== SUMMONS_PURPOSE) return false;
   return envelope.hearingId !== null && envelope.hearingId !== fileHearingId;
 }
 

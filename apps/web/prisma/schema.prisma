@@ -1085,7 +1085,7 @@ model Envelope {
   /// the bailiff accepted it, once; then started it, once (conception, «صندوق الطيات المسندة»; lot 6أ)
   acceptedAt      DateTime?           @db.Timestamptz(3)
   startedAt       DateTime?           @db.Timestamptz(3)
-  /// a summons on its way superseded by «إعادة الاستدعاء» of its party (lot 4أ, F3-47): its status kept, no effect drawn from it; set once (trigger Envelope_superseded_guard)
+  /// a summons on its way superseded by «إعادة الاستدعاء» of its party (lot 4أ, F3-47), or an expert's summons to a meeting replaced or given up (lot 4هـ): its status kept, no effect drawn from it; set once (trigger Envelope_superseded_guard)
   supersededAt    DateTime?           @db.Timestamptz(3)
   /// served on the party itself, never at its counsel's office (art. 78; س106; lot 4د)
   personal        Boolean             @default(false)
