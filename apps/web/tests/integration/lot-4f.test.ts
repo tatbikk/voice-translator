@@ -130,14 +130,20 @@ async function daysPass(days: number): Promise<void> {
   await forgetAppClockCache();
   await clock.refresh();
 }
+/** The defendant served late with the order: its ten days still run (set here, so that no holiday of the calendar decides). */
+const stillToChallenge = (s: Setup) =>
+  sql(`UPDATE "TimeLimit" SET status = 'RUNNING', "endsAt" = $3 WHERE "caseFileId" = $1 AND "partyId" = $2 AND "ruleCode" = 'EXPERT_CHALLENGE'`, [s.file, s.scenario.defendantPartyId, new Date(clock.now().getTime() + 3 * 86_400_000)]);
 /** A file whose expert reported; every time to challenge him run out unless `soon`. */
 async function reported(options: Parameters<typeof setup>[0] & { soon?: boolean } = {}): Promise<Setup> {
   const s = await openMission(options);
-  await summon(s, expert, options.soon ? 7 : 12);
-  await daysPass(options.soon ? 8 : 13);
+  await summon(s, expert, 12);
+  await daysPass(13);
   const filed = await minutes(s);
   expect(filed.status, describeResponse(filed)).toBe(200);
   await must(expert, s, 'case.expert.deposit-report', { draftId: await draft(s, 'خلاصة: الرصيد 431.500 درهم.') });
+  // Every time to challenge him over, whatever holidays stretched it.
+  if (options.soon) await stillToChallenge(s);
+  else await daysPass(5);
   return s;
 }
 const challenge = (s: Setup, extra: Record<string, unknown> = {}) => ({ partyId: s.scenario.defendantPartyId, grounds: ['KINSHIP'], statement: 'قرابة بين الخبير والمدعية', ...extra });
@@ -360,6 +366,7 @@ describe('lot 4و: the fees (arts. 119, 120 and 195 to 197)', () => {
     await daysPass(13);
     expect((await minutes(s)).status).toBe(200);
     await must(expert, s, 'case.expert.deposit-report', { draftId: await draft(s, 'خلاصة.') });
+    await daysPass(5); // the time to challenge him runs out (art. 114)
     const investigationId = (await latest(s)).id;
     const body = (amountCents: number) => ({ investigationId, amountCents, reason: 'بحسب العمل المنجز' });
     // The request for more is decided first (art. 119).
@@ -611,16 +618,17 @@ describe('lot 4و, review: a meeting and its services (R4F-3, R4F-5)', () => {
 
   it('calls off a meeting to come when the expert is challenged, and keeps one already held', async () => {
     const s = await openMission();
-    await summon(s, expert, 8);
+    await summon(s, expert, 12);
     await must(defenseLawyer(s), s, 'case.expert.challenge', challenge(s));
     expect(await told(plaintiffLawyer(s), s, 'notifications.case.expert-challenged')).toBe(1);
-    await daysPass(9);
+    await daysPass(13);
     await must(s.judge, s, 'case.expert.challenge.dismiss', await ruling(s));
     // The meeting fell while he was asked to stop: he summons the parties again.
     expect([403, 409]).toContain((await minutes(s)).status);
     const held = await openMission();
-    await summon(held, expert, 7);
-    await daysPass(8);
+    await summon(held, expert, 12);
+    await daysPass(13);
+    await stillToChallenge(held);
     await must(defenseLawyer(held), held, 'case.expert.challenge', challenge(held));
     await must(held.judge, held, 'case.expert.challenge.dismiss', await ruling(held));
     const filed = await minutes(held);

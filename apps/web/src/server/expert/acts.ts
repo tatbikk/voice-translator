@@ -275,8 +275,8 @@ export async function supersedeWaiting(tx: Tx, input: Pick<ActInput, 'caseFileId
  * summonses still at the office are dispatched no more; those that left and have no effect yet are marked superseded, and
  * have none (review R4E-4; Envelope_superseded_guard), their bailiff released or told, as for a hearing's (F3-47, R4A-1).
  */
-export async function supersedeOpenSession(tx: Tx, input: Pick<ActInput, 'caseFileId' | 'actor' | 'legalBasis' | 'now'>, investigationId: string): Promise<void> {
-  const open = await tx.expertSession.findMany({ where: { investigationId, supersededAt: null, minutesFiledAt: null }, select: { id: true, summonsDocumentId: true } });
+export async function supersedeOpenSession(tx: Tx, input: Pick<ActInput, 'caseFileId' | 'actor' | 'legalBasis' | 'now'>, investigationId: string, which: 'ANY' | 'TO_COME' = 'ANY'): Promise<void> {
+  const open = await tx.expertSession.findMany({ where: { investigationId, supersededAt: null, minutesFiledAt: null, ...(which === 'TO_COME' ? { meetingAt: { gt: input.now } } : {}) }, select: { id: true, summonsDocumentId: true } });
   for (const session of open) await tx.expertSession.update({ where: { id: session.id }, data: { supersededAt: input.now } });
   const summonses = open.map((s) => s.summonsDocumentId);
   await supersedeWaiting(tx, input, summonses);

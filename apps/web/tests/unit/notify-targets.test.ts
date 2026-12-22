@@ -18,6 +18,7 @@ describe('the recipients of an act', () => {
       'FILING_EXPERT',
       'FORMER_RAPPORTEUR',
       'NOTIFICATION_OFFICE',
+      'PARTIES',
       'PROSECUTION_OF_COURT',
       'RAPPORTEUR',
       'RAPPORTEUR_OR_PRESIDENT',

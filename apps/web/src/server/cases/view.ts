@@ -555,6 +555,8 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
 /** Whether a party's side reads a limit of the exchange of briefs (lot 4ج, R4C-1); any other limit, as before. */
 export function exchangeLimitVisible(limit: { readonly ruleCode: string; readonly partyId: string | null }, standsForParty: (partyId: string) => boolean): boolean {
   if (limit.ruleCode === 'RETURN_TO_HEARING') return false;
+  // The time to object to the expert's fees: each party's own, and never the expert's (art. 197; review R4F-8).
+  if (limit.ruleCode === 'FEE_OBJECTION') return limit.partyId !== null && standsForParty(limit.partyId);
   if (limit.ruleCode === 'REPLY') return limit.partyId !== null && standsForParty(limit.partyId);
   return true;
 }

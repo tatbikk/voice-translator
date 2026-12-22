@@ -175,6 +175,10 @@
     {
       "name": "20261222190000_expert_challenge_and_fees",
       "sha256": "190165603e00fe703b8f139eba8680fcb8c46b68bf2b27aeec0ed3efcec5430f"
+    },
+    {
+      "name": "20261222210000_expert_review",
+      "sha256": "0d1743134968fb40442ff995ab2599d54b18dace476f7a847311207829764b4f"
     }
   ]
 }

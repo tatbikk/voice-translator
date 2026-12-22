@@ -713,7 +713,11 @@ const rulingOf = async (caseFileId: string) => ({
 const reportedFile = async () => {
   const run = RUNS['case.expert.deposit-report'];
   if (!run) throw new Error('no run for the report');
-  return step(await run.file(), 'case.expert.deposit-report');
+  const caseFileId = await step(await run.file(), 'case.expert.deposit-report');
+  // Nobody may challenge him any more: no fees are fixed before (art. 126; review of lot 4و, R4F-2).
+  await sql(`UPDATE "TimeLimit" SET "endsAt" = now() - interval '1 day' WHERE "caseFileId" = $1 AND "ruleCode" = 'EXPERT_CHALLENGE'`, [caseFileId]);
+  await sql(`UPDATE "Envelope" SET status = 'SERVED', "dispatchedAt" = now(), "servedAt" = now() WHERE "caseFileId" = $1 AND purpose = 'INVESTIGATION_ORDER' AND status = 'READY'`, [caseFileId]);
+  return caseFileId;
 };
 /** The same, its fees fixed, every time to object run out and every service of the order done. */
 async function settledFile(): Promise<string> {

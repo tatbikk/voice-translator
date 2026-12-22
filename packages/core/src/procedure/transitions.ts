@@ -30,6 +30,7 @@ export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contac
  * - NOTIFICATION_OFFICE: the notification office of the file's court, which follows the envelopes (lot 6أ; 6A-R-3);
  * - SERVED_ACCOUNTS: the accounts an envelope was deposited in (art. 629; lot 5د), told by a legal notification;
  * - APPOINTED_EXPERT: the expert the latest measure names, told in his own space, never at the file (lot 4هـ; ت-108).
+ * - PARTIES: the lawyers of the parties, and the account of a party that has one, with or without counsel (lot 4و);
  * - FILING_EXPERT: the expert who deposited the report an act concerns, whatever measure followed (lot 4و), told in his space;
  * - CASHIER: the cashier's office of the file's court, which pays on the judge's leave (art. 120; lot 4و);
  * - COURT_PRESIDENT: the president of the file's court, before whom the fees are objected to (art. 197; lot 4و).
@@ -47,6 +48,7 @@ export const NOTIFY_TARGETS = [
   'NOTIFICATION_OFFICE',
   'SERVED_ACCOUNTS',
   'APPOINTED_EXPERT',
+  'PARTIES',
   'FILING_EXPERT',
   'CASHIER',
   'COURT_PRESIDENT',
@@ -457,7 +459,8 @@ const reportAwaited: Condition = { anyOf: [{ notFact: 'REPORT_DEPOSITED' }, { fa
 // the sum (DEPOSIT_DUE) and who was authorized (DEPOSIT_AUTHORIZED) is read from the measure under way, never stored, and
 // due from its own service only: a measure that ended, or its limit run out, leaves nothing to the next one.
 at(6, 'case.investigation.order', {
-  statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }],
+  // Never over an expert who may still be challenged: another measure would bury the request (art. 126; review R4F-1).
+  statuses: ['IN_PREPARATION'], holders: [rapporteur], when: [{ notFact: 'INVESTIGATION_ONGOING' }, { notFact: 'CHALLENGE_WINDOW_OPEN' }],
   articles: [105, 116, 117, 119, 123], signature: true, nextStatus: 'IN_EXPERTISE', sets: ['INVESTIGATION_ONGOING'],
   opensOnService: ['INVESTIGATION_DEPOSIT', 'EXPERT_CHALLENGE'], notifies: ['APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
@@ -522,7 +525,7 @@ at(6, 'case.expert.challenge', {
     { clientParty: { notFacts: ['EXPERT_CHALLENGED'], deadline: { code: 'EXPERT_CHALLENGE', state: 'OPEN' } } },
   ],
   articles: [126], signature: true, reasonRequired: true, opens: ['CHALLENGE_RULING'], sets: ['CHALLENGE_PENDING'],
-  notifies: ['RAPPORTEUR', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
+  notifies: ['RAPPORTEUR', 'PARTIES', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
 // The ruling of the court in chambers (art. 126, last paragraph: «تبت المحكمة في غرفة المشورة»), entered by the rapporteur
 // with its date and operative part, marked, as a preliminary judgment is (lot 4د). Dismissed, the expert goes on; upheld,
@@ -530,12 +533,12 @@ at(6, 'case.expert.challenge', {
 // withdrawn. The five days are the court's: past, they forfeit nothing.
 at(6, 'case.expert.challenge.dismiss', {
   statuses: [...expertise, 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'CHALLENGE_PENDING' }],
-  articles: [126], signature: true, awaited: true, meets: ['CHALLENGE_RULING'], notifies: ['COUNSEL', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
+  articles: [126], signature: true, awaited: true, meets: ['CHALLENGE_RULING'], notifies: ['PARTIES', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
 at(6, 'case.expert.challenge.uphold', {
   statuses: [...expertise, 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'CHALLENGE_PENDING' }],
   articles: [126], signature: true, awaited: true, nextStatus: 'IN_EXPERTISE', closes: ['CHALLENGE_RULING', 'EXPERT_CHALLENGE', 'EXPERT_REPORT'],
-  sets: ['INVESTIGATION_ONGOING', 'CHALLENGE_UPHELD'], clears: ['CHALLENGE_PENDING', 'EXPERT_STANDING'], notifies: ['COUNSEL', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
+  sets: ['INVESTIGATION_ONGOING', 'CHALLENGE_UPHELD'], clears: ['CHALLENGE_PENDING', 'EXPERT_STANDING'], notifies: ['PARTIES', 'APPOINTED_EXPERT'], level: 'HUMAN_DECISION',
 });
 // «قبول المهمة» and «الاعتذار عن المهمة» (lot 4هـ; art. 126; س65, س75): the expert named by the order, from the notice of his
 // appointment, before the sum is deposited or after it. The acceptance declares that no ground of challenge exists; the
@@ -676,7 +679,7 @@ at(6, 'case.expert.object-own-fees', {
 });
 at(6, 'case.expert.rule-fee-objection', {
   statuses: feeStatuses, holders: [president], when: [{ fact: 'FEE_OBJECTION_PENDING' }], articles: [197],
-  signature: true, reasonRequired: true, awaited: true, notifies: ['RAPPORTEUR', 'COUNSEL', 'FILING_EXPERT'], level: 'HUMAN_DECISION',
+  signature: true, reasonRequired: true, awaited: true, notifies: ['RAPPORTEUR', 'PARTIES', 'FILING_EXPERT'], level: 'HUMAN_DECISION',
 });
 // «الإذن بصرف الأتعاب» (art. 120: «تحت مراقبة القاضي المقرر»; ت-224): once no objection may come or waits; then «صرف أتعاب الخبير»
 // by the cashier, signed, once, from what the court holds for the measure.

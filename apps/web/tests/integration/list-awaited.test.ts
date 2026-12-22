@@ -162,6 +162,8 @@ async function investigation(caseFileId: string, columns: InvestigationColumns):
     [id, caseFileId, columns.depositedAt ?? null, columns.declinedAt ?? null, columns.createdAt],
   );
   if (columns.feesOrderedCents !== undefined) {
+    // Fees are fixed for a report that stands.
+    await sql(`UPDATE "Investigation" SET "reportDepositedAt" = "createdAt" WHERE id = $1`, [id]);
     const document = async () => {
       const documentId = randomUUID();
       await sql(

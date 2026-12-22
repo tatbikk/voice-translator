@@ -5,7 +5,7 @@ import { moroccoDay, startOfMoroccoDay, type DeadlineCode } from '@mahkama/core'
 import type { Prisma } from '@/generated/prisma/client';
 import { serveToParties, type ServedEnvelope } from '../briefs/serve';
 import type { LimitStatement, LimitStatements } from '../cases/effects';
-import { feesSettled } from '../cases/snapshot';
+import { feesSettled, FEES_DESERVED } from '../cases/snapshot';
 import { fileSignedOrder, fileSignedRecord, fileSignedRequest } from '../cases/summons';
 import { appendEvent } from '../events/append';
 import { none, orderOf, refuse, secret, signed, text, type ActInput, type Outcome } from './acts';
@@ -62,6 +62,7 @@ const uncovered = (amount: bigint, held: bigint) => (amount > held ? amount - he
 
 const measureSelect = {
   id: true,
+  latest: true,
   caseFileId: true,
   kind: true,
   expertUserId: true,
@@ -133,6 +134,8 @@ export async function fixFees(tx: Tx, input: ActInput & { readonly value: FixFee
   const measure = await measureOf(tx, caseFileId, value.investigationId);
   if (!measure) return refuse('MEASURE');
   if (!toFix(measure) || !measure.expertUserId) return none;
+  // Nor while the expert of the latest measure may still be challenged (art. 126; review R4F-2): no other can be.
+  if (measure.latest && snapshot.facts.includes('CHALLENGE_WINDOW_OPEN')) return refuse('CHALLENGE_WINDOW', 409, 'ACTION_NO_LONGER_AVAILABLE');
   // The raise he asked for is decided first (art. 119).
   if (measure.feeRaiseRequestedAt !== null && measure.feeRaiseDecidedAt === null) return refuse('FEE_RAISE_TO_DECIDE', 409, 'FEE_RAISE_TO_DECIDE');
   const amount = BigInt(value.amountCents);
@@ -263,6 +266,8 @@ export async function payFees(tx: Tx, input: ActInput & { readonly value: { read
   const order = await feeOrderOf(tx, caseFileId, value.feeOrderId);
   if (!order) return refuse('FEE_ORDER');
   if (order.authorizedAt === null || order.paidAt !== null) return refuse('NOT_PAYABLE', 409, 'NO_CHANGE');
+  // The report still stands, returned to nobody, whatever the leave given before (review R4F-2).
+  if (!(await tx.investigation.findFirst({ where: { AND: [{ id: order.investigationId }, FEES_DESERVED] }, select: { id: true } }))) return refuse('REPORT_NOT_STANDING', 409, 'ACTION_NO_LONGER_AVAILABLE');
   const held = await heldFor(tx, order.investigationId);
   const amount = order.finalCents < held ? order.finalCents : held;
   if (amount <= 0n) return refuse('NOTHING_HELD', 409, 'NOTHING_HELD');

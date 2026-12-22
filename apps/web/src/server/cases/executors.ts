@@ -223,6 +223,8 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
     return userId ? [userId] : [];
   },
   COUNSEL: (_tx, snapshot) => Promise.resolve([...new Set(snapshot.parties.flatMap((p) => p.counselUserIds))]),
+  // Whoever acts for a party: its lawyers, and its own account, which may act without one (arts. 126 and 197; review R4F-7).
+  PARTIES: (_tx, snapshot) => Promise.resolve([...new Set(snapshot.parties.flatMap((p) => [...p.counselUserIds, ...(p.litigantUserId ? [p.litigantUserId] : [])]))]),
   // The registry office of the file's court: its clerks whose role stands and whose account is active (IR-42).
   REGISTRY: async (tx, snapshot) => {
     const clerks = await tx.roleAssignment.findMany({

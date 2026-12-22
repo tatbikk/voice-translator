@@ -176,39 +176,48 @@ export const ORDER_NOT_SERVED = {
   serviceExhaustions: { none: { investigation: { is: { latest: true } } } },
   envelopes: { some: ORDER_OF_LATEST, none: { AND: [ORDER_OF_LATEST, SERVED] } },
 } satisfies Prisma.CasePartyWhereInput;
-/** The purposes of the envelopes of a measure whose failure the rapporteur may establish (art. 86): to the party itself. */
-const MEASURE_PURPOSES = ['INVESTIGATION_ORDER', 'EXPERT_SUMMONS'];
+/** The envelopes of a measure whose failure the rapporteur may establish (art. 86): to the party itself. */
+const OF_MEASURE = [
+  { purpose: 'INVESTIGATION_ORDER' },
+  // Of the meeting that stands alone: an earlier one served tells nothing of it (review R4F-3).
+  { purpose: 'EXPERT_SUMMONS', expertSession: { is: { supersededAt: null, minutesFiledAt: null } } },
+] satisfies Prisma.EnvelopeWhereInput[];
 const FAILED = { in: ['FAILED_UNKNOWN', 'FAILED_MOVED'] } satisfies Prisma.EnumEnvelopeStatusFilter;
 /**
  * The parties a service of the latest measure failed on: its order, or the summons to a meeting that still stands, with no
  * other envelope of the same document served, ready or on its way (serve-again leaves one).
  */
 export const MEASURE_SERVICE_FAILED = {
-  OR: MEASURE_PURPOSES.map((purpose) => ({
+  OR: OF_MEASURE.map((of) => ({
     envelopes: {
-      some: { purpose, status: FAILED, supersededAt: null, investigation: { is: { latest: true } } },
-      none: { purpose, supersededAt: null, investigation: { is: { latest: true } }, OR: [{ deemedServedAt: { not: null } }, { status: { in: ['SERVED', 'READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] } }] },
+      some: { ...of, status: FAILED, supersededAt: null, investigation: { is: { latest: true } } },
+      none: { ...of, supersededAt: null, investigation: { is: { latest: true } }, OR: [{ deemedServedAt: { not: null } }, { status: { in: ['SERVED', 'READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] } }] },
     },
   })),
 } satisfies Prisma.CasePartyWhereInput;
 
-/** A report that stands whose fees are not fixed, nothing waited of its expert nor of a challenge of him (arts. 126, 128 and 195). */
-const FEES_WAITED = { ...REPORT_WHOLE, kind: 'EXPERTISE', feeOrder: { is: null }, replacedAt: null, challenges: { none: { ruledAt: null } }, ...NOT_ENDED } satisfies Prisma.InvestigationWhereInput;
+/**
+ * A report whose expert may be paid for it: it stands, returned to nobody, its expert neither gone nor challenged (arts. 120,
+ * 126 and 128). Asked when the fees are fixed, authorized and paid (review R4F-2; the database too, treasury_expert_fees).
+ */
+export const FEES_DESERVED = { ...REPORT_WHOLE, kind: 'EXPERTISE', replacedAt: null, recusedAt: null, challenges: { none: { ruledAt: null } }, ...NOT_ENDED } satisfies Prisma.InvestigationWhereInput;
+const FEES_WAITED = { ...FEES_DESERVED, feeOrder: { is: null } } satisfies Prisma.InvestigationWhereInput;
+/** F4-15: the expert of the latest measure may still be challenged, or his challenge waits, or an order naming him is not served. */
+const challengeWindow = (now: Date) => ({
+  investigations: { some: { ...EXPERT_STANDS, kind: 'EXPERTISE' } },
+  OR: [
+    { investigations: { some: { latest: true, ...CHALLENGED } } },
+    { investigations: { some: { latest: true, timeLimits: { some: { ruleCode: 'EXPERT_CHALLENGE', status: 'RUNNING', endsAt: { gt: now } } } } } },
+    { parties: { some: ORDER_NOT_SERVED } },
+  ],
+}) satisfies Prisma.CaseFileWhereInput;
 
 /** The facts of the file read from the rows of its measures, each as a clause on the file (lot 4و). */
 export const MEASURE_FACTS = {
   EXPERT_STANDING: () => ({ investigations: { some: EXPERT_STANDS } }),
   EXPERT_BY_AGREEMENT: () => ({ investigations: { some: { latest: true, byAgreement: true } } }),
   CHALLENGE_PENDING: () => ({ investigations: { some: { ...EXPERT_STANDS, ...CHALLENGED } } }),
-  // F4-15: his expert may still be challenged, or his challenge waits, or an order naming him is not served.
-  CHALLENGE_WINDOW_OPEN: (now: Date) => ({
-    investigations: { some: { ...EXPERT_STANDS, kind: 'EXPERTISE' } },
-    OR: [
-      { investigations: { some: { latest: true, ...CHALLENGED } } },
-      { investigations: { some: { latest: true, timeLimits: { some: { ruleCode: 'EXPERT_CHALLENGE', status: 'RUNNING', endsAt: { gt: now } } } } } },
-      { parties: { some: ORDER_NOT_SERVED } },
-    ],
-  }),
+  CHALLENGE_WINDOW_OPEN: challengeWindow,
   REPORT_DEPOSITED: () => ({ investigations: { some: { latest: true, ...REPORT_STANDS } } }),
   REPORT_RETURNED: () => ({ investigations: { some: { latest: true, ...REPORT_STANDS, ...OPEN_RETURN } } }),
   INVESTIGATION_HELD: () => ({ investigations: { some: { OR: [{ heldAt: { not: null } }, REPORT_WHOLE] } } }),
@@ -246,13 +255,14 @@ export const MEASURE_FACTS = {
   // The fees of any measure of the file.
   FEE_STATEMENT_FILED: () => ({ investigations: { some: { feeStatementAt: { not: null } } } }),
   FEE_RAISE_PENDING: () => ({ investigations: { some: { feeRaiseRequestedAt: { not: null }, feeRaiseDecidedAt: null, feeOrder: { is: null }, challengeUpheldAt: null, recusedAt: null, replacedAt: null, ...NOT_ENDED } } }),
-  FEES_TO_FIX: () => ({ investigations: { some: FEES_WAITED } }),
+  // Of the latest measure, once nobody may challenge its expert any more; no other measure was ordered before that (R4F-1).
+  FEES_TO_FIX: (now: Date) => ({ OR: [{ investigations: { some: { ...FEES_WAITED, latest: false } } }, { AND: [{ investigations: { some: { ...FEES_WAITED, latest: true } } }, { NOT: challengeWindow(now) }] }] }),
   FEE_STATEMENT_DUE: () => ({ investigations: { some: { ...FEES_WAITED, feeStatementAt: null } } }),
   FEES_ORDERED: () => ({ feeOrders: { some: {} } }),
   FEE_OBJECTION_PENDING: () => ({ feeOrders: { some: { authorizedAt: null, objections: { some: { ruledAt: null } } } } }),
   // No objection may come any more nor waits: every limit of the order run out, and none of its services on its way.
   FEES_SETTLED: (now: Date) => ({ feeOrders: { some: feesSettled(now) } }),
-  FEES_PAYABLE: () => ({ feeOrders: { some: { authorizedAt: { not: null }, paidAt: null } } }),
+  FEES_PAYABLE: () => ({ feeOrders: { some: { authorizedAt: { not: null }, paidAt: null, investigation: { is: FEES_DESERVED } } } }),
   FEES_PAID: () => ({ feeOrders: { some: { paidAt: { not: null } } } }),
 } as const satisfies Partial<Record<CaseFact, (now: Date) => Prisma.CaseFileWhereInput>>;
 
@@ -263,8 +273,12 @@ export function feesSettled(now: Date) {
     objections: { none: { ruledAt: null } },
     investigation: {
       is: {
+        ...FEES_DESERVED,
+        // Something is held to pay him with: under legal aid nothing was deposited (س111).
+        depositedAt: { not: null },
         timeLimits: { none: { ruleCode: 'FEE_OBJECTION', status: 'RUNNING', endsAt: { gt: now } } },
-        envelopes: { none: { purpose: 'FEE_ORDER', supersededAt: null, deemedServedAt: null, status: { in: ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] } } },
+        // Of a party whose service was established exhausted, no tenth day comes (review R4F-4).
+        envelopes: { none: { purpose: 'FEE_ORDER', ...STILL_TO_COME } },
       },
     },
   } satisfies Prisma.ExpertFeeOrderWhereInput;

@@ -26,6 +26,7 @@ export const RESOLVED_NOTIFY_TARGETS: ReadonlySet<NotifyTarget> = new Set<Notify
   // Phase 4, lot 4هـ: the expert the latest measure names, told in his own space (ت-108).
   'APPOINTED_EXPERT',
   // Phase 4, lot 4و: the expert whose report the act concerns, the cashiers and the president of the file's court.
+  'PARTIES',
   'FILING_EXPERT',
   'CASHIER',
   'COURT_PRESIDENT',

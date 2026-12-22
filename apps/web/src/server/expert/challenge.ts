@@ -80,6 +80,9 @@ export async function fileChallenge(tx: Tx, input: ActInput & { readonly value: 
     ...signed(input),
   });
   await tx.expertChallenge.create({ data: { id: challengeId, investigationId, caseFileId, partyId: value.partyId, filedByUserId: subject.userId, filedAt: now, grounds: value.grounds, statement: value.statement, documentId } });
+  // He is asked to stop (art. 126): the meeting to come is called off, and he summons the parties again if the challenge is
+  // dismissed; one already held keeps its minutes to be filed then (review R4F-5).
+  await supersedeOpenSession(tx, input, investigationId, 'TO_COME');
   await appendEvent(tx, { action: 'case.expert.challenged', details: { caseFileId, investigationId, challengeId, partyId: value.partyId, documentId }, caseFileId, actor, legalBasis });
   // «داخل أجل خمسة (5) أيام من تاريخ تقديمه»: the court's time to rule on this request.
   return { ok: true, value: { challengeId, documentId }, limits: { CHALLENGE_RULING: [{ partyId: value.partyId, trigger: now, electronic: true, investigationId }] } };

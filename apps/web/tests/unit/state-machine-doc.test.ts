@@ -39,12 +39,17 @@ const NOTIFIED: Readonly<Record<string, string>> = {
   RAPPORTEUR: 'المقرر',
   RAPPORTEUR_OR_PRESIDENT: 'المقرر، أو رئيس المحكمة قبل تعيينه',
   COUNSEL: 'محامو الأطراف',
+  PARTIES: 'الأطراف ومحاموهم',
   PROSECUTION_OF_COURT: 'النيابة العامة لدى المحكمة',
   REGISTRY: 'كتابة الضبط',
   FORMER_RAPPORTEUR: 'المقرر السابق',
   DESIGNATOR: 'من عين المفوض القضائي',
   DESIGNATED_BAILIFF: 'المفوض القضائي المعين',
   SERVED_ACCOUNTS: 'أصحاب الحسابات التي أودع فيها التبليغ',
+  APPOINTED_EXPERT: 'الخبير المعين',
+  FILING_EXPERT: 'الخبير الذي أودع التقرير',
+  CASHIER: 'صندوق المحكمة',
+  COURT_PRESIDENT: 'رئيس المحكمة',
 };
 
 /** The envelope's states an act leads to (review R4). */
