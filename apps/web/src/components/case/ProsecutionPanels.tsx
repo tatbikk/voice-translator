@@ -40,30 +40,30 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function PresentationPanel({ t, caseFileId, view, now, buttons }: { t: Translator; caseFileId: string; view: PresentationView | null; now: Date; buttons: readonly ReactNode[] }) {
-  if (!view && buttons.length === 0) return null;
+export function PresentationPanel({ t, caseFileId, presentation, now, buttons }: { t: Translator; caseFileId: string; presentation: PresentationView | null; now: Date; buttons: readonly ReactNode[] }) {
+  if (!presentation && buttons.length === 0) return null;
   return (
     <Panel id="presentation-panel" title={t('case.prosecution.title')} buttons={buttons}>
-      {view ? (
+      {presentation ? (
         <>
           <dl className="mt-3 grid gap-x-8 gap-y-2 sm:grid-cols-2">
-            <Fact label={t('case.prosecution.presentedOn')}>{dateTime(t, view.presentedAt)}</Fact>
-            <Fact label={t('case.prosecution.receivedOn')}>{view.receivedAt ? dateTime(t, view.receivedAt) : t('case.prosecution.awaitingReceipt')}</Fact>
-            {view.requestedAt && view.requestedDays !== null ? (
-              <Fact label={t('case.prosecution.requested')}>{t('case.prosecution.requestedLine', { days: view.requestedDays, date: formatMoroccoDate(view.requestedAt) })}</Fact>
+            <Fact label={t('case.prosecution.presentedOn')}>{dateTime(t, presentation.presentedAt)}</Fact>
+            <Fact label={t('case.prosecution.receivedOn')}>{presentation.receivedAt ? dateTime(t, presentation.receivedAt) : t('case.prosecution.awaitingReceipt')}</Fact>
+            {presentation.requestedAt && presentation.requestedDays !== null ? (
+              <Fact label={t('case.prosecution.requested')}>{t('case.prosecution.requestedLine', { days: presentation.requestedDays, date: formatMoroccoDate(presentation.requestedAt) })}</Fact>
             ) : null}
-            {view.grantedDays !== null ? (
+            {presentation.grantedDays !== null ? (
               <Fact label={t('case.prosecution.granted')}>
-                <span className="block">{t('case.prosecution.grantedLine', { days: view.grantedDays })}</span>
-                {view.limit ? <Limit t={t} limit={view.limit} now={now} /> : null}
+                <span className="block">{t('case.prosecution.grantedLine', { days: presentation.grantedDays })}</span>
+                {presentation.limit ? <Limit t={t} limit={presentation.limit} now={now} /> : null}
               </Fact>
             ) : null}
           </dl>
-          {view.conclusions.length > 0 ? (
+          {presentation.conclusions.length > 0 ? (
             <>
               <h3 className="mt-4 text-base font-semibold">{t('case.prosecution.conclusions')}</h3>
               <ul className="mt-1 space-y-1.5">
-                {view.conclusions.map((c) => (
+                {presentation.conclusions.map((c) => (
                   <li key={c.documentId} data-testid="conclusions">
                     <a href={fileOf(caseFileId, c.documentId)}>{t('case.prosecution.conclusionsLink', { date: formatMoroccoDate(c.filedAt) })}</a>
                     {c.late ? <span className="ms-2 inline-block rounded border-2 border-approaching px-2 text-sm font-semibold text-approaching">{t('case.prosecution.late')}</span> : null}

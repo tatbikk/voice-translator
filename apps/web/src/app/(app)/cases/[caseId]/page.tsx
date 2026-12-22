@@ -509,7 +509,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
           <IncompetencePanel t={t} caseFileId={caseFileId} track={track} now={clock.now()} buttons={prosecution.incompetenceButtons} />
-          <PresentationPanel t={t} caseFileId={caseFileId} view={presentation} now={clock.now()} buttons={prosecution.presentationButtons} />
+          <PresentationPanel t={t} caseFileId={caseFileId} presentation={presentation} now={clock.now()} buttons={prosecution.presentationButtons} />
           {investigationSection}
           <Tabs items={tabs} label={t('case.tabs.label')} />
         </div>
