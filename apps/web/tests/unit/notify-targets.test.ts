@@ -13,13 +13,13 @@ describe('the recipients of an act', () => {
       'CASHIER',
       'COUNSEL',
       'COURT_PRESIDENT',
-      // lot 4ز
-      'PANEL_PRESIDENT',
       'DESIGNATED_BAILIFF',
       'DESIGNATOR',
       'FILING_EXPERT',
       'FORMER_RAPPORTEUR',
       'NOTIFICATION_OFFICE',
+      // lot 4ز
+      'PANEL_PRESIDENT',
       'PARTIES',
       'PROSECUTION_OF_COURT',
       'RAPPORTEUR',
