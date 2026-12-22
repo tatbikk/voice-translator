@@ -137,6 +137,12 @@ async function pasteText(draft: DraftRow, actor: EventActor, text: string, now: 
   );
 }
 
+/** The same write for the demo data (seed-expert.ts), which has no session: the text of the draft of this author. */
+export async function pasteReportText(draftId: string, actor: EventActor, text: string, now: Date): Promise<Outcome<ReportDraftView>> {
+  const draft = await load(draftId);
+  return draft && draft.ownerUserId === actor.userId ? pasteText(draft, actor, text, now) : refuse(404, 'NOT_FOUND');
+}
+
 /** Reserves what an upload stores in the draft, in one statement, before any byte is stored (as a brief's: review R4B-4). */
 async function reserve(draftId: string, byteSize: number, annex: boolean): Promise<boolean> {
   const annexes = annex ? 1 : 0;

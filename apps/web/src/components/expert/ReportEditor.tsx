@@ -15,7 +15,6 @@ import type { ReportDraftView } from '@/server/expert/report-drafts';
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base text-text';
 const MIB = 1024 * 1024;
-const CODE = 'case.expert.deposit-report';
 
 interface Receipt {
   readonly filedAt: string;
@@ -31,6 +30,8 @@ export function ReportEditor({
   label,
   lines,
   dict,
+  code,
+  intro,
 }: {
   caseFileId: string;
   initialDraft: ReportDraftView | null;
@@ -39,6 +40,9 @@ export function ReportEditor({
   label: string;
   lines: Omit<ConfirmLines, 'confirm' | 'cancel' | 'title'>;
   dict: Dict;
+  /** the deposit of the report, or «تدارك النقص» of one returned (art. 128; lot 4و) */
+  code: 'case.expert.deposit-report' | 'case.expert.supplement';
+  intro?: string;
 }) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const [draft, setDraft] = useState<ReportDraftView | null>(initialDraft);
@@ -136,7 +140,7 @@ export function ReportEditor({
     setError(null);
     setDialogError(null);
     setSecret('');
-    requestKey.current = requestKeyFor(caseFileId, `${CODE}:${draft.id}`);
+    requestKey.current = requestKeyFor(caseFileId, `${code}:${draft.id}`);
     setOpen(true);
   };
 
@@ -148,14 +152,14 @@ export function ReportEditor({
     }
     setBusy(true);
     setDialogError(null);
-    const res = await apiPost<Receipt>(`/api/v1/cases/${caseFileId}/actions/${CODE}`, { draftId: draft.id, secret }, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, `${CODE}:${draft.id}`) });
+    const res = await apiPost<Receipt>(`/api/v1/cases/${caseFileId}/actions/${code}`, { draftId: draft.id, secret }, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, `${code}:${draft.id}`) });
     setBusy(false);
     setSecret('');
     if (!res.ok) {
       setDialogError(errorText(dict, res.error.messageKey));
       return;
     }
-    clearRequestKey(caseFileId, `${CODE}:${draft.id}`);
+    clearRequestKey(caseFileId, `${code}:${draft.id}`);
     requestKey.current = '';
     setOpen(false);
     setReceipt(res.data);
@@ -199,7 +203,7 @@ export function ReportEditor({
   return (
     <section aria-labelledby="report-editor" className="card px-5 py-5" data-testid="report-editor">
       <h3 id="report-editor" className="text-xl">{t('expert.report.title')}</h3>
-      <p className="mt-1 text-sm text-text-muted">{t('expert.report.intro')}</p>
+      <p className="mt-1 text-sm text-text-muted">{intro ?? t('expert.report.intro')}</p>
       <div aria-live="polite" className="mt-3">
         <p role="status" className={message ? 'text-success' : 'sr-only'}>{message ?? ''}</p>
         <p role="alert" className={error ? 'text-elapsed' : 'sr-only'}>{error ?? ''}</p>

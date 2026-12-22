@@ -96,6 +96,8 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'bailiff.first', fullName: 'السيد راء', roles: [{ role: 'BAILIFF', court: 'firstInstance' }] },
   { key: 'bailiff.second', fullName: 'السيدة شين', roles: [{ role: 'BAILIFF', court: 'firstInstance' }] },
   { key: 'expert.accounting', fullName: 'السيد تاء', roles: [{ role: 'EXPERT' }] },
+  // Phase 4, lot 4و: a second accounting expert of the roll, so that «استبدال الخبير» has someone to name.
+  { key: 'expert.accounting.second', fullName: 'السيد عين كاف', roles: [{ role: 'EXPERT' }] },
   { key: 'enforcement-judge', fullName: 'القاضي ثاء', roles: [{ role: 'ENFORCEMENT_JUDGE', court: 'firstInstance' }] },
   { key: 'litigant', fullName: 'السيد جيم', roles: [{ role: 'LITIGANT' }] },
   // Decision 120, lot 3: a litigant without a lawyer who files for himself, from «دعوى جديدة», before the
@@ -232,4 +234,10 @@ export const DEMO_CASES: readonly DemoCase[] = [
   { court: 'firstInstance', number: 1229, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 18, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1230, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 19, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1231, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 20, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4و: the incidents of an expertise, written in preparation and brought to their states by the acts (seed-expert.ts).
+  { court: 'firstInstance', number: 1232, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 21, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1233, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 22, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1234, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 23, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1235, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 24, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1236, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 25, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

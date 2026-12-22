@@ -1,9 +1,10 @@
 // The demo data of the measures of investigation (Phase 4, lot 4د; every name and number is fictitious). The files 1227 and
 // 1228 are in DEMO_CASES and DEMO_CASE_CONTENT; this file holds what is done to them and the simulated roll of experts.
 
-/** The simulated roll of experts (ت-222): one entry has an account (the demo expert), the others are shown and never named. */
+/** The simulated roll of experts (ت-222): two entries have an account (the demo experts), the others are shown and never named. */
 export const DEMO_EXPERT_ROLL: readonly { readonly fullName: string; readonly specialty: string; readonly account: string | null }[] = [
   { fullName: 'السيد تاء', specialty: 'ACCOUNTING', account: 'expert.accounting' },
+  { fullName: 'السيد عين كاف', specialty: 'ACCOUNTING', account: 'expert.accounting.second' },
   { fullName: 'السيد جيم خاء', specialty: 'BUILDING', account: null },
   { fullName: 'السيدة دال شين', specialty: 'HANDWRITING', account: null },
   { fullName: 'السيد صاد عين', specialty: 'TOPOGRAPHY', account: null },
@@ -51,4 +52,28 @@ export const DEMO_EXPERT_FILES = {
     'معاينة الأشغال المنجزة وتحديد ما لم ينجز منها مقارنة بما اتفق عليه في العقد (نقطة مفترضة لبيئة العرض).',
     'تقدير قيمة الأشغال المنجزة وما بقي مستحقا عنها (نقطة مفترضة لبيئة العرض).',
   ],
+} as const;
+
+/**
+ * The files of the incidents of an expertise (lot 4و), under the same rapporteur, expert and depositor as DEMO_EXPERT_FILES,
+ * each ready for one thing to try: `served`, its limit of challenge open to the counsel; `challenged`, a challenge of the
+ * defendant's counsel to rule on; `reported`, a report deposited, its challenge limits run out, to return or to fix the fees
+ * of; `ordered`, its fees fixed and every time to object run out, to authorize then pay; `unpaid`, its sum owed, for the
+ * cashier's record. The past days fall after the files' registration (forty days before the seed). The plaintiff's name tells
+ * the file seeded from another of the same number.
+ */
+export const DEMO_INCIDENT_FILES = {
+  served: { file: 1232, plaintiff: 'السيد جيم دال' },
+  challenged: { file: 1233, plaintiff: 'السيد زاي حاء' },
+  reported: { file: 1234, plaintiff: 'السيد لام ميم' },
+  ordered: { file: 1235, plaintiff: 'السيد عين فاء' },
+  unpaid: { file: 1236, plaintiff: 'السيد راء شين' },
+  challenger: 'lawyer.service',
+  cashier: 'clerk.cashier',
+  secondExpert: 'expert.accounting.second',
+  challenge: { grounds: ['FORMER_ADVISER'], statement: 'سبق للخبير أن قدم استشارة لأحد الأطراف في موضوع الأشغال (واقعة مفترضة لبيئة العرض).' },
+  daysAgo: { order: 35, deposit: 34, accept: 33, mission: 32, summons: 30, meeting: 20, report: 19, fees: 16 },
+  report: 'عاينت الأشغال وقدرت المنجز منها وما بقي (نص تقرير مفترض لبيئة العرض).\nقيمة الأشغال المنجزة مطابقة لما ورد في العقد (فقرة مفترضة لبيئة العرض).',
+  feesCents: 500_000,
+  feesReason: 'تقدير يراعي عناصر المهمة المنجزة وما استغرقته من وقت (تعليل مفترض لبيئة العرض).',
 } as const;

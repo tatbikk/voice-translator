@@ -603,5 +603,6 @@
   "notifications.expert.fee-ruled": "بت رئيس المحكمة في الاعتراض على أمر تقدير أتعابكم في الملف رقم {number}. تجدون المبلغ في فضائكم.",
   "notifications.expert.fees-ready": "أذن القاضي المقرر بصرف أتعابكم في الملف رقم {number}، وهي جاهزة للصرف من كتابة الضبط.",
   "notifications.expert.fees-paid": "صرفت أتعابكم في الملف رقم {number} من صندوق المحكمة.",
-  "bailiff.kind.FEE_ORDER": "أمر بتقدير أتعاب الخبير"
+  "bailiff.kind.FEE_ORDER": "أمر بتقدير أتعاب الخبير",
+  "case.act.secretMissing": "اكتب الرمز السري للتوقيع."
 }

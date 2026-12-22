@@ -103,6 +103,7 @@ export function InvestigationActButton(props: Props) {
   const [points, setPoints] = useState<readonly string[]>(['']);
   const [specialty, setSpecialty] = useState<string>(SPECIALTIES[0]);
   const [expertId, setExpertId] = useState('');
+  const [byAgreement, setByAgreement] = useState(false);
   const [legalAid, setLegalAid] = useState(false);
   const [legalAidReference, setLegalAidReference] = useState('');
   const [amount, setAmount] = useState('');
@@ -133,6 +134,7 @@ export function InvestigationActButton(props: Props) {
     setPoints(['']);
     setSpecialty(SPECIALTIES[0]);
     setExpertId('');
+    setByAgreement(false);
     setLegalAid(false);
     setLegalAidReference('');
     setAmount('');
@@ -179,7 +181,7 @@ export function InvestigationActButton(props: Props) {
         ...(preliminary ? { judgmentDate, operative: operative.trim() } : {}),
         requestedByPartyId: requestedBy === '' ? null : requestedBy,
         points: points.map((p) => p.trim()),
-        ...(expertise ? { expertEntryId: expertId } : {}),
+        ...(expertise ? { expertEntryId: expertId, ...(byAgreement ? { byAgreement: true } : {}) } : {}),
         ...(legalAid ? { legalAidReference: legalAidReference.trim() } : cents === null ? {} : { amountCents: cents }),
         depositPartyId: charged,
         secret,
@@ -319,6 +321,13 @@ export function InvestigationActButton(props: Props) {
                       </li>
                     ))}
                   </ul>
+                  <div className="mt-3 flex min-h-11 items-start gap-2">
+                    <input id={`${id}-agreement`} type="checkbox" className="mt-1 h-5 w-5" aria-describedby={`${id}-agreement-hint`} checked={byAgreement} onChange={(e) => { setByAgreement(e.target.checked); }} />
+                    <div>
+                      <label htmlFor={`${id}-agreement`}>{t('investigations.order.byAgreement')}</label>
+                      <p id={`${id}-agreement-hint`} className="text-sm text-text-muted">{t('investigations.order.byAgreementHint')}</p>
+                    </div>
+                  </div>
                 </fieldset>
               ) : null}
               <div className="flex min-h-11 items-center gap-2">

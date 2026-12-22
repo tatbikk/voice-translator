@@ -11,10 +11,16 @@ import { caseSnapshot } from '@/server/cases/snapshot';
 import { clock } from '@/server/clock';
 import { getDb } from '@/server/db';
 import { eventTransaction, type EventActor } from '@/server/events/append';
-import { acceptMission, summonParties, transmitMission } from '@/server/expert/acts';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from '@/server/documents/service';
+import { documentStore } from '@/server/documents/store';
+import { acceptMission, depositReport, fileMinutes, summonParties, transmitMission } from '@/server/expert/acts';
+import { fixFees } from '@/server/expert/fees';
+import { createReportDraft, pasteReportText } from '@/server/expert/report-drafts';
 import { depositSum, orderInvestigation } from '@/server/investigations/order';
 import { demoEmail, type DemoCourtKey } from './seed-data/accounts';
-import { DEMO_EXPERT_FILES } from './seed-data/investigations';
+import { DEMO_EXPERT_FILES, DEMO_INCIDENT_FILES } from './seed-data/investigations';
+import { depositedPdf } from './seed-cases';
 import { act, actingAs, type Acting } from './seed-lot5';
 
 const DAY = 86_400_000;
@@ -106,10 +112,19 @@ async function past(
   });
 }
 
-/** The file whose meeting was held yesterday, every party and its counsel served in their accounts ten days ago. */
-async function seedMet(stage: Stage): Promise<boolean> {
+interface PastDays {
+  readonly order: number;
+  readonly deposit: number;
+  readonly accept: number;
+  readonly mission: number;
+  readonly summons: number;
+  readonly meeting: number;
+}
+
+/** The file whose meeting was held, every party and its counsel served in their accounts before it. */
+async function seedMet(stage: Stage, daysAgo: PastDays = DEMO_EXPERT_FILES.met.daysAgo): Promise<boolean> {
   if (await hasMeasure(stage.id)) return false;
-  const { daysAgo, meetingTime } = DEMO_EXPERT_FILES.met;
+  const { meetingTime } = DEMO_EXPERT_FILES.met;
   const now = clock.now();
   const ago = (days: number) => new Date(now.getTime() - days * DAY);
   const rapporteur = await actingAs(DEMO_EXPERT_FILES.rapporteur, 'JUDGE_RAPPORTEUR');
@@ -133,7 +148,56 @@ async function seedMet(stage: Stage): Promise<boolean> {
   return true;
 }
 
-/** Brings the three files to their states; returns how many it moved. */
+/** After the meeting: its minutes and the report, `report` days ago; then, for `withFees`, the order of the fees. */
+async function seedReported(stage: Stage, withFees: boolean): Promise<boolean> {
+  const { daysAgo } = DEMO_INCIDENT_FILES;
+  if (!(await seedMet(stage, daysAgo))) return false;
+  const now = clock.now();
+  const at = new Date(now.getTime() - daysAgo.report * DAY);
+  const rapporteur = await actingAs(DEMO_EXPERT_FILES.rapporteur, 'JUDGE_RAPPORTEUR');
+  const expert = await actingAs(DEMO_EXPERT_FILES.expert, 'EXPERT');
+  const bytes = depositedPdf('expert-minutes');
+  const documentId = randomUUID();
+  const storageKey = `cases/${stage.id}/${documentId}`;
+  await documentStore().put(storageKey, bytes, 'application/pdf');
+  const parties = (await getDb().caseParty.findMany({ where: { caseFileId: stage.id }, select: { id: true } })).map((p) => p.id);
+  await past('case.expert.attendance-minutes', stage.id, expert, at, (input) =>
+    fileMinutes(input.tx, {
+      ...input,
+      value: { conciliation: 'NOT_RECONCILED', attended: parties, attendedCounsel: parties, scan: { documentId, storageKey, sha256: sha256Hex(bytes), byteSize: bytes.byteLength, mediaType: 'application/pdf', title: null } },
+    }),
+  );
+  const draft = await createReportDraft(expert.subject, expert.actor, stage.id, at);
+  if (!draft.ok) throw new Error('seed-expert: no draft of the report');
+  const written = await pasteReportText(draft.value.draftId, expert.actor, DEMO_INCIDENT_FILES.report, at);
+  if (!written.ok) throw new Error('seed-expert: the draft was not written');
+  await past('case.expert.deposit-report', stage.id, expert, at, (input) => depositReport(input.tx, { ...input, value: { draftId: draft.value.draftId } }));
+  if (withFees) {
+    const measure = await getDb().investigation.findFirstOrThrow({ where: { caseFileId: stage.id, latest: true }, select: { id: true } });
+    await past('case.expert.fix-fees', stage.id, rapporteur, new Date(now.getTime() - daysAgo.fees * DAY), (input) =>
+      fixFees(input.tx, { ...input, value: { investigationId: measure.id, amountCents: DEMO_INCIDENT_FILES.feesCents, reason: DEMO_INCIDENT_FILES.feesReason } }),
+    );
+  }
+  return true;
+}
+
+/** The expertise served now, and on it the challenge of the defendant's counsel. */
+async function seedChallenged(stage: Stage, secret: string): Promise<boolean> {
+  if (!(await seedNow(stage, true, secret))) return false;
+  const party = await getDb().caseParty.findFirstOrThrow({ where: { caseFileId: stage.id, side: 'DEFENDANT' }, select: { id: true } });
+  const { grounds, statement } = DEMO_INCIDENT_FILES.challenge;
+  await act('case.expert.challenge', stage.id, await actingAs(DEMO_INCIDENT_FILES.challenger, 'LAWYER'), { partyId: party.id, grounds: [...grounds], statement, secret });
+  return true;
+}
+
+/** The expertise ordered now and nothing deposited: its limit runs. */
+async function seedUnpaid(stage: Stage, secret: string): Promise<boolean> {
+  if (await hasMeasure(stage.id)) return false;
+  await act('case.investigation.order', stage.id, await actingAs(DEMO_EXPERT_FILES.rapporteur, 'JUDGE_RAPPORTEUR'), await orderBody(stage, secret));
+  return true;
+}
+
+/** Brings the files of «فضاء الخبير» and of its incidents to their states; returns how many it moved. */
 export async function seedExpertFiles(courtIds: Record<DemoCourtKey, string>, signingSecret: string): Promise<number> {
   const courtId = courtIds.firstInstance;
   let moved = 0;
@@ -143,5 +207,15 @@ export async function seedExpertFiles(courtIds: Record<DemoCourtKey, string>, si
   if (open && (await seedNow(open, true, signingSecret))) moved += 1;
   const met = await stageOf(courtId, DEMO_EXPERT_FILES.met);
   if (met && (await seedMet(met))) moved += 1;
+  const served = await stageOf(courtId, DEMO_INCIDENT_FILES.served);
+  if (served && (await seedNow(served, true, signingSecret))) moved += 1;
+  const challenged = await stageOf(courtId, DEMO_INCIDENT_FILES.challenged);
+  if (challenged && (await seedChallenged(challenged, signingSecret))) moved += 1;
+  const reported = await stageOf(courtId, DEMO_INCIDENT_FILES.reported);
+  if (reported && (await seedReported(reported, false))) moved += 1;
+  const ordered = await stageOf(courtId, DEMO_INCIDENT_FILES.ordered);
+  if (ordered && (await seedReported(ordered, true))) moved += 1;
+  const unpaid = await stageOf(courtId, DEMO_INCIDENT_FILES.unpaid);
+  if (unpaid && (await seedUnpaid(unpaid, signingSecret))) moved += 1;
   return moved;
 }

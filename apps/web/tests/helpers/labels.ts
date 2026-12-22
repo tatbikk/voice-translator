@@ -651,3 +651,32 @@ export const EXPERT = {
   inPreparation: 'في التجهيز', // states.IN_PREPARATION
   download: /^تنزيل/,
 } as const;
+
+/** The incidents of an expertise (Phase 4, lot 4و): the words of the screens, as expert.json and investigations.json state them. */
+export const INCIDENTS = {
+  ok: 'تأكيد',
+  suspended: 'المهمة موقوفة: ينتظر البت في طلب التجريح',
+  ended: 'انتهى الإجراء',
+  returned: 'أرجع إليكم التقرير لتدارك نقص فيه',
+  reported: 'أودع التقرير',
+  pending: 'ينتظر البت في غرفة المشورة',
+  upheld: /قبلته المحكمة في غرفة المشورة/,
+  ground: 'سبق أن كان الخبير مستشارا لأحد الأطراف أو نائبا قانونيا له',
+  statement: 'بيان أسباب مفترض لبيئة العرض.',
+  operative: 'قبول طلب التجريح (منطوق مفترض لبيئة العرض).',
+  replacementGround: 'CHALLENGED',
+  missing: 'ما ينقص التقرير',
+  reasonField: 'بيان الأسباب',
+  operativeField: 'منطوق المقرر',
+  missingText: 'يعوز التقرير تقدير الباقي من الأشغال (ملاحظة مفترضة لبيئة العرض).',
+  supplementText: 'قدرت ما بقي من الأشغال (تدارك مفترض لبيئة العرض).',
+  reference: 'E2E/4F-1',
+  paid: /صرفت الأتعاب من صندوق المحكمة/,
+  authorized: /أذن القاضي المقرر بصرف الأتعاب/,
+  deposited: /أودع المبلغ بصندوق المحكمة/,
+  supplement: 'تدارك النقص',
+  start: 'بدء مسودة التقرير',
+  text: 'نص التقرير',
+  saveText: 'حفظ النص',
+  secret: 'الرمز السري للتوقيع',
+} as const;

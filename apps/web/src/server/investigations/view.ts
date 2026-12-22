@@ -52,6 +52,8 @@ export interface InvestigationRow {
   readonly feeRaise: { readonly requestedAt: Date; readonly amountCents: number; readonly reason: string } | null;
   // Lot 4و. The register is the file's: the challenges and the orders are read by whoever opens it; what the expert asks or
   // states to the court (his withdrawal, more time, his statement of fees) by the court's side alone.
+  /** the measure whose expert the others replaced, or itself: one expertise (art. 125) */
+  readonly chainId: string;
   readonly byAgreement: boolean;
   readonly replacementGround: string | null;
   readonly recusal: { readonly at: Date; readonly grounds: readonly string[]; readonly reason: string | null } | null;
@@ -199,6 +201,7 @@ export async function investigationRegister(caseFileId: string, subject: UserSub
       sessions: work.get(r.id)?.sessions ?? [],
       reports: work.get(r.id)?.reports ?? [],
       feeRaise: court && r.feeRaiseRequestedAt && r.feeRaiseCents !== null ? { requestedAt: r.feeRaiseRequestedAt, amountCents: Number(r.feeRaiseCents), reason: r.feeRaiseReason ?? '' } : null,
+      chainId: r.rootId ?? r.id,
       byAgreement: r.byAgreement,
       replacementGround: r.replacementGround,
       recusal: r.recusedAt ? { at: r.recusedAt, grounds: court ? r.recusalGrounds : [], reason: court ? r.recusalReason : null } : null,

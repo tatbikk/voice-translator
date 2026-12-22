@@ -1,4 +1,4 @@
-import { formatMoroccoDate, PROCEDURE_ACTIONS, lawArticles, SECURITY_POLICY } from '@mahkama/core';
+import { CHALLENGE_GROUNDS, formatMoroccoDate, PROCEDURE_ACTIONS, REPORT_DAYS, lawArticles, SECURITY_POLICY } from '@mahkama/core';
 import type { Translator } from '@/i18n/translate';
 import type { Dict } from '@/components/client/messages';
 import type { MissionDocument, MissionView } from '@/server/expert/missions';
@@ -9,6 +9,8 @@ import { TABLE } from '@/components/ui/table-style';
 import { TableFrame } from '@/components/ui/TableFrame';
 import { ExpertActButton } from './ExpertActs';
 import { DepositState, ReportLimit } from './MissionFacts';
+import { MissionFees, MissionNews } from './MissionIncidents';
+import { SignedActWindow, type Field } from '@/components/case/SignedActWindow';
 import { specialtyText } from './MissionList';
 import { ReportEditor } from './ReportEditor';
 import { Reports } from './Reports';
@@ -38,6 +40,42 @@ export function MissionDetail({ t, mission, dict, now }: { t: Translator; missio
   const docTitle = (d: MissionDocument) => d.title ?? t(`case.docType.${d.docType}`);
   const href = (id: string) => `/api/v1/expert/missions/${mission.caseFileId}/documents/${id}`;
   const openSession = mission.sessions.find((s) => !s.superseded && !s.minutesFiledAt);
+  const incident = (code: string, fields: readonly Field[], extra: { intro?: string; fixed?: Readonly<Record<string, unknown>>; target?: string } = {}) => {
+    if (!has(code)) return null;
+    const { caseFileId, label, lines } = common(code);
+    return <SignedActWindow key={code} caseFileId={caseFileId} code={code} label={label} lines={lines} dict={dict} secretHint={t('expert.secret.hint')} testId={code} fields={fields} {...extra} />;
+  };
+  const textField = (name: string, label: string, missing: string, max = 2000): Field => ({ kind: 'textarea', name, label, max, missing });
+  const orderId = mission.fees?.orderId ?? null;
+  const incidents = [
+    incident(
+      'case.expert.recuse',
+      [
+        { kind: 'ticks', name: 'grounds', label: t('expert.recuse.grounds'), choices: CHALLENGE_GROUNDS.map((g) => ({ value: g, label: t(`expert.ground.${g}`) })), missing: t('expert.recuse.groundsMissing') },
+        textField('reason', t('expert.recuse.reason'), t('expert.recuse.reasonMissing')),
+      ],
+      { intro: t('expert.recuse.intro') },
+    ),
+    incident(
+      'case.expert.request-extension',
+      [
+        { kind: 'days', name: 'days', label: t('expert.extend.days'), min: REPORT_DAYS.min, max: REPORT_DAYS.max, missing: t('expert.extend.daysMissing', { min: REPORT_DAYS.min, max: REPORT_DAYS.max }) },
+        textField('reason', t('expert.extend.reason'), t('expert.extend.reasonMissing')),
+      ],
+      { intro: t('expert.extend.intro') },
+    ),
+    incident(
+      'case.expert.fee-statement',
+      [
+        { kind: 'amount', name: 'amountCents', label: t('expert.statement.amount'), missing: t('expert.statement.amountMissing') },
+        textField('detail', t('expert.statement.detail'), t('expert.statement.detailMissing'), 4000),
+      ],
+      { intro: t('expert.statement.intro') },
+    ),
+    orderId && mission.fees && !mission.fees.objected && !mission.fees.authorizedAt
+      ? incident('case.expert.object-own-fees', [textField('reason', t('expert.object.reason'), t('expert.object.reasonMissing'), 4000)], { intro: t('expert.object.intro'), fixed: { feeOrderId: orderId }, target: orderId })
+      : null,
+  ].filter((b) => b !== null);
   const canPrintForm = mission.open && mission.sessions.some((s) => !s.superseded);
 
   return (
@@ -101,11 +139,13 @@ export function MissionDetail({ t, mission, dict, now }: { t: Translator; missio
         </TableFrame>
       </section>
 
-      {!mission.open && mission.state !== 'DECLINED' && mission.state !== 'ENDED' ? (
+      <MissionNews t={t} mission={mission} />
+
+      {!mission.open && !mission.suspended && mission.state !== 'DECLINED' && mission.state !== 'ENDED' && mission.state !== 'REPORTED' ? (
         <p className="card px-5 py-4" data-testid="mission-locked">{t(mission.legalAid ? 'expert.locked.legalAid' : 'expert.locked')}</p>
       ) : null}
 
-      {has('case.expert.accept') || has('case.expert.decline') || has('case.expert.summon-parties') || has('case.expert.attendance-minutes') || has('case.expert.request-fee-raise') || canPrintForm ? (
+      {has('case.expert.accept') || has('case.expert.decline') || has('case.expert.summon-parties') || has('case.expert.attendance-minutes') || has('case.expert.request-fee-raise') || canPrintForm || incidents.length > 0 ? (
         <section aria-labelledby="acts-title">
           <h2 id="acts-title" className="mb-3 text-xl">{t('expert.acts.title')}</h2>
           <div className="flex flex-wrap gap-3">
@@ -121,10 +161,13 @@ export function MissionDetail({ t, mission, dict, now }: { t: Translator; missio
               />
             ) : null}
             {has('case.expert.request-fee-raise') ? <ExpertActButton kind="feeRaise" amountCents={mission.amountCents} {...common('case.expert.request-fee-raise')} /> : null}
+            {incidents}
             {canPrintForm ? <ButtonLink href={`/expert/${mission.caseFileId}/minutes-form`}>{t('expert.minutes.form')}</ButtonLink> : null}
           </div>
         </section>
       ) : null}
+
+      <MissionFees t={t} mission={mission} now={now} />
 
       {mission.open ? (
         <>
@@ -194,13 +237,15 @@ export function MissionDetail({ t, mission, dict, now }: { t: Translator; missio
             </section>
           ) : null}
 
-          {mission.state === 'OPEN' ? (
+          {mission.state === 'OPEN' || mission.state === 'RETURNED' ? (
             <ReportEditor
               caseFileId={mission.caseFileId}
               initialDraft={mission.draft}
-              canDeposit={has('case.expert.deposit-report')}
-              label={t('actions.case.expert.deposit-report.label')}
-              lines={linesOf('case.expert.deposit-report')}
+              code={mission.state === 'RETURNED' ? 'case.expert.supplement' : 'case.expert.deposit-report'}
+              canDeposit={has(mission.state === 'RETURNED' ? 'case.expert.supplement' : 'case.expert.deposit-report')}
+              label={t(`actions.${mission.state === 'RETURNED' ? 'case.expert.supplement' : 'case.expert.deposit-report'}.label`)}
+              lines={linesOf(mission.state === 'RETURNED' ? 'case.expert.supplement' : 'case.expert.deposit-report')}
+              {...(mission.state === 'RETURNED' ? { intro: t('expert.supplement.intro') } : {})}
               dict={dict}
             />
           ) : null}

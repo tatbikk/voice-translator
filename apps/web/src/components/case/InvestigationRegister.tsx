@@ -7,6 +7,7 @@ import { dirhams, longDay } from '@/components/case/format';
 import { LimitCounter } from '@/components/expert/LimitCounter';
 import { Reports } from '@/components/expert/Reports';
 import { Sessions } from '@/components/expert/Sessions';
+import { Challenges, Fact, FeeFacts, IncidentFacts } from './IncidentFacts';
 
 // «سجل إجراءات التحقيق» (Phase 4, lot 4د; ت-311; arts. 105, 116 to 119 and 123): each measure of the file the reader may open,
 // the latest first: its kind and its date, its source (marked «حكم تمهيدي» when it is the operative part of the panel's
@@ -67,16 +68,25 @@ function ExpertFacts({ t, row, now }: { t: Translator; row: InvestigationRow; no
   );
 }
 
-function Fact({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
-  return (
-    <div className="grid gap-0.5 sm:grid-cols-[11rem_1fr] sm:gap-4" {...(testId ? { 'data-testid': testId } : {})}>
-      <dt className="font-semibold text-ink-800">{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-
-export function InvestigationRegister({ t, caseId, rows, now, children }: { t: Translator; caseId: string; rows: readonly InvestigationRow[]; now: Date; children?: ReactNode }) {
+export function InvestigationRegister({
+  t,
+  caseId,
+  rows,
+  now,
+  children,
+  rowActs,
+  challengeActs,
+}: {
+  t: Translator;
+  caseId: string;
+  rows: readonly InvestigationRow[];
+  now: Date;
+  children?: ReactNode;
+  /** the acts on the fees of one measure, any of the file (lot 4و) */
+  rowActs?: (row: InvestigationRow) => readonly ReactNode[];
+  /** the rapporteur's buttons beside a challenge that waits */
+  challengeActs?: (challengeId: string) => ReactNode;
+}) {
   return (
     <section aria-labelledby="investigations-title" className="mb-8" data-testid="investigation-register">
       <h3 id="investigations-title" className="mb-1 text-lg">{t('investigations.register.title')}</h3>
@@ -119,7 +129,14 @@ export function InvestigationRegister({ t, caseId, rows, now, children }: { t: T
               {r.otherDepositPartyName ? <Fact label={t('investigations.field.other')}>{r.otherDepositPartyName}</Fact> : null}
               <Fact label={t('investigations.field.state')}>{stateText(t, r)}</Fact>
               {r.kind === 'EXPERTISE' && r.expert ? <ExpertFacts t={t} row={r} now={now} /> : null}
+              <IncidentFacts t={t} row={r} />
             </dl>
+            <Challenges t={t} row={r} now={now} {...(challengeActs ? { acts: challengeActs } : {})} />
+            {r.fees ? <FeeFacts t={t} fees={r.fees} now={now} /> : null}
+            {(() => {
+              const acts = rowActs?.(r) ?? [];
+              return acts.length > 0 ? <div className="mt-3 flex flex-wrap gap-3">{acts}</div> : null;
+            })()}
             {r.sessions.length > 0 ? (
               <div className="mt-4">
                 <h5 className="mb-2 font-semibold text-ink-800">{t('expert.sessions.title')}</h5>

@@ -318,8 +318,8 @@ async function main(): Promise<void> {
     await registers.end();
   }
   // The demo lawyers sign with the demo password (decision 48), and so does the litigant who files for himself (decision 120)
-  // and the demo expert (lot 4هـ).
-  for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self', 'lawyer.service', 'lawyer.appearing', 'expert.accounting']) {
+  // and the demo experts (lot 4هـ), and the cashier who records and pays (lot 4و).
+  for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self', 'lawyer.service', 'lawyer.appearing', 'lawyer.opposing', 'clerk.cashier', 'expert.accounting', 'expert.accounting.second']) {
     const lawyer = await db.user.findUniqueOrThrow({ where: { email: demoEmail(key) }, select: { id: true } });
     if (!(await db.signingCredential.findUnique({ where: { userId: lawyer.id }, select: { id: true } }))) await setSigningSecret(lawyer.id, env.SEED_DEMO_PASSWORD);
   }

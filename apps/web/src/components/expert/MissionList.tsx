@@ -7,7 +7,7 @@ import { DepositState, ReportLimit } from './MissionFacts';
 // «فضاء الخبير» (Phase 4, lot 4هـ; arts. 119, 120 and 124): the missions given to the expert, those that await him first. A
 // mission declined or ended has no page to open.
 
-export const HAS_PAGE: readonly MissionSummary['state'][] = ['APPOINTED', 'ACCEPTED', 'OPEN', 'REPORTED'];
+export const HAS_PAGE: readonly MissionSummary['state'][] = ['APPOINTED', 'ACCEPTED', 'OPEN', 'REPORTED', 'RETURNED', 'SUSPENDED'];
 
 export function specialtyText(t: Translator, mission: MissionSummary): string {
   return mission.specialty ? t(`investigations.specialty.${mission.specialty}`) : t('expert.specialty.none');

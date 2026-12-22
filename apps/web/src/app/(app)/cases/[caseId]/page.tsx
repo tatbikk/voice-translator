@@ -18,6 +18,7 @@ import { ExchangeActButton, type ExchangePartyChoice } from '@/components/case/E
 import { ExchangeTimeline, type ExchangeLimit } from '@/components/case/ExchangeTimeline';
 import { InvestigationActButton, InvestigationDepositPanel } from '@/components/case/InvestigationActs';
 import { InvestigationRegister } from '@/components/case/InvestigationRegister';
+import { expertIncidentActs } from '@/components/case/expert-incident-acts';
 import { expertRoll, investigationRegister, missionChoice } from '@/server/investigations/view';
 import { exchangePartiesOf, type BriefView } from '@/server/briefs/view';
 import { readyHearingsOf } from '@/server/briefs/ready-hearings';
@@ -252,7 +253,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const exchangeParties = serveAct || replyAct || orderAct || has('case.investigation.authorize-other-party') ? await exchangePartiesOf(context.subject, resource.snapshot) : null;
   const partyChoices: ExchangePartyChoice[] = (exchangeParties ?? []).map((p) => ({ id: p.id, name: p.name, sideLabel: t(`case.parties.side.${p.side}`), electronic: p.electronic }));
   const investigations = await investigationRegister(resource.snapshot.caseFileId, context.subject, resource.snapshot, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() });
-  const roll = orderAct ? ((await expertRoll(context.subject, resource.snapshot)) ?? []) : [];
+  const roll = orderAct || has('case.expert.replace') ? ((await expertRoll(context.subject, resource.snapshot)) ?? []) : [];
   const ongoing = investigations?.find((r) => r.state === 'ONGOING') ?? null;
   const depositAct = investigationActs.find((a) => a.code === 'case.investigation.deposit');
   // Lot 4هـ: the rapporteur's two acts towards the expert, each only when the core listed it; what he may open to him.
@@ -316,6 +317,20 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const investigationAct = (code: string) => investigationActs.find((a) => a.code === code);
   const chargedId = ongoing?.depositPartyId ?? null;
   const investigationParties = partyChoices.map((p) => ({ id: p.id, name: p.name, sideLabel: p.sideLabel }));
+  // Lot 4و: the challenge, the replacement, the report returned, the fees and the cashier's record, each when listed.
+  const incidents = expertIncidentActs({
+    t,
+    dict: actDict,
+    caseFileId,
+    actions,
+    linesOf,
+    rows: investigations ?? [],
+    parties: view.parties.map((p) => ({ id: p.id, name: p.displayName })),
+    roll,
+    snapshot: resource.snapshot,
+    subject: context.subject,
+    now: clock.now(),
+  });
   const investigationSection =
     (investigations && investigations.length > 0) || orderAct ? (
       <>
@@ -330,7 +345,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
             authorized={ongoing.otherDepositPartyName !== null}
           />
         ) : null}
-        <InvestigationRegister t={t} caseId={caseFileId} rows={investigations ?? []} now={clock.now()}>
+        <InvestigationRegister t={t} caseId={caseFileId} rows={investigations ?? []} now={clock.now()} rowActs={incidents.rowActs} challengeActs={incidents.challengeActs}>
+          {incidents.header}
           {orderAct ? <InvestigationActButton kind="order" caseFileId={caseFileId} label={orderAct.label} lines={linesOf(orderAct)} dict={actDict} parties={investigationParties} roll={roll.map((r) => ({ id: r.id, name: r.fullName, specialty: r.specialty, hasAccount: r.hasAccount }))} /> : null}
           {transmitAct && choice ? (
             <InvestigationActButton

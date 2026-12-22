@@ -133,7 +133,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </Box>
         </div>
       ) : null}
-      {missions ? <MissionBox t={t} missions={missions.filter((m) => m.state === 'APPOINTED' || m.state === 'OPEN')} /> : null}
+      {missions ? <MissionBox t={t} missions={missions.filter((m) => m.state === 'APPOINTED' || m.state === 'OPEN' || m.state === 'RETURNED')} /> : null}
       <div className="grid gap-6 lg:grid-cols-3">
         <Box
           id="awaiting"
