@@ -44,6 +44,13 @@ describe('the repairs of a release on the timeline', () => {
     }
   });
 
+  // Review of lot 4هـ (R4E-6): a report being drafted is its author's alone, as a brief is.
+  it('no one reads that a report is being drafted', () => {
+    for (const action of ['expert.report-draft.created', 'expert.report-draft.updated']) {
+      for (const courtSide of [true, false]) expect(timelineVisible(action, { caseFileId: FILE, draftId: DOCUMENT }, new Set(), courtSide, courtSide)).toBe(false);
+    }
+  });
+
   it('every event of a measure and of its expert is named on the timeline', () => {
     const shown = Object.keys(EVENT_TYPES).filter((action) => action.startsWith('case.investigation.') || action.startsWith('case.expert.'));
     expect(shown.length).toBeGreaterThan(12);

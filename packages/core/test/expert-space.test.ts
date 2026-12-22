@@ -271,3 +271,17 @@ describe('lot 4هـ: the events tell no text', () => {
     expect(() => validateEventDetails('case.expert.parties-summoned', { ...summoned, place: 'مكتب الخبير' })).toThrow();
   });
 });
+
+describe('lot 4هـ, review: the time to challenge the expert outlives his report (arts. 123 and 126; R4E-2)', () => {
+  it('leaves the challenge open to counsel while his limit runs, the file back in preparation', () => {
+    const code = 'case.expert.challenge';
+    const withLimit = (status: CaseSnapshot['status'], endsAt: Date): CaseSnapshot => {
+      return { ...snapshot({ status, facts: ['REPORT_DEPOSITED', 'INVESTIGATION_HELD'] }), deadlines: [{ code: 'EXPERT_CHALLENGE', partyId: PARTY, endsAt, status: 'RUNNING' }] };
+    };
+    const later = new Date(NOW.getTime() + 86_400_000);
+    expect(allowed(counsel, code, withLimit('IN_PREPARATION', later))).toBe(true);
+    expect(allowed(counsel, code, withLimit('IN_EXPERTISE', later))).toBe(true);
+    expect(allowed(counsel, code, withLimit('IN_PREPARATION', new Date(NOW.getTime() - 1)))).toBe(false);
+    expect(allowed(expert, code, withLimit('IN_PREPARATION', later))).toBe(false);
+  });
+});

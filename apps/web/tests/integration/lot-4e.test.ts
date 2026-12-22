@@ -524,3 +524,94 @@ describe('lot 4هـ: a report after its limit', () => {
     expect(receipt.late).toBe(true);
   });
 });
+
+// Independent review of the lot, written before the repairs (docs/security/phase-4-review.md, «الشطر 4هـ»).
+describe('lot 4هـ, review: whoever the minutes must find present or served (art. 127; R4E-1)', () => {
+  /** The counsel of the defendant's side from now on: beside the one it had, or in his place. */
+  async function appoint(s: Setup, how: 'BESIDE' | 'INSTEAD'): Promise<TestUser> {
+    const lawyer = await createUser({ roles: ['LAWYER'], label: 'late-counsel' });
+    const at = clock.now();
+    if (how === 'INSTEAD') await sql(`UPDATE "Representation" SET "endedAt" = $2 WHERE "partyId" = $1 AND "endedAt" IS NULL`, [s.scenario.defendantPartyId, at]);
+    await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, $4)`, [randomUUID(), s.scenario.defendantPartyId, lawyer.id, at]);
+    return lawyer;
+  }
+
+  it('refuses the minutes when a party called alone took a counsel since, who was neither summoned nor present', async () => {
+    const s = await openMission();
+    await sql(`UPDATE "Representation" SET "endedAt" = now() WHERE "partyId" = $1`, [s.scenario.defendantPartyId]);
+    await must(expert, s.scenario.caseFileId, 'case.expert.summon-parties', summons(10));
+    await appoint(s, 'BESIDE');
+    await daysPass(11);
+    const refused = await minutes(expert, s, {});
+    expect(refused.status, describeResponse(refused)).toBe(409);
+    const ok = await minutes(expert, s, { attendedCounsel: s.scenario.defendantPartyId });
+    expect(ok.status, describeResponse(ok)).toBe(200);
+  });
+
+  it('refuses them when the counsel summoned was replaced, until the parties are summoned again', async () => {
+    const s = await openMission();
+    await must(expert, s.scenario.caseFileId, 'case.expert.summon-parties', summons(10));
+    await appoint(s, 'INSTEAD');
+    await daysPass(11);
+    const refused = await minutes(expert, s, {});
+    expect(refused.status, describeResponse(refused)).toBe(409);
+    await must(expert, s.scenario.caseFileId, 'case.expert.summon-parties', summons(10));
+    await daysPass(11);
+    const ok = await minutes(expert, s, {});
+    expect(ok.status, describeResponse(ok)).toBe(200);
+  });
+});
+
+describe('lot 4هـ, review: a shorter notice repairs no summons given before it (art. 127; R4E-3)', () => {
+  it('refuses the minutes of a meeting summoned under the five days, authorized after it was held', async () => {
+    const s = await openMission({ defendantAccount: false });
+    const file = s.scenario.caseFileId;
+    await must(expert, file, 'case.expert.summon-parties', summons(10));
+    await daysPass(11);
+    // The defendant was served the day before the meeting.
+    await sql(
+      `UPDATE "Envelope" SET status = 'SERVED', "dispatchedAt" = m."meetingAt" - interval '2 days', "servedAt" = m."meetingAt" - interval '1 day'
+         FROM (SELECT "meetingAt" FROM "ExpertSession" WHERE "caseFileId" = $1) m WHERE "caseFileId" = $1 AND purpose = 'EXPERT_SUMMONS' AND "partyId" = $2`,
+      [file, s.scenario.defendantPartyId],
+    );
+    expect((await minutes(expert, s, {})).status).toBe(409);
+    await must(s.scenario.users.rapporteur, file, 'case.expert.authorize-short-notice', { reason: 'خطر تلف الدفاتر', secret: SECRET });
+    const res = await minutes(expert, s, {});
+    expect(res.status, describeResponse(res)).toBe(409);
+    const view = await missionOf(expert, s);
+    expect(view?.sessions[0]?.service.filter((e) => !e.inTime).map((e) => e.partyId)).toEqual([s.scenario.defendantPartyId]);
+  });
+});
+
+describe('lot 4هـ, review: a summons on its way whose meeting is no longer the one (R4E-4)', () => {
+  const onItsWay = (s: Setup) =>
+    sql<{ status: string; superseded: boolean }>(
+      `SELECT status::text AS status, "supersededAt" IS NOT NULL AS superseded FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'EXPERT_SUMMONS' AND "partyId" = $2 ORDER BY "createdAt"`,
+      [s.scenario.caseFileId, s.scenario.defendantPartyId],
+    );
+  const leave = (s: Setup) =>
+    sql(`UPDATE "Envelope" SET status = 'DISPATCHED', "dispatchedAt" = now() WHERE "caseFileId" = $1 AND purpose = 'EXPERT_SUMMONS' AND "partyId" = $2 AND status = 'READY'`, [
+      s.scenario.caseFileId,
+      s.scenario.defendantPartyId,
+    ]);
+
+  it('is marked superseded by a later summons, and by the end of the measure', async () => {
+    const s = await openMission({ defendantAccount: false });
+    const file = s.scenario.caseFileId;
+    await must(expert, file, 'case.expert.summon-parties', summons(20));
+    await leave(s);
+    await must(expert, file, 'case.expert.summon-parties', summons(25));
+    expect(await onItsWay(s)).toEqual([{ status: 'DISPATCHED', superseded: true }, { status: 'READY', superseded: false }]);
+    await leave(s);
+    await must(s.scenario.users.rapporteur, file, 'case.investigation.withdraw', { reason: 'لم يعد للإجراء موجب', secret: SECRET });
+    expect(await onItsWay(s)).toEqual([{ status: 'DISPATCHED', superseded: true }, { status: 'DISPATCHED', superseded: true }]);
+    expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.envelope.superseded-on-its-way'`, [file])).toBe(2);
+  });
+
+  it('is the only other envelope the database lets mark', async () => {
+    const s = await openMission({ defendantAccount: false });
+    await expect(
+      sql(`UPDATE "Envelope" SET "supersededAt" = now(), "dispatchedAt" = now(), status = 'DISPATCHED' WHERE "caseFileId" = $1 AND purpose = 'INVESTIGATION_ORDER'`, [s.scenario.caseFileId]),
+    ).rejects.toThrow();
+  });
+});
