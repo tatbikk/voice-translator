@@ -53,6 +53,22 @@ export interface TimeLimitRule {
   readonly effectOnExpiry: string;
   readonly articles: readonly number[];
   readonly uncertain?: boolean;
+  /**
+   * The day from which the law the rule transcribes is in force, when a version of the table came to carry it later: an event
+   * since that day runs by it (lot 4ز, R4G-7). Absent: the rule governs only the events of its own version's days.
+   */
+  readonly appliesFrom?: string;
+}
+
+/**
+ * The rule of a code for an event of the given day: of the table in force that day; else, of the table in force today, when
+ * its rule states that it applies from a day not after the event (appliesFrom). Null when neither carries it.
+ */
+export function limitRuleFor(code: string, day: string, ofDay: TimeLimitRuleSet, today: TimeLimitRuleSet): { readonly set: TimeLimitRuleSet; readonly rule: TimeLimitRule } | null {
+  const rule = ofDay.rules.find((r) => r.code === code);
+  if (rule) return { set: ofDay, rule };
+  const later = today.rules.find((r) => r.code === code);
+  return later?.appliesFrom !== undefined && day >= later.appliesFrom ? { set: today, rule: later } : null;
 }
 
 export interface Setting<T> {

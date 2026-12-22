@@ -753,7 +753,8 @@ at(7, 'case.hearing.return-to-rapporteur', {
   nextStatus: 'IN_PREPARATION', opens: ['RETURN_TO_HEARING'], level: 'HUMAN_DECISION',
 });
 at(7, 'case.hearing.reserve', {
-  statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }], articles: [108], awaited: true,
+  // Never with a plea of incompetence undecided, nor once the court held it has no jurisdiction (art. 27; review R4G-6).
+  statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }, { notFact: 'INCOMPETENCE_PENDING' }, { notFact: 'COURT_INCOMPETENT' }], articles: [108], awaited: true,
   nextStatus: 'IN_DELIBERATION', level: 'HUMAN_DECISION',
 });
 at(7, 'case.hearing.reopen', {

@@ -9,6 +9,7 @@ import {
   effectViolations,
   envelopeEffectViolations,
   lawArticles,
+  limitRuleFor,
   moroccoDay,
   startOfMoroccoDay,
   type AutomaticRecord,
@@ -272,14 +273,12 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
         if (error instanceof NoRuleInForceError) throw new DeclaredEffectError(code, `NO_RULE_IN_FORCE:${limit}`);
         throw error;
       }
-      let rule = rules.rules.find((r) => r.code === limit);
-      // A rule the table in force on the trigger's day did not carry yet, written since for the same law (the eight days of
-      // art. 27 of a brief filed before version 2026-12-22.1; lot 4ز): the table in force on the day of the act.
-      if (!rule) {
-        rules = await timeLimitRules(now);
-        rule = rules.rules.find((r) => r.code === limit);
-      }
-      if (!rule) throw new DeclaredEffectError(code, `NO_RULE:${limit}`);
+      // Of the table in force on the trigger's day, or of the one in force now when its rule states that it applies from an
+      // earlier day (the eight days of art. 27 of a brief filed before version 2026-12-22.1; lot 4ز, R4G-7).
+      const found = limitRuleFor(limit, moroccoDay(trigger), rules, await timeLimitRules(now));
+      if (!found) throw new DeclaredEffectError(code, `NO_RULE:${limit}`);
+      const { rule } = found;
+      rules = found.set;
       if ((rule.fixedByJudge === true) !== (statement.fixedDate !== undefined)) throw new DeclaredEffectError(code, `FIXED_DATE:${limit}`);
       calendar ??= await holidayCalendar(now);
       outages ??= await registeredOutages(tx, now);

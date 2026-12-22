@@ -13,6 +13,7 @@ import {
   missionExpertOf,
   type MissionScope,
   type PresentationScope,
+  type WithheldConclusions,
   type DeadlineCode,
   type PartyFact,
   type UserSubject,
@@ -341,6 +342,17 @@ async function presentationScopeOf(db: Pick<Prisma.TransactionClient, 'document'
   return { briefIds: [...current.briefIds], documentIds: kept.map((d) => d.id), orderDocumentIds: [...orders, ...copies.map((d) => d.id)] };
 }
 
+/** The prosecution's conclusions filed since a plea was confirmed on a brief not served, until it is served or ruled on (core; R4G-2). */
+async function withheldConclusionsOf(
+  db: Pick<Prisma.TransactionClient, 'document'>,
+  caseFileId: string,
+  plea: { readonly judgedAt: Date | null; readonly confirmedAt: Date; readonly brief: { readonly partyId: string; readonly servedAt: Date | null } | null } | null,
+): Promise<WithheldConclusions | null> {
+  if (!plea?.brief || plea.judgedAt !== null || plea.brief.servedAt !== null) return null;
+  const documents = await db.document.findMany({ where: { caseFileId, docType: 'PROSECUTION_CONCLUSIONS', depositedAt: { gte: plea.confirmedAt } }, select: { id: true } });
+  return { documentIds: documents.map((d) => d.id), partyId: plea.brief.partyId };
+}
+
 /** The decisions whose fields and signature circle make the judgment's facts. */
 export const JUDGMENT_DECISION_KINDS: readonly string[] = ['JUDGMENT', 'APPELLATE_DECISION'];
 
@@ -472,7 +484,7 @@ export async function caseSnapshot(
       },
       // Lot 4ز: the presentation in force to the prosecution, and the plea of incompetence.
       presentations: { where: { supersededAt: null }, take: 1 },
-      incompetencePlea: { select: { judgedAt: true, competent: true } },
+      incompetencePlea: { select: { judgedAt: true, competent: true, confirmedAt: true, brief: { select: { partyId: true, servedAt: true } } } },
       briefs: { take: 1, select: { id: true } },
       envelopes: { where: { status: 'READY' }, take: 1, select: { id: true } },
       decisions: { select: { kind: true, pronouncedAt: true, final: true, provisionalEnforcement: true, signatureCircleId: true } },
@@ -613,6 +625,7 @@ export async function caseSnapshot(
     appointedExpertUserId: appointedExpert,
     mission: investigation && missionExpertOf(measure) !== null ? await missionScopeOf(db, caseFileId, investigation) : null,
     filingExperts: file.investigations.length > 0 ? await filingExpertsOf(db, caseFileId) : [],
+    withheldConclusions: await withheldConclusionsOf(db, caseFileId, file.incompetencePlea),
     presentation: presentation ? await presentationScopeOf(db, caseFileId, presentation) : null,
     facts: [...facts],
     parties: file.parties.map((p) => {

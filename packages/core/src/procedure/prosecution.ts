@@ -12,6 +12,15 @@ export interface PresentationScope {
   readonly orderDocumentIds: readonly string[];
 }
 
+/**
+ * The conclusions the prosecution filed on a plea made in a brief not served yet, while it is not ruled on (review R4G-2): they
+ * would tell the plea to whoever may not read that brief (س74). `partyId`: the party that filed the brief.
+ */
+export interface WithheldConclusions {
+  readonly documentIds: readonly string[];
+  readonly partyId: string;
+}
+
 /** The statuses in which a presentation is open: until the case is reserved for deliberation («قبل إقفال باب المناقشة»). */
 export const PRESENTATION_STATUSES: readonly CaseStatus[] = statusesBetween('RAPPORTEUR_ASSIGNED', 'READY');
 

@@ -3,7 +3,7 @@
 // it from the database for every request (src/server/cases/snapshot.ts); the
 // core never reads the database, the clock or the request.
 import type { MissionScope } from './investigation';
-import type { PresentationScope } from './prosecution';
+import type { PresentationScope, WithheldConclusions } from './prosecution';
 import type { CaseKind, CaseStatus } from './states';
 
 /** Facts about the whole file, read from its data. */
@@ -263,6 +263,8 @@ export interface CaseSnapshot {
   readonly filingExperts?: readonly { readonly userId: string; readonly documentIds: readonly string[] }[];
   /** what the presentation in force opens to the prosecution (lot 4ز); absent or null without one */
   readonly presentation?: PresentationScope | null;
+  /** her conclusions on a plea an opponent may not know of yet (lot 4ز, R4G-2) */
+  readonly withheldConclusions?: WithheldConclusions | null;
   readonly facts: readonly CaseFact[];
   readonly parties: readonly PartySnapshot[];
   /** the time limits of the file that are not closed */

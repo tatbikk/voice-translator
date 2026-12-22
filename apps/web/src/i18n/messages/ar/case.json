@@ -455,6 +455,7 @@
   "documents.orderCopy.prosecution.INCOMPETENCE_JUDGMENT.competent": "قضت المحكمة باختصاصها النوعي.",
   "documents.orderCopy.prosecution.INCOMPETENCE_JUDGMENT.incompetent": "قضت المحكمة بعدم اختصاصها النوعي.",
   "documents.orderCopy.prosecution.INCOMPETENCE_JUDGMENT.operative": "منطوق الحكم: {text}",
+  "documents.orderCopy.prosecution.INCOMPETENCE_JUDGMENT.unserved": "ولم تبلغ المذكرة التي أثير فيها الدفع إلى الأطراف قبل البت فيه، للسبب الآتي: {reason}",
   "documents.orderCopy.prosecution.INCOMPETENCE_JUDGMENT.closing": "ويمكن استئناف هذا الحكم خلال أجل عشرة أيام من تاريخ التبليغ به (المادة 27). وقد أدخله القاضي المقرر كما صدر.",
   "documents.summons.intro": "تستدعي المحكمة المعني بهذا الاستدعاء إلى الجلسة المبينة أسفله (المادة 81).",
   "documents.summons.addressee": "المستدعى:",

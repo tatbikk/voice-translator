@@ -31,7 +31,7 @@ export const ConfirmPleaBody = z.strictObject({ briefId: z.uuid(), stampedOn: z.
 export type ConfirmPleaValue = Omit<z.infer<typeof ConfirmPleaBody>, 'secret'>;
 export const RaisePleaBody = z.strictObject({ raisedOn: z.iso.date(), reason: text(2000), secret });
 export type RaisePleaValue = Omit<z.infer<typeof RaisePleaBody>, 'secret'>;
-export const PleaJudgmentBody = z.strictObject({ judgmentDate: z.iso.date(), competent: z.boolean(), operative: text(4000), secret });
+export const PleaJudgmentBody = z.strictObject({ judgmentDate: z.iso.date(), competent: z.boolean(), operative: text(4000), unservedReason: text(2000).optional(), secret });
 export type PleaJudgmentValue = Omit<z.infer<typeof PleaJudgmentBody>, 'secret'>;
 
 const dateOf = (day: string) => new Date(`${day}T00:00:00Z`);
@@ -137,34 +137,44 @@ export async function grantTime(tx: Tx, input: ActInput & { readonly value: { re
   return { ok: true, value: { documentId, lastDay: fixedDate }, limits: { PROSECUTION_REVIEW: [{ partyId: null, trigger: presentation.receivedAt, electronic: true, fixedDate }] } };
 }
 
-/** The limit of her time in force: the latest of the file, once this presentation has one. */
-export const reviewLimitOf = (db: Pick<Prisma.TransactionClient, 'timeLimit'>, caseFileId: string) =>
-  db.timeLimit.findFirst({ where: { caseFileId, ruleCode: 'PROSECUTION_REVIEW' }, orderBy: [{ startsAt: 'desc' }, { endsAt: 'desc' }], select: { lastDay: true, endsAt: true, status: true } });
+/** The limit of her time on one presentation, once fixed: the one computed from her receipt of it. */
+export async function reviewLimitOf(db: Pick<Prisma.TransactionClient, 'timeLimit'>, caseFileId: string, presentation: { readonly receivedAt: Date | null; readonly grantedAt: Date | null }) {
+  if (presentation.grantedAt === null || presentation.receivedAt === null) return null;
+  return db.timeLimit.findFirst({
+    where: { caseFileId, ruleCode: 'PROSECUTION_REVIEW', computation: { path: ['trigger'], equals: presentation.receivedAt.toISOString() } },
+    select: { lastDay: true, endsAt: true, status: true },
+  });
+}
 
 /** Her written conclusions end the presentation in force (arts. 20 and 21), late when her time ran out before them: marked, never refused. */
 export async function concludePresentation(tx: Tx, input: { readonly caseFileId: string; readonly actor: EventActor; readonly now: Date; readonly legalBasis: LegalBasis; readonly documentId: string }): Promise<void> {
   const { caseFileId, actor, now, legalBasis, documentId } = input;
   const presentation = await current(tx, caseFileId);
   if (!presentation || presentation.concludedAt !== null) return;
-  const limit = presentation.grantedAt !== null ? await reviewLimitOf(tx, caseFileId) : null;
+  const limit = await reviewLimitOf(tx, caseFileId, presentation);
   const late = limit !== null && limit.endsAt.getTime() <= now.getTime();
   await tx.prosecutionPresentation.update({ where: { id: presentation.id }, data: { concludedAt: now, conclusionsDocumentId: documentId, concludedLate: late } });
   await appendEvent(tx, { action: 'case.prosecution.concluded', details: { caseFileId, presentationId: presentation.id, documentId, late }, caseFileId, actor, legalBasis });
 }
 
 /** The referral of art. 20, item 2 («القضايا المتعلقة بعدم الاختصاص النوعي»), recorded as registration records one; once. */
-async function referIncompetence(tx: Tx, caseFileId: string, now: Date): Promise<boolean> {
+async function referIncompetence(tx: Tx, input: ActInput, documentId: string): Promise<void> {
+  const { caseFileId, actor, now, legalBasis } = input;
   const rules = await referralRules(now);
   const { article, incompetence: item } = rules.prosecution.communication;
-  if (item === undefined) return false;
+  if (item === undefined) throw new Error('referIncompetence: the referral table in force names no item for it');
   const recorded = await tx.caseReferral.findFirst({ where: { caseFileId, target: 'PROSECUTION', ground: 'COMMUNICATION', article, item }, select: { id: true } });
   if (!recorded) {
+    const referralId = randomUUID();
     await tx.caseReferral.create({
-      data: { id: randomUUID(), caseFileId, target: 'PROSECUTION', ground: 'COMMUNICATION', article, item, reasonCode: INCOMPETENCE_REFERRAL_REASON, ruleSetId: await ruleSetId('REFERRALS', rules.version), createdAt: now },
+      data: { id: referralId, caseFileId, target: 'PROSECUTION', ground: 'COMMUNICATION', article, item, reasonCode: INCOMPETENCE_REFERRAL_REASON, ruleSetId: await ruleSetId('REFERRALS', rules.version), createdAt: now },
     });
+    await appendEvent(tx, { action: 'case.prosecution.referred', details: { caseFileId, referralId, documentId, ruleVersion: rules.version, ground: 'COMMUNICATION', article, item }, caseFileId, actor, legalBasis });
   }
-  return true;
 }
+
+/** Whether the referral table in force knows the ground (its version 2026-12-22.1 on): asked before anything is written. */
+const refersIncompetence = async (now: Date) => (await referralRules(now)).prosecution.communication.incompetence !== undefined;
 
 /** The instant the eight days run from: the day it was raised, at its first moment, never before the file was registered. */
 function instantOf(day: string, registered: Date, now: Date): Date {
@@ -192,7 +202,7 @@ export async function confirmPlea(tx: Tx, input: ActInput & { readonly value: Co
     raisedOn = value.stampedOn;
     trigger = raisedOn === filedOn ? brief.filedAt : instantOf(raisedOn, registered, now);
   } else if (value.stampedOn !== undefined) return refuse('STAMP_OF_ELECTRONIC');
-  if (!(await referIncompetence(tx, caseFileId, now))) return refuse('NO_REFERRAL_RULE', 409, 'ACTION_NO_LONGER_AVAILABLE');
+  if (!(await refersIncompetence(now))) return refuse('NO_REFERRAL_RULE', 409, 'ACTION_NO_LONGER_AVAILABLE');
 
   const what = await presentable(tx, caseFileId, brief.id);
   const pleaId = randomUUID();
@@ -213,6 +223,7 @@ export async function confirmPlea(tx: Tx, input: ActInput & { readonly value: Co
   });
   await tx.incompetencePlea.create({ data: { id: pleaId, caseFileId, mode: 'PLEA', briefId: brief.id, raisedOn: dateOf(raisedOn), confirmedByUserId: subject.userId, confirmedAt: now, orderDocumentId: documentId } });
   await appendEvent(tx, { action: 'case.incompetence.confirmed', details: { caseFileId, pleaId, briefId: brief.id, raisedOn }, caseFileId, actor, legalBasis });
+  await referIncompetence(tx, input, documentId);
   await present(tx, input, documentId, what);
   return { ok: true, value: { pleaId, documentId, raisedOn }, limits: { INCOMPETENCE_RULING: [{ partyId: null, trigger, electronic: brief.channel === 'ELECTRONIC' }] } };
 }
@@ -222,14 +233,17 @@ export async function raisePlea(tx: Tx, input: ActInput & { readonly value: Rais
   const { caseFileId, subject, actor, now, legalBasis, value } = input;
   const registered = await registeredAtOf(tx, caseFileId);
   if (value.raisedOn < moroccoDay(registered) || value.raisedOn > moroccoDay(now)) return refuse('RAISED_ON', 422, 'RAISED_DATE_OUT_OF_RANGE');
-  if (!(await referIncompetence(tx, caseFileId, now))) return refuse('NO_REFERRAL_RULE', 409, 'ACTION_NO_LONGER_AVAILABLE');
+  if (!(await refersIncompetence(now))) return refuse('NO_REFERRAL_RULE', 409, 'ACTION_NO_LONGER_AVAILABLE');
   const what = await presentable(tx, caseFileId, null);
   const pleaId = randomUUID();
-  // Open to the whole file: what is listed in it is not (a brief not served stays its party's), so the list is not written in it.
+  // Open to the whole file; what is presented is listed in an order of its own, the court's and the prosecution's: it names
+  // briefs that may not be served yet (R4G-8).
   const documentId = await fileSignedOrder(orderOf(tx, input), { act: 'INCOMPETENCE_RAISED', caseFileId, pleaId, raisedOn: value.raisedOn, reason: value.reason, ...signed(input) }, 'CASE');
   await tx.incompetencePlea.create({ data: { id: pleaId, caseFileId, mode: 'EX_OFFICIO', raisedOn: dateOf(value.raisedOn), confirmedByUserId: subject.userId, confirmedAt: now, orderDocumentId: documentId } });
   await appendEvent(tx, { action: 'case.incompetence.raised', details: { caseFileId, pleaId, documentId, raisedOn: value.raisedOn }, caseFileId, actor, legalBasis });
-  await present(tx, input, documentId, what);
+  await referIncompetence(tx, input, documentId);
+  const listId = await fileSignedOrder(orderOf(tx, input), { act: 'FILE_PRESENTATION', caseFileId, ...listed(what), ...signed(input) });
+  await present(tx, input, listId, what);
   return { ok: true, value: { pleaId, documentId }, limits: { INCOMPETENCE_RULING: [{ partyId: null, trigger: instantOf(value.raisedOn, registered, now), electronic: true }] } };
 }
 
@@ -237,13 +251,16 @@ export async function raisePlea(tx: Tx, input: ActInput & { readonly value: Rais
 export async function recordPleaJudgment(tx: Tx, input: ActInput & { readonly value: PleaJudgmentValue }): Promise<Outcome<{ documentId: string }>> {
   const { caseFileId, actor, now, legalBasis, value } = input;
   await tx.$queryRaw`SELECT id FROM "IncompetencePlea" WHERE "caseFileId" = ${caseFileId}::uuid FOR UPDATE`;
-  const plea = await tx.incompetencePlea.findUnique({ where: { caseFileId } });
+  const plea = await tx.incompetencePlea.findUnique({ where: { caseFileId }, include: { brief: { select: { servedAt: true } } } });
   if (!plea || plea.judgedAt !== null) return refuse('NO_PLEA', 409, 'ACTION_NO_LONGER_AVAILABLE');
   const raisedOn = plea.raisedOn.toISOString().slice(0, 10);
   if (value.judgmentDate < raisedOn || value.judgmentDate > moroccoDay(now)) return refuse('JUDGMENT_DATE', 422, 'JUDGMENT_DATE_OUT_OF_RANGE');
+  // The opponent learns of the plea by its judgment when the brief was not served before: the rapporteur states why (R4G-1; س113).
+  const unserved = plea.brief !== null && plea.brief.servedAt === null;
+  if (unserved && value.unservedReason === undefined) return refuse('UNSERVED_REASON', 422, 'PLEA_UNSERVED_REASON_REQUIRED');
   const documentId = await fileSignedOrder(
     orderOf(tx, input),
-    { act: 'INCOMPETENCE_JUDGMENT', caseFileId, pleaId: plea.id, mode: plea.mode, raisedOn, judgmentDate: value.judgmentDate, competent: value.competent, operative: value.operative, ...signed(input) },
+    { act: 'INCOMPETENCE_JUDGMENT', caseFileId, pleaId: plea.id, mode: plea.mode, raisedOn, judgmentDate: value.judgmentDate, competent: value.competent, operative: value.operative, unservedReason: unserved ? value.unservedReason : null, ...signed(input) },
     'CASE',
   );
   await tx.incompetencePlea.update({ where: { id: plea.id }, data: { judgedAt: now, judgmentDate: dateOf(value.judgmentDate), competent: value.competent, operative: value.operative, judgmentDocumentId: documentId } });

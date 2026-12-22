@@ -118,7 +118,12 @@ export function documentVisible(
   addresseePartyId: string | null = null,
   depositorPartyId: string | null = null,
 ): boolean {
-  if (visibility === 'CASE') return true;
+  // Open to the whole file, save the prosecution's conclusions on a plea its reader may not know of yet (lot 4ز, R4G-2; س74).
+  if (visibility === 'CASE') {
+    const withheld = snapshot.withheldConclusions;
+    if (!withheld?.documentIds.includes(documentId)) return true;
+    return presentationVisible(subject, snapshot) || standsFor(subject, snapshot, withheld.partyId);
+  }
   // Presented to the prosecution (lot 4ز): what a party filed and is not served yet, and the orders given towards her.
   const presented = presentedTo(subject, snapshot);
   if (presented && visibility === 'PARTY_AND_COURT' && presented.documentIds.includes(documentId)) return true;

@@ -5,6 +5,7 @@ import {
   addDays,
   appearanceCheck,
   computeTimeLimit,
+  limitRuleFor,
   deadlineState,
   deemedServiceDate,
   moroccoDay,
@@ -348,6 +349,16 @@ describe('time limits in plain language', () => {
     // A settled setting relies on nothing.
     const settled = { ...found.set.settings, weekendIsHoliday: { ...found.set.settings.weekendIsHoliday, uncertain: false } };
     expect(computeTimeLimit({ ...input, rule: found.rule, settings: settled }).uncertainties).toEqual([]);
+  });
+
+  it('runs an event by a rule written after it only when that rule states it applies from an earlier day (lot 4ز, R4G-7)', () => {
+    const [today] = sets.filter((set) => set.validTo === null);
+    const before = sets.find((set) => set.validTo === today?.validFrom);
+    if (!today || !before) throw new Error('two versions of the table');
+    expect(limitRuleFor('INCOMPETENCE_RULING', '2026-12-10', before, today)).toMatchObject({ set: { version: today.version } });
+    expect(limitRuleFor('INCOMPETENCE_RULING', '2026-08-22', before, today)).toBeNull();
+    expect(limitRuleFor('PROSECUTION_REVIEW', '2026-12-10', before, today)).toBeNull();
+    expect(limitRuleFor('APPEAL', '2026-12-10', before, today)).toMatchObject({ set: { version: before.version } });
   });
 
   it('gives every rule of the table in force at least one case in plain language (review P1-A-17)', () => {

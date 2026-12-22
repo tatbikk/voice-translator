@@ -464,6 +464,9 @@ async function signedOrder(documentId: string): Promise<SignedOrder | null> {
   const circle = doc.circles.find((c) => c.documentSha256 === doc.sha256 && c.signatures.length > 0);
   const stored = await documentStore().get(doc.storageKey);
   const parsed = stored && sha256Hex(stored) === doc.sha256 ? parseRecord(stored) : null;
+  // A sound record of an act this version does not know was signed by a later one, while a release runs: the job fails and is
+  // tried again, never done without its copy (review of lot 4ز, R4G-9).
+  if (stored && circle && sha256Hex(stored) === doc.sha256 && !parsed) throw new Error('order-print: a signed order of an act this version does not know');
   // What an expert signs is his alone, and an order a judge's: the act and the type of its document agree (lot 4هـ).
   const record = parsed && docTypeOf(parsed.act) === doc.docType ? parsed : null;
   if (!circle || !record) {

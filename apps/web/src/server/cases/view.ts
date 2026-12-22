@@ -1,6 +1,8 @@
 import 'server-only';
 import { briefsOf, type BriefView } from '../briefs/view';
 import {
+  DEADLINE_CODES,
+  isEventAction,
   PROCEDURE_ACTIONS,
   documentVisible,
   presentationVisible,
@@ -235,6 +237,10 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
 
   const seesPresentation = presentationVisible(subject, snapshot);
   const knowsPlea = await pleaKnownTo(subject, snapshot);
+  const visibleLimits = file.timeLimits.filter(
+    (t) => courtSide || (t.ruleCode === 'PROSECUTION_REVIEW' ? seesPresentation : t.ruleCode === 'INCOMPETENCE_RULING' ? knowsPlea : exchangeLimitVisible(t, (partyId) => standsFor(subject, snapshot, partyId))),
+  );
+  const visibleLimitIds = new Set(visibleLimits.map((t) => t.id));
   return onlyTabs(tabs, {
     notifications,
     header: {
@@ -253,7 +259,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       indicative: courtSide ? await indicativeOf(file, clock.now()) : null,
     },
     timeline: events
-      .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide, addressedOrderIds, visibleBriefIds))
+      .filter((e) => timelineVisible(e.action, e.details, visibleDocumentIds, panelSide, courtSide, addressedOrderIds, visibleBriefIds, visibleLimitIds))
       .filter((e) => e.action !== 'case.note.added' || notesKnown)
       .map((e) => ({
       seq: e.seq.toString(),
@@ -325,7 +331,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
     // The limits of lot 4ز: the prosecution's time to those who follow it, the court's eight days to those who may know of the plea.
     // A party's side reads its own reply limits, never the month counter nor another party's reply limit, whose state
     // («استوفي» by a brief) would tell of a brief it may not read yet (lot 4ج, review R4C-1; س74).
-    deadlines: file.timeLimits.filter((t) => courtSide || (t.ruleCode === 'PROSECUTION_REVIEW' ? seesPresentation : t.ruleCode === 'INCOMPETENCE_RULING' ? knowsPlea : exchangeLimitVisible(t, (partyId) => standsFor(subject, snapshot, partyId)))).map((t) => {
+    deadlines: visibleLimits.map((t) => {
       const rule = tables.get(t.ruleSetId)?.rules.find((r) => r.code === t.ruleCode);
       const uncertain = computationUncertain(t.computation);
       return {
@@ -573,6 +579,8 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
 /** Whether a party's side reads a limit of the exchange of briefs (lot 4ج, R4C-1); any other limit, as before. */
 export function exchangeLimitVisible(limit: { readonly ruleCode: string; readonly partyId: string | null }, standsForParty: (partyId: string) => boolean): boolean {
   if (limit.ruleCode === 'RETURN_TO_HEARING') return false;
+  // A limit this version does not know is not shown to a party (review R4G-10).
+  if (!(DEADLINE_CODES as readonly string[]).includes(limit.ruleCode)) return false;
   // The time to object to the expert's fees: each party's own, and never the expert's (art. 197; review R4F-8).
   if (limit.ruleCode === 'FEE_OBJECTION') return limit.partyId !== null && standsForParty(limit.partyId);
   if (limit.ruleCode === 'REPLY') return limit.partyId !== null && standsForParty(limit.partyId);
@@ -587,17 +595,20 @@ export function timelineVisible(
   courtSide: boolean,
   addressedOrderIds: ReadonlySet<string> = new Set(),
   visibleBriefIds: ReadonlySet<string> = new Set(),
+  visibleLimitIds: ReadonlySet<string> = new Set(),
 ): boolean {
   if (OFF_TIMELINE.has(action)) return false;
-  const d = (typeof details === 'object' && details !== null ? details : {}) as { documentId?: unknown; action?: unknown; briefId?: unknown; ruleCode?: unknown };
+  // An event this version does not know, written by a later one while a release runs: the court's alone (review R4G-10).
+  if (!courtSide && !isEventAction(action)) return false;
+  const d = (typeof details === 'object' && details !== null ? details : {}) as { documentId?: unknown; action?: unknown; briefId?: unknown; timeLimitId?: unknown };
   // A brief the viewer may not read (lot 4ب, س74).
   if (typeof d.briefId === 'string' && !visibleBriefIds.has(d.briefId)) return false;
   // A warning whose envelope to the viewer's party was dispatched (C-8; lot 5د).
   if (action === 'case.cure-defects.ordered' && typeof d.documentId === 'string' && addressedOrderIds.has(d.documentId)) return true;
   if (typeof d.documentId === 'string' && !visibleDocumentIds.has(d.documentId)) return false;
   if (action === 'case.transition.recorded' && typeof d.action === 'string' && DELIBERATION_ACTS.has(d.action) && !panelSide) return false;
-  // The prosecution's time to read the file, met or ended by an act the parties read (lot 4ز): its limit is not theirs.
-  if (!courtSide && d.ruleCode === 'PROSECUTION_REVIEW') return false;
+  // A limit the viewer is not shown, opened, met, ended or extended by an outage (reviews R4C-1 and R4G-3).
+  if (!courtSide && typeof d.timeLimitId === 'string' && !visibleLimitIds.has(d.timeLimitId)) return false;
   if (!courtSide && (COURT_ONLY_EVENTS.has(action) || (typeof d.action === 'string' && COURT_ONLY_ACTS.has(d.action)))) return false;
   return true;
 }

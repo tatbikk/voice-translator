@@ -53,6 +53,7 @@ export function prosecutionBody(record: Readonly<Record<string, unknown>> & { re
     paragraphs.push(t(`${T}.${record.competent === true ? 'competent' : 'incompetent'}`));
     paragraphs.push(t(`${T}.operative`, { text: text(record.operative) }));
   }
+  if (text(record.unservedReason) !== '') paragraphs.push(t(`${T}.unserved`, { reason: text(record.unservedReason) }));
   if (text(record.reason) !== '') paragraphs.push(t('documents.orderCopy.expert.reason', { reason: text(record.reason) }));
   // What was presented, each document and each brief with its hash (art. 20: «مشتملا على مستندات الخصوم ومذكراتهم»).
   const documents = rows(record.documents).map((d, i) =>

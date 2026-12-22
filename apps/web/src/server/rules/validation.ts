@@ -38,6 +38,7 @@ const timeLimitRule = z.strictObject({
   counting: z.enum(['FULL', 'CALENDAR', 'PLAIN_HOURS', 'WORKING_HOURS']),
   startsFrom: keySuffix,
   fixedByJudge: z.boolean().exactOptional(),
+  appliesFrom: day.exactOptional(),
   effectOnExpiry: keySuffix,
   articles: z.array(article).min(1),
   uncertain: z.boolean().exactOptional(),

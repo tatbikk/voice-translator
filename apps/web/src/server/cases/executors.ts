@@ -453,7 +453,7 @@ function filedDocument(code: string): ActExecutor<StoredUpload> {
       return { ok: true, value: { documentId, storageKey, sha256: sha256Hex(bytes), byteSize: bytes.byteLength, title } };
     },
     async run(context) {
-      const { tx, caseFileId, subject, actor, now, value } = context;
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
       const docType = ACTIONS[code]?.procedure?.files;
       if (!docType) throw new Error(`executor: ${code} files no document`);
       const legalBasis = basisOfAct(code, context);
@@ -482,7 +482,11 @@ function filedDocument(code: string): ActExecutor<StoredUpload> {
       await appendEvent(tx, { action: 'case.document.filed', details: { caseFileId, documentId: value.documentId, action: code }, caseFileId, actor, legalBasis });
       // The prosecution's conclusions answer the presentation in force, late or not (art. 20; lot 4ز).
       if (code === 'case.prosecution.conclusions') await concludePresentation(tx, { caseFileId, actor, now, legalBasis, documentId: value.documentId });
-      await inform(tx, context, code, 'notifications.case.document-filed', { docTypeKey: `case.docType.${docType}` });
+      // Of the counsel, those who may read them now (R4G-2): the snapshot rebuilt once they are filed.
+      const filed = await caseSnapshot(caseFileId, now, { db: tx });
+      const withheld = filed?.withheldConclusions?.documentIds.includes(value.documentId) ? filed.withheldConclusions.partyId : null;
+      const told = withheld === null ? snapshot : { ...snapshot, parties: snapshot.parties.filter((p) => p.partyId === withheld) };
+      await inform(tx, context, code, 'notifications.case.document-filed', { docTypeKey: `case.docType.${docType}` }, { snapshot: told });
       return { data: { documentId: value.documentId } };
     },
   };

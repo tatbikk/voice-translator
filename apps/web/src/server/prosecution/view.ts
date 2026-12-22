@@ -25,8 +25,10 @@ export interface PresentationView {
   readonly limit: LimitView | null;
   readonly concludedAt: Date | null;
   readonly conclusionsDocumentId: string | null;
-  /** her conclusions came after her time: marked (art. 20) */
+  /** her conclusions on this presentation came after her time: marked (art. 20) */
   readonly late: boolean;
+  /** every written conclusions she filed in the file, each late or not by its own moment (R4G-4) */
+  readonly conclusions: readonly { readonly documentId: string; readonly filedAt: Date; readonly late: boolean }[];
 }
 
 export interface IncompetenceTrack {
@@ -51,8 +53,21 @@ function limitView(limit: { lastDay: string; endsAt: Date; status: string } | nu
 export async function presentationOf(subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<PresentationView | null> {
   if (!presentationVisible(subject, snapshot)) return null;
   const db = getDb();
-  const p = await db.prosecutionPresentation.findFirst({ where: { caseFileId: snapshot.caseFileId, supersededAt: null } });
+  const { caseFileId } = snapshot;
+  const all = await db.prosecutionPresentation.findMany({ where: { caseFileId }, orderBy: { presentedAt: 'desc' } });
+  const p = all.find((x) => x.supersededAt === null);
   if (!p) return null;
+  // Late or not is read from the limit as it stands, so that an outage recorded since counts (art. 639), and from the
+  // presentation in force when each was filed.
+  const limits = new Map(await Promise.all(all.map(async (x) => [x.id, await reviewLimitOf(db, caseFileId, x)] as const)));
+  const lateAt = (moment: Date): boolean => {
+    const then = all.find((x) => x.presentedAt.getTime() <= moment.getTime() && (x.supersededAt === null || x.supersededAt.getTime() > moment.getTime()));
+    const limit = then ? limits.get(then.id) : undefined;
+    return Boolean(limit) && (limit?.endsAt.getTime() ?? 0) <= moment.getTime();
+  };
+  const filed = await db.document.findMany({ where: { caseFileId, docType: 'PROSECUTION_CONCLUSIONS', generated: false, withdrawnAt: null }, orderBy: { depositedAt: 'asc' }, select: { id: true, depositedAt: true } });
+  const late = p.concludedAt !== null && lateAt(p.concludedAt);
+  const limit = limitView(limits.get(p.id) ?? null, now);
   return {
     presentedAt: p.presentedAt,
     briefs: p.briefIds.length,
@@ -60,10 +75,12 @@ export async function presentationOf(subject: UserSubject, snapshot: CaseSnapsho
     requestedAt: p.requestedAt,
     requestedDays: p.requestedDays,
     grantedDays: p.grantedDays,
-    limit: p.grantedAt !== null ? limitView(await reviewLimitOf(db, snapshot.caseFileId), now) : null,
+    // Met by her conclusions, even when an outage recorded since lengthened it.
+    limit: limit && p.concludedAt !== null && !late ? { ...limit, state: 'MET' } : limit,
     concludedAt: p.concludedAt,
     conclusionsDocumentId: p.conclusionsDocumentId,
-    late: p.concludedLate === true,
+    late,
+    conclusions: filed.map((d) => ({ documentId: d.id, filedAt: d.depositedAt, late: lateAt(d.depositedAt) })),
   };
 }
 
@@ -82,7 +99,10 @@ export async function pleaKnownTo(subject: UserSubject, snapshot: CaseSnapshot):
 export async function incompetenceTrackOf(subject: UserSubject, snapshot: CaseSnapshot, now: Date): Promise<IncompetenceTrack | null> {
   const plea = await pleaRow(snapshot.caseFileId);
   if (!plea || !incompetenceVisible(subject, snapshot, knownOf(plea))) return null;
-  const limit = await getDb().timeLimit.findFirst({ where: { caseFileId: snapshot.caseFileId, ruleCode: 'INCOMPETENCE_RULING' }, select: { lastDay: true, endsAt: true, status: true } });
+  const ruling = limitView(await getDb().timeLimit.findFirst({ where: { caseFileId: snapshot.caseFileId, ruleCode: 'INCOMPETENCE_RULING' }, select: { lastDay: true, endsAt: true, status: true } }), now);
+  // Met or not by the date of the judgment, whenever it was entered (R4G-5).
+  const judgedOn = plea.judgmentDate?.toISOString().slice(0, 10);
+  const limit: LimitView | null = ruling && judgedOn !== undefined ? { ...ruling, state: judgedOn <= ruling.lastDay ? 'MET' : 'LAPSED' } : ruling;
   // Ruled on before the brief was served, the plea is known, the brief still not: its author and itself stay unnamed.
   const readsBrief = plea.brief !== null && incompetenceVisible(subject, snapshot, { brief: plea.brief, judged: false });
   return {
@@ -90,7 +110,7 @@ export async function incompetenceTrackOf(subject: UserSubject, snapshot: CaseSn
     raisedOn: plea.raisedOn.toISOString().slice(0, 10),
     confirmedAt: plea.confirmedAt,
     brief: plea.brief && readsBrief ? { id: plea.brief.id, partyName: plea.brief.party.displayName, served: plea.brief.servedAt !== null } : null,
-    limit: limitView(limit, now),
+    limit,
     judgment:
       plea.judgmentDate !== null && plea.competent !== null && plea.operative !== null && plea.judgmentDocumentId !== null
         ? { date: plea.judgmentDate.toISOString().slice(0, 10), competent: plea.competent, operative: plea.operative, documentId: plea.judgmentDocumentId }
