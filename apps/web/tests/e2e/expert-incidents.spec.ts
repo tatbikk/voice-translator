@@ -1,7 +1,8 @@
 // Phase 4, lot 4و: the incidents of an expertise, in the browser (desktop project). On the file 1232 the plaintiff's counsel
 // challenges the expert, whose mission closes; the rapporteur («القاضي ياء ضاد», `judge.rapporteur.fifth`) enters the ruling
 // that upholds it and replaces him. On 1234 the report is returned and completed; on 1235 the fees are authorized, then paid
-// once by the cashier, who records the sum of 1236 at the counter. The data are seeded once (seed-expert.ts): the path runs
+// once by the cashier, who records the sum of 1236 at the counter. Before them the expert asks for more time on 1232, and
+// after them the fees of 1234 are stated, fixed, objected to and ruled by the president. The data are seeded once (seed-expert.ts): the path runs
 // once on a fresh database.
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { DEMO_ACCOUNTS, DEMO_CASES, demoEmail } from '../../src/cli/seed-data/accounts';
@@ -72,6 +73,36 @@ async function sign(page: Page, code: string): Promise<void> {
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca' }).format(new Date());
 
 test.describe('the incidents of an expertise (Phase 4, lot 4و)', () => {
+  test('the time and the fees the expert asks for, decided by the rapporteur before any challenge', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const expert = await persona(browser, DEMO_EXPERT_FILES.expert);
+    const rapporteur = await persona(browser, DEMO_EXPERT_FILES.rapporteur);
+    try {
+      await openMission(expert.page, DEMO_INCIDENT_FILES.served.file);
+      await expect(expert.page.getByTestId('case.expert.recuse')).toBeVisible();
+      await expert.page.getByTestId('case.expert.request-extension').click();
+      const ask = expert.page.getByRole('alertdialog');
+      await ask.locator('input[type="number"]').fill('15');
+      await ask.locator('textarea').fill(INCIDENTS.statement);
+      await expectAccessible(expert.page, 'the window of the extension');
+      await sign(expert.page, 'case.expert.request-extension');
+      await expect(expert.page.getByTestId('mission-extension')).toBeVisible();
+
+      await openCase(rapporteur.page, DEMO_INCIDENT_FILES.served.file);
+      await expect(rapporteur.page.getByTestId('case.expert.refuse-extension')).toBeVisible();
+      await rapporteur.page.getByTestId('case.expert.extend-deadline').click();
+      const extend = rapporteur.page.getByRole('alertdialog');
+      await extend.locator('input[type="number"]').fill('75');
+      await extend.locator('textarea').fill(INCIDENTS.statement);
+      await sign(rapporteur.page, 'case.expert.extend-deadline');
+      await expect(rapporteur.page.getByTestId('case.expert.refuse-extension')).toHaveCount(0);
+      await expectNoViolation(expert.page, expert.mon, 'the expert');
+      await expectNoViolation(rapporteur.page, rapporteur.mon, 'the rapporteur');
+    } finally {
+      for (const p of [expert, rapporteur]) await p.context.close();
+    }
+  });
+
   test('challenge, suspension, ruling and replacement; return and supplement; leave, payment and record', async ({ browser }) => {
     test.setTimeout(420_000);
     const personas: Persona[] = [];
@@ -189,6 +220,59 @@ test.describe('the incidents of an expertise (Phase 4, lot 4و)', () => {
       await expectNoViolation(court, rapporteur.mon, 'the rapporteur');
     } finally {
       for (const p of personas) await p.context.close();
+    }
+  });
+
+  test('the fees of a report stated, fixed, objected to by a party and by the expert, and ruled by the president', async ({ browser }) => {
+    test.setTimeout(300_000);
+    const expert = await persona(browser, DEMO_EXPERT_FILES.expert);
+    const rapporteur = await persona(browser, DEMO_EXPERT_FILES.rapporteur);
+    const counsel = await persona(browser, DEMO_EXPERT_FILES.depositor);
+    const president = await persona(browser, 'president.first-instance');
+    try {
+      const file = DEMO_INCIDENT_FILES.reported.file;
+      await openMission(expert.page, file);
+      await expert.page.getByTestId('case.expert.fee-statement').click();
+      const statement = expert.page.getByRole('alertdialog');
+      await statement.locator('input[inputmode="decimal"]').fill('6500');
+      await statement.locator('textarea').fill(INCIDENTS.statement);
+      await sign(expert.page, 'case.expert.fee-statement');
+
+      const fileId = await openCase(rapporteur.page, file);
+      await rapporteur.page.getByTestId('case.expert.fix-fees').click();
+      const fix = rapporteur.page.getByRole('alertdialog');
+      await fix.locator('input[inputmode="decimal"]').fill('5000');
+      await fix.locator('textarea').fill(INCIDENTS.statement);
+      await expectAccessible(rapporteur.page, 'the window of the fees');
+      await sign(rapporteur.page, 'case.expert.fix-fees');
+      // The times to object run: no leave to pay yet.
+      await expect(rapporteur.page.getByTestId('investigation-fees')).toBeVisible();
+      await expect(rapporteur.page.getByTestId('case.expert.authorize-payment')).toHaveCount(0);
+
+      await counsel.page.goto(`/cases/${fileId}`);
+      await counsel.page.getByTestId('case.expert.object-fees').click();
+      const objection = counsel.page.getByRole('alertdialog');
+      await objection.getByRole('combobox').selectOption({ index: 1 });
+      await objection.locator('textarea').fill(INCIDENTS.statement);
+      await sign(counsel.page, 'case.expert.object-fees');
+      await expect(counsel.page.getByTestId('case.expert.object-fees')).toHaveCount(0);
+
+      await openMission(expert.page, file);
+      await expert.page.getByTestId('case.expert.object-own-fees').click();
+      await expert.page.getByRole('alertdialog').locator('textarea').fill(INCIDENTS.statement);
+      await sign(expert.page, 'case.expert.object-own-fees');
+
+      await president.page.goto(`/cases/${fileId}`);
+      await president.page.getByTestId('case.expert.rule-fee-objection').click();
+      const ruling = president.page.getByRole('alertdialog');
+      await ruling.locator('input[inputmode="decimal"]').fill('5500');
+      await ruling.locator('textarea').fill(INCIDENTS.statement);
+      await sign(president.page, 'case.expert.rule-fee-objection');
+      await expect(president.page.getByTestId('investigation-fees')).toBeVisible();
+      await expectAccessible(president.page, 'the fees ruled by the president');
+      for (const p of [expert, rapporteur, counsel, president]) await expectNoViolation(p.page, p.mon, 'the fees');
+    } finally {
+      for (const p of [expert, rapporteur, counsel, president]) await p.context.close();
     }
   });
 });
