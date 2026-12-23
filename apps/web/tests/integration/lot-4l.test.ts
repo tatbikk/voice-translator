@@ -1,19 +1,24 @@
 // Phase 4, lot 4ل, written before the code: the findings due at the close of the phase (docs/phases/phase-4.md, «الشطر 4ل»;
 // docs/security/findings.md): F4-05, F4-12 and F4-25 kept by the database, F4-13 by events:verify, F4-23, F4-24, F4-27 and F4-28.
 import { randomUUID } from 'node:crypto';
-import { moroccoDay, type RoleCode, type UserSubject } from '@mahkama/core';
+import { actionScope, addDays, lawArticles, moroccoDay, type RoleCode, type UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { verifyRecordedTexts } from '@/server/briefs/text-hash';
+import { fileCertificate, preparePaperFiling } from '@/server/cases/paper-certificate';
+import { scopesWhere } from '@/server/cases/scope';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
+import { getDb } from '@/server/db';
+import { runDeadlineReminders } from '@/server/deadlines/reminders';
+import { eventTransaction } from '@/server/events/append';
 import { login, reauthenticate } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { count, one, owner, sql } from '../helpers/db';
 import { createCaseFile, createOrganization, createUser, type TestUser } from '../helpers/factories';
 import { giveSigningSecret, runJobs } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
-import { useFreshDatabase } from '../helpers/reset';
+import { forgetAppClockCache, useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
 
@@ -79,6 +84,19 @@ async function brief(s: Setup, text = 'أولا: ندفع بعدم الاختص�
 }
 const warn = async (s: Setup, partyId: string, amountCents = 25_000) =>
   (await must(s.judge, s.file, 'case.order.complete-fee', { partyId, amountCents, reason: 'لم يؤد الرسم عن الفوائد', days: 10, secret: SECRET })).orderId as string;
+
+/** The scan of a paper certificate, filed by its module as the notification office files it, on an envelope served by a clerk. */
+async function scanOf(s: Setup, envelopeId: string) {
+  await sql(`UPDATE "Envelope" SET channel = 'CLERK' WHERE id = $1`, [envelopeId]);
+  await sql(`UPDATE "Envelope" SET status = 'DISPATCHED', "dispatchedAt" = now() WHERE id = $1`, [envelopeId]);
+  const now = clock.now();
+  const prepared = await preparePaperFiling({ envelopeId, name: 'certificate.pdf' }, pdfBytes('certificate'), s.file);
+  if (!prepared.ok) throw new Error(prepared.reason);
+  const filed = await eventTransaction((tx) => fileCertificate(tx, { caseFileId: s.file, source: 'PAPER', value: prepared.value, userId: s.scenario.users.registrationClerk.id, actor: { userId: s.scenario.users.registrationClerk.id, roleAssignmentId: s.scenario.users.registrationClerk.roleAssignmentId, role: 'CLERK_REGISTRATION', viaDemoSwitch: false }, now, legalBasis: lawArticles(85) }));
+  if (!filed.ok) throw new Error(filed.reason);
+  const fileScan = await one<{ visibility: string; addresseePartyId: string }>(`SELECT visibility::text AS visibility, "addresseePartyId" FROM "Document" WHERE id = $1`, [filed.documentId]);
+  return { fileScan, documentId: filed.documentId };
+}
 
 beforeAll(() => {
   loadRuleTables();
@@ -208,6 +226,80 @@ describe('lot 4ل: who reads what', () => {
     expect(await shown(s.judge)).toBeGreaterThan(0);
     // Nor by the event of its printing.
     expect((await viewOf(s.plaintiff, s.file)).documents.map((d) => d.id)).not.toContain(receipt.id);
+  });
+});
+
+describe('lot 4ل: the consolidated review of the phase (docs/security/phase-4-review.md)', () => {
+  const READY = 'case.declare-ready';
+  const daysPass = async (days: number) => {
+    await sql(`UPDATE "PlatformClock" SET "offsetSeconds" = "offsetSeconds" + $1, "updatedAt" = now() WHERE id = 1`, [days * 86_400]);
+    await forgetAppClockCache();
+    await clock.refresh();
+  };
+  /** A site visit held: the case was investigated (art. 106). */
+  async function held(s: Setup): Promise<void> {
+    const { investigationId } = await must(s.judge, s.file, 'case.investigation.order', { kind: 'SITE_VISIT', source: 'ORDER', requestedByPartyId: null, points: ['وصف المحل'], amountCents: 100_000, depositPartyId: s.scenario.plaintiffPartyId, secret: SECRET });
+    expect(investigationId).toBeTruthy();
+    await must(s.plaintiff, s.file, 'case.investigation.deposit', { outcome: 'SUCCEEDED' });
+    const header = Buffer.from(JSON.stringify({ heldOn: moroccoDay(clock.now()), secret: SECRET })).toString('base64url');
+    const res = await (await as(s.judge)).post(`/api/v1/cases/${s.file}/uploads/case.investigation.held`, undefined, { query: { name: 'minutes.pdf' }, rawBody: Buffer.from(pdfBytes('minutes')), headers: { 'content-type': 'application/octet-stream', 'x-certificate': header } });
+    expectIs(res, 200, 'held');
+  }
+  const offered = async (user: TestUser, fileId: string) => ((await (await as(user)).get<{ actions: { code: string }[] }>(`/api/v1/cases/${fileId}/available-actions`)).data?.actions ?? []).map((a) => a.code);
+
+  it('PH4-R-1: a case investigated is not ready while a party still has time to reply', async () => {
+    const s = await setup();
+    await held(s);
+    expect(await offered(s.judge, s.file)).toContain(READY);
+    await must(s.judge, s.file, 'case.order.reply-deadline', { partyIds: [s.scenario.defendantPartyId], days: 5, secret: SECRET });
+    expect(await offered(s.judge, s.file)).not.toContain(READY);
+    const { panelId, courtId } = await one<{ panelId: string; courtId: string }>(`SELECT "panelId", "courtId" FROM "CaseFile" WHERE id = $1`, [s.file]);
+    const hearing = await one<{ id: string }>(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt") VALUES (gen_random_uuid(), $1, $2, 'القاعة 3', now() + interval '90 days') RETURNING id`, [courtId, panelId]);
+    const early = await act(s.judge, s.file, READY, { hearingId: hearing.id, secret: SECRET });
+    expect([403, 409], describeResponse(early)).toContain(early.status);
+    // The lists of the judge read the same rule (scope.ts).
+    const subject = await subjectOf(s.judge);
+    const listed = async () => getDb().caseFile.count({ where: { id: s.file, AND: [scopesWhere(subject, clock.now(), actionScope(subject, READY))] } });
+    expect(await listed()).toBe(0);
+    await daysPass(12);
+    expect(await listed()).toBe(1);
+    await must(s.judge, s.file, READY, { hearingId: hearing.id, secret: SECRET });
+  });
+
+  it('PH4-R-2: the certificate of an order of the preparation is its party’s, and no text message shows to the parties', async () => {
+    const s = await setup();
+    await sql(`UPDATE "Representation" SET "endedAt" = now(), "endReason" = 'سبب', "endedByUserId" = $2 WHERE "partyId" = $1`, [s.scenario.defendantPartyId, s.judge.id]);
+    await warn(s, s.scenario.defendantPartyId);
+    const envelope = await one<{ id: string; channel: string }>(`SELECT id, channel::text AS channel FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'FEE_WARNING'`, [s.file]);
+    expect(envelope.channel).not.toBe('ELECTRONIC');
+    const { fileScan, documentId } = await scanOf(s, envelope.id);
+    expect(fileScan).toEqual({ visibility: 'ADDRESSEE', addresseePartyId: s.scenario.defendantPartyId });
+    expect(await readsFile(s.plaintiff, s.file, documentId)).toBe(404);
+    expect(await readsFile(s.judge, s.file, documentId)).toBe(200);
+    const other = await setup();
+    await warn(other, other.scenario.defendantPartyId);
+    await runJobs();
+    const lines = async (user: TestUser) => (await viewOf(user, other.file)).timeline.filter((e) => e.action.startsWith('case.deposit.sms')).length;
+    expect(await lines(other.plaintiff)).toBe(0);
+    expect(await lines(other.judge)).toBeGreaterThan(0);
+  });
+
+  it('PH4-R-3: nobody is reminded of a limit that is not his to meet', async () => {
+    const s = await setup();
+    const ruleSetId = (await one<{ id: string }>(`SELECT id FROM "RuleSet" WHERE kind = 'TIME_LIMITS' ORDER BY "validFrom" DESC LIMIT 1`)).id;
+    const limit = async (code: string) => {
+      await sql(
+        `INSERT INTO "TimeLimit" (id, "caseFileId", "partyId", "ruleCode", "ruleSetId", "startsAt", "endsAt", "lastDay", status, computation) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 'RUNNING', '{}'::jsonb)`,
+        [s.file, s.scenario.plaintiffPartyId, code, ruleSetId, clock.now(), new Date(clock.now().getTime() + 86_400_000), addDays(moroccoDay(clock.now()), 1)],
+      );
+    };
+    for (const code of ['CHALLENGE_RULING', 'DEEMED_SERVICE_AFTER_REFUSAL']) await limit(code);
+    const reminded = () => count(`SELECT count(*) FROM "Notification" WHERE "caseFileId" = $1 AND kind = 'REMINDER'`, [s.file]);
+    await runDeadlineReminders(clock.now());
+    expect(await reminded()).toBe(0);
+    await limit('REPLY');
+    await runDeadlineReminders(clock.now());
+    expect(await reminded()).toBe(1);
   });
 });
 

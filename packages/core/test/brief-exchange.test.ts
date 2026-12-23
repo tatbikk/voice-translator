@@ -104,6 +104,8 @@ describe('lot 4ج: «اعتبار القضية جاهزة» (art. 106)', () => {
     expect(allowed(rapporteur, 'case.declare-ready', snapshot(['REPORT_DEPOSITED']))).toBe(true);
     expect(allowed(rapporteur, 'case.declare-ready', snapshot(['REPLIES_LAPSED', 'INVESTIGATION_ONGOING']))).toBe(false);
     expect(allowed(counsel, 'case.declare-ready', snapshot(['REPLIES_LAPSED']))).toBe(false);
+    // PH4-R-1: never while a party still has time to reply, whatever was investigated before.
+    for (const fact of ['INVESTIGATION_HELD', 'REPORT_DEPOSITED', 'REPLIES_LAPSED'] as const) expect(allowed(rapporteur, 'case.declare-ready', snapshot([fact, 'REPLY_TIME_OPEN'])), fact).toBe(false);
   });
 
   it('is signed, makes the file ready and meets the month counter', () => {

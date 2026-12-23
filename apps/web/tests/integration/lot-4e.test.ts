@@ -14,6 +14,7 @@ import { addDays, moroccoDay, type RoleCode, type UserSubject } from '@mahkama/c
 import { beforeAll, describe, expect, it } from 'vitest';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { clock } from '@/server/clock';
+import { missionChoice } from '@/server/investigations/view';
 import { expertMission, expertMissions } from '@/server/expert/missions';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
@@ -614,5 +615,38 @@ describe('lot 4هـ, review: a summons on its way whose meeting is no longer the
     await expect(
       sql(`UPDATE "Envelope" SET "supersededAt" = now(), "dispatchedAt" = now(), status = 'DISPATCHED' WHERE "caseFileId" = $1 AND purpose = 'INVESTIGATION_ORDER'`, [s.scenario.caseFileId]),
     ).rejects.toThrow();
+  });
+});
+
+describe('lot 4ل: the consolidated review of the phase', () => {
+  it('PH4-R-5: conclusions of the prosecution kept from the opponent are not shown to the expert either, until they open', async () => {
+    const s = await setup();
+    const { users, defendantPartyId, plaintiffPartyId, caseFileId } = s.scenario;
+    await order(s);
+    await deposit(s);
+    await accept(s);
+    const counsel = await as(users.defenseLawyer);
+    const draftId = (await counsel.post<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId: defendantPartyId, kind: 'REPLY' })).data?.draftId ?? '';
+    await counsel.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: ندفع بعدم الاختصاص النوعي للمحكمة.' });
+    const { briefId } = await must(users.defenseLawyer, caseFileId, 'case.brief.file', { draftId, secret: SECRET });
+    await must(users.rapporteur, caseFileId, 'case.incompetence.confirm', { briefId, secret: SECRET });
+    const filed = await (await as(users.prosecutor)).post<{ documentId: string }>(`/api/v1/cases/${caseFileId}/uploads/case.prosecution.conclusions`, undefined, {
+      query: { name: 'conclusions.pdf' },
+      rawBody: Buffer.from(pdfBytes('conclusions')),
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+    expect(filed.status, describeResponse(filed)).toBe(200);
+    const documentId = filed.data?.documentId ?? '';
+    const offered = async () => {
+      const snapshot = await caseSnapshot(caseFileId, clock.now());
+      const choice = snapshot && (await missionChoice(await subjectOf(users.rapporteur), snapshot, { mode: 'demo', demoToolsEnabled: false, now: clock.now() }));
+      return (choice?.documents ?? []).map((d) => d.id);
+    };
+    expect(await offered()).not.toContain(documentId);
+    const body = mission(s, { documentIds: [s.scenario.applicationDocumentId, documentId] });
+    expect((await act(users.rapporteur, caseFileId, 'case.expert.transmit-mission', body)).status).toBe(422);
+    await must(users.rapporteur, caseFileId, 'case.brief.serve', { briefId, partyIds: [plaintiffPartyId], secret: SECRET });
+    expect(await offered()).toContain(documentId);
+    await must(users.rapporteur, caseFileId, 'case.expert.transmit-mission', body);
   });
 });

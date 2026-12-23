@@ -274,8 +274,10 @@ describe('lot 4ج: the month counter', () => {
 // «اعتبار القضية جاهزة» (art. 106)
 
 function declareReady(user: TestUser, body: Record<string, unknown>) {
-  return as(user).then((c) => c.post<{ documentId: string }>(casePath(scenario.caseFileId, 'case.declare-ready'), { secret: SECRET, hearingId, ...body }));
+  return as(user).then(async (c) => c.post<{ documentId: string }>(casePath(scenario.caseFileId, 'case.declare-ready'), { secret: SECRET, hearingId, ...(body.unservedReason === undefined ? {} : { unservedBriefIds: await unservedIds() }), ...body }));
 }
+/** The briefs not served, as the window shows them to the rapporteur. */
+const unservedIds = async () => (await sql<{ id: string }>(`SELECT id FROM "Brief" WHERE "caseFileId" = $1 AND "servedAt" IS NULL AND NOT "filedAfterReady"`, [scenario.caseFileId])).map((b) => b.id);
 
 describe('lot 4ج: «اعتبار القضية جاهزة» only under art. 106', () => {
   let unserved: string;
@@ -293,6 +295,11 @@ describe('lot 4ج: «اعتبار القضية جاهزة» only under art. 106'
     unserved = (await one<{ id: string }>(`SELECT id FROM "Brief" WHERE "caseFileId" = $1 AND "servedAt" IS NULL ORDER BY "filedAt" ASC LIMIT 1`, [scenario.caseFileId])).id;
     const noReason = await declareReady(scenario.users.rapporteur, {});
     expect(noReason.status, describeResponse(noReason)).toBe(422);
+    // PH4-R-4: the reason is given for the briefs the rapporteur was shown, and for no other.
+    for (const unservedBriefIds of [[], [unserved].slice(0, 0), [randomUUID()], [...(await unservedIds()), randomUUID()]]) {
+      const changed = await declareReady(scenario.users.rapporteur, { unservedReason: 'مذكرة مكررة', unservedBriefIds });
+      expect([changed.status, changed.error?.code], describeResponse(changed)).toEqual([409, 'BRIEFS_CHANGED']);
+    }
     const wrongHearing = await declareReady(scenario.users.rapporteur, { hearingId: randomUUID(), unservedReason: 'مذكرة مكررة' });
     expect(wrongHearing.status, describeResponse(wrongHearing)).toBe(422);
     for (const user of [scenario.users.plaintiffLawyer, scenario.users.registrationClerk, scenario.users.otherRapporteur]) {
