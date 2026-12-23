@@ -2,7 +2,7 @@
 // model, which this spec stands for with a small server on localhost (AI_HOSTED_BASE_URL in scripts/e2e-server.mjs), tests its
 // connection, assigns a model to one function, runs «تجربة», sees the fallback to the next model when the first key is refused,
 // disables a key and deletes both. The key is never in the content of the page. The addresses, keys and labels of a run are its
-// own, and each project takes its own function and administrator.
+// own, and each project takes its own function.
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -76,7 +76,8 @@ test('the administrator adds a key, tests it, assigns a model, tries it, then di
   test.setTimeout(240_000);
   test.skip(Boolean(process.env.E2E_BASE_URL), 'needs the stand-in of the hosted model beside the server');
   const phone = info.project.name === 'phone';
-  const email = demoEmail(phone ? 'system-admin.second' : 'system-admin');
+  // The second administrator on both projects: the first is near its five codes in fifteen minutes (helpers/e2e.ts).
+  const email = demoEmail('system-admin.second');
   const admin = DEMO_ACCOUNTS.find((a) => a.email === email);
   if (!admin) throw new Error(`no seeded account ${email}`);
   const code = phone ? 'TRANSLATION' : 'SUMMARY';
