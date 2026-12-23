@@ -451,19 +451,20 @@ describe('seed (memo row 21)', () => {
   // Lot 5ب of Phase 5: the owner tries the sitting on the day he likes; its hearing cannot be opened on another day.
   it('lot 5ب: three ready files in a hearing of today, its composition fixed and unopened; missed, they are listed in the one of the next run', async () => {
     const sitting = () =>
-      sql<{ number: number; status: string; hearingId: string; day: string; opened: boolean; compositions: number; served: number; defendants: number; open: number }>(
+      sql<{ number: number; status: string; hearingId: string; day: string; opened: boolean; compositions: number; served: number; defendants: number; open: number; rolled: boolean }>(
         `SELECT f.number, f.status::text AS status, h.id AS "hearingId", to_char(h."startsAt" AT TIME ZONE 'Africa/Casablanca', 'YYYY-MM-DD') AS day, h."openedAt" IS NOT NULL AS opened,
                 (SELECT count(*)::int FROM "HearingComposition" c WHERE c."hearingId" = h.id) AS compositions,
                 (SELECT count(*)::int FROM "Envelope" e WHERE e."caseFileId" = f.id AND e."hearingId" = h.id AND e.purpose = 'SUMMONS' AND e.status = 'SERVED') AS served,
                 (SELECT count(*)::int FROM "CaseParty" p WHERE p."caseFileId" = f.id AND p.side = 'DEFENDANT') AS defendants,
-                (SELECT count(*)::int FROM "HearingListing" l WHERE l."caseFileId" = f.id AND l."hearingId" = h.id AND l.outcome IS NULL) AS open
+                (SELECT count(*)::int FROM "HearingListing" l WHERE l."caseFileId" = f.id AND l."hearingId" = h.id AND l.outcome IS NULL) AS open,
+                (SELECT f.id = ANY(r."caseFileIds") FROM "HearingRoll" r WHERE r."hearingId" = h.id ORDER BY r.version DESC LIMIT 1) AS rolled
            FROM "CaseFile" f JOIN "Hearing" h ON h.id = f."nextHearingId" WHERE f."isDemo" AND f.number = ANY($1::int[]) ORDER BY f.number`,
         [SITTING_TODAY],
       );
     const ready = (rows: Awaited<ReturnType<typeof sitting>>) => {
       expect(rows.map((r) => r.number)).toEqual(SITTING_TODAY);
       expect(new Set(rows.map((r) => r.hearingId)).size, 'one hearing').toBe(1);
-      for (const r of rows) expect(r).toMatchObject({ status: 'READY', day: moroccoCalendarDate(new Date()), opened: false, compositions: 1, served: r.defendants, open: 1 });
+      for (const r of rows) expect(r).toMatchObject({ status: 'READY', day: moroccoCalendarDate(new Date()), opened: false, compositions: 1, served: r.defendants, open: 1, rolled: true });
     };
     const first = await sitting();
     ready(first);

@@ -164,11 +164,11 @@ export interface HearingRollView {
 /** How many hearings the screen shows, from today on. */
 export const ROLL_HEARINGS_SHOWN = 60;
 
-/** The court's hearings from today on, not held, each with the latest version of its roll. */
+/** The court's hearings from today on, those raised today with them, and one still sitting past its day, each with the latest version of its roll. */
 export async function courtRolls(courtId: string, now: Date): Promise<{ readonly hearings: HearingRollView[]; readonly cut: boolean }> {
   const db = getDb();
   const rows = await db.hearing.findMany({
-    where: { courtId, heldAt: null, startsAt: { gte: startOfMoroccoDay(moroccoDay(now)) } },
+    where: { courtId, OR: [{ startsAt: { gte: startOfMoroccoDay(moroccoDay(now)) } }, { openedAt: { not: null }, heldAt: null }] },
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
     take: ROLL_HEARINGS_SHOWN + 1,
     select: {

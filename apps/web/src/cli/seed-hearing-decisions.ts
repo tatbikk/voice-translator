@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { lawArticles, moroccoCalendarDate, moroccoDay, startOfMoroccoDay } from '@mahkama/core';
 import { declareReady, grantReplyDeadline } from '@/server/briefs/serve';
 import { setHearing } from '@/server/cases/hearing';
+import { recordHearingRolls } from '@/server/cases/hearing-roll';
 import { clock } from '@/server/clock';
 import { getDb } from '@/server/db';
 import { appendEvent, eventTransaction } from '@/server/events/append';
@@ -23,6 +24,8 @@ import { actingAs } from './seed-lot5';
 const DAY = 86_400_000;
 const MINUTE = 60_000;
 const PANEL: DemoPanelKey = 'fiFirst';
+/** The roll of a hearing changed by an act is recorded with it (art. 90), as auto.hearing.roll does. */
+const ROLL_BASIS = lawArticles(90);
 
 const userId = async (key: string) => (await getDb().user.findUniqueOrThrow({ where: { email: demoEmail(key) }, select: { id: true } })).id;
 
@@ -66,9 +69,11 @@ async function makeReady(caseFileId: string, hearingId: string): Promise<void> {
       grantReplyDeadline(input.tx, { ...input, value: { partyIds: [plaintiff.id], days: 5 } }),
     );
   }
-  await past('case.declare-ready', caseFileId, rapporteur, new Date(now.getTime() - 2 * DAY), (input) =>
-    declareReady(input.tx, { ...input, value: { hearingId, unservedReason: null, unservedBriefIds: [] } }),
-  );
+  await past('case.declare-ready', caseFileId, rapporteur, new Date(now.getTime() - 2 * DAY), async (input) => {
+    const outcome = await declareReady(input.tx, { ...input, value: { hearingId, unservedReason: null, unservedBriefIds: [] } });
+    if (outcome.ok) await recordHearingRolls(input.tx, caseFileId, input.now, ROLL_BASIS);
+    return outcome;
+  });
 }
 
 /** The hearing it was ready for went by unopened: listed again in this one, as at the first moment of its day (art. 81). */
@@ -76,7 +81,9 @@ async function relist(caseFileId: string, hearingId: string): Promise<void> {
   const rapporteur = await actingAs(F.rapporteur, 'JUDGE_RAPPORTEUR');
   await past('case.hearing.set', caseFileId, rapporteur, startOfMoroccoDay(moroccoDay(clock.now())), async (input) => {
     const outcome = await setHearing(input.tx, { ...input, value: { hearingId } });
-    return outcome.ok ? { ok: true } : { ok: false, reason: outcome.refusal };
+    if (!outcome.ok) return { ok: false, reason: outcome.refusal };
+    await recordHearingRolls(input.tx, caseFileId, input.now, ROLL_BASIS);
+    return { ok: true };
   });
 }
 
