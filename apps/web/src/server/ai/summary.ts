@@ -1,5 +1,5 @@
 import 'server-only';
-import { SUMMARY_SCHEMA, checkSummaryOutput, parseSummaryEdit, sameSummary, type AuthorizationContext, type CaseSnapshot, type SummaryOutput, type UserSubject } from '@mahkama/core';
+import { checkSummaryOutput, parseSummaryEdit, sameSummary, type AuthorizationContext, type CaseSnapshot, type SummaryOutput, type UserSubject } from '@mahkama/core';
 import { getDb } from '../db';
 import type { EventActor } from '../events/append';
 import { recordRefusal } from '../security/refusals';
@@ -15,7 +15,6 @@ const FUNCTION = 'SUMMARY';
 export const SUMMARY_INSTRUCTIONS: InstructionsRef = { id: 'summary', version: 1 };
 export const SUMMARY_TASK = {
   instructions: SUMMARY_INSTRUCTIONS,
-  schema: SUMMARY_SCHEMA,
   check: (answer: string, sources: readonly Pick<LoadedSource, 'paragraphs'>[]): SummaryOutput | null => checkSummaryOutput(answer, sources.map((s) => s.paragraphs.map((p) => p.text))),
 } as const;
 

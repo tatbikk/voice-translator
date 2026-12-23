@@ -27,6 +27,7 @@ export function MeasurementSummary({ t, report }: { t: Translator; report: Measu
         {t(totals.complete ? 'admin.ai.measure.whole' : 'admin.ai.measure.partial')}
         {report.old ? ` (${t('admin.ai.measure.old')})` : ''}
       </p>
+      {totals.complete && !totals.stands ? <p className="font-semibold text-elapsed">{t('admin.ai.measure.nothingValid')}</p> : null}
       <p>
         {t(`ai.provider.${report.provider}`)}{' '}
         <bdi dir="ltr" className="break-all font-mono text-sm">

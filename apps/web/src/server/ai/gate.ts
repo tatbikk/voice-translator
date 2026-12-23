@@ -1,5 +1,5 @@
 import 'server-only';
-import { SECURITY_POLICY, canonicalJson, decideAiUse, stripInvisible, type AiFunctionCode, type AiSource, type AiUseRefusal, type Subject } from '@mahkama/core';
+import { AI_TEMPLATES, SECURITY_POLICY, canonicalJson, decideAiUse, stripInvisible, type AiFunctionCode, type AiSource, type AiUseRefusal, type Subject } from '@mahkama/core';
 import { sha256Hex } from '../auth/tokens';
 import { caseResource } from '../cases/resources';
 import { clock } from '../clock';
@@ -7,7 +7,6 @@ import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import type { EventActor } from '../events/append';
 import { recordRefusal } from '../security/refusals';
-import type { TextRequest } from './adapters/adapter';
 import { sendThroughChain, takeUserRequest, type ChainResult } from './chain';
 import { aiFunction } from './functions';
 import { lockedInstructions, type InstructionsRef } from './locked-instructions';
@@ -32,7 +31,6 @@ export interface AiRequest<T> {
   readonly sources: readonly AiSourceRef[];
   /** a file of locked-instructions.ts, never a text */
   readonly instructions: InstructionsRef;
-  readonly schema: TextRequest['schema'];
   /** the output once it passed the check of its template on what was sent, or null */
   readonly check: (answer: string, sources: readonly LoadedSource[]) => T | null;
 }
@@ -72,6 +70,8 @@ export async function runAiFunction<T>(input: AiRequest<T>): Promise<AiAnswer<T>
   };
   const fn = aiFunction(input.functionCode);
   const instructions = lockedInstructions(input.instructions);
+  const schema = AI_TEMPLATES[fn.code];
+  if (schema === undefined) throw new Error('ai: a function without a template');
   const env = getEnv();
   const now = clock.now();
   const resource = await caseResource(input.caseFileId, now);
@@ -95,7 +95,7 @@ export async function runAiFunction<T>(input: AiRequest<T>): Promise<AiAnswer<T>
     purpose: 'FUNCTION',
     asker: { userId: input.subject.userId, courtId: file.courtId, caseFileId: file.caseFileId },
     instructionsVersion: instructions.version,
-    request: { instructions: instructions.text, input: text, schema: input.schema },
+    request: { instructions: instructions.text, input: text, schema },
     check: (answer) => input.check(answer, sources),
   });
   return result.ok ? { ...result, courtId: file.courtId, instructionsVersion: instructions.version, sources, sourcesHash: sourcesHashOf(sources) } : { ok: false, reason: 'NO_ANSWER' };

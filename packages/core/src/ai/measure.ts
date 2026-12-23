@@ -34,6 +34,8 @@ export interface MeasuredItem extends MeasureScore {
 export interface MeasurementTotals extends MeasureScore {
   /** every item of the set ran, and every output that passed the check was assessed */
   readonly complete: boolean;
+  /** whole, and at least one output passed the check and was judged: only then does it open an activation (review R8B-1) */
+  readonly stands: boolean;
   readonly items: number;
   readonly valid: number;
   readonly accepted: number;
@@ -46,8 +48,10 @@ export function measurementTotals(ran: readonly MeasuredItem[], setSize: number)
   const valid = ran.filter((item) => item.result === 'OK');
   const sum = (of: (item: MeasuredItem) => number) => ran.reduce((total, item) => total + of(item), 0);
   const judged = (verdict: MeasureVerdict) => valid.filter((item) => item.verdict === verdict).length;
+  const complete = setSize > 0 && ran.length === setSize && valid.every((item) => item.verdict !== null);
   return {
-    complete: setSize > 0 && ran.length === setSize && valid.every((item) => item.verdict !== null),
+    complete,
+    stands: complete && valid.length > 0,
     items: ran.length,
     valid: valid.length,
     accepted: judged('ACCEPTED'),
@@ -71,7 +75,7 @@ export interface MeasuredModel {
 /** CURRENT opens the activation; STALE is «قياس قديم»: the function works where it is active, and is activated nowhere else. */
 export type MeasurementState = 'NONE' | 'STALE' | 'CURRENT';
 
-/** The state of a function by its whole reports: every model of its assignment must have one, for the versions in force. */
+/** The state of a function by its reports that stand: every model of its assignment must have one, for the versions in force. */
 export function measurementState(chain: readonly MeasuredModel[], reports: readonly (MeasuredModel & MeasuredVersions)[], now: MeasuredVersions): MeasurementState {
   if (reports.length === 0) return 'NONE';
   const standing = reports.filter((r) => r.instructionsVersion === now.instructionsVersion && r.setVersion === now.setVersion);

@@ -82,7 +82,7 @@ export async function currentChain(functionCode: string) {
 export interface UsageRow {
   readonly purpose: 'FUNCTION' | 'TRIAL' | 'CONNECTION_TEST' | 'MEASUREMENT';
   /** what joins the row written before a request to the one with its result */
-  readonly requestId: string | null;
+  readonly requestId: string;
   readonly functionCode: string | null;
   readonly asker: Asker;
   readonly keyId: string;

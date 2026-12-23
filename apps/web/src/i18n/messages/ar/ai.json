@@ -148,6 +148,7 @@
   "admin.ai.measure.reports": "تقارير القياس",
   "admin.ai.measure.noReports": "لا يوجد أي تقرير بعد.",
   "admin.ai.measure.whole": "تقرير تام",
+  "admin.ai.measure.nothingValid": "لم يجتز الفحص الآلي أي ناتج، فلا يفتح هذا التقرير تفعيل الوظيفة.",
   "admin.ai.measure.partial": "تقرير غير تام",
   "admin.ai.measure.old": "بنسخة سابقة من التعليمات أو المجموعة",
   "admin.ai.measure.started": "بدأ بتاريخ {when}",

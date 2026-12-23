@@ -1,12 +1,12 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
+  SUMMARY_SCHEMA,
   isAiProvider,
   measurementTotals,
   scoreSummary,
   type AiFunctionCode,
   type MeasureVerdict,
-  type MeasuredItem,
   type MeasurementTotals,
   type SummaryExpectation,
   type SummaryOutput,
@@ -21,7 +21,7 @@ import { currentChain, permitted, sendThroughChain, takeUserRequest, type ChainF
 import { findAiFunction } from './functions';
 import { modelInput } from './gate';
 import { lockedInstructions } from './locked-instructions';
-import { measureVersions } from './measurement-state';
+import { measureVersions, measuredItem } from './measurement-state';
 import summarySet from './measurement-sets/summary.v1.json';
 import type { Administrator, SettingsOutcome, SettingsRefusal } from './settings';
 import { SUMMARY_TASK } from './summary';
@@ -77,8 +77,6 @@ export async function startMeasurement(functionCode: string, rank: number, admin
 /** Holds the report until the end of the transaction, so that two answers at once see one another; false once it is complete. */
 const hold = async (tx: Tx, id: string): Promise<boolean> => (await tx.aiMeasurement.updateMany({ where: { id, completedAt: null }, data: { completedAt: null } })).count > 0;
 
-const measuredItem = (row: { result: string; durationMs: number; expected: number; found: number; trapped: number; verdict: string | null }): MeasuredItem => ({ ...row, verdict: row.verdict as MeasureVerdict | null });
-
 /** Completes the report once nothing is left to run nor to assess. The last statement of its transaction. */
 async function completeIfWhole(tx: Tx, id: string, functionCode: AiFunctionCode, admin: Administrator): Promise<void> {
   const totals = measurementTotals((await tx.aiMeasurementItem.findMany({ where: { measurementId: id } })).map(measuredItem), setOf(functionCode).length);
@@ -124,7 +122,7 @@ export async function runNextItem(id: string, admin: Administrator): Promise<Set
     only: { keyId: report.keyId, model: report.model },
     asker: { userId: admin.actor.userId, courtId: null, caseFileId: null },
     instructionsVersion: instructions.version,
-    request: { instructions: instructions.text, input: modelInput(item.sources, instructions.headingOf), schema: SUMMARY_TASK.schema },
+    request: { instructions: instructions.text, input: modelInput(item.sources, instructions.headingOf), schema: SUMMARY_SCHEMA },
     check: (text) => SUMMARY_TASK.check(text, item.sources),
   });
   const result = answer.ok ? 'OK' : answer.failure;

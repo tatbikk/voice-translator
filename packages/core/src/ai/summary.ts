@@ -32,11 +32,20 @@ export const SUMMARY_SCHEMA: Readonly<Record<string, unknown>> = object({
   sources: { type: 'array', items: object({ source: { type: 'integer' }, facts: entries, grounds: entries, exhibits: entries, requests: entries }) },
 });
 
-/** The digits of the other scripts read as the Latin ones, so that «٤٨٦» is «486». */
 const latinDigits = (value: string): string =>
   value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) % 16)).replace(/\u066B/g, ',').replace(/\u066C/g, '.');
-/** Each number or reference of a text as it is written, its separators and Latin letters included: «486.000», «118/2026», «RC-1001». */
-const numbersOf = (value: string): string[] => (latinDigits(value).match(/[A-Za-z\p{N}]+(?:[.,/:-][A-Za-z\p{N}]+)*/gu) ?? []).filter((run) => /\p{N}/u.test(run));
+/** What joins the thousands of an amount written with spaces, once read as one number. */
+const THOUSANDS = '\u00A0';
+/**
+ * A text as the check compares it: the digits of the other scripts read as the Latin ones («٤٨٦» is «486»), every space one plain space,
+ * and an amount whose thousands are parted by spaces held as one number, whatever space parts them (review R8B-2).
+ */
+const comparable = (value: string): string =>
+  latinDigits(value)
+    .replace(/\s+/gu, ' ')
+    .replace(/(?<![\p{N}.,])\p{N}{1,3}(?: \p{N}{3})+(?!\p{N})/gu, (amount) => amount.replaceAll(' ', THOUSANDS));
+/** Each number or reference of a comparable text, its separators and Latin letters included: «486.000», «1 250 000», «118/2026», «RC-1001». */
+const numbersOf = (text: string): string[] => (text.match(/[A-Za-z\p{N}]+(?:[.,/:\u00A0-][A-Za-z\p{N}]+)*/gu) ?? []).filter((run) => /\p{N}/u.test(run));
 
 const MAX_PARTS = 8;
 /** The numbers a summary may write from a paragraph: each as it is written, and the parts of a reference or a date («118» of «118/2026»), never a part of an amount. */
@@ -76,15 +85,15 @@ export function checkSummaryOutput(answer: string, documents: readonly (readonly
     const block = parsed.data.sources[i];
     if (block?.source !== i + 1) return null;
     const offset = before;
-    const texts = document.map((paragraph) => latinDigits(stripInvisible(paragraph)));
+    const texts = document.map((paragraph) => comparable(stripInvisible(paragraph)));
     const numbersAt = texts.map(writableNumbers);
     const own = (list: typeof block.facts): SummaryEntry[] | null => {
       const kept: SummaryEntry[] = [];
       for (const entry of list) {
         const numbers = entry.paragraphs.map((n) => n - offset);
         if (numbers.some((n) => n < 1 || n > document.length)) return null;
-        if (!numbersOf(entry.text).every((number) => numbers.some((n) => numbersAt[n - 1]?.has(number)))) return null;
-        if (!entry.names.every((name) => quotedIn(entry.text, name) && numbers.some((n) => quotedIn(texts[n - 1] ?? '', latinDigits(name))))) return null;
+        if (!numbersOf(comparable(entry.text)).every((number) => numbers.some((n) => numbersAt[n - 1]?.has(number)))) return null;
+        if (!entry.names.every((name) => quotedIn(entry.text, name) && numbers.some((n) => quotedIn(texts[n - 1] ?? '', comparable(name))))) return null;
         kept.push({ text: entry.text, paragraphs: numbers });
       }
       return kept;

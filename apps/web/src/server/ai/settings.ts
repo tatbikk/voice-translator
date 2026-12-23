@@ -118,25 +118,24 @@ export async function testKey(keyId: string, admin: Administrator): Promise<Sett
   const secretName = keySecretName(key.provider, keyId);
   const written = (await describeSecret(secretName))?.updatedAt.getTime();
   const secret = await openKey(key.provider, keyId);
+  // As for every request: a row before it leaves, another with its result (F8-03; review R8B-4).
+  const row = {
+    purpose: 'CONNECTION_TEST' as const,
+    requestId: randomUUID(),
+    functionCode: null,
+    asker: { userId: admin.actor.userId, courtId: null, caseFileId: null },
+    keyId,
+    provider: key.provider,
+    model: null,
+    instructionsVersion: null,
+    inputTokens: null,
+    outputTokens: null,
+  };
+  if (secret !== null) await recordUsage({ ...row, result: 'SENT', durationMs: 0 });
   const took = stopwatch();
   const answer: ConnectionResult | null = secret === null ? null : await aiAdapter(key.provider).checkConnection(secret);
   const result = answer === null ? 'KEY_MISSING' : answer.ok ? 'OK' : answer.error;
-  if (answer !== null) {
-    await recordUsage({
-      purpose: 'CONNECTION_TEST',
-      requestId: null,
-      functionCode: null,
-      asker: { userId: admin.actor.userId, courtId: null, caseFileId: null },
-      keyId,
-      provider: key.provider,
-      model: null,
-      instructionsVersion: null,
-      result,
-      durationMs: took(),
-      inputTokens: null,
-      outputTokens: null,
-    });
-  }
+  if (answer !== null) await recordUsage({ ...row, result, durationMs: took() });
   await eventTransaction(async (tx) => {
     // The key may have been deleted or replaced meanwhile: its row then says nothing of a value never tested (review R8A-10).
     const current = await tx.secretSetting.findUnique({ where: { name: secretName }, select: { updatedAt: true } });

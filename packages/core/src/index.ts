@@ -58,3 +58,4 @@ export * from './ai/trial';
 export * from './ai/summary-shape';
 export * from './ai/summary';
 export * from './ai/measure';
+export * from './ai/templates';
