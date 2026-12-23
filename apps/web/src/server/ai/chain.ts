@@ -4,6 +4,7 @@ import { SECURITY_POLICY, isAiProvider, providerPermitted, type AiCapability, ty
 import { clock, stopwatch } from '../clock';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
+import { errorFields, log } from '../log';
 import { getSecretForUse } from '../secrets/store';
 import { consume } from '../security/rate-limit';
 import { aiAdapter } from './adapters';
@@ -39,6 +40,16 @@ export type ChainResult<T> =
 
 /** The name of a key's value in the encrypted store. It holds the provider: a row moved to another provider opens no key. */
 export const keySecretName = (provider: string, keyId: string) => `ai.${provider.toLowerCase()}.${keyId}`;
+
+/** A key's value, or null when there is none or it cannot be read: a damaged one passes the request on, it stops none (review R8A-9). */
+export async function openKey(provider: string, keyId: string): Promise<string | null> {
+  try {
+    return await getSecretForUse(keySecretName(provider, keyId));
+  } catch (error) {
+    log.error('ai key unreadable', { keyId, ...errorFields(error) });
+    return null;
+  }
+}
 
 export const keyCounter = (keyId: string) => `ai-key|${keyId}`;
 const windowMs = SECURITY_POLICY.ai.capWindowMs;
@@ -86,7 +97,10 @@ export async function recordUsage({ asker, ...row }: UsageRow): Promise<void> {
 export async function sendThroughChain<T>(input: ChainRequest<T>): Promise<ChainResult<T>> {
   const elapsed = stopwatch();
   let failure: ChainFailure = 'NOT_ASSIGNED';
-  for (const { model, key } of await currentChain(input.functionCode)) {
+  for (const { model, key: { id: keyId } } of await currentChain(input.functionCode)) {
+    // Read again before each model: the one before may have taken a minute, and the key been disabled meanwhile (review R8A-10).
+    const key = await getDb().aiProviderKey.findUnique({ where: { id: keyId }, select: { id: true, provider: true, dailyCap: true, disabledAt: true, deletedAt: true } });
+    if (!key || key.deletedAt !== null) continue;
     const { provider } = key;
     if (!isAiProvider(provider) || !permitted(provider, input.capability)) {
       failure = 'EXTERNAL_NOT_ALLOWED';
@@ -98,7 +112,7 @@ export async function sendThroughChain<T>(input: ChainRequest<T>): Promise<Chain
     }
     const timeoutMs = Math.min(SECURITY_POLICY.ai.requestTimeoutMs, SECURITY_POLICY.ai.chainBudgetMs - elapsed());
     if (timeoutMs <= 0) return { ok: false, failure: 'TIMEOUT' };
-    const secret = await getSecretForUse(keySecretName(provider, key.id));
+    const secret = await openKey(provider, key.id);
     if (secret === null) {
       failure = 'KEY_MISSING';
       continue;

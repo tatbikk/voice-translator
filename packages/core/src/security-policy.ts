@@ -148,6 +148,10 @@ export const SECURITY_POLICY = {
     userDailyCap: 40,
     keyDailyCap: 200,
     maxDailyCap: 100_000,
+    /** in the demo, whose administrator's password is every demo account's: a ceiling the page cannot raise (review R8A-5) */
+    maxDailyCapDemo: 1_000,
+    /** what one request may send, its paragraph numbers included (review R8A-12) */
+    maxInputChars: 400_000,
     capWindowMs: DAY,
     maxChain: 4,
     keysPerProvider: 10,

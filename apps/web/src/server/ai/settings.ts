@@ -7,14 +7,15 @@ import { clock, stopwatch } from '../clock';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
-import { deleteSecret, getSecretForUse, putSecret } from '../secrets/store';
+import { deleteSecret, describeSecret, putSecret } from '../secrets/store';
 import { recordRefusal } from '../security/refusals';
 import { aiAdapter } from './adapters';
 import type { ConnectionResult } from './adapters/adapter';
-import { currentChain, keySecretName, permitted, recordUsage, sendThroughChain, takeUserRequest, type ChainFailure } from './chain';
+import { currentChain, keySecretName, openKey, permitted, recordUsage, sendThroughChain, takeUserRequest, type ChainFailure } from './chain';
 import { findAiFunction } from './functions';
 import { numbered } from './gate';
 import trial from './instructions/trial.v1.json';
+import { lockedInstructions } from './locked-instructions';
 
 // «إعدادات الذكاء الاصطناعي» (Phase 8, lot 8أ; art. 624; conception, line 425; decision 302): the system administrator's acts on
 // the layer, each after re-authentication (the endpoints) and each an event in the same transaction, without the key, its name or
@@ -45,7 +46,11 @@ function providerRefusal(provider: AiProvider): 'AI_PROVIDER_NOT_CONFIGURED' | '
   return permitted(provider, 'TEXT') ? null : 'AI_EXTERNAL_NOT_ALLOWED';
 }
 
+/** The demo's ceiling is lower, and no setting raises it (review R8A-5). */
+const capAccepted = (dailyCap: number): boolean => dailyCap <= (getEnv().mode === 'demo' ? SECURITY_POLICY.ai.maxDailyCapDemo : SECURITY_POLICY.ai.maxDailyCap);
+
 export async function addKey(input: { provider: AiProvider; label: string; key: string; dailyCap: number }, admin: Administrator): Promise<SettingsOutcome<{ keyId: string }>> {
+  if (!capAccepted(input.dailyCap)) return refuse('INVALID_INPUT', 'dailyCap');
   const refused = providerRefusal(input.provider);
   if (refused) return refuse(refused);
   return eventTransaction(async (tx) => {
@@ -71,6 +76,7 @@ export async function replaceKey(keyId: string, value: string, admin: Administra
 }
 
 export async function changeKeySettings(keyId: string, input: { dailyCap: number; disabled: boolean }, admin: Administrator): Promise<SettingsOutcome> {
+  if (!capAccepted(input.dailyCap)) return refuse('INVALID_INPUT', 'dailyCap');
   return eventTransaction(async (tx) => {
     const key = await liveKey(tx, keyId);
     if (!key) return refuse('NOT_FOUND');
@@ -108,7 +114,9 @@ export async function testKey(keyId: string, admin: Administrator): Promise<Sett
   const refused = providerRefusal(key.provider);
   if (refused) return refuse(refused);
   if (!(await takeRequest(admin, 'admin.ai.key.test'))) return refuse('AI_DAILY_CAP');
-  const secret = await getSecretForUse(keySecretName(key.provider, keyId));
+  const secretName = keySecretName(key.provider, keyId);
+  const written = (await describeSecret(secretName))?.updatedAt.getTime();
+  const secret = await openKey(key.provider, keyId);
   const took = stopwatch();
   const answer: ConnectionResult | null = secret === null ? null : await aiAdapter(key.provider).checkConnection(secret);
   const result = answer === null ? 'KEY_MISSING' : answer.ok ? 'OK' : answer.error;
@@ -128,8 +136,9 @@ export async function testKey(keyId: string, admin: Administrator): Promise<Sett
     });
   }
   await eventTransaction(async (tx) => {
-    // The key may have been deleted meanwhile: its row then says no more.
-    await tx.aiProviderKey.updateMany({ where: { id: keyId, deletedAt: null }, data: { lastTestAt: clock.now(), lastTestResult: result } });
+    // The key may have been deleted or replaced meanwhile: its row then says nothing of a value never tested (review R8A-10).
+    const current = await tx.secretSetting.findUnique({ where: { name: secretName }, select: { updatedAt: true } });
+    if (current?.updatedAt.getTime() === written) await tx.aiProviderKey.updateMany({ where: { id: keyId, deletedAt: null }, data: { lastTestAt: clock.now(), lastTestResult: result } });
     await appendEvent(tx, { action: 'ai.key.tested', details: { keyId, result }, ...event(admin) });
   });
   return { ok: true, result, models: answer?.ok ? answer.models : [] };
@@ -187,13 +196,14 @@ export async function runTrial(functionCode: string, admin: Administrator): Prom
   if (chain.length === 0) return refuse('AI_FUNCTION_NOT_ASSIGNED');
   if (!chain.some(({ key }) => isAiProvider(key.provider) && permitted(key.provider, fn.capability))) return refuse('AI_EXTERNAL_NOT_ALLOWED');
   if (!(await takeRequest(admin, 'admin.ai.trial.run'))) return refuse('AI_DAILY_CAP');
+  const { text: instructions, version } = lockedInstructions(trial);
   const answer = await sendThroughChain({
     functionCode: fn.code,
     capability: fn.capability,
     purpose: 'TRIAL',
     asker: { userId: admin.actor.userId, courtId: null, caseFileId: null },
-    instructionsVersion: `${trial.id}.v${String(trial.version)}`,
-    request: { instructions: trial.instructions, input: numbered(TRIAL_DOCUMENT), schema: TRIAL_SCHEMA },
+    instructionsVersion: version,
+    request: { instructions, input: numbered(TRIAL_DOCUMENT), schema: TRIAL_SCHEMA },
     check: (text) => checkTrialOutput(text, TRIAL_DOCUMENT),
   });
   const report: TrialReport = answer.ok
@@ -236,6 +246,7 @@ export async function deactivateFunction(functionCode: string, courtId: string, 
 }
 
 export async function setUserCap(dailyCap: number, admin: Administrator): Promise<SettingsOutcome> {
+  if (!capAccepted(dailyCap)) return refuse('INVALID_INPUT', 'dailyCap');
   return eventTransaction(async (tx) => {
     await tx.aiLayerSetting.update({ where: { id: 1 }, data: { userDailyCap: dailyCap, updatedAt: clock.now(), updatedByUserId: admin.actor.userId } });
     await appendEvent(tx, { action: 'ai.user-cap.changed', details: { dailyCap }, ...event(admin) });

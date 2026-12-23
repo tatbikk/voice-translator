@@ -84,6 +84,8 @@ async function addKey(provider: AiProvider = 'DEEPSEEK', options: { dailyCap?: n
 }
 const assign = (functions: readonly string[], entries: readonly { keyId: string; model: string }[], client: Client = admin.client) => client.post(`${BASE}/assignments`, { functions, entries });
 const trial = (code = 'SUMMARY', client: Client = admin.client) => client.post(`${BASE}/functions/${code}/trial`, {});
+/** The keys no function uses are set aside, so that the tests never reach the number a provider may have. */
+const releaseKeys = () => sql(`UPDATE "AiProviderKey" SET "deletedAt" = now() WHERE "deletedAt" IS NULL AND NOT EXISTS (SELECT 1 FROM "AiAssignment" a WHERE a."keyId" = "AiProviderKey".id AND a."replacedAt" IS NULL)`);
 const clearCounters = () => sql(`DELETE FROM "RateLimitHit" WHERE key LIKE 'ai-%'`);
 const usageCount = () => count(`SELECT count(*) FROM "AiUsage"`);
 
@@ -95,6 +97,7 @@ beforeEach(async () => {
   network = fakeNetwork(answering(TRIAL));
   setOutboundTransportForTests(network.transport);
   await clearCounters();
+  await releaseKeys();
 });
 afterAll(() => {
   setOutboundTransportForTests(null);
@@ -370,6 +373,7 @@ describe('the gate of a request on a file', () => {
   let otherFileId!: string;
 
   beforeAll(async () => {
+    await releaseKeys();
     setAiFunctionForTests('SUMMARY', { action: 'case.view', measured: true });
     network = fakeNetwork(answering(TRIAL));
     setOutboundTransportForTests(network.transport);
@@ -503,8 +507,6 @@ describe('the number of keys', () => {
 });
 
 describe('the database keeps the records of the layer', () => {
-  beforeAll(() => sql(`UPDATE "AiProviderKey" SET "deletedAt" = now() WHERE "deletedAt" IS NULL AND provider = 'DEEPSEEK' AND NOT EXISTS (SELECT 1 FROM "AiAssignment" a WHERE a."keyId" = "AiProviderKey".id)`));
-
   it('the technical log is written once; an assignment, an activation and a key are never erased nor rewritten, from any role', async () => {
     const keyId = await addKey();
     expectOk(await assign(['SUMMARY'], [{ keyId, model: 'deepseek-flash' }]));
