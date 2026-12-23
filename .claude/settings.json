@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git push origin phase-4:main)",
+      "Bash(git push origin phase-5:main)",
+      "Bash(git push origin phase-6:main)",
+      "Bash(git push origin phase-7:main)",
+      "Bash(git push origin phase-8:main)",
+      "Bash(git push origin phase-9:main)"
+    ]
+  }
+}
