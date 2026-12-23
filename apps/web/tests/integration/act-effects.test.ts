@@ -589,6 +589,17 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     as: () => lawyerClient(),
     run: (client: Client, caseFileId: string) => json('case.production.request', { partyId: partyOf.get(caseFileId), holderPartyId: opponentOf.get(caseFileId), documentKind: 'سجل المحاسبة' })(client, caseFileId),
   },
+  // The address of a client and the place of correspondence, by his counsel (lot 4ي).
+  'case.address.change-notice': {
+    file: () => exchangeFile({ brief: false }),
+    as: () => lawyerClient(),
+    run: async (client: Client, caseFileId: string) => json('case.address.change-notice', { partyId: partyOf.get(caseFileId), change: { kind: 'EMAIL', value: 'effects@example.test' } })(client, caseFileId),
+  },
+  'case.address.elect': {
+    file: () => exchangeFile({ brief: false }),
+    as: () => lawyerClient(),
+    run: async (client: Client, caseFileId: string) => json('case.address.elect', { partyId: partyOf.get(caseFileId), value: 'مكتب المحامي', locality: 'casablanca' })(client, caseFileId),
+  },
   'case.order.produce-document': {
     file: () => exchangeFile({ brief: false }),
     as: () => judgeClient(),
