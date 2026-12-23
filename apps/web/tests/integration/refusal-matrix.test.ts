@@ -233,6 +233,7 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/cases/:caseId/brief-drafts': briefDraftCreate,
   'GET /api/v1/brief-drafts/:draftId': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
   'POST /api/v1/brief-drafts/:draftId/text': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
+  'POST /api/v1/brief-drafts/:draftId/claims': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
   'POST /api/v1/brief-drafts/:draftId/main': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
   'POST /api/v1/brief-drafts/:draftId/exhibits': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
   'POST /api/v1/brief-drafts/:draftId/exhibits/:exhibitId/remove': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
@@ -338,6 +339,7 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/cases/:caseId/brief-drafts': { kinds: ['action'], action: 'brief.draft.create' },
   'GET /api/v1/brief-drafts/:draftId': { kinds: ['action'], action: 'brief.draft.edit' },
   'POST /api/v1/brief-drafts/:draftId/text': { kinds: ['action'], action: 'brief.draft.edit' },
+  'POST /api/v1/brief-drafts/:draftId/claims': { kinds: ['action'], action: 'brief.draft.edit' },
   'POST /api/v1/brief-drafts/:draftId/main': { kinds: ['action'], action: 'brief.draft.edit' },
   'POST /api/v1/brief-drafts/:draftId/exhibits': { kinds: ['action'], action: 'brief.draft.edit' },
   'POST /api/v1/brief-drafts/:draftId/exhibits/:exhibitId/remove': { kinds: ['action'], action: 'brief.draft.edit' },
@@ -554,6 +556,7 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'POST /api/v1/cases/:caseId/brief-drafts': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/brief-drafts`, { partyId: randomUUID(), kind: 'REPLY' }),
   'GET /api/v1/brief-drafts/:draftId': ({ client }) => client.get(`/api/v1/brief-drafts/${randomUUID()}`),
   'POST /api/v1/brief-drafts/:draftId/text': ({ client }) => client.post(`/api/v1/brief-drafts/${randomUUID()}/text`, { text: 'نص' }),
+  'POST /api/v1/brief-drafts/:draftId/claims': ({ client }) => client.post(`/api/v1/brief-drafts/${randomUUID()}/claims`, { claims: [] }),
   'POST /api/v1/brief-drafts/:draftId/main': ({ client }) =>
     client.post(`/api/v1/brief-drafts/${randomUUID()}/main`, undefined, { query: { name: 'brief.pdf' }, rawBody: Buffer.from(pdfBytes('matrix brief')), headers: { 'content-type': 'application/octet-stream' } }),
   'POST /api/v1/brief-drafts/:draftId/exhibits': ({ client }) =>
@@ -1242,6 +1245,10 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
       'POST /api/v1/brief-drafts/:draftId/text': async () => {
         const { client, draftId } = await briefDraftOf();
         return { run: () => client.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: في الشكل.' }), actions: ['brief.draft.updated'] };
+      },
+      'POST /api/v1/brief-drafts/:draftId/claims': async () => {
+        const { client, draftId } = await briefDraftOf();
+        return { run: () => client.post(`/api/v1/brief-drafts/${draftId}/claims`, { claims: [{ nature: 'DAMAGES', amountCents: 100_000 }] }), actions: ['brief.draft.updated'] };
       },
       'POST /api/v1/brief-drafts/:draftId/main': async () => {
         const { client, draftId } = await briefDraftOf();
