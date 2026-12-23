@@ -471,7 +471,10 @@ describe('lot 4و: «تقييد أداء بصندوق المحكمة» (art. 119
   it('takes a payment made within the limit and recorded after it, never one made after it', async () => {
     const s = await setup();
     const inTime = addDays(today(), 10);
-    await daysPass(18);
+    // The day after the last one the platform computed: a weekend or a holiday moves it (art. 602), so no fixed count of days.
+    const { lastDay } = await one<{ lastDay: string }>(`SELECT "lastDay" FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = 'INVESTIGATION_DEPOSIT'`, [s.file]);
+    await daysPass((Date.parse(lastDay) - Date.parse(today())) / 86_400_000 + 1);
+    expect(today()).toBe(addDays(lastDay, 1));
     await refused(422, cashier, s, 'case.investigation.record-deposit', record(s));
     await must(cashier, s, 'case.investigation.record-deposit', record(s, { paidOn: inTime }));
   });
