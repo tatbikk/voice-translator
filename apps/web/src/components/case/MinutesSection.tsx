@@ -21,13 +21,14 @@ interface Shared {
   readonly acts: Partial<Record<MinutesAct, MinutesActView>>;
 }
 
-export function MinutesSection({ views, ...shared }: Shared & { views: readonly MinutesView[] }) {
+export function MinutesSection({ views, elsewhere, ...shared }: Shared & { views: readonly MinutesView[]; /** the number of the file, on the page of its hearing: it went to another panel since */ elsewhere?: string }) {
   if (views.length === 0) return null;
   const { t } = shared;
+  const id = elsewhere === undefined ? 'hearing-minutes' : `hearing-minutes-${shared.caseFileId}`;
   return (
-    <section id="hearing-minutes" aria-labelledby="hearing-minutes-title" data-testid="hearing-minutes" className="card mb-8 px-5 py-5">
-      <h2 id="hearing-minutes-title" className="text-xl">{t('hearingMinutes.title')}</h2>
-      <p className="mt-2 text-sm text-text-muted">{t('hearingMinutes.intro')}</p>
+    <section id={id} aria-labelledby={`${id}-title`} data-testid="hearing-minutes" className="card mb-8 px-5 py-5">
+      <h2 id={`${id}-title`} className="text-xl">{elsewhere === undefined ? t('hearingMinutes.title') : t('hearingMinutes.elsewhere.title', { number: elsewhere })}</h2>
+      <p className="mt-2 text-sm text-text-muted">{t(elsewhere === undefined ? 'hearingMinutes.intro' : 'hearingMinutes.elsewhere.intro')}</p>
       {views.map((view) => (
         <MinutesOfHearing key={view.listingId} view={view} {...shared} />
       ))}
@@ -63,6 +64,7 @@ function MinutesOfHearing({ view, t, dict, caseFileId, acts }: Shared & { view: 
           decided={view.decided}
           signAct={sign ?? null}
           maySign={view.may.sign && view.stage === 'DRAFT'}
+          preview={view.preview && { sha256: view.preview.sha256, text: <Record t={t} record={view.preview.record} /> }}
         />
       ) : view.record ? (
         <Record t={t} record={view.record} />

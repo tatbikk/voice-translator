@@ -44,13 +44,13 @@ function holds(subject: UserSubject, snapshot: CaseSnapshot, holder: Holder): bo
 /**
  * Whether the subject knows the file at all: it may open the case page, or it
  * acts on the file from its own space (the expert on the mission, the bank on
- * the garnishment, a lawyer holding the summons code). Knowing it opens none of its content: the case page, its documents
+ * the garnishment, a lawyer holding the summons code, the president of a hearing on its minutes, the file another panel's since). Knowing it opens none of its content: the case page, its documents
  * and its briefs ask case.view, and the expert's mission its own actions (lot 4هـ).
  */
 export function knowsCase(subject: UserSubject, snapshot: CaseSnapshot): boolean {
   if (NEVER_CASE_CONTENT.includes(subject.role)) return false;
   if (CASE_VIEW_HOLDERS.some((h) => holds(subject, snapshot, h))) return true;
-  return (['EXPERT', 'APPOINTED_EXPERT', 'FILING_EXPERT', 'GARNISHEE', 'SUMMONS_HOLDER'] as const).some((r) => holdsRelation(subject, snapshot, r));
+  return (['EXPERT', 'APPOINTED_EXPERT', 'FILING_EXPERT', 'GARNISHEE', 'SUMMONS_HOLDER', 'MINUTES_SIGNER'] as const).some((r) => holdsRelation(subject, snapshot, r));
 }
 
 /**
@@ -172,12 +172,13 @@ export function briefVisible(subject: UserSubject, snapshot: CaseSnapshot, brief
 
 /**
  * Whether the subject knows of the minutes of the file in a hearing, or of an annex to them (lot 5ج; arts. 91 and 112; س143): whoever
- * opens the file once both signed; before, its clerk and its president alone, in the roles they still hold.
+ * opens the file once both signed; before, its clerk and its president alone, in the roles they still hold. The president knows of them
+ * as long as he presides the panel of the hearing, were the file another panel's since (review R5C-1): of them, and of nothing else of it.
  */
-export function minutesKnown(subject: UserSubject, snapshot: CaseSnapshot, minutes: { readonly clerkUserId: string; readonly presidentUserId: string; readonly signed: boolean }): boolean {
+export function minutesKnown(subject: UserSubject, snapshot: CaseSnapshot, minutes: { readonly clerkUserId: string; readonly presidentUserId: string; readonly courtId: string; readonly panelId: string; readonly signed: boolean }): boolean {
+  if (minutesPresident(subject, minutes)) return true;
   if (!CASE_VIEW_HOLDERS.some((h) => holds(subject, snapshot, h))) return false;
-  if (minutes.signed) return true;
-  return minutesClerk(subject, minutes) || (minutesPresident(subject, minutes) && holdsRelation(subject, snapshot, 'PANEL'));
+  return minutes.signed || minutesClerk(subject, minutes);
 }
 
 /**

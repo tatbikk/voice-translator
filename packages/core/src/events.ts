@@ -747,6 +747,8 @@ export const EVENT_TYPES = {
   'case.minutes.signed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, listingId: id, minutesId: id, documentId: id, number: count }) },
   'case.minutes.returned': { outcome: 'DONE', details: detailsOf({ caseFileId: id, listingId: id, minutesId: id, documentId: id, number: count }) },
   /** «توقيع سجل الجلسة»: position 0 its clerk, 1 its president, on the hash of its content */
+  /** its signature refused for the signing secret (review R5C-5), as an act of a file refused */
+  'hearing.register.refused': { outcome: 'DENIED', details: detailsOf({ hearingId: id, reason: code }) },
   'hearing.register.signed': { outcome: 'DONE', details: detailsOf({ hearingId: id, registerId: id, position: count, sha256: hash }) },
   /** the open listing of a file named in a hearing before listings existed, restored by the release or the seed (review of lot 4هـ, C-2); no actor */
   'case.hearing.listing.restored': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, listingId: id }) },

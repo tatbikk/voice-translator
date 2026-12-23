@@ -22,6 +22,7 @@ import { giveSigningSecret, runJobs } from '../helpers/filings';
 import { composeAndOpen, earlierToday, HEARING_SECRET as SECRET, markEveryonePresent, NO_TEXT, registerToSign, sittingFile, textToSign, type SittingFile } from '../helpers/hearings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
+import { propsNamed, renderPage } from '../helpers/page-request';
 import { loadRuleTables } from '../helpers/rules';
 
 vi.mock('next/headers', async () => (await import('../helpers/page-request')).NEXT_HEADERS);
@@ -454,6 +455,11 @@ describe('lot 5ج: what its review found', () => {
     // He reads the text on the page of his hearing, and nobody else does.
     expect((await awaiting(b.president)).map((x) => [x.caseFileId, x.views.map((v) => [v.stage, v.may.sign, v.may.giveBack, v.record?.proceedings])])).toEqual([[f.caseFileId, [['SUBMITTED', true, true, PROCEEDINGS]]]]);
     for (const user of [otherPresident, b.clerk, b.members[0]]) expect(await awaiting(user), user.email).toEqual([]);
+    const page = async (user: TestUser) => {
+      const shown = await renderPage(() => import('@/app/(app)/court/hearings/[hearingId]/page'), await as(user), `/court/hearings/${f.hearingId}`, { hearingId: f.hearingId });
+      return shown.kind === 'rendered' ? propsNamed(shown.tree, 'elsewhere').length : shown.kind;
+    };
+    expect([await page(b.president), await page(b.clerk), await page(otherPresident)]).toEqual([1, 0, 'not-found']);
     expect(await seen(otherPresident, f)).toEqual([]);
     expect((await presidentSigns(f, minutesId)).status).toBe(200);
     expect(await awaiting(b.president)).toEqual([]);

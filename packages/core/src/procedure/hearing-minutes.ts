@@ -23,6 +23,9 @@ export type MinutesStage = (typeof MINUTES_STAGES)[number];
 export interface MinutesRow {
   readonly clerkUserId: string;
   readonly presidentUserId: string;
+  /** the court and the panel of the hearing, whatever panel the file went to since */
+  readonly courtId: string;
+  readonly panelId: string;
   /** the file was decided on in the hearing */
   readonly decided: boolean;
   readonly stage: MinutesStage;
@@ -30,13 +33,22 @@ export interface MinutesRow {
   readonly correctionPending: boolean;
 }
 
+/** A president, in the panel he presided the hearing of. */
+export interface MinutesPresident {
+  readonly userId: string;
+  readonly courtId: string;
+  readonly panelId: string;
+}
+
 export interface MinutesDuties {
+  /** the clerks whom minutes await that nobody began, the file decided on */
+  readonly beginners: string[];
   /** who may write them now */
   readonly writers: string[];
   /** the clerks who may sign them now */
   readonly clerkSigners: string[];
   /** the presidents whose signature they wait for, or an annex to them does */
-  readonly signers: string[];
+  readonly signers: MinutesPresident[];
   /** who may correct them by an annex */
   readonly correctors: string[];
 }
@@ -44,19 +56,24 @@ export interface MinutesDuties {
 /** Whose turn it is, over all the hearings of the file: the clerk until he signed, once it was decided on; then the president (art. 91). */
 export function minutesDuties(rows: readonly MinutesRow[]): MinutesDuties {
   const of = (pick: (r: MinutesRow) => string | null) => [...new Set(rows.map(pick).filter((u): u is string => u !== null))];
+  const signers = new Map<string, MinutesPresident>();
+  for (const r of rows) {
+    if (r.stage === 'SUBMITTED' || (r.stage === 'SIGNED' && r.correctionPending)) signers.set(`${r.presidentUserId} ${r.panelId}`, { userId: r.presidentUserId, courtId: r.courtId, panelId: r.panelId });
+  }
   return {
+    beginners: of((r) => (r.stage === 'NONE' && r.decided ? r.clerkUserId : null)),
     writers: of((r) => (r.stage === 'NONE' || r.stage === 'DRAFT' ? r.clerkUserId : null)),
     clerkSigners: of((r) => (r.stage === 'DRAFT' && r.decided ? r.clerkUserId : null)),
-    signers: of((r) => (r.stage === 'SUBMITTED' || (r.stage === 'SIGNED' && r.correctionPending) ? r.presidentUserId : null)),
+    signers: [...signers.values()],
     correctors: of((r) => (r.stage === 'SIGNED' && !r.correctionPending ? r.clerkUserId : null)),
   };
 }
 
 /** Whether the subject acts on these minutes as their clerk: in that role, whatever else the same person holds. */
 export const minutesClerk = (subject: UserSubject, minutes: { readonly clerkUserId: string | null }): boolean => subject.role === 'CLERK_HEARING' && subject.userId === minutes.clerkUserId;
-/** Whether the subject acts on them as the president of the hearing: in a role that presides. */
-export const minutesPresident = (subject: UserSubject, minutes: { readonly presidentUserId: string | null }): boolean =>
-  (HEARING_PRESIDENTS as readonly RoleCode[]).includes(subject.role) && subject.userId === minutes.presidentUserId;
+/** Whether the subject acts on them as the president of the hearing: in a role that presides, in the panel of that hearing (review R5C-1). */
+export const minutesPresident = (subject: UserSubject, minutes: { readonly presidentUserId: string | null; readonly courtId: string; readonly panelId: string }): boolean =>
+  (HEARING_PRESIDENTS as readonly RoleCode[]).includes(subject.role) && subject.userId === minutes.presidentUserId && subject.courtId === minutes.courtId && subject.panelId === minutes.panelId;
 /** What the roll says of minutes its reader may know of: a draft is its clerk's alone, and nobody else is told that one is begun or not. */
 export const minutesStageShown = (subject: UserSubject, stage: MinutesStage): MinutesStage | null =>
   subject.role === 'CLERK_HEARING' || stage === 'SUBMITTED' || stage === 'SIGNED' ? stage : null;

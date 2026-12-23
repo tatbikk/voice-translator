@@ -27,6 +27,6 @@ export function actionViews(t: Translator, subject: Subject, resource: Resource,
     level: rule.level,
     signature: rule.procedure?.signature ?? false,
     // An awaited act under its further conditions (review R3); without the platform's time, no act is decided at all.
-    awaited: rule.procedure && context.now ? awaitsHolder(rule.procedure, resource, context.now) : false,
+    awaited: rule.procedure && context.now ? awaitsHolder(rule.procedure, resource, context.now, subject) : false,
   }));
 }

@@ -138,8 +138,6 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'SIGNATURE_CIRCLE_OPEN',
   // lot 4ك: from the orders in the judge's own words
   'WRITTEN_ORDER_AWAITED',
-  // lot 5ج: from the minutes of its hearings
-  'MINUTES_TO_WRITE',
 ]);
 
 /**
@@ -689,8 +687,7 @@ export async function caseSnapshot(
   }
   if (file.listings.some((l) => l._count.attendances > 0)) facts.add('ATTENDANCE_RECORDED');
   // The minutes of the file in each of its hearings: whose turn they are, and who alone knows of those not signed (P1-A-04; lot 5ج).
-  const { toWrite, ...minutes } = await minutesOfFile(db, caseFileId);
-  if (toWrite) facts.add('MINUTES_TO_WRITE');
+  const minutes = await minutesOfFile(db, caseFileId);
   const bench = file.status === 'IN_DELIBERATION' ? file.reservation?.composition : hearing?.compositions[0];
   if (file.pronouncementDate && file.pronouncementDate === moroccoDay(now)) facts.add('PRONOUNCEMENT_DAY');
 

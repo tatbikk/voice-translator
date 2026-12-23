@@ -14,7 +14,7 @@ import {
   type PartySide,
 } from '@mahkama/core';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { apiPost, navigate } from '@/components/client/api';
 import { errorText, money, tr, type Dict } from '@/components/client/messages';
 import { clearRequestKey, requestKeyFor } from '@/components/client/request-key';
@@ -96,8 +96,8 @@ function SecretField({ id, dict, value, onChange }: { id: string; dict: Dict; va
 
 const lineProps = (act: MinutesActView, dict: Dict): ConfirmLines => ({ ...act.lines, title: act.label, confirm: tr(dict, 'common.confirm'), cancel: tr(dict, 'common.cancel') });
 
-/** «توقيع المحضر»: the clerk signs the version he saved, the president the hash of the text he read. */
-export function MinutesSignButton({ caseFileId, dict, act, minutesId, signs }: Common & { act: MinutesActView; minutesId: string; signs: { readonly expectedVersion: number } | { readonly sha256: string } }) {
+/** «توقيع المحضر»: the clerk signs the version he saved and the whole text shown to him, the president the hash of the text he read. */
+export function MinutesSignButton({ caseFileId, dict, act, minutesId, signs }: Common & { act: MinutesActView; minutesId: string; signs: { readonly expectedVersion: number; readonly contentSha256: string } | { readonly sha256: string } }) {
   const dialog = useAct(caseFileId, 'case.minutes.sign', minutesId, dict);
   return (
     <>
@@ -204,6 +204,7 @@ export function MinutesEditor({
   decided,
   signAct,
   maySign,
+  preview,
 }: Common & {
   listingId: string;
   minutesId: string | null;
@@ -216,6 +217,8 @@ export function MinutesEditor({
   /** null while the server offers no signature */
   signAct: MinutesActView | null;
   maySign: boolean;
+  /** the whole text he signs, as the server makes it of the version given */
+  preview: { readonly sha256: string; readonly text: ReactNode } | null;
 }) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const router = useRouter();
@@ -414,13 +417,22 @@ export function MinutesEditor({
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={() => void save()} disabled={busy}>{t('hearingMinutes.draft.save')}</Button>
-        {maySign && signAct && saved.id && !dirty && !busy ? <MinutesSignButton caseFileId={caseFileId} dict={dict} act={signAct} minutesId={saved.id} signs={{ expectedVersion: saved.version }} /> : null}
       </div>
       <p role="status" className="mt-2 text-sm">{done ? t('hearingMinutes.draft.saved') : ''}</p>
       <p role="alert" className="mt-1 text-sm text-elapsed">{error ?? ''}</p>
       <p className="text-sm text-text-muted">
         {!decided ? t('hearingMinutes.draft.signLater') : dirty ? t('hearingMinutes.draft.unsaved') : saved.id === null ? t('hearingMinutes.draft.saveFirst') : null}
       </p>
+      {maySign && signAct && preview && saved.id && saved.version === version && !dirty && !busy ? (
+        <div data-testid="minutes-preview" className="mt-4 rounded border border-line px-4 py-4">
+          <h4 className="text-base font-semibold">{t('hearingMinutes.preview.title')}</h4>
+          <p className="mt-1 text-sm text-text-muted">{t('hearingMinutes.preview.intro')}</p>
+          {preview.text}
+          <div className="mt-4">
+            <MinutesSignButton caseFileId={caseFileId} dict={dict} act={signAct} minutesId={saved.id} signs={{ expectedVersion: saved.version, contentSha256: preview.sha256 }} />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

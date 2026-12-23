@@ -101,6 +101,8 @@ export type Condition =
   | { readonly inStatus: readonly CaseStatus[] }
   /** an order in the judge's own words waits for the subject's own office (lot 4ك) */
   | { readonly orderForOffice: true }
+  /** the subject is the clerk of a hearing the file was decided on in, whose minutes nobody began (lot 5ج) */
+  | { readonly minutesToBegin: true }
   | { readonly administrativeCourt: true };
 
 export type EnvelopeCondition =
@@ -175,6 +177,7 @@ export function subjectMayHold(subject: UserSubject, relation: Relation): boolea
     case 'PANEL':
       return PANEL_ROLES.includes(subject.role) && subject.panelId !== null && subject.courtId !== null;
     case 'PRESIDES':
+    case 'MINUTES_SIGNER':
       return presidesPanels(subject.role) && subject.panelId !== null && subject.courtId !== null;
     case 'HEARING_CLERK':
       return subject.role === 'CLERK_HEARING' && subject.courtId !== null;
@@ -195,7 +198,6 @@ export function subjectMayHold(subject: UserSubject, relation: Relation): boolea
     case 'FILING_EXPERT':
     case 'LITIGANT':
     case 'NEXT_SIGNER':
-    case 'MINUTES_SIGNER':
     case 'MINUTES_WRITER':
     case 'MINUTES_CLERK_SIGNER':
     case 'MINUTES_CORRECTOR':
@@ -271,7 +273,8 @@ export function holdsRelation(subject: UserSubject, snapshot: CaseSnapshot, rela
     case 'NEXT_SIGNER':
       return snapshot.nextSignerUserIds.includes(user);
     case 'MINUTES_SIGNER':
-      return snapshot.minutesNextSignerUserIds.includes(user);
+      // In the panel of the hearing he presided, whatever panel the file went to since (review R5C-1).
+      return snapshot.minutesNextSigners.some((s) => s.userId === user && s.courtId === subject.courtId && s.panelId === subject.panelId);
     case 'MINUTES_WRITER':
       return (snapshot.minutesWriterUserIds ?? []).includes(user);
     case 'MINUTES_CLERK_SIGNER':
@@ -307,6 +310,7 @@ export function conditionHolds(condition: Condition, subject: UserSubject, snaps
   if ('everyParty' in condition) return everyPartyMatches(condition.everyParty, snapshot, now);
   if ('inStatus' in condition) return condition.inStatus.includes(snapshot.status);
   if ('rapporteur' in condition) return (snapshot.rapporteurUserId !== null) === (condition.rapporteur === 'ASSIGNED');
+  if ('minutesToBegin' in condition) return (snapshot.minutesToBeginUserIds ?? []).includes(subject.userId);
   if ('orderForOffice' in condition) return (snapshot.writtenOrderOffices ?? []).includes(subject.role);
   return snapshot.administrativeCourt;
 }
@@ -322,7 +326,7 @@ function everyPartyMatches(condition: PartyCondition, snapshot: CaseSnapshot, no
  * (IR-48, IR-51). A condition on the subject's own party, or on his office, holds for nobody.
  */
 export function caseConditionHolds(condition: Condition, snapshot: CaseSnapshot, now: Date): boolean {
-  if ('clientParty' in condition || 'orderForOffice' in condition) return false;
+  if ('clientParty' in condition || 'orderForOffice' in condition || 'minutesToBegin' in condition) return false;
   if ('anyOf' in condition) return condition.anyOf.some((c) => caseConditionHolds(c, snapshot, now));
   if ('fact' in condition) return snapshot.facts.includes(condition.fact);
   if ('notFact' in condition) return !snapshot.facts.includes(condition.notFact);

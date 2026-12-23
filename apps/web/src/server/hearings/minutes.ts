@@ -7,18 +7,21 @@ import {
   DECLARATION_KINDS,
   declarationProblem,
   DECLARATIONS_MAX,
+  formatCaseNumber,
   HEARING_PRESIDENTS,
   MINUTES_NOTE_MAX,
   MINUTES_TEXT_MAX,
   minutesClerk,
   minutesKnown,
   minutesPresident,
+  presidesHearing,
   SECURITY_POLICY,
   stripInvisible,
   type AttendanceEntry,
   type CaseSnapshot,
   type DeclaringParty,
   type HearingMode,
+  type HearingSnapshot,
   type MinutesDeclaration,
   type MinutesStage,
   type PartySide,
@@ -27,6 +30,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { orderBytes } from '../cases/cure-defects';
+import { caseSnapshot } from '../cases/snapshot';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { createCaseDocument, sha256Hex } from '../documents/service';
@@ -38,8 +42,7 @@ import { asJson } from '../json';
 import { createNotification } from '../notifications/service';
 import { openCircleInTransaction, signInTransaction, voidReturnedCircle, type CircleSignerRef } from '../signature/service';
 import type { HearingActInput, HearingOutcomeOf } from './decisions';
-import { previousHearingOf } from './deposits';
-import { MINUTED_LISTING } from './minutes-state';
+import { MINUTED_LISTING, WAITING } from './minutes-state';
 import { LAST_MODE, modeOf } from './resource';
 
 // «محضر الجلسة» (Phase 5, lot 5ج; arts. 91, 112 and 189; decision 164; س143): of a file in one of its hearings, in four sections: who
@@ -82,8 +85,8 @@ export const RecordMinutesBody = z.strictObject({
   submissions: written(MINUTES_TEXT_MAX),
   declarations: z.array(Declaration).max(DECLARATIONS_MAX),
 });
-/** The clerk signs the version he read; the president, the hash of the text he read. */
-export const SignMinutesBody = z.union([z.strictObject({ minutesId: z.uuid(), expectedVersion: z.number().int().min(1), secret }), z.strictObject({ minutesId: z.uuid(), sha256: hash, secret })]);
+/** The clerk signs the version he wrote and the whole text as it was shown to him (its preview); the president, the hash of the text he read. */
+export const SignMinutesBody = z.union([z.strictObject({ minutesId: z.uuid(), expectedVersion: z.number().int().min(1), contentSha256: hash, secret }), z.strictObject({ minutesId: z.uuid(), sha256: hash, secret })]);
 export const ReturnMinutesBody = z.strictObject({ minutesId: z.uuid(), sha256: hash, reason: required(MINUTES_NOTE_MAX) });
 /** `minutesId`: the minutes corrected */
 export const CorrectMinutesBody = z.strictObject({ minutesId: z.uuid(), text: required(MINUTES_NOTE_MAX), secret });
@@ -139,7 +142,7 @@ type Minutes = Prisma.HearingMinutesGetPayload<{ select: typeof MINUTES }>;
 const entriesOf = (value: Prisma.JsonValue | undefined): AttendanceEntry[] => (value ?? []) as unknown as AttendanceEntry[];
 const declarationsOf = (value: Prisma.JsonValue): MinutesDeclaration[] => value as unknown as MinutesDeclaration[];
 const isClerkOf = (subject: UserSubject, listing: Listing) => minutesClerk(subject, { clerkUserId: listing.hearing.benchClerkUserId });
-const isPresidentOf = (subject: UserSubject, listing: Listing) => minutesPresident(subject, { presidentUserId: listing.hearing.benchPresidentUserId });
+const isPresidentOf = (subject: UserSubject, listing: Listing) => minutesPresident(subject, { presidentUserId: listing.hearing.benchPresidentUserId, courtId: listing.hearing.courtId, panelId: listing.hearing.panelId });
 
 /** The parties of the file and the claims each makes, of the application or of a brief served: none of a brief its opponent may not know of (س74). */
 async function declaringParties(db: Pick<Tx, 'caseParty'>, caseFileId: string) {
@@ -196,7 +199,10 @@ export async function signMinutes(tx: Tx, input: HearingActInput<SignMinutesValu
   const parties = await declaringParties(tx, caseFileId);
   const declarations = declarationsOf(minutes.declarations);
   if (wrong(declarations, entriesOf(minutes.listing.attendances[0]?.parties), parties)) return invalidDeclaration;
-  return submit(tx, input, minutes, { ...(await minutesContent(tx, caseFileId, minutes, minutes.listing.decision, parties, declarations)) });
+  // What the server adds to his words, the briefs and the decision among it, is what he read before he signs (review R5C-3).
+  const content = await minutesContent(tx, caseFileId, minutes, minutes.listing.decision, parties, declarations);
+  if (contentHash(content) !== value.contentSha256) return CHANGED;
+  return submit(tx, input, minutes, { ...content });
 }
 
 /** The clerk's signature: the text filed as a fixed record, kept from whoever may not know of it, a circle of the two opened on its hash and signed by him. */
@@ -222,7 +228,7 @@ async function submit(tx: Tx, input: HearingActInput<unknown>, minutes: Pick<Min
   if (!signed.ok) return refuse(signed.reason, 409, 'ACTION_NO_LONGER_AVAILABLE');
   await tx.hearingMinutes.update({ where: { id: minutes.id }, data: { documentId, circleId, submittedAt: now } });
   await appendEvent(tx, { action: 'case.minutes.submitted', details: { caseFileId, listingId: listing.id, minutesId: minutes.id, documentId, number: minutes.position }, caseFileId, actor, legalBasis });
-  await tell(tx, caseFileId, president.userId, minutes.position === 0 ? 'notifications.case.minutes-to-sign' : 'notifications.case.minutes-annex-to-sign');
+  await tell(tx, caseFileId, president.userId, minutes.position === 0 ? 'notifications.case.minutes-to-sign' : 'notifications.case.minutes-annex-to-sign', listing.hearing);
   return { ok: true, value: { minutesId: minutes.id, documentId, sha256 }, told: null };
 }
 
@@ -298,9 +304,11 @@ async function presidentSigner(tx: Tx, listing: Listing): Promise<CircleSignerRe
   return held ? { userId, roleAssignmentId: held.id, role: held.role } : null;
 }
 
-async function tell(tx: Tx, caseFileId: string, userId: string, templateKey: string): Promise<void> {
-  const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { number: true, code: true, year: true } });
-  await createNotification(tx, { userId, kind: 'INFORMATION', templateKey, params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}` }, targetPath: `/cases/${caseFileId}`, caseFileId });
+/** Told where he reads them: on the page of the file; the president of a file gone to another panel, on that of his hearing. */
+async function tell(tx: Tx, caseFileId: string, userId: string, templateKey: string, presided?: { readonly id: string; readonly panelId: string }): Promise<void> {
+  const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { number: true, code: true, year: true, panelId: true } });
+  const targetPath = presided && presided.panelId !== file.panelId ? `/court/hearings/${presided.id}` : `/cases/${caseFileId}`;
+  await createNotification(tx, { userId, kind: 'INFORMATION', templateKey, params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}` }, targetPath, caseFileId });
 }
 
 // ---------------------------------------------------------------------------
@@ -345,18 +353,21 @@ export interface MinutesRecord {
   readonly decision: { readonly kind: string; readonly reasonCode: string | null; readonly reason: string | null; readonly decidedAt: string; readonly nextAt: string | null; readonly nextRoom: string | null };
 }
 
-async function minutesContent(tx: Tx, caseFileId: string, minutes: Minutes, decision: NonNullable<Listing['decision']>, parties: readonly Party[], declarations: readonly MinutesDeclaration[]): Promise<MinutesRecord> {
+const contentHash = (content: MinutesRecord): string => sha256Hex(orderBytes({ ...content }));
+
+async function minutesContent(db: Pick<Tx, 'user' | 'brief' | 'hearingDecision'>, caseFileId: string, minutes: Pick<Minutes, 'proceedings' | 'submissions' | 'listing'>, decision: NonNullable<Listing['decision']>, parties: readonly Party[], declarations: readonly MinutesDeclaration[]): Promise<MinutesRecord> {
   const { hearing, attendances } = minutes.listing;
   const entries = entriesOf(attendances[0]?.parties);
   const sat = hearing.compositions[0];
   const people = [...(sat ? [sat.presidentUserId, ...sat.memberUserIds, sat.clerkUserId] : []), ...entries.flatMap((e) => (e.counselUserId ? [e.counselUserId] : []))];
-  const users = new Map((await tx.user.findMany({ where: { id: { in: people } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
+  const users = new Map((await db.user.findMany({ where: { id: { in: people } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
   const name = (userId: string | null | undefined) => (userId ? (users.get(userId) ?? '') : '');
   const party = (partyId: string) => parties.find((p) => p.partyId === partyId);
-  const before = await previousHearingOf(caseFileId, { hearingId: hearing.id, startsAt: hearing.startsAt }, tx);
-  // Served, and never what an opponent does not know of yet (س74); what came after the decision belongs to the next hearing.
-  const briefs = await tx.brief.findMany({
-    where: { caseFileId, servedAt: { not: null, lte: decision.decidedAt }, filedAt: { lte: decision.decidedAt, ...(before ? { gt: before } : {}) } },
+  const before = await db.hearingDecision.findFirst({ where: { caseFileId, listing: { is: { id: { not: minutes.listing.id } } }, decidedAt: { lt: decision.decidedAt } }, orderBy: { decidedAt: 'desc' }, select: { decidedAt: true } });
+  // Served, and never what an opponent does not know of yet (س74): since what was decided in the hearing before, whenever it was filed,
+  // and what is served after this decision belongs to the next, so that each brief is told of once (review R5C-2).
+  const briefs = await db.brief.findMany({
+    where: { caseFileId, servedAt: { lte: decision.decidedAt, ...(before ? { gt: before.decidedAt } : {}) } },
     orderBy: [{ filedAt: 'asc' }, { id: 'asc' }],
     select: { kind: true, partyId: true, filedAt: true },
   });
@@ -429,6 +440,8 @@ export interface MinutesView {
   readonly form: MinutesForm | null;
   /** the last remark of the president, while the clerk writes again */
   readonly returned: MinutesReturned | null;
+  /** what its clerk is about to sign, made of his draft and of the rows as they stand, once it was decided on */
+  readonly preview: { readonly record: MinutesRecord; readonly sha256: string } | null;
   /** the text as signed; null while it is written, or when what is stored is not what was signed */
   readonly record: MinutesRecord | null;
   readonly sha256: string | null;
@@ -449,6 +462,7 @@ export async function minutesOf(subject: UserSubject, snapshot: CaseSnapshot, no
   const db = getDb();
   const env = getEnv();
   const { caseFileId } = snapshot;
+  const opens = authorize(subject, 'case.view', { kind: 'case', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed;
   const allowed = (code: string) => authorize(subject, code, { kind: 'case', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed;
   const signedBy = { select: { signerRole: true, signedAt: true, signer: { select: { fullName: true } } }, orderBy: { position: 'asc' } } as const;
   const listings = await db.hearingListing.findMany({
@@ -471,9 +485,9 @@ export async function minutesOf(subject: UserSubject, snapshot: CaseSnapshot, no
   let parties: Party[] | null = null;
   const views: MinutesView[] = [];
   for (const l of listings) {
-    const { benchClerkUserId: clerkUserId, benchPresidentUserId: presidentUserId } = l.hearing;
+    const { benchClerkUserId: clerkUserId, benchPresidentUserId: presidentUserId, courtId, panelId } = l.hearing;
     if (clerkUserId === null || presidentUserId === null) continue;
-    const known = (signed: boolean) => minutesKnown(subject, snapshot, { clerkUserId, presidentUserId, signed });
+    const known = (signed: boolean) => minutesKnown(subject, snapshot, { clerkUserId, presidentUserId, courtId, panelId, signed });
     const clerk = isClerkOf(subject, l) && known(false);
     const president = isPresidentOf(subject, l) && known(false);
     const main = l.minutes.find((m) => m.position === 0);
@@ -482,6 +496,7 @@ export async function minutesOf(subject: UserSubject, snapshot: CaseSnapshot, no
     if (!(stage === 'SIGNED' ? known(true) : clerk || (president && stage === 'SUBMITTED'))) continue;
     const entries = entriesOf(l.attendances[0]?.parties);
     let form: MinutesForm | null = null;
+    let preview: MinutesView['preview'] = null;
     if (clerk && (stage === 'NONE' || stage === 'DRAFT')) {
       parties ??= await declaringParties(db, caseFileId);
       form = {
@@ -491,6 +506,10 @@ export async function minutesOf(subject: UserSubject, snapshot: CaseSnapshot, no
         declarations: main ? declarationsOf(main.declarations) : [],
         parties: parties.map((p) => ({ partyId: p.partyId, name: p.name, side: p.side, state: entries.find((e) => e.partyId === p.partyId)?.state ?? 'ABSENT', claims: p.claims.map((c) => ({ ...c, amountCents: c.amountCents === null ? null : String(c.amountCents) })) })),
       };
+      if (main && l.decision) {
+        const record = await minutesContent(db, caseFileId, { proceedings: main.proceedings, submissions: main.submissions, listing: l }, l.decision, parties, form.declarations);
+        preview = { record, sha256: contentHash(record) };
+      }
     }
     const annexes = l.minutes.filter((m) => m.position > 0 && (m.signedAt !== null || clerk || (president && m.documentId !== null)));
     const waits = l.minutes.some((m) => m.position > 0 && stageOf(m) === 'SUBMITTED');
@@ -505,11 +524,12 @@ export async function minutesOf(subject: UserSubject, snapshot: CaseSnapshot, no
       decided: l.decision !== null,
       form,
       returned: main && clerk ? returnedOf(main) : null,
+      preview,
       record: main?.document ? await recordOf(main.document) : null,
       sha256: main?.document?.sha256 ?? null,
       signatures: main ? signatures(main) : [],
-      copyDocumentId: main?.documentId ? (copies.get(main.documentId) ?? null) : null,
-      corrections: annexes.map((m) => ({ minutesId: m.id, number: m.position, stage: stageOf(m), text: m.correction ?? '', sha256: m.document?.sha256 ?? null, signatures: signatures(m), copyDocumentId: m.documentId ? (copies.get(m.documentId) ?? null) : null, returned: clerk ? returnedOf(m) : null })),
+      copyDocumentId: opens && main?.documentId ? (copies.get(main.documentId) ?? null) : null,
+      corrections: annexes.map((m) => ({ minutesId: m.id, number: m.position, stage: stageOf(m), text: m.correction ?? '', sha256: m.document?.sha256 ?? null, signatures: signatures(m), copyDocumentId: opens && m.documentId ? (copies.get(m.documentId) ?? null) : null, returned: clerk ? returnedOf(m) : null })),
       may: {
         record: form !== null && allowed(RECORD_ACT),
         sign: (clerk && stage === 'DRAFT' && l.decision !== null && allowed(SIGN_ACT)) || (presidentTurn && allowed(SIGN_ACT)),
@@ -519,4 +539,32 @@ export async function minutesOf(subject: UserSubject, snapshot: CaseSnapshot, no
     });
   }
   return views;
+}
+
+export interface MinutesAwaiting {
+  readonly caseFileId: string;
+  readonly number: string;
+  readonly views: readonly MinutesView[];
+}
+
+/**
+ * The minutes of a hearing, and the annexes to them, that wait for its president, of the files that went to another panel since: he
+ * reads and signs them on the page of his hearing, and opens nothing else of those files (review R5C-1).
+ */
+export async function minutesAwaiting(subject: UserSubject, hearing: HearingSnapshot, now: Date): Promise<MinutesAwaiting[]> {
+  if (!presidesHearing(subject, hearing) || hearing.composition?.presidentUserId !== subject.userId) return [];
+  const env = getEnv();
+  const listings = await getDb().hearingListing.findMany({
+    where: { hearingId: hearing.hearingId, minutes: { some: WAITING }, caseFile: { is: { OR: [{ panelId: null }, { panelId: { not: hearing.panelId } }] } } },
+    orderBy: [{ listedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+    select: { caseFileId: true, caseFile: { select: { number: true, code: true, year: true } } },
+  });
+  const awaiting: MinutesAwaiting[] = [];
+  for (const { caseFileId, caseFile } of listings) {
+    const snapshot = await caseSnapshot(caseFileId, now);
+    if (!snapshot || authorize(subject, 'case.view', { kind: 'case', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed) continue;
+    const views = (await minutesOf(subject, snapshot, now)).filter((v) => v.hearingId === hearing.hearingId);
+    if (views.length > 0) awaiting.push({ caseFileId, number: formatCaseNumber(caseFile), views });
+  }
+  return awaiting;
 }

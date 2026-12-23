@@ -10,8 +10,8 @@
 // and a test checks that the committed file matches.
 import type { ActionLevel } from '../actions';
 import type { RoleCode } from '../roles';
-import type { Resource } from '../subject';
-import { DEPUTY_ROLES, HEARING_PRESIDENTS, caseConditionHolds, type Condition, type EnvelopeCondition, type Holder, type Relation } from './conditions';
+import type { Resource, Subject } from '../subject';
+import { DEPUTY_ROLES, HEARING_PRESIDENTS, caseConditionHolds, conditionHolds, type Condition, type EnvelopeCondition, type Holder, type Relation } from './conditions';
 import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot, PartyFact } from './snapshot';
 import { PRESENTATION_STATUSES } from './prosecution';
 import { WRITTEN_ORDER_OFFICES } from './written-orders';
@@ -890,10 +890,10 @@ at(7, 'case.hearing.reopen', {
 // they sat in it is hearing-minutes.ts's (minutesDuties), whatever became of the file since; the executor asks the one named again.
 const minuted: readonly CaseStatus[] = between('RAPPORTEUR_ASSIGNED', 'CLOSED');
 const minutesClerk = (duty: Relation) => h(['CLERK_HEARING'], 'COURT_STAFF', duty);
-const minutesPresident = h(HEARING_PRESIDENTS, 'PANEL', 'MINUTES_SIGNER');
+const minutesPresident = h(HEARING_PRESIDENTS, 'MINUTES_SIGNER');
 at(7, 'case.minutes.record', {
   statuses: minuted, holders: [minutesClerk('MINUTES_WRITER')], articles: [8, 91, 189],
-  awaited: true, awaitedWhen: [{ fact: 'MINUTES_TO_WRITE' }], level: 'HUMAN_DECISION',
+  awaited: true, awaitedWhen: [{ minutesToBegin: true }], level: 'HUMAN_DECISION',
 });
 at(7, 'case.minutes.sign', {
   statuses: minuted, holders: [minutesClerk('MINUTES_CLERK_SIGNER'), minutesPresident], articles: [91, 112], signature: true, awaited: true, level: 'HUMAN_DECISION',
@@ -1189,13 +1189,13 @@ export const PROCEDURE_ACTIONS: readonly ProcedureAction[] = table.map(([code, s
 
 /**
  * Whether an act the subject may do awaits him («ينتظر إجراء مني») on the resource as it stands:
- * an awaited act, under its further conditions on the file (review R3).
+ * an awaited act, under its further conditions on the file, and on him (reviews R3 and R5C-4).
  */
-export function awaitsHolder(action: ProcedureAction, resource: Resource, now: Date): boolean {
+export function awaitsHolder(action: ProcedureAction, resource: Resource, now: Date, subject: Subject): boolean {
   if (!action.awaited) return false;
   if (action.awaitedWhen.length === 0) return true;
-  if (resource.kind !== 'case') return false;
-  return action.awaitedWhen.every((c) => caseConditionHolds(c, resource.snapshot, now));
+  if (resource.kind !== 'case' || subject.kind !== 'user') return false;
+  return action.awaitedWhen.every((c) => conditionHolds(c, subject, resource.snapshot, now));
 }
 
 // ---------------------------------------------------------------------------

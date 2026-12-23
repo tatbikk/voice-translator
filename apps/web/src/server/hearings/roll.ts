@@ -97,7 +97,7 @@ export async function compositionOf(subject: UserSubject, hearing: Pick<HearingS
 function minutesStageFor(subject: UserSubject, snapshot: CaseSnapshot, hearing: HearingSnapshot, minutes: { readonly documentId: string | null; readonly signedAt: Date | null } | undefined): MinutesStage | null {
   if (!hearing.composition) return null;
   const stage: MinutesStage = !minutes ? 'NONE' : minutes.signedAt !== null ? 'SIGNED' : minutes.documentId !== null ? 'SUBMITTED' : 'DRAFT';
-  if (!minutesKnown(subject, snapshot, { ...hearing.composition, signed: stage === 'SIGNED' })) return null;
+  if (!minutesKnown(subject, snapshot, { ...hearing.composition, courtId: hearing.courtId, panelId: hearing.panelId, signed: stage === 'SIGNED' })) return null;
   return minutesStageShown(subject, stage);
 }
 

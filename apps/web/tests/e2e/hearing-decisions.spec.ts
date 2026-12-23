@@ -275,6 +275,10 @@ test.describe('the decisions of a hearing and its minutes (Phase 5, lots 5ب and
       await noSidewaysScroll(clerk.page, 'the draft of the minutes');
       await saveDraft(clerk.page);
       await expect(section.getByTestId('minutes-stage')).toContainText(M.draft);
+      // The whole text he signs is before him: his words, the presences and the decision.
+      await expect(section.getByTestId('minutes-preview')).toContainText(M.withdrawn);
+      await expect(section.getByTestId('minutes-preview')).toContainText(L.reserved);
+      await expectAccessible(clerk.page, 'the text the clerk is about to sign');
       // A lawyer of the file knows nothing of a draft.
       await lawyer.page.goto(urlOf(FILES.reserve));
       await expect(sectionOf(lawyer.page)).toHaveCount(0);
@@ -346,6 +350,7 @@ test.describe('the decisions of a hearing and its minutes (Phase 5, lots 5ب and
       for (const signer of [clerk, president]) {
         await signer.page.goto(sittingUrl);
         const card = signer.page.getByTestId('hearing-register');
+        await expect(card.locator('tr[data-register-case]')).toHaveCount(3);
         await card.getByRole('button', { name: M.signRegister, exact: true }).click();
         const dialog = signer.page.getByRole('alertdialog');
         await dialog.getByLabel(L.secret).fill(secrets().seedPassword);

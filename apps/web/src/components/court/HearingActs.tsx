@@ -261,7 +261,7 @@ export function SessionButton({ hearingId, act, label, lines, dict }: { hearingI
 }
 
 /** «توقيع سجل الجلسة» (lot 5ج), with the signing secret, which never stays in the browser. */
-export function RegisterSignButton({ hearingId, label, lines, dict }: { hearingId: string; label: string; lines: Lines; dict: Dict }) {
+export function RegisterSignButton({ hearingId, sha256, label, lines, dict }: { hearingId: string; /** of the text shown */ sha256: string; label: string; lines: Lines; dict: Dict }) {
   const t = (key: string) => tr(dict, key);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -271,7 +271,7 @@ export function RegisterSignButton({ hearingId, label, lines, dict }: { hearingI
   const run = async () => {
     setBusy(true);
     setError(null);
-    const res = await apiPost(`/api/v1/court/hearings/${hearingId}/register`, { secret });
+    const res = await apiPost(`/api/v1/court/hearings/${hearingId}/register`, { sha256, secret });
     setBusy(false);
     setSecret('');
     if (!res.ok) {

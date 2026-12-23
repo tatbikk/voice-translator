@@ -7,7 +7,7 @@ import { clock } from '../clock';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { sha256Hex } from '../documents/service';
-import { appendEvent, eventTransaction, type EventActor } from '../events/append';
+import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { basisOf } from '../events/basis';
 import { createNotification } from '../notifications/service';
 import { signatureProvider } from '../signature/provider';
@@ -21,7 +21,8 @@ import { lockedHearing, type HearingActOutcome } from './acts';
 
 type Tx = Prisma.TransactionClient;
 export const REGISTER_ACT = 'hearing.register.sign';
-export const RegisterBody = z.strictObject({ secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() });
+/** The hash is of the text its signer read (review R5C-3): as its page made it for the clerk, as the clerk fixed it for the president. */
+export const RegisterBody = z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() });
 
 export interface RegisterEntry {
   readonly caseFileId: string;
@@ -43,8 +44,10 @@ interface RegisterContent {
 
 const refuse = (status: number, code: Extract<HearingActOutcome<object>, { ok: false }>['code']) => ({ ok: false, status, code }) as const;
 
+const registerHash = (content: string): string => sha256Hex(new TextEncoder().encode(content));
+
 /** Made from the rows of a hearing closed; null while the minutes of one of its files are not signed by both. */
-async function contentOf(tx: Tx, hearing: HearingSnapshot): Promise<RegisterContent | null> {
+async function contentOf(tx: Pick<Tx, 'hearingListing'>, hearing: HearingSnapshot): Promise<RegisterContent | null> {
   const listings = await tx.hearingListing.findMany({
     where: { hearingId: hearing.hearingId, decision: { isNot: null } },
     orderBy: [{ listedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
@@ -75,11 +78,15 @@ async function contentOf(tx: Tx, hearing: HearingSnapshot): Promise<RegisterCont
 }
 
 /** «توقيع سجل الجلسة»: the clerk's signature makes and fixes it, the president's completes it. */
-export async function signRegister(input: { hearingId: string; subject: UserSubject; actor: EventActor; secret: string | undefined }): Promise<HearingActOutcome<{ readonly position: number }>> {
-  const { hearingId, subject, actor, secret } = input;
-  if (!secret) return refuse(422, 'SIGNING_SECRET_INVALID');
-  const checked = await checkSigningSecret(subject.userId, secret);
-  if (checked !== 'OK') return checked === 'LOCKED' ? refuse(423, 'SIGNING_LOCKED') : checked === 'NO_SECRET' ? refuse(409, 'NO_SIGNING_SECRET') : refuse(422, 'SIGNING_SECRET_INVALID');
+export async function signRegister(input: { hearingId: string; subject: UserSubject; actor: EventActor; sha256: string; secret: string | undefined }): Promise<HearingActOutcome<{ readonly position: number }>> {
+  const { hearingId, subject, actor, sha256, secret } = input;
+  const checked = secret ? await checkSigningSecret(subject.userId, secret) : 'INVALID_SECRET';
+  if (checked !== 'OK') {
+    const refusal = checked === 'LOCKED' ? refuse(423, 'SIGNING_LOCKED') : checked === 'NO_SECRET' ? refuse(409, 'NO_SIGNING_SECRET') : refuse(422, 'SIGNING_SECRET_INVALID');
+    // As an act of a file refused for its secret (review R5C-5).
+    await appendStandaloneEvent({ action: 'hearing.register.refused', details: { hearingId, reason: refusal.code }, actor });
+    return refusal;
+  }
   const now = clock.now();
   return eventTransaction(async (tx) => {
     const hearing = await lockedHearing(tx, hearingId, subject, REGISTER_ACT, now);
@@ -89,9 +96,10 @@ export async function signRegister(input: { hearingId: string; subject: UserSubj
       const made = await contentOf(tx, hearing);
       if (made === null) return refuse(409, 'HEARING_MINUTES_PENDING');
       const content = JSON.stringify(made);
-      register = { id: randomUUID(), sha256: sha256Hex(new TextEncoder().encode(content)) };
-      await tx.hearingRegister.create({ data: { ...register, hearingId, content, recordedAt: now } });
+      register = { id: randomUUID(), sha256: registerHash(content) };
+      if (register.sha256 === sha256) await tx.hearingRegister.create({ data: { ...register, hearingId, content, recordedAt: now } });
     }
+    if (register.sha256 !== sha256) return refuse(409, 'REGISTER_CHANGED');
     const position = hearing.registerSignatures ?? 0;
     const record = await signatureProvider().sign({ documentSha256: register.sha256, signerUserId: subject.userId, signerRole: subject.role, circleId: register.id, position, at: now });
     await tx.hearingRegisterSignature.create({
@@ -129,7 +137,7 @@ export async function registerOf(subject: UserSubject, hearing: HearingSnapshot)
   if (!followsHearing(subject, hearing)) throw new Error('registerOf: the subject does not follow the hearing');
   const row = await getDb().hearingRegister.findUnique({ where: { hearingId: hearing.hearingId }, include: { signatures: { orderBy: { position: 'asc' }, include: { signer: { select: { fullName: true } } } } } });
   if (!row) return null;
-  const current = sha256Hex(new TextEncoder().encode(row.content));
+  const current = registerHash(row.content);
   const signatures = await Promise.all(
     row.signatures.map(async (s) => ({
       userId: s.signerUserId,
@@ -141,6 +149,13 @@ export async function registerOf(subject: UserSubject, hearing: HearingSnapshot)
     })),
   );
   return { sha256: row.sha256, entries: (JSON.parse(row.content) as RegisterContent).entries, signatures };
+}
+
+/** The register as its clerk is about to sign it, made of the rows as they stand; null while minutes are missing, or once it is fixed. */
+export async function registerPreview(hearing: HearingSnapshot): Promise<Pick<RegisterView, 'sha256' | 'entries'> | null> {
+  if (hearing.heldAt === null || (hearing.registerSignatures ?? 0) > 0) return null;
+  const made = await contentOf(getDb(), hearing);
+  return made && { sha256: registerHash(JSON.stringify(made)), entries: made.entries };
 }
 
 /** Whether the subject may sign the register of the hearing now, its minutes signed: the button its page shows him. */

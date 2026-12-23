@@ -18,7 +18,7 @@ export const POST = defineEndpoint({
   body: RegisterBody,
   handler: async ({ params, body, session, subject }) => {
     if (!session || subject.kind !== 'user') return fail(401, 'SESSION_REQUIRED');
-    const done = await signRegister({ hearingId: params.hearingId, subject, actor: session.actor, secret: body.secret });
+    const done = await signRegister({ hearingId: params.hearingId, subject, actor: session.actor, sha256: body.sha256, secret: body.secret });
     return done.ok ? ok({ position: done.position }) : fail(done.status, done.code);
   },
 });

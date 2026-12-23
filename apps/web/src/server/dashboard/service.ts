@@ -82,7 +82,7 @@ export async function dashboardFor(
     if (!snapshot) continue;
     const resource = { kind: 'case' as const, snapshot };
     for (const rule of availableActions(subject, resource, context)) {
-      if (rule.procedure && awaitsHolder(rule.procedure, resource, now)) waiting.push({ ...ref(file), labelKey: rule.labelKey });
+      if (rule.procedure && awaitsHolder(rule.procedure, resource, now, subject)) waiting.push({ ...ref(file), labelKey: rule.labelKey });
     }
   }
 
