@@ -89,7 +89,7 @@ test.describe('exchange of briefs (Phase 4, lot 4ج)', () => {
       // Nobody ticked: said in the window, nothing sent.
       await dialog.getByLabel(EXCHANGE.secret).fill(seedPassword);
       await dialog.getByRole('button', { name: EXCHANGE.ok, exact: true }).click();
-      await expect(dialog).toContainText(/اختر طرفا واحدا على الأقل/);
+      await expect(dialog).toContainText(/اختاروا طرفا واحدا على الأقل/);
       await plaintiff.check();
       const served = page.waitForResponse((r) => r.url().includes('/actions/case.brief.serve') && r.request().method() === 'POST');
       await dialog.getByRole('button', { name: EXCHANGE.ok, exact: true }).click();
