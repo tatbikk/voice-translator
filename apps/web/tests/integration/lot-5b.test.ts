@@ -10,6 +10,7 @@ import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
 import { getDb } from '@/server/db';
+import { documentStore } from '@/server/documents/store';
 import { runDeadlineReminders } from '@/server/deadlines/reminders';
 import { decisionPreview } from '@/server/hearings/decisions';
 import { hearingResource } from '@/server/hearings/resource';
@@ -49,6 +50,7 @@ let secondClerk: TestUser;
 let courtPresident: TestUser;
 let thirdJudge: TestUser;
 let litigant: TestUser;
+let notificationClerk: TestUser;
 
 /** Earlier today, on the day of Morocco: a hearing whose hour has come. */
 const today = () => new Date(Math.max(startOfMoroccoDay(moroccoDay(clock.now())).getTime(), clock.now().getTime() - 60_000));
@@ -146,7 +148,8 @@ beforeAll(async () => {
   courtPresident = await createUser({ roles: ['COURT_PRESIDENT'], label: 'court-president' });
   thirdJudge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: s.courtId, panelId: s.panelId }], label: 'third-judge' });
   litigant = await createUser({ roles: ['LITIGANT'], label: 'litigant' });
-  for (const user of [s.users.panelPresident, otherPresident, s.users.panelMember, s.users.rapporteur, s.users.registrationClerk]) await giveSigningSecret(user.id, SECRET);
+  notificationClerk = await createUser({ roles: ['CLERK_NOTIFICATION'], label: 'notification-clerk' });
+  for (const user of [s.users.panelPresident, otherPresident, s.users.panelMember, s.users.rapporteur, s.users.registrationClerk, notificationClerk]) await giveSigningSecret(user.id, SECRET);
 }, 120_000);
 
 // The acts of one session are limited, and one session of the president does those of every test: each begins with its full count.
@@ -188,6 +191,20 @@ describe('lot 5ب: «عقد الجلسة» and «رفع الجلسة»', () => {
     await marked(f);
     expect((await adjourn(f, await hearing(inDays(30)))).status).toBe(200);
     expect((await raise(id)).status).toBe(200);
+  });
+
+  it('nor over a judgment to pronounce in it, not pronounced (R5B-9)', async () => {
+    const reservedIn = await sitting();
+    const f = await listed(reservedIn);
+    await marked(f);
+    const pronounce = await hearing(inDays(21));
+    expect((await reserve(f, pronounce)).status).toBe(200);
+    // Its day comes: the hearing is brought to today and opened.
+    await sql(`UPDATE "Hearing" SET "startsAt" = $2 WHERE id = $1`, [pronounce, today()]);
+    expect((await compose(pronounce)).status).toBe(200);
+    expect((await open(pronounce)).status).toBe(200);
+    const refused = await raise(pronounce);
+    expect([refused.status, codeOf(refused)]).toEqual([409, 'HEARING_FILES_UNDECIDED']);
   });
 });
 
@@ -363,7 +380,9 @@ describe('lot 5ب: «حجز للمداولة» (arts. 6, 27, 88, 108 and 110)', 
 
   it('is refused when the time to appear is invoked, or the rapporteur does not sit', async () => {
     const id = await sitting();
-    const hurried = await listed(id);
+    // Called two days before the hearing, under the five of article 88.
+    const hurried = await listed(id, { called: false });
+    await summons(hurried.id, hurried.defendant, id, 'SERVED', { servedAt: inDays(-2) });
     expect((await mark(hurried, [presences(hurried)[0]!, { partyId: hurried.defendant, state: 'IN_PERSON', shortNotice: true }])).status).toBe(200);
     const away = await listed(id, { rapporteurId: thirdJudge.id });
     await marked(away);
@@ -371,6 +390,10 @@ describe('lot 5ب: «حجز للمداولة» (arts. 6, 27, 88, 108 and 110)', 
     expect(codeOf(await reserve(hurried, pronounce))).toBe('SHORT_NOTICE_RAISED');
     expect(codeOf(await reserve(away, pronounce))).toBe('RAPPORTEUR_NOT_SITTING');
     expect([await statusOf(hurried.id), await statusOf(away.id)]).toEqual(['READY', 'READY']);
+    // Invoked by one whose time was respected, it holds nothing back (R5B-8).
+    const inTime = await listed(id);
+    expect((await mark(inTime, [presences(inTime)[0]!, { partyId: inTime.defendant, state: 'IN_PERSON', shortNotice: true }])).status).toBe(200);
+    expect((await reserve(inTime, pronounce)).status).toBe(200);
   });
 
   it('is refused while the prosecution’s time to read runs, unless she concluded orally', async () => {
@@ -506,19 +529,35 @@ describe('F4-03, F5-01: a certificate that comes after the hearing (art. 88, par
     const resource = await hearingResource(next);
     if (resource?.kind !== 'hearing') throw new Error('no hearing');
     const roll = await hearingRollOf(await subjectOf(s.users.panelPresident), resource.snapshot, clock.now());
-    expect(roll.files[0]?.parties.map((p) => p.service.state)).toEqual(['NOT_CALLED', 'SERVED_EARLIER']);
+    // The hearing it was called to never sat, so that nobody told it of the next: it is summoned to it (arts. 6 and 106; R5B-1).
+    expect(roll.files[0]?.parties.map((p) => p.service.state)).toEqual(['NOT_CALLED', 'NOT_CALLED']);
   });
 
-  it('served after it, or refused so late that the tenth day comes after it: no effect, whether the file was listed again or not', async () => {
+  it('served after it, or refused so late that the tenth day comes after it: recorded without any effect, and it holds nothing pending (R5B-3)', async () => {
     for (const listAgain of [true, false]) {
-      const { f, envelopeId } = await lapsed({ listAgain });
       for (const [outcome, at] of [['served', inDays(-1)], ['refused', inDays(-8)]] as const) {
+        const { f, envelopeId } = await lapsed({ listAgain });
         const res = await assess(f.id, envelopeId, outcome, at);
-        expect([res.status, codeOf(res)], `${outcome} ${String(listAgain)}`).toEqual([409, 'SERVED_AFTER_HEARING']);
+        expect(res.status, `${outcome} ${String(listAgain)}: ${describeResponse(res)}`).toBe(200);
+        expect(res.data).toMatchObject({ effective: false });
+        expect(await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1`, [f.id])).toBe(0);
+        expect(await one(`SELECT "servedAt" AS served, "deemedServedAt" AS deemed, "supersededAt" IS NOT NULL AS spent FROM "Envelope" WHERE id = $1`, [envelopeId])).toEqual({ served: null, deemed: null, spent: true });
+        const after = await caseSnapshot(f.id, clock.now());
+        expect(after?.facts).not.toContain('CERTIFICATE_TO_ASSESS');
+        expect(after?.parties.find((p) => p.partyId === f.defendant)?.facts).toEqual([]);
+        expect((await assess(f.id, envelopeId, outcome, at)).status, 'once').not.toBe(200);
       }
-      expect(await limits(f.id)).toBe(0);
-      expect((await one<{ facts: string[] }>(`SELECT facts FROM "CaseParty" WHERE id = $1`, [f.defendant])).facts).toEqual([]);
     }
+  });
+
+  it('a refusal whose tenth day came after the hearing holds its party pending no more (R5B-3)', async () => {
+    const past = await hearing(inDays(-3));
+    const f = await listed(past, { status: 'IN_NOTIFICATION', called: false });
+    await summons(f.id, f.defendant, past, 'REFUSED');
+    expect((await caseSnapshot(f.id, clock.now()))?.parties.find((p) => p.partyId === f.defendant)?.facts).toEqual([]);
+    const toCome = await listed(await hearing(inDays(5)), { status: 'IN_NOTIFICATION', called: false });
+    await summons(toCome.id, toCome.defendant, (await one<{ id: string }>(`SELECT "nextHearingId" AS id FROM "CaseFile" WHERE id = $1`, [toCome.id])).id, 'REFUSED');
+    expect((await caseSnapshot(toCome.id, clock.now()))?.parties.find((p) => p.partyId === toCome.defendant)?.facts).toEqual(['SERVICE_PENDING']);
   });
 
   it('the worker deems nobody served for a hearing that came before the tenth day', async () => {
@@ -538,6 +577,133 @@ describe('F4-03, F5-01: a certificate that comes after the hearing (art. 88, par
     await marked(f, 'ABSENT');
     expect((await adjourn(f, await hearing(inDays(40)), { reason: 'SERVICE_AWAITED' })).status).toBe(200);
     expect(await one(`SELECT "supersededAt" AS at, "hearingLeft" AS left FROM "Envelope" WHERE id = $1`, [envelopeId])).toEqual({ at: null, left: false });
+  });
+});
+
+describe('review of lot 5ب: no party is judged that was not called to the hearing (art. 6; R5B-1)', () => {
+  const RELIST = (f: Listed, next: string) => act(s.users.rapporteur, f.id, 'case.hearing.set', { hearingId: next });
+  /** The file put in a hearing that sits now, as a listing of its own, after what the test did before it. */
+  async function moveTo(f: Listed, hearingId: string): Promise<void> {
+    await sql(`UPDATE "HearingListing" SET outcome = 'MOVED', "outcomeAt" = $3, "movedToHearingId" = $2 WHERE "caseFileId" = $1 AND outcome IS NULL`, [f.id, hearingId, clock.now()]);
+    await sql(`WITH l AS (INSERT INTO "HearingListing" (id, "hearingId", "caseFileId", "listedAt") VALUES ($1, $2, $3, $4)) UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $3`, [randomUUID(), hearingId, f.id, clock.now()]);
+  }
+  const refusedOver = async (f: Listed) => {
+    await marked(f, 'ABSENT');
+    const res = await reserve(f, await hearing(inDays(21)));
+    expect([res.status, codeOf(res)], describeResponse(res)).toEqual([409, 'PARTY_NOT_CALLED']);
+    expect(await statusOf(f.id)).toBe('READY');
+  };
+
+  it('served in time for a hearing that never sat: the case is not reserved over its absence at the next', async () => {
+    const missed = await hearing(inDays(-10));
+    const f = await listed(missed, { called: false });
+    await summons(f.id, f.defendant, missed, 'SERVED', { servedAt: inDays(-25) });
+    await moveTo(f, await sitting());
+    await refusedOver(f);
+  });
+
+  it('told orally of a hearing the file then left for another: nor there', async () => {
+    const f = await listed(await sitting());
+    await marked(f, 'IN_PERSON');
+    expect((await adjourn(f, await hearing(inDays(5)))).status).toBe(200);
+    await moveTo(f, await sitting());
+    await refusedOver(f);
+  });
+
+  it('served in time for the hearing that sat and adjourned the case to this very one: lawfully called (art. 88, para. 3)', async () => {
+    const f = await listed(await sitting());
+    await marked(f, 'ABSENT');
+    const now = await hearing(inDays(5));
+    expect((await adjourn(f, now, { reason: 'SERVICE_AWAITED' })).status).toBe(200);
+    // The new summons did not reach it, and the day of the next hearing comes.
+    await sql(`UPDATE "Envelope" SET status = 'FAILED_UNKNOWN', "dispatchedAt" = "createdAt" WHERE "caseFileId" = $1 AND "hearingId" = $2`, [f.id, now]);
+    await sql(`UPDATE "Hearing" SET "startsAt" = $2 WHERE id = $1`, [now, clock.now()]);
+    expect([(await compose(now)).status, (await open(now)).status]).toEqual([200, 200]);
+    const resource = await hearingResource(now);
+    if (resource?.kind !== 'hearing') throw new Error('no hearing');
+    const roll = await hearingRollOf(await subjectOf(s.users.panelPresident), resource.snapshot, clock.now());
+    expect(roll.files.find((x) => x.caseFileId === f.id)?.parties.map((p) => p.service.state)).toEqual(['INFORMED', 'SERVED_EARLIER']);
+    await marked(f, 'ABSENT');
+    expect((await reserve(f, await hearing(inDays(21)))).status).toBe(200);
+  });
+
+  it('a file relisted after a hearing that never sat shows its party as not called, so that its rapporteur summons it', async () => {
+    const missed = await hearing(inDays(-2));
+    const f = await listed(missed);
+    const next = await hearing(inDays(40));
+    expect((await RELIST(f, next)).status).toBe(200);
+    const resource = await hearingResource(next);
+    if (resource?.kind !== 'hearing') throw new Error('no hearing');
+    const roll = await hearingRollOf(await subjectOf(s.users.panelPresident), resource.snapshot, clock.now());
+    expect(roll.files[0]?.parties.map((p) => p.service.state)).toEqual(['NOT_CALLED', 'NOT_CALLED']);
+  });
+});
+
+describe('review of lot 5ب: the summonses of an adjournment (R5B-2, R5B-4 to R5B-6)', () => {
+  const ready = (fileId: string) => sql<{ partyId: string; hearingId: string }>(`SELECT "partyId", "hearingId" FROM "Envelope" WHERE "caseFileId" = $1 AND purpose = 'SUMMONS' AND status = 'READY' ORDER BY "createdAt"`, [fileId]);
+  const warningsOf = async (envelopeId: string) => {
+    const row = await one<{ key: string }>(`SELECT d."storageKey" AS key FROM "Envelope" e JOIN "Document" d ON d.id = e."documentId" WHERE e.id = $1`, [envelopeId]);
+    return (JSON.parse(Buffer.from((await documentStore().get(row.key)) ?? []).toString('utf8')) as { warnings?: string[] }).warnings ?? [];
+  };
+
+  it('a summons issued again to the hearing the case was adjourned to keeps the warning of its party (R5B-2)', async () => {
+    const id = await sitting();
+    const f = await listed(id, { two: true });
+    await marked(f, 'BY_COUNSEL', 'ABSENT');
+    const next = await hearing(inDays(40));
+    const done = await adjourn(f, next, { reason: 'ABSENT_DEFENDANT' });
+    expect(await warningsOf(done.data?.envelopeIds[0] ?? '')).toEqual(['ART_100', 'ART_104']);
+    const again = await act<{ envelopeIds: string[] }>(s.users.rapporteur, f.id, 'case.summons.reissue', { partyIds: [f.second], secret: SECRET });
+    expect(again.status, describeResponse(again)).toBe(200);
+    expect(await warningsOf(again.data?.envelopeIds[0] ?? '')).toEqual(['ART_100', 'ART_104']);
+  });
+
+  it('a party whose new summons fails on a ready file goes through article 86 to its end, and the case is then reserved (R5B-4)', async () => {
+    const id = await sitting();
+    const f = await listed(id);
+    await sql(`UPDATE "CaseParty" SET facts = ARRAY['SERVICE_FAILED', 'SERVED'] WHERE id = $1`, [f.defendant]);
+    await marked(f, 'ABSENT');
+    const next = await hearing(inDays(40));
+    const done = await adjourn(f, next, { reason: 'ABSENT_DEFENDANT' });
+    expect(done.status, describeResponse(done)).toBe(200);
+    const facts = async () => (await one<{ facts: string[] }>(`SELECT facts FROM "CaseParty" WHERE id = $1`, [f.defendant])).facts;
+    expect(await facts(), 'its service begins anew').toEqual([]);
+    const envelopeId = (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND "partyId" = $2 AND "hearingId" = $3`, [f.id, f.defendant, next])).id;
+    await sql(`UPDATE "Envelope" SET status = 'CERTIFICATE_FILED', "dispatchedAt" = $2, "createdAt" = $2 WHERE id = $1`, [envelopeId, inDays(-0.01)]);
+    await certificate(envelopeId);
+    const failed = await act(s.users.rapporteur, f.id, 'case.certificate.assess.failed', { envelopeId, occurredAt: clock.now().toISOString(), ground: 'UNKNOWN', secret: SECRET });
+    expect(failed.status, describeResponse(failed)).toBe(200);
+    for (const [user, code] of [[s.users.rapporteur, 'case.address.lookup'], [notificationClerk, 'case.service.failure-minutes'], [s.users.rapporteur, 'case.service.exhausted']] as const) {
+      const res = await act(user, f.id, code, { partyId: f.defendant, ...(code === 'case.address.lookup' ? {} : { secret: SECRET }) });
+      expect(res.status, `${code}: ${describeResponse(res)}`).toBe(200);
+    }
+    expect(await statusOf(f.id)).toBe('READY');
+    const preview = (await caseSnapshot(f.id, clock.now()))?.parties.find((p) => p.partyId === f.defendant)?.facts;
+    expect(preview).toContain('SERVICE_EXHAUSTED');
+  });
+
+  it('one summons stands for a party when the first summonses are ordered after an adjournment (R5B-5)', async () => {
+    const id = await sitting();
+    const f = await listed(id, { status: 'RAPPORTEUR_ASSIGNED', called: false });
+    await marked(f, 'ABSENT');
+    expect((await adjourn(f, await hearing(inDays(40)), { reason: 'SERVICE_AWAITED' })).status).toBe(200);
+    const ordered = await act(s.users.rapporteur, f.id, 'case.summons.order', { secret: SECRET });
+    expect(ordered.status, describeResponse(ordered)).toBe(200);
+    expect((await ready(f.id)).map((e) => e.partyId).sort()).toEqual([f.plaintiff, f.defendant].sort());
+  });
+
+  it('no decision leaves ready a summons to the hearing that sat, which would hold back the next dispatch (R5B-6)', async () => {
+    const id = await sitting();
+    const next = await hearing(inDays(40));
+    const [adjourned, returned] = [await listed(id, { called: false }), await listed(id, { called: false })];
+    for (const f of [adjourned, returned]) {
+      await sql(`INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "hearingId", "createdAt") VALUES ($1, $2, $3, 'SUMMONS', 'BAILIFF', 'READY', $4, $5)`, [randomUUID(), f.id, f.plaintiff, id, inDays(-1)]);
+      await marked(f, 'ABSENT');
+    }
+    expect((await adjourn(adjourned, next, { reason: 'SERVICE_AWAITED' })).status).toBe(200);
+    expect((await giveBack(returned)).status).toBe(200);
+    expect(await ready(adjourned.id)).toEqual([{ partyId: adjourned.defendant, hearingId: next }]);
+    expect(await ready(returned.id)).toEqual([]);
   });
 });
 

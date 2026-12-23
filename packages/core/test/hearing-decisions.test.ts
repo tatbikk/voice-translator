@@ -12,6 +12,7 @@ import {
   adjournmentCalls,
   attendanceProblem,
   authorize,
+  PROCEDURE_ACTIONS,
   reservationObstacles,
   ROLE_CODES,
   summonsReach,
@@ -224,7 +225,9 @@ describe('lot 5ب: what stands against reserving a case', () => {
     for (const shape of [{ present: true }, { called: true }, { exhausted: true }, { concluded: true }]) expect(ask([attended(P), attended(D1, { present: false, called: false, ...shape })]), JSON.stringify(shape)).toEqual([]);
   });
   it('the time to appear invoked, the rapporteur away, the time of the prosecution running', () => {
-    expect(ask([attended(P), attended(D1, { shortNotice: true })])).toEqual(['SHORT_NOTICE_RAISED']);
+    expect(ask([attended(P), attended(D1, { shortNotice: true, called: false })])).toEqual(['SHORT_NOTICE_RAISED']);
+    // «رغم عدم احترام الأجل» (art. 88, para. 2): invoked by one called in time, it stands against nothing (R5B-8).
+    expect(ask([attended(P), attended(D1, { shortNotice: true })])).toEqual([]);
     expect(ask([attended(P), attended(D1)], { rapporteurSits: false })).toEqual(['RAPPORTEUR_NOT_SITTING']);
     expect(ask([attended(P), attended(D1)], { prosecutionTimeRunning: true })).toEqual(['PROSECUTION_TIME_RUNNING']);
   });
@@ -266,5 +269,19 @@ describe('F4-03, F5-01: the effect of a summons once its hearing has come (art. 
     expect(summonsReach(envelope({ hearingLeft: true, hearingStartsAt: STARTS }), NOW)).toBe('BARRED');
     expect(summonsReach(envelope({ supersededAt: NOW, hearingStartsAt: STARTS }), NOW)).toBe('BARRED');
     expect(summonsReach(envelope({ purpose: 'BRIEF', hearingId: null, hearingStartsAt: null }), NOW)).toBe('TO_COME');
+  });
+});
+
+describe('review of lot 5ب: a summons to another hearing begins the service of its party anew (R5B-4)', () => {
+  const declared = (code: string) => PROCEDURE_ACTIONS.find((a) => a.code === code);
+  it('ends, for a party served for the hearing before, what that service established', () => {
+    for (const code of ['case.summons.order', 'case.summons.reissue', 'case.hearing.adjourn']) {
+      expect(declared(code)?.clearsParty, code).toEqual(['SERVED', 'DEEMED_SERVED', 'SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_MINUTED']);
+    }
+  });
+  it('opens the procedures of article 86 on a ready file, and the exhaustion wherever they are', () => {
+    expect(declared('case.address.lookup')?.statuses).toContain('READY');
+    expect(declared('case.service.failure-minutes')?.statuses).toContain('READY');
+    expect(declared('case.service.exhausted')?.statuses).toEqual(['IN_NOTIFICATION', 'IN_PREPARATION', 'READY']);
   });
 });

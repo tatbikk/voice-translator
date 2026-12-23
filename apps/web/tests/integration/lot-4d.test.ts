@@ -576,6 +576,20 @@ describe('lot 4د review: the party served by the bailiff', () => {
 });
 
 describe('lot 4د review: what the other party reads, and the date of a measure', () => {
+  it('tells the staff of an administration without counsel what became of the measure (F4-29; review of lot 5ب, R5B-7)', async () => {
+    const { scenario: s } = await setup();
+    const organizationId = randomUUID();
+    await sql(`INSERT INTO "Organization" (id, name, kind) VALUES ($1, 'إدارة الاختبار', 'PUBLIC_ADMINISTRATION')`, [organizationId]);
+    const supervisor = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_SUPERVISOR', organizationId }], label: 'measure-supervisor' });
+    const visit = { kind: 'SITE_VISIT', source: 'ORDER', requestedByPartyId: null, points: ['الوقوف على حالة المحل.'], secret: SECRET };
+    expect((await act(s.users.rapporteur, s.caseFileId, 'case.investigation.order', { ...visit, depositPartyId: s.plaintiffPartyId, amountCents: AMOUNT })).status).toBe(200);
+    await sql(`UPDATE "Representation" SET "endedAt" = now() WHERE "partyId" = $1`, [s.defendantPartyId]);
+    await sql(`UPDATE "CaseParty" SET "organizationId" = $2 WHERE id = $1`, [s.defendantPartyId, organizationId]);
+    const res = await act(s.users.rapporteur, s.caseFileId, 'case.investigation.withdraw', { reason: 'تبين وجه الحكم في القضية', secret: SECRET });
+    expect(res.status, describeResponse(res)).toBe(200);
+    expect(await count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = 'notifications.case.investigation-withdrawn'`, [supervisor.id, s.caseFileId])).toBe(1);
+  });
+
   it('tells it neither the legal-aid reference (R4D-7) nor a payment that failed (R4D-8)', async () => {
     const { scenario: s } = await setup();
     await sql(`INSERT INTO "LegalAidGrant" (id, "caseFileId", "partyId", reference, "grantedOn", "createdAt") VALUES ($1, $2, $3, 'MA-31/2026', '2026-10-01', now())`, [randomUUID(), s.caseFileId, s.defendantPartyId]);
