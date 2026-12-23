@@ -70,6 +70,8 @@ export function FeeStep({ view, dict, t, busy, update }: StepProps) {
           <p>
             {t('filing.fee.paid', { ref: view.payment.operationRef ?? '' })}
           </p>
+        ) : view.preparing ? (
+          <p>{t('filing.preparing.note')}</p>
         ) : (
           <>
             {view.payment.status === 'FAILED' || view.payment.status === 'CANCELLED' || view.payment.status === 'EXPIRED' ? (

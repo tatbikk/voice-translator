@@ -152,7 +152,8 @@ export function CardStep({ view, t, busy, update }: StepProps) {
       summary,
       claims: claims.map((c, i) => withClaimants({ ...c, amountCents: centsOf(amounts[i] ?? '') })),
     };
-    await update({ card, attest: SECTIONS.filter((s) => attested.has(s)) });
+    // Attesting «مطابق للمقال» is the lawyer's alone, never his assistant's (lot 4ي).
+    await update(view.preparing ? { card } : { card, attest: SECTIONS.filter((s) => attested.has(s)) });
   };
 
   return (
@@ -214,7 +215,7 @@ export function CardStep({ view, t, busy, update }: StepProps) {
                 <input id={`${party.key}-rc`} className={CONTROL} dir="ltr" value={party.idNumber ?? ''} onChange={(e) => { setParty(index, { idNumber: e.target.value }); }} />
               </Field>
               {/* The register is looked up by the lawyer and the registry office only (memo row 40). */}
-              {litigant ? null : (
+              {litigant || view.preparing ? null : (
                 <Button variant="secondary" disabled={busy || !party.idNumber} onClick={() => void lookup(index)}>
                   {t('filing.card.register.lookup')}
                 </Button>
@@ -473,6 +474,9 @@ export function CardStep({ view, t, busy, update }: StepProps) {
         </Button>
       )}
 
+      {view.preparing ? (
+        <p className="mt-8 mb-6 text-text-muted" data-testid="attestation-note">{t('filing.preparing.attestation')}</p>
+      ) : (
       <fieldset className="mt-8 mb-6 rounded border border-line px-4 py-4">
         <legend className="px-1 font-semibold">{t('filing.card.attestation')}</legend>
         <p className="mb-2 text-sm text-text-muted">{t('filing.card.attestationHint')}</p>
@@ -494,6 +498,7 @@ export function CardStep({ view, t, busy, update }: StepProps) {
           ))}
         </div>
       </fieldset>
+      )}
 
       <Button disabled={busy} onClick={() => void save()}>
         {t('filing.save')}

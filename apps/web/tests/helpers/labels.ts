@@ -24,6 +24,7 @@ export const PAGE_TITLES = {
   loginRole: 'اختيار الصفة', // contract §7, study
   activate: 'تفعيل الحساب', // contract §7
   dashboard: 'لوحة البداية', // contract §7, study
+  office: 'حساب المكتب', // screens.office; study, «من حساب مكتبه»
   notifications: 'الإشعارات', // contract §7
   account: 'الحساب الشخصي', // contract §7, study (fifth element of the top bar)
   reauth: 'إعادة التحقق من الهوية', // contract §7
@@ -763,4 +764,27 @@ export const CASE_CLAIMS = {
   noClaims: 'لا توجد في هذا الملف طلبات من هذا الصنف.',
   claimFee: 'رسم الطلبات المقابلة والعارضة', // case.payments.purpose.CLAIM_FEE
   claimFiled: /أودع طلب عارض أو مقابل/,
+} as const;
+
+/** Phase 4, lot 4ي: «حساب المكتب», the change of address and the assistant (art. 625). */
+export const OFFICE = {
+  company: 'الشركة المدنية المهنية للمحاماة «المثال» (مفترضة)', // seed-data/accounts.ts
+  delegate: 'تفويض مساعد', // actions.office.assistant.delegate.label
+  end: 'إنهاء التفويض', // actions.office.delegation.end.label
+  prepareBrief: 'إعداد مذكرة', // briefs.prepare.link
+  noActs: 'لا يوجد إجراء تخوله لكم صفتكم في هذا الملف وهو في حالته الراهنة.', // case.actions.empty
+  briefText: 'يدفع المدعى عليه بأن الثمن المطلوب لا يطابق ما سلم (فقرة مفترضة لبيئة العرض).',
+  preparingNote: /للمحامي وحده/, // briefs.preparing.note
+  prepared: 'أعده مساعد المكتب.', // briefs.prepared
+  changeAddress: 'case.address.change-notice',
+  elect: 'case.address.elect',
+  client: 'شركة قاف نون للتوزيع', // seed-data/lawyer-office.ts
+  place: 'مكان الموكل', // case.address.what.PLACE
+  seat: 'المقر الاجتماعي', // case.parties.address.REGISTERED_OFFICE
+  address: 'العنوان الجديد', // case.address.address
+  elected: 'عنوان محل المخابرة', // case.address.elected
+  city: 'المدينة', // case.address.city
+  casablanca: 'الدار البيضاء', // localities.casablanca
+  noChange: /لم يتغير شيء/, // errors.NO_CHANGE
+  partiesTab: 'الأطراف', // case.tabs.parties
 } as const;

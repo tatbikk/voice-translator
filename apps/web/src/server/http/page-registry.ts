@@ -75,6 +75,8 @@ export const PAGES: readonly PageMeta[] = [
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the register for the system administrator, the judge's list of his files.
   { id: 'admin.outages', path: '/admin/outages', guard: 'page', action: 'admin.outages.list', file: '(app)/admin/outages/page.tsx' },
   { id: 'outage-files', path: '/outage-files', guard: 'page', action: 'court.outage-files.list', file: '(app)/outage-files/page.tsx' },
+  // Phase 4, lot 4ي: «حساب المكتب», the office or professional company of a lawyer and of his assistant (art. 625).
+  { id: 'office', path: '/office', guard: 'page', action: 'office.view', file: '(app)/office/page.tsx' },
   // Phase 3, lot 7: «فضاء الإدارات والمؤسسات والجماعات الترابية», for the staff of an organisation (art. 626).
   { id: 'institution', path: '/institution', guard: 'page', action: 'organization.space.view', file: '(app)/institution/page.tsx' },
   {

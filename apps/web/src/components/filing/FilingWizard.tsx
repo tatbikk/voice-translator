@@ -112,11 +112,24 @@ export function FilingWizard({ initial, dict, initialStep, demo, courtsUncertain
         </ol>
       </nav>
 
+      {view.preparing ? (
+        <div className="mb-6" data-testid="filing-preparing">
+          <Notice tone="info">
+            {t('filing.preparing.note')}
+            {view.signature.status === 'VALID' ? ` ${t('filing.preparing.signed')}` : ''}
+          </Notice>
+        </div>
+      ) : view.preparedBy ? (
+        <p className="mb-6 font-semibold" data-testid="filing-prepared-by">{t('filing.preparedBy', { name: view.preparedBy })}</p>
+      ) : null}
+
       <StepFrame
         headingRef={headingRef}
         title={t(stepTitleKey(view.draft.channel, keys[step] ?? 'court'))}
         region={keys[step] === 'fee'}
       >
+        {/* Once the lawyer signed, his assistant reads only (lot 4ي): every control of the screen is inert. */}
+        <fieldset disabled={view.preparing && view.signature.status === 'VALID'}>
         {keys[step] === 'court' ? <CourtStep {...props} uncertain={courtsUncertain} /> : null}
         {keys[step] === 'application' ? <ApplicationStep {...props} /> : null}
         {/* Remounted when the stored card changes: the form shows what the server kept (an address it
@@ -125,6 +138,7 @@ export function FilingWizard({ initial, dict, initialStep, demo, courtsUncertain
         {keys[step] === 'documents' ? <DocumentsStep {...props} /> : null}
         {keys[step] === 'fee' ? <FeeStep {...props} /> : null}
         {keys[step] === 'sign' ? <SignStep {...props} submitLines={submitLines} paper={paper} /> : null}
+        </fieldset>
       </StepFrame>
 
       <p aria-live="polite" className={error ? 'mt-4 text-elapsed' : saved ? 'mt-4 text-text-muted' : 'sr-only'}>
@@ -433,6 +447,7 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [changed, setChanged] = useState<string | null>(null);
   const blocking = view.checks.filter((c) => c.level === 'BLOCKING');
   const warnings = view.checks.filter((c) => c.level === 'WARNING');
   const paid = view.payment.status === 'SUCCEEDED';
@@ -467,15 +482,27 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
   const file = async () => {
     setWorking(true);
     setDialogError(null);
+    // What the lawyer signs is what was on the screen when he confirmed (lot 4ي), never read again here.
+    // TODO(4ي): `view.contentSha256` once DraftView declares it.
+    const { contentSha256 } = view as DraftView & { readonly contentSha256?: string };
+    const shownContent = contentSha256 ? { contentSha256 } : {};
     const pending = changes();
     if (Object.keys(pending).length > 0 && !(await update(pending))) {
       setWorking(false);
       setOpen(false);
       return;
     }
-    const res = await apiPost<{ caseFileId?: string; registered?: { caseFileId: string } | null }>(`${base}/submit`, paper ? {} : litigant ? { secret, eServiceAccepted } : { secret });
+    const res = await apiPost<{ caseFileId?: string; registered?: { caseFileId: string } | null }>(`${base}/submit`, { ...(paper ? {} : litigant ? { secret, eServiceAccepted } : { secret }), ...shownContent });
     setWorking(false);
     if (!res.ok) {
+      if (res.error.code === 'DRAFT_CHANGED') {
+        // The draft is read again: the lawyer checks it before he confirms anew.
+        await refresh();
+        setOpen(false);
+        setSecret('');
+        setChanged(errorText(dict, res.error.messageKey));
+        return;
+      }
       setDialogError(errorText(dict, res.error.messageKey));
       return;
     }
@@ -596,12 +623,15 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
               <Notice tone="warning">{t('filing.sign.unverified')}</Notice>
             </div>
           ) : null}
-          <LabeledInput id="signingSecret" label={t('filing.sign.secret')} hint={t('filing.sign.secretHint')}>
-            <input id="signingSecret" type="password" autoComplete="off" className={CONTROL} value={secret} onChange={(e) => { setSecret(e.target.value); }} />
-          </LabeledInput>
+          {view.preparing ? null : (
+            <LabeledInput id="signingSecret" label={t('filing.sign.secret')} hint={t('filing.sign.secretHint')}>
+              <input id="signingSecret" type="password" autoComplete="off" className={CONTROL} value={secret} onChange={(e) => { setSecret(e.target.value); }} />
+            </LabeledInput>
+          )}
         </>
       )}
 
+      <p role="alert" className={changed ? 'mb-4 text-elapsed' : 'sr-only'}>{changed ?? ''}</p>
       <div className="flex flex-wrap items-center gap-4">
         <Button
           variant="quiet"
@@ -613,15 +643,18 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
         >
           {t('filing.save')}
         </Button>
-        <Button
-          disabled={busy || working || holding.length > 0 || needsPayment || (!paper && secret === '') || (litigant !== null && (!eServiceAccepted || !litigant.verified))}
-          onClick={() => {
-            setDialogError(null);
-            setOpen(true);
-          }}
-        >
-          {t(paper ? 'filing.paper.file' : 'filing.sign.file')}
-        </Button>
+        {view.preparing ? null : (
+          <Button
+            disabled={busy || working || holding.length > 0 || needsPayment || (!paper && secret === '') || (litigant !== null && (!eServiceAccepted || !litigant.verified))}
+            onClick={() => {
+              setDialogError(null);
+              setChanged(null);
+              setOpen(true);
+            }}
+          >
+            {t(paper ? 'filing.paper.file' : 'filing.sign.file')}
+          </Button>
+        )}
       </div>
       <ConfirmDialog
         open={open}

@@ -31,7 +31,9 @@ export const DEMO_PANELS = {
 export type DemoPanelKey = keyof typeof DEMO_PANELS;
 
 export const DEMO_ORGANIZATIONS = {
-  lawFirm: { kind: 'LAW_FIRM', name: 'مكتب الأستاذة دال للمحاماة' },
+  lawFirm: { kind: 'LAW_FIRM', name: 'مكتب الأستاذة دال للمحاماة', firmKind: 'OFFICE' },
+  // Phase 4, lot 4ي: a professional civil company, fictitious (art. 625).
+  professionalCompany: { kind: 'LAW_FIRM', name: 'الشركة المدنية المهنية للمحاماة «المثال» (مفترضة)', firmKind: 'PROFESSIONAL_COMPANY' },
   bank: { kind: 'BANK', name: 'البنك النموذجي' },
   administration: { kind: 'PUBLIC_ADMINISTRATION', name: 'الإدارة العمومية النموذجية' },
   stateAgency: { kind: 'STATE_JUDICIAL_AGENCY', name: 'مصلحة الوكيل القضائي النموذجية' },
@@ -44,6 +46,8 @@ export interface DemoRole {
   readonly court?: DemoCourtKey;
   readonly panel?: DemoPanelKey;
   readonly organization?: DemoOrganizationKey;
+  /** a lawyer who manages his firm (lot 4ي) */
+  readonly firmManager?: true;
 }
 
 export interface DemoUser {
@@ -159,6 +163,11 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'judge.rapporteur.eighth', fullName: 'القاضي فاء كاف', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
   { key: 'lawyer.claiming', fullName: 'الأستاذ نون جيم', roles: [{ role: 'LAWYER' }] },
   { key: 'lawyer.countering', fullName: 'الأستاذة طاء سين', roles: [{ role: 'LAWYER' }] },
+  // Phase 4, lot 4ي: a professional civil company (its member, its manager, its assistant) and the rapporteur of its files.
+  { key: 'lawyer.partner', fullName: 'الأستاذ خاء راء', roles: [{ role: 'LAWYER', organization: 'professionalCompany' }] },
+  { key: 'lawyer.manager', fullName: 'الأستاذة جيم سين', roles: [{ role: 'LAWYER', organization: 'professionalCompany', firmManager: true }] },
+  { key: 'lawyer.assistant.second', fullName: 'السيد ميم راء', roles: [{ role: 'LAWYER_ASSISTANT', organization: 'professionalCompany' }] },
+  { key: 'judge.rapporteur.ninth', fullName: 'القاضي جيم دال', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
 ];
 
 export function demoEmail(key: string): string {
@@ -270,4 +279,7 @@ export const DEMO_CASES: readonly DemoCase[] = [
   { court: 'firstInstance', number: 1245, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 34, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1246, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 35, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1247, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 36, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4ي: two files of the same company client (seed-data/lawyer-office.ts).
+  { court: 'firstInstance', number: 1248, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 37, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1249, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 38, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

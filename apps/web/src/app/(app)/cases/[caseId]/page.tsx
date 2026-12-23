@@ -1,4 +1,4 @@
-import { clientParties, formatMoroccoDate, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, SECURITY_POLICY, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
+import { authorize, clientParties, formatMoroccoDate, isLawyerAssistantRole, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, SECURITY_POLICY, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
 import { NotificationList } from '@/components/shell/NotificationList';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
@@ -11,6 +11,8 @@ import { TABLE } from '@/components/ui/table-style';
 import { TableFrame } from '@/components/ui/TableFrame';
 import { Tabs, type TabItem } from '@/components/ui/Tabs';
 import { Frame } from '@/components/shell/Frames';
+import { AddressActButton } from '@/components/case/AddressActs';
+import { addressChangeOptions } from '@/server/cases/address-notice';
 import { VerifySignatures } from '@/components/case/VerifySignatures';
 import { BriefsList } from '@/components/case/BriefsList';
 import { EndCounselButton } from '@/components/case/EndCounselButton';
@@ -168,7 +170,14 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'case.amount', 'exchange.', 'investigations.']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'case.amount', 'exchange.', 'investigations.', 'case.address.', 'case.parties.address.', 'localities.']);
+  // «إشعار بتغيير العنوان» and «تعيين محل المخابرة» (lot 4ي): the clients and the files reached, read only for counsel who holds one.
+  const addressOptions = actions.some((a) => a.code === 'case.address.change-notice' || a.code === 'case.address.elect')
+    ? await addressChangeOptions(context.subject, resource.snapshot, clock.now())
+    : null;
+  // The assistant holds no act of the file: he reaches the editor of a brief he prepares by a link (lot 4ي).
+  const preparesBriefs =
+    isLawyerAssistantRole(context.subject.role) && authorize(context.subject, 'brief.draft.create', resource, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() }).allowed;
   // The judges the acts of station 3 offer, read only when the subject holds one of them.
   const has = (code: string) => actions.some((a) => a.code === code);
   const choices =
@@ -552,7 +561,16 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
               ))}
               {barActions.map((a) => (
                 <li key={a.code} className="border-t border-line pt-3">
-                  {ACT_PAGES[a.code] ? (
+                  {addressOptions && (a.code === 'case.address.change-notice' || a.code === 'case.address.elect') ? (
+                    <AddressActButton
+                      kind={a.code === 'case.address.elect' ? 'elect' : 'change'}
+                      caseFileId={caseFileId}
+                      label={a.label}
+                      lines={linesOf(a)}
+                      dict={actDict}
+                      options={addressOptions}
+                    />
+                  ) : ACT_PAGES[a.code] ? (
                     <div>
                       <a href={`/cases/${resource.snapshot.caseFileId}/${ACT_PAGES[a.code] ?? ''}`} className={buttonClass('secondary', 'no-underline')}>{a.label}</a>
                     </div>
@@ -628,6 +646,11 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
               ))}
             </ul>
           )}
+          {preparesBriefs ? (
+            <p className="mt-4">
+              <a href={`/cases/${caseFileId}/briefs/new`} className={buttonClass('secondary', 'no-underline')}>{t('briefs.prepare.link')}</a>
+            </p>
+          ) : null}
         </aside>
       </div>
     </Frame>

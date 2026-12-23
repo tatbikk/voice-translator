@@ -105,6 +105,8 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/outage-files', guards: ['page'], actions: ['court.outage-files.list'], title: PAGE_TITLES.outageFiles, session: 'active' },
   // Phase 3, lot 7: «فضاء الإدارات والمؤسسات والجماعات الترابية», for the staff of an organisation (art. 626).
   { path: '/institution', guards: ['page'], actions: ['organization.space.view'], title: PAGE_TITLES.institution, session: 'active' },
+  // Phase 4, lot 4ي: «حساب المكتب», for the lawyer and his assistant (art. 625).
+  { path: '/office', guards: ['page'], actions: ['office.view'], title: PAGE_TITLES.office, session: 'active' },
   {
     path: '/demo/outbox',
     guards: ['demo'],

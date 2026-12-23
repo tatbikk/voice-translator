@@ -1,4 +1,4 @@
-import { authorize, formatMoroccoDate } from '@mahkama/core';
+import { authorize, formatMoroccoDate, isLawyerAssistantRole } from '@mahkama/core';
 import type { Metadata } from 'next';
 import { dictionary } from '@/i18n/dictionary';
 import { translator } from '@/i18n/translate';
@@ -33,7 +33,7 @@ export default async function FilingsPage({ searchParams }: { searchParams: Prom
   return (
     <Frame context={context}>
       <PageHeader title={t('screens.filings')}>
-        <p className="mt-2 max-w-3xl text-text-muted">{t('filing.list.intro')}</p>
+        <p className="mt-2 max-w-3xl text-text-muted">{t(isLawyerAssistantRole(context.subject.role) ? 'filing.list.introPreparing' : 'filing.list.intro')}</p>
       </PageHeader>
       {canFile ? (
         <div className="mb-8">
@@ -59,6 +59,7 @@ export default async function FilingsPage({ searchParams }: { searchParams: Prom
                 <tr key={d.id} className={TABLE.row}>
                   <th scope="row" className={TABLE.rowHeader}>
                     <a href={d.status === 'FILED' ? `/filings/${d.id}/receipt` : `/filings/${d.id}`}>{d.caseType ? t(`case.type.${d.caseType}`) : t('filing.list.noCaseType')}</a>
+                    {d.prepared ? <span className="mt-1 block text-sm font-normal text-text-muted">{t('filing.list.prepared')}</span> : null}
                   </th>
                   <td className={TABLE.td}>{d.courtName ?? '—'}</td>
                   <td className={TABLE.td}>{t(`filing.list.status.${d.status}`)}</td>

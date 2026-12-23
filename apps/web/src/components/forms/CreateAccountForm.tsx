@@ -15,6 +15,8 @@ export interface RoleOption {
   readonly label: string;
   readonly requiresCourt: boolean;
   readonly requiresOrganization: boolean;
+  /** an existing law firm may be chosen instead of a new name (lot 4ي) */
+  readonly choosesFirm: boolean;
   /** third line of the confirmation window for this role */
   readonly basis: string;
 }
@@ -23,6 +25,7 @@ export function CreateAccountForm({
   labels,
   roles,
   courts,
+  firms,
   messages,
   confirm,
 }: {
@@ -34,6 +37,8 @@ export function CreateAccountForm({
     court: string;
     courtNone: string;
     organization: string;
+    firm: string;
+    firmNew: string;
     nationalIdNumber: string;
     nationalIdNumberHint: string;
     requestReference: string;
@@ -47,6 +52,8 @@ export function CreateAccountForm({
   roles: readonly RoleOption[];
   /** the courts by category (decision 134) */
   courts: readonly CourtOptionGroup[];
+  /** the law firms recorded */
+  firms: readonly { readonly id: string; readonly name: string }[];
   messages: Record<string, string>;
   /** templates of the confirmation window; {role} is replaced by the chosen role */
   confirm: Omit<ConfirmLines, 'basis'> & { effectTemplate: string };
@@ -56,6 +63,8 @@ export function CreateAccountForm({
   const [roleCode, setRoleCode] = useState(roles[0]?.code ?? '');
   const [result, setResult] = useState<'created' | 'added' | 'reauth' | null>(null);
   const role = roles.find((r) => r.code === roleCode) ?? roles[0];
+  const [firmId, setFirmId] = useState('');
+  const existing = role?.choosesFirm ? firmId : '';
 
   const lines: ConfirmLines = {
     ...confirm,
@@ -76,14 +85,17 @@ export function CreateAccountForm({
     };
     const courtId = formText(data, 'courtId');
     if (courtId) body.courtId = courtId;
+    // One or the other, never both.
     const organizationName = formText(data, 'organizationName');
-    if (organizationName) body.organizationName = organizationName;
+    if (existing) body.organizationId = existing;
+    else if (organizationName) body.organizationName = organizationName;
     const nationalIdNumber = formText(data, 'nationalIdNumber');
     if (roleCode === 'LITIGANT' && nationalIdNumber) body.nationalIdNumber = nationalIdNumber;
     const r = await form.submit<{ activationSent: boolean }>('/api/v1/admin/accounts', body);
     if (r.ok) {
       setResult(r.data.activationSent ? 'created' : 'added');
       el.reset();
+      setFirmId('');
     } else if (r.error.code === 'REAUTH_REQUIRED') {
       setResult('reauth');
     }
@@ -128,7 +140,19 @@ export function CreateAccountForm({
           </SelectInput>
         </Field>
       ) : null}
-      {role?.requiresOrganization ? (
+      {role?.choosesFirm && firms.length > 0 ? (
+        <Field id="organizationId" label={labels.firm} error={form.fields.organizationId}>
+          <SelectInput id="organizationId" value={firmId} onChange={(event) => { setFirmId(event.target.value); }}>
+            <option value="">{labels.firmNew}</option>
+            {firms.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </SelectInput>
+        </Field>
+      ) : null}
+      {role?.requiresOrganization && !existing ? (
         <Field id="organizationName" label={labels.organization} error={form.fields.organizationName}>
           <TextInput id="organizationName" autoComplete="off" maxLength={120} />
         </Field>

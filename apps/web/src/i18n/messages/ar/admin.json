@@ -90,5 +90,14 @@
   "outageFiles.status.CLOSED": "مقفل",
   "outageFiles.secretHint": "يؤكد التمديد بالرمز السري للتوقيع، ولا يحفظ الرمز في المتصفح.",
   "outages.notice.ended": "سجل عطب في المنصة من {from} إلى {to}؛ تمدد الآجال التي صادف يومها الأخير مدته وفق المادة 639، تمديدا مؤقتا حتى يؤكده القاضي أو يسجل مرجع البلاغ.",
-  "outages.notice.ongoing": "سجل عطب في المنصة منذ {from}، وهو جار؛ تمدد الآجال التي صادف يومها الأخير مدته وفق المادة 639، تمديدا مؤقتا حتى يؤكده القاضي أو يسجل مرجع البلاغ."
+  "outages.notice.ongoing": "سجل عطب في المنصة منذ {from}، وهو جار؛ تمدد الآجال التي صادف يومها الأخير مدته وفق المادة 639، تمديدا مؤقتا حتى يؤكده القاضي أو يسجل مرجع البلاغ.",
+  "admin.account.firm.current": "المكتب أو الشركة: {name}",
+  "admin.account.firm.none": "بلا مكتب",
+  "admin.account.firm.manager": "مسير الشركة",
+  "admin.account.firm.choose": "المكتب أو الشركة",
+  "admin.account.firm.new": "مكتب أو شركة جديدة",
+  "admin.account.firm.name": "اسم المكتب أو الشركة الجديدة",
+  "admin.account.firm.kind": "شكل الممارسة",
+  "admin.form.firm": "المكتب القائم",
+  "admin.form.firmNew": "مكتب جديد يكتب اسمه أدناه"
 }

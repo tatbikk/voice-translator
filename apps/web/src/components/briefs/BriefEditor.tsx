@@ -7,6 +7,7 @@ import { errorText, money, tr, type Dict } from '@/components/client/messages';
 import { clearRequestKey, requestKeyFor } from '@/components/client/request-key';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog';
+import { Notice } from '@/components/ui/Notice';
 import { claimsDirty, claimsOfRows, ClaimsSection, rowsOf, type ClaimRow } from './ClaimsSection';
 import type { ClaimsFee } from '@/server/briefs/claims';
 import type { BriefDraftView } from '@/server/briefs/drafts';
@@ -41,8 +42,9 @@ export interface BriefEditorProps {
   /** whether claims may be filed in the file now (art. 106) */
   readonly claimsAdmitted: boolean;
   readonly initialDraft: DraftDetail | null;
-  readonly lines: Omit<ConfirmLines, 'confirm' | 'cancel' | 'title'>;
-  readonly title: string;
+  /** the act's window; none for an assistant, who prepares and never files (lot 4ي) */
+  readonly lines?: Omit<ConfirmLines, 'confirm' | 'cancel' | 'title'>;
+  readonly title?: string;
   readonly dict: Dict;
 }
 
@@ -229,9 +231,12 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, defaultK
     }
     setBusy(true);
     setDialogError(null);
+    // The brief filed is the one on the screen (lot 4ي). TODO(4ي): `draft.contentSha256` once BriefDraftView declares it.
+    const { contentSha256 } = draft as DraftDetail & { readonly contentSha256?: string };
     const body: Record<string, unknown> = {
       draftId: draft.id,
       secret,
+      ...(!paper && contentSha256 ? { contentSha256 } : {}),
       ...(paper ? { originalLocation: location.trim() } : {}),
       // The amount shown, never one the browser computes: the server refuses it if it is no longer the amount due.
       ...(owed ? { payment: { outcome, amountCents: owed.totalCents, claimsSha256: owed.claimsSha256 } } : {}),
@@ -246,11 +251,14 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, defaultK
         clearRequestKey(caseFileId, `${code}:${draft.id}`);
         requestKey.current = '';
       }
-      if (res.error.code === 'CLAIM_FEE_CHANGED') {
+      if (res.error.code === 'CLAIM_FEE_CHANGED' || res.error.code === 'DRAFT_CHANGED') {
         const fresh = await apiGet<DraftDetail>(`/api/v1/brief-drafts/${draft.id}`);
-        // He reads the claims and their fee again before he pays (R4I-2).
+        // He reads the claims and their fee again before he pays (R4I-2), and a draft changed since it was shown (lot 4ي).
         if (fresh.ok) {
+          clearRequestKey(caseFileId, `${code}:${draft.id}`);
+          requestKey.current = '';
           setDraft(fresh.data);
+          setText(fresh.data.paragraphs.join('\n'));
           setRows(rowsOf(fresh.data.claims, claimsRequired(fresh.data.kind)));
           setOpen(false);
           setError(errorText(dict, res.error.messageKey));
@@ -349,6 +357,7 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, defaultK
       <section aria-labelledby="brief-draft" className="card px-5 py-6 sm:px-7">
         <h2 id="brief-draft" className="text-xl">{t('briefs.draft.title')}</h2>
         <p className="mt-1 text-text-muted">{t('briefs.draft.summary', { party: partyName(draft.partyId), kind: t(`briefs.kind.${draft.kind}`) })}</p>
+        {draft.prepared && lines ? <p className="mt-1 text-sm font-semibold" data-testid="brief-prepared">{t('briefs.prepared')}</p> : null}
         <div className="mt-4">{live}</div>
 
         {paper ? (
@@ -446,11 +455,13 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, defaultK
         </section>
       ) : null}
 
+      {lines ? (
+      <>
       <div>
         <Button disabled={busy} onClick={ask}>{t(draft.claims.length > 0 ? 'briefs.file.submit.claims' : paper ? 'briefs.file.submit.paper' : 'briefs.file.submit.electronic')}</Button>
       </div>
 
-      <ConfirmDialog open={open} onOpenChange={setOpen} busy={busy} error={dialogError} onConfirm={() => void file()} lines={{ ...lines, title, confirm: t('common.confirm'), cancel: t('common.cancel') }}>
+      <ConfirmDialog open={open} onOpenChange={setOpen} busy={busy} error={dialogError} onConfirm={() => void file()} lines={{ ...lines, title: title ?? '', confirm: t('common.confirm'), cancel: t('common.cancel') }}>
         {draft.claims.length > 0 && draft.fee ? (
           <div className="mb-4">
             <p className="font-semibold" data-testid="amount-due">{t('briefs.pay.amount', { amount: money(dict, draft.fee.totalCents) })}</p>
@@ -473,6 +484,10 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, defaultK
           <input id="brief-secret" type="password" autoComplete="off" maxLength={SECURITY_POLICY.fields.passwordMax} className={CONTROL} value={secret} onChange={(e) => { setSecret(e.target.value); }} />
         </div>
       </ConfirmDialog>
+      </>
+      ) : (
+        <Notice tone="info">{t('briefs.preparing.note')}</Notice>
+      )}
     </div>
   );
 }

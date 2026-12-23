@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import {
   ACTIONS,
   BAR_STANDINGS,
+  LAW_FIRM_KINDS,
   LIFECYCLE_REASONS,
   authorize,
   resolveLegalBasis,
@@ -14,6 +15,8 @@ import {
 import { dictionary } from '@/i18n/dictionary';
 import { translator, type Translator } from '@/i18n/translate';
 import { AccountLifecycleAction, type Option } from '@/components/forms/AccountLifecycleAction';
+import { LawyerFirmAction } from '@/components/forms/LawyerFirmAction';
+import { lawFirms } from '@/server/office/service';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Frame } from '@/components/shell/Frames';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
@@ -27,7 +30,7 @@ export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** The confirmation window of an act, its third line the act's legal basis on this resource. */
-type LifecycleCode = 'admin.accounts.disable' | 'admin.accounts.enable' | 'admin.roles.revoke' | 'admin.lawyers.standing';
+type LifecycleCode = 'admin.accounts.disable' | 'admin.accounts.enable' | 'admin.roles.revoke' | 'admin.lawyers.standing' | 'admin.lawyers.firm';
 
 function linesOf(t: Translator, code: LifecycleCode, resource: Resource) {
   const rule = ACTIONS[code];
@@ -48,7 +51,7 @@ const options = (t: Translator, prefix: string, codes: readonly string[]): Optio
 
 // «الحساب» (system administrator; Phase 3, شطر 5ب, decision 130): the account, its capacities and the lawyer's
 // standing, with the acts the core allows on each — «تعطيل الحساب» or «إعادة تفعيل الحساب», «سحب الصفة»,
-// «تغيير وضعية المحامي» — and of the files, counts alone (study: «يرى الأعداد والأحداث التقنية»).
+// «تغيير وضعية المحامي», «إلحاق المحامي بمكتب أو شركة» — and of the files, counts alone (study: «يرى الأعداد والأحداث التقنية»).
 export default async function AccountPage({ params }: { params: Promise<{ userId: string }> }) {
   const context = await requirePage('admin.account', 'admin.accounts.list');
   const { userId } = await params;
@@ -69,6 +72,7 @@ export default async function AccountPage({ params }: { params: Promise<{ userId
   };
   const allowed = (code: LifecycleCode, resource: Resource) => authorize(subject, code, resource, auth).allowed;
   const self = `/admin/accounts/${account.id}`;
+  const firms = account.roles.some((r) => !r.revoked) ? await lawFirms() : [];
   const labels = {
     reason: t('admin.account.reason'),
     standing: t('admin.account.newStanding'),
@@ -117,6 +121,7 @@ export default async function AccountPage({ params }: { params: Promise<{ userId
             const resource: Resource = { kind: 'role-assignment', roleAssignmentId: r.id, userId: account.id, role: r.role, revoked: r.revoked, barStanding: r.barStanding, isDemo: account.isDemo, lifecycleDemo: account.lifecycleDemo };
             const name = r.courtName ? t('admin.accounts.roleWithCourt', { role: t(roleLabelKey(r.role, r.courtDegree)), court: r.courtName }) : t(roleLabelKey(r.role, r.courtDegree));
             const canStanding = allowed('admin.lawyers.standing', resource);
+            const canFirm = allowed('admin.lawyers.firm', resource);
             return (
               <li key={r.id} className="card px-5 py-4" aria-label={name}>
                 <p className="font-semibold">{name}</p>
@@ -127,6 +132,32 @@ export default async function AccountPage({ params }: { params: Promise<{ userId
                 </p>
                 {canStanding || r.barStanding !== 'PRACTISING' ? (
                   <p className="mt-1 text-sm">{t('admin.account.standing', { standing: t(`admin.standings.${r.barStanding}`) })}</p>
+                ) : null}
+                {canFirm || r.firmName ? (
+                  <p className="mt-1 text-sm" data-testid="account-firm">
+                    {r.firmName ? t('admin.account.firm.current', { name: r.firmName }) : t('admin.account.firm.none')}
+                    {r.firmManager ? ` — ${t('admin.account.firm.manager')}` : ''}
+                  </p>
+                ) : null}
+                {canFirm ? (
+                  <LawyerFirmAction
+                    path={`/api/v1/admin/roles/${r.id}/firm`}
+                    label={t(ACTIONS['admin.lawyers.firm'].labelKey)}
+                    lines={linesOf(t, 'admin.lawyers.firm', resource)}
+                    firms={firms}
+                    kinds={options(t, 'office.firmKinds', LAW_FIRM_KINDS)}
+                    current={{ firmId: r.firmId, manager: r.firmManager }}
+                    labels={{
+                      ...labels,
+                      choose: t('admin.account.firm.choose'),
+                      none: t('admin.account.firm.none'),
+                      newFirm: t('admin.account.firm.new'),
+                      name: t('admin.account.firm.name'),
+                      kind: t('admin.account.firm.kind'),
+                      manager: t('admin.account.firm.manager'),
+                    }}
+                    messages={messages}
+                  />
                 ) : null}
                 {canStanding ? (
                   <AccountLifecycleAction

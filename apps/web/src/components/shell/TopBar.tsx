@@ -19,6 +19,8 @@ const SPACE_LINKS = [
   // Phase 4, lot 4ب: «البحث عن ملف» and «الإدلاء بالنيابة», for the lawyer.
   { href: '/cases/find', action: 'counsel.appearance.file', labelKey: 'shell.nav.findCase' },
   { href: '/filings', action: 'filing.drafts.list', labelKey: 'shell.nav.filings' },
+  // Phase 4, lot 4ي: «حساب المكتب», for the lawyer and his assistant (art. 625).
+  { href: '/office', action: 'office.view', labelKey: 'shell.nav.office' },
   { href: '/registry', action: 'registry.incoming.list', labelKey: 'shell.nav.registry' },
   { href: '/cashier', action: 'cashier.ledger.view', labelKey: 'shell.nav.cashier' },
   // Phase 3, lot 3: granted on the user's own court, to its president and the judge he delegated.

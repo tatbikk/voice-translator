@@ -130,5 +130,10 @@
   "case.briefs.feePaid": "رسم الطلبات المؤدى: {amount}. مرجع العملية:",
   "case.counselEnd.button": "إنهاء نيابة {lawyer}",
   "case.counselEnd.reasonHint": "يدون السبب في سجل الملف ويعلم به المحامي، ولا يبقى الملف متاحا له.",
-  "case.counselEnd.group": "نيابة المحامين"
+  "case.counselEnd.group": "نيابة المحامين",
+  "briefs.prepare.link": "إعداد مذكرة",
+  "briefs.title.prepare": "إعداد مذكرة",
+  "briefs.intro.prepare": "تحضرون مشروع المذكرة باسم المحامي الذي فوض إليكم. ولا يطلع عليه غيركم وغيره.",
+  "briefs.preparing.note": "توقيع المذكرة وأداء رسمها وإيداعها للمحامي وحده. ويجد هذا المشروع ضمن مشاريعه.",
+  "briefs.prepared": "أعده مساعد المكتب."
 }

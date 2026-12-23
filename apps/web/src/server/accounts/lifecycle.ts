@@ -286,6 +286,9 @@ export interface AccountDetail {
     readonly revoked: boolean;
     readonly revokedReason: string | null;
     readonly barStanding: BarStanding;
+    readonly firmId: string | null;
+    readonly firmName: string | null;
+    readonly firmManager: boolean;
   }[];
   /** running files where the account is the rapporteur, and where it represents a party */
   readonly rapporteurFiles: number;
@@ -296,7 +299,7 @@ export async function accountDetail(userId: string): Promise<AccountDetail | nul
   const db = getDb();
   const user = await db.user.findUnique({
     where: { id: userId },
-    include: { roles: { include: { court: { select: { name: true, degree: true } } }, orderBy: { createdAt: 'asc' } } },
+    include: { roles: { include: { court: { select: { name: true, degree: true } }, organization: { select: { name: true, kind: true } } }, orderBy: { createdAt: 'asc' } } },
   });
   if (!user) return null;
   const [rapporteurFiles, representedFiles] = await Promise.all([
@@ -320,6 +323,10 @@ export async function accountDetail(userId: string): Promise<AccountDetail | nul
       revoked: r.revokedAt !== null,
       revokedReason: r.revokedReason,
       barStanding: r.barStanding,
+      // The law firm of a lawyer and whether he manages it (lot 4ي).
+      firmId: r.organization?.kind === 'LAW_FIRM' ? r.organizationId : null,
+      firmName: r.organization?.kind === 'LAW_FIRM' ? r.organization.name : null,
+      firmManager: r.firmManager,
     })),
     rapporteurFiles,
     representedFiles,

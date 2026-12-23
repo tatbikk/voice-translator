@@ -21,7 +21,7 @@ export interface DemoParty {
   readonly addressSource: 'DECLARED' | 'COMMERCIAL_REGISTER';
   /** the number of the party's national identity card, which the simulated database of the card answers (lot 6ج) */
   readonly idNumber?: string;
-  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered' | 'lawyer.claiming' | 'lawyer.countering';
+  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered' | 'lawyer.claiming' | 'lawyer.countering' | 'lawyer.partner';
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
   /** the party is linked to this demo litigant's account, which accepted electronic service (lot 4هـ) */
@@ -744,6 +744,39 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     ],
     claims: [
       { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 52_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  // Phase 4, lot 4ي: the same company client in two files (seed-data/lawyer-office.ts).
+  {
+    number: 1248,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريد مواد غذائية',
+    rapporteur: 'judge.rapporteur.ninth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة قاف نون للتوزيع', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 96', locality: 'casablanca', addressSource: 'DECLARED', idNumber: 'RC-DEMO-1248', counsel: 'lawyer.partner' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد عين راء', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 98', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 47_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1249,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريد أدوات مكتبية',
+    rapporteur: 'judge.rapporteur.ninth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة قاف نون للتوزيع', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 96', locality: 'casablanca', addressSource: 'DECLARED', idNumber: 'RC-DEMO-1248', counsel: 'lawyer.partner' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد صاد ميم', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 102', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 33_000 },
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
