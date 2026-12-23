@@ -8,6 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { addDays, moroccoDay, startOfMoroccoDay, type RoleCode, type UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { archiveOf } from '@/server/archive/download';
+import { reprintMissingBriefReceipts } from '@/server/briefs/receipt-print';
 import { legalAidOf } from '@/server/cases/legal-aid';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
@@ -128,6 +130,21 @@ describe('lot 4ك: «ملاحظاتي الخاصة» (س67)', () => {
       expectIs(await write(user, s, 'دخيل'), 404, user.email);
     }
     expect(await count(`SELECT count(*) FROM "JudgeNote" WHERE "caseFileId" = $1`, [s.file])).toBe(2);
+  });
+
+  it('are bound to their judge, their file and their last writing; a row that does not open says so, and the page of the file stands (R4K-5)', async () => {
+    const s = await setup();
+    expectIs(await write(s.judge, s, NOTE), 200);
+    const [first] = await sql<{ id: string; ciphertext: Buffer; iv: Buffer; tag: Buffer }>(`SELECT id, ciphertext, iv, tag FROM "JudgeNote" WHERE "caseFileId" = $1`, [s.file]);
+    if (!first) throw new Error('no notes');
+    await expect(sql(`UPDATE "JudgeNote" SET "judgeUserId" = $2 WHERE id = $1`, [first.id, s.member.id])).rejects.toThrow(/JudgeNote_guard/);
+    await expect(sql(`UPDATE "JudgeNote" SET "caseFileId" = $2 WHERE id = $1`, [first.id, (await setup()).file])).rejects.toThrow(/JudgeNote_guard/);
+    expectIs(await write(s.judge, s, 'رأي نهائي', 1), 200);
+    // The first writing put back over the second is not taken for it.
+    await sql(`UPDATE "JudgeNote" SET ciphertext = $2, iv = $3, tag = $4, revision = 3 WHERE id = $1`, [first.id, first.ciphertext, first.iv, first.tag]);
+    expect(await read(s.judge, s)).toMatchObject({ text: '', revision: 3, unreadable: true });
+    const page = await renderPage(() => import('@/app/(app)/cases/[caseId]/page'), await as(s.judge), `/cases/${s.file}`, { caseId: s.file });
+    expect(page.kind).toBe('rendered');
   });
 
   it('are kept from the rapporteur replaced and from the one who takes his place', async () => {
@@ -265,6 +282,20 @@ describe('lot 4ك: «أمر بصيغة القاضي» (art. 105; س124)', () => 
     expect((await ordersOf(s.judge, s)).find((o) => o.id === mine.orderId)).toMatchObject({ state: 'IMPOSSIBLE' });
   });
 
+  it('not to serve a brief is never opened to the parties, whom it would tell of the brief (R4K-8; س74)', async () => {
+    const s = await setup();
+    const body = { template: 'KEEP_BRIEF', text: 'نأمر بعدم تبليغ المذكرة', office: 'CLERK_NOTIFICATION', secret: SECRET };
+    expectIs(await act(s.judge, s, 'case.order.written', { ...body, openToParties: true }), 422);
+    expectIs(await act(s.judge, s, 'case.order.written', { ...body, openToParties: false }), 200);
+  });
+
+  it('an order still awaited when the judgment is given is recorded after it (R4K-9)', async () => {
+    const s = await setup();
+    const { orderId } = await order(s);
+    await sql(`UPDATE "CaseFile" SET status = 'JUDGMENT_ISSUED' WHERE id = $1`, [s.file]);
+    expectIs(await act(s.office, s, RECORD, { orderId, outcome: 'IMPOSSIBLE', on: today(), note: 'صدر الحكم قبل التنفيذ', secret: SECRET }), 200);
+  });
+
   it('a written order and its execution are written once in the database', async () => {
     const s = await setup();
     const { orderId } = await order(s);
@@ -388,6 +419,39 @@ describe('lot 4ك: «تنزيل الملف» (arts. 102 and 621)', () => {
     expect(await count(`SELECT count(*) FROM "DocumentOpening" WHERE "documentId" = $1 AND "userId" = $2`, [served.id, supervisor.id])).toBe(1);
   });
 
+  it('holds no more than two downloads at once for an account, and lets go of one nobody reads (R4K-3)', async () => {
+    const s = await setup();
+    const actor = { userId: s.plaintiff.id, roleAssignmentId: s.plaintiff.roleAssignmentId, role: 'LAWYER', viaDemoSwitch: false };
+    const open = async (stallMs?: number) => archiveOf(await subjectOf(s.plaintiff), await snapshotOf(s), actor, clock.now(), ...(stallMs === undefined ? [] : [{ stallMs }]));
+    const first = await open();
+    const second = await open();
+    expect([first.ok, second.ok]).toEqual([true, true]);
+    expect(await open()).toEqual({ ok: false, reason: 'BUSY' });
+    expectIs(await download(s.plaintiff, s), 429, 'a third at once');
+    // Given up, then read to its end: each leaves its place.
+    if (first.ok) await first.stream.cancel();
+    if (second.ok) expect((await new Response(second.stream).arrayBuffer()).byteLength).toBeGreaterThan(0);
+    const stalled = await open(50);
+    expect(stalled.ok).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (stalled.ok) await expect(new Response(stalled.stream).arrayBuffer()).rejects.toThrow();
+    for (let i = 0; i < 4; i += 1) expectIs(await download(s.plaintiff, s), 200, 'every place is free again');
+  });
+
+  it('counts as opened what it gave, never a document it left out (R4K-4)', async () => {
+    const s = await setup();
+    const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
+    const supervisor = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_SUPERVISOR', organizationId }], label: 'archive-supervisor-2' });
+    await sql(`UPDATE "CaseParty" SET "organizationId" = $2 WHERE id = $1`, [s.scenario.defendantPartyId, organizationId]);
+    const served = (marker: string) => doc(s, marker, { visibility: 'ADDRESSEE', addresseePartyId: s.scenario.defendantPartyId, docType: 'SUMMONS', generated: true, depositedByPartyId: null });
+    const altered = await served('استدعاء تغير');
+    const whole = await served('استدعاء سليم');
+    await documentStore().put((await one<{ storageKey: string }>(`SELECT "storageKey" FROM "Document" WHERE id = $1`, [altered.id])).storageKey, pdfBytes('4K-FORGED'), 'application/pdf');
+    await of(supervisor, s);
+    const opened = async (id: string) => count(`SELECT count(*) FROM "DocumentOpening" WHERE "documentId" = $1`, [id]);
+    expect([await opened(altered.id), await opened(whole.id)]).toEqual([0, 1]);
+  });
+
   it('is bounded for a session', async () => {
     const s = await setup();
     const lawyer = await createUser({ roles: ['LAWYER'], label: 'greedy-lawyer' });
@@ -416,6 +480,21 @@ describe('lot 4ك: «تقويم الآجال» and its reminder (arts. 602 and 6
     expect(page.total).toBe(2);
     expect(page.rows[1]).toMatchObject({ ruleCode: 'REPLY', lastDay: day(8), explanation: { steps: [{ kind: 'START', day: day(-2) }, { kind: 'FIXED_BY_JUDGE', day: day(8) }], electronic: true } });
     for (const user of [s.judge, s.registry, president]) expect((await deadlineCalendar(await subjectOf(user), context(), 1)).total, user.email).toBe(0);
+  });
+
+  it('shows the assistant of two opposed lawyers the limit of neither, as the file’s page does (R4K-2)', async () => {
+    const s = await setup();
+    await limitOf(s, 'REPLY', s.scenario.plaintiffPartyId, day(8));
+    await limitOf(s, 'REPLY', s.scenario.defendantPartyId, day(9));
+    const base = await subjectOf(await createUser({ roles: ['LAWYER_ASSISTANT'], label: 'assistant-4k' }));
+    const assistant = (...lawyers: TestUser[]): UserSubject => ({ ...base, delegatingLawyerUserIds: lawyers.map((l) => l.id) });
+    expect((await deadlineCalendar(assistant(s.plaintiff), context(), 1)).total).toBe(1);
+    expect((await deadlineCalendar(assistant(s.plaintiff, s.defense), context(), 1)).total).toBe(0);
+    const both = assistant(s.plaintiff, s.defense);
+    expect((await caseView(s.file, both, await snapshotOf(s)))?.deadlines).toEqual([]);
+    // One lawyer for the two sides reads for both, and his assistant with him.
+    await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES (gen_random_uuid(), $1, $2, now())`, [s.scenario.defendantPartyId, s.plaintiff.id]);
+    expect((await deadlineCalendar(both, context(), 1)).total).toBe((await caseView(s.file, both, await snapshotOf(s)))?.deadlines.length);
   });
 
   it('reminds whoever stands for the party three days before, once for a last day, and nobody else', async () => {
@@ -483,6 +562,29 @@ describe('lot 4ك: «سجل الوصولات» counts and pages in the database 
   });
 });
 
+describe('lot 4ك: the receipt of a brief never printed (R4K-9)', () => {
+  it('is put back in the queue, once, until it is printed', async () => {
+    const s = await setup();
+    const client = await as(s.plaintiff);
+    const draftId = (await client.post<{ draftId: string }>(`/api/v1/cases/${s.file}/brief-drafts`, { partyId: s.scenario.plaintiffPartyId, kind: 'REJOINDER' })).data?.draftId ?? '';
+    await client.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: مذكرة بلا وصل' });
+    const briefId = (await client.post<{ briefId: string }>(`/api/v1/cases/${s.file}/actions/case.brief.file`, { draftId, secret: SECRET })).data?.briefId ?? '';
+    const waiting = async () => count(`SELECT count(*) FROM "Job" WHERE type = 'case.brief-receipt.print' AND payload->>'briefId' = $1 AND status = 'PENDING'`, [briefId]);
+    // Just filed: its own job is there still.
+    await sql(`DELETE FROM "Job" WHERE type = 'case.brief-receipt.print'`);
+    await reprintMissingBriefReceipts(clock.now());
+    expect(await waiting()).toBe(0);
+    const later = new Date(clock.now().getTime() + 3_600_000);
+    await reprintMissingBriefReceipts(later);
+    await reprintMissingBriefReceipts(later);
+    expect(await waiting()).toBe(1);
+    await runJobs();
+    await reprintMissingBriefReceipts(later);
+    expect(await waiting()).toBe(0);
+    expect(await count(`SELECT count(*) FROM "BriefReceipt" WHERE "briefId" = $1`, [briefId])).toBe(1);
+  });
+});
+
 // ---------------------------------------------------------------------------
 describe('lot 4ك: the calculator and the legal aid', () => {
   const PAGE = () => import('@/app/(app)/cases/[caseId]/calculator/page');
@@ -512,6 +614,12 @@ describe('lot 4ك: the calculator and the legal aid', () => {
       { tool: 'limit', amount: '999999999', unit: 'DAYS', from: '2026-12-01' },
       { tool: 'limit', amount: '10', unit: 'DAYS', from: '2026-02-31' },
       { tool: 'limit', amount: '10', unit: 'CENTURIES', from: '2026-12-01' },
+      // R4K-1: a year at the end of the calendar turned without end; one below 100 was read in the twentieth century.
+      { tool: 'limit', amount: '3', unit: 'DAYS', from: '9999-12-30' },
+      { tool: 'limit', amount: '3', unit: 'DAYS', from: '9999-12-31' },
+      { tool: 'limit', amount: '100', unit: 'YEARS', from: '9950-01-01' },
+      { tool: 'limit', amount: '3', unit: 'DAYS', from: '0099-01-01' },
+      { tool: 'daily', daily: '10', from: '9999-12-01', to: '9999-12-31' },
       { tool: '__proto__' },
     ]) expect(await results(wrong), JSON.stringify(wrong)).toEqual([]);
     expect(await count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1`, [s.file])).toBe(before);

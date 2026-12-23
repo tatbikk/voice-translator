@@ -9,8 +9,10 @@ import { describe, expect, it } from 'vitest';
 import {
   ACTIONS,
   addDays,
+  addMonths,
   authorize,
   availableActions,
+  computeTimeLimit,
   dailyCompensation,
   effectViolations,
   liquidateDebt,
@@ -212,5 +214,20 @@ describe('lot 4ك: the sums of the calculator', () => {
     expect(() => simpleInterest({ principalCents: -1, annualRateBasisPoints: 300, from: '2026-09-01', to: '2026-09-02' })).toThrow();
     expect(() => simpleInterest({ principalCents: 1.5, annualRateBasisPoints: 300, from: '2026-09-01', to: '2026-09-02' })).toThrow();
     expect(() => dailyCompensation({ dailyCents: 100, from: addDays(moroccoDay(NOW), 1), to: moroccoDay(NOW) })).toThrow();
+  });
+});
+
+describe('a day out of the calendar of four digits (review of lot 4ك, R4K-1)', () => {
+  it('is no day the engine counts from or to: it stops, never turns without end', () => {
+    expect(() => addDays('9999-12-31', 1)).toThrow(RangeError);
+    expect(() => addDays('0099-01-01', 1)).toThrow(RangeError);
+    expect(() => addMonths('9999-12-31', 1)).toThrow(RangeError);
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+  });
+  it('and a calendar with no working day gives no limit', () => {
+    const calendar = { dates: [], weekendDays: [0, 1, 2, 3, 4, 5, 6], uncertainDates: [], coversUntil: null };
+    const settings = { electronicCounting: { value: 'CONTINUOUS', uncertain: false }, weekendIsHoliday: { value: true, uncertain: false } };
+    const rule = { code: 'X', amount: 3, unit: 'DAYS', counting: 'FULL', startsFrom: 'service', effectOnExpiry: '', articles: [602] };
+    expect(() => computeTimeLimit({ rule, settings, trigger: new Date('2026-12-01T10:00:00Z'), electronic: false, calendar } as unknown as Parameters<typeof computeTimeLimit>[0])).toThrow(RangeError);
   });
 });
