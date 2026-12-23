@@ -1,4 +1,4 @@
-import { briefDraftResource, briefDraftView } from '@/server/briefs/drafts';
+import { briefDraftDetail, briefDraftResource } from '@/server/briefs/drafts';
 import { DraftParams, withBriefDraft } from '@/server/briefs/http';
 import { clock } from '@/server/clock';
 import { defineEndpoint } from '@/server/http/endpoint';
@@ -12,5 +12,5 @@ export const GET = defineEndpoint({
   access: { kind: 'action', action: 'brief.draft.edit' },
   params: DraftParams,
   resource: (p) => briefDraftResource(p.draftId, clock.now()),
-  handler: ({ params, session }) => withBriefDraft(params.draftId, session, (draft) => Promise.resolve(ok(briefDraftView(draft)))),
+  handler: ({ params, session }) => withBriefDraft(params.draftId, session, async (draft, _session, now) => ok(await briefDraftDetail(draft, now))),
 });

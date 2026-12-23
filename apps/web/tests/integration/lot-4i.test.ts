@@ -5,7 +5,7 @@
 //   - Until the rapporteur serves it, the opponent finds neither the claim, its amount, its fee, its payment nor any trace of it.
 //   - Once the case is declared ready no claim is filed, and no fee is taken.
 import { randomUUID } from 'node:crypto';
-import { assessCourtFee, type CaseTab, type RoleCode, type UserSubject } from '@mahkama/core';
+import { assessCourtFee, type RoleCode, type UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
@@ -266,7 +266,7 @@ describe('lot 4ط: a claim not served yet is the court’s and its filer’s (س
 
     for (const reader of [s.judge, s.defense, s.clerk]) {
       const view = await viewOf(reader, s);
-      if ((view.tabs as readonly CaseTab[]).includes('claims')) expect(view.claims.filter((c) => c.category === 'COUNTER')).toHaveLength(1);
+      if (view.tabs.includes('claims')) expect(view.claims.filter((c) => c.category === 'COUNTER')).toHaveLength(1);
       expect(view.briefs.find((b) => b.id === briefId)?.claims).toHaveLength(1);
     }
     expect((await viewOf(s.defense, s)).payments.payments).toHaveLength(1);

@@ -756,7 +756,7 @@ export const EVENT_TYPES = {
   'brief.draft.created': { outcome: 'DONE', details: detailsOf({ caseFileId: id, draftId: id, channel }) },
   'brief.draft.updated': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, draftId: id, part: z.enum(['TEXT', 'MAIN', 'EXHIBIT_ADDED', 'EXHIBIT_REMOVED']), paragraphs: count, sha256: hash.exactOptional() }),
+    details: detailsOf({ caseFileId: id, draftId: id, part: z.enum(['TEXT', 'MAIN', 'CLAIMS', 'EXHIBIT_ADDED', 'EXHIBIT_REMOVED']), paragraphs: count, sha256: hash.exactOptional() }),
   },
   'case.brief.filed': {
     outcome: 'DONE',
@@ -764,6 +764,10 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, briefId: id, partyId: id, channel, paragraphs: count, documents: count, textSha256: hash.exactOptional(), afterReady: z.boolean().exactOptional() }),
   },
   // Phase 4, lot 4ج (decision 103; arts. 6, 103, 104 and 106): identifiers, counts and hashes, never a text or a reason.
+  /** the claims of a brief, and the fee paid with its filing (lot 4ط): by identifiers, counts and sums, never what is claimed */
+  'case.claims.filed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, briefId: id, partyId: id, claims: count, feeCents: count }) },
+  'case.claims.fee-paid': { outcome: 'DONE', details: detailsOf({ caseFileId: id, briefId: id, paymentId: id, partyId: id, amountCents: count }) },
+  'case.claims.fee-failed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, draftId: id, partyId: id, outcome: z.enum(['FAILED', 'CANCELLED']) }) },
   /** a brief served opens to the whole file, its documents with it (art. 102; lot 4ج) */
   'case.document.opened': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documentId: id, briefId: id }) },
   'case.brief.served': { outcome: 'DONE', details: detailsOf({ caseFileId: id, briefId: id, documentId: id, parties: count, electronic: count }) },

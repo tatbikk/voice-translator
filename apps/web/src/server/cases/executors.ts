@@ -45,6 +45,7 @@ import {
   type ScanFiling,
 } from './paper-certificate';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
+import type { ClaimPaymentInput } from '../briefs/claims';
 import { EndRepresentationBody, endRepresentation, FileBriefBody, fileBrief, FilePaperBriefBody } from '../briefs/file';
 import { DeclareReadyBody, declareReady, grantReplyDeadline, ReplyDeadlineBody, ServeBriefBody, serveBrief } from '../briefs/serve';
 import {
@@ -1046,7 +1047,7 @@ const bailiffFiling: EnvelopeActExecutor<ScanFiling> = {
 // own, signed with its author's secret; what they write is server/briefs/file.ts's. The rapporteur is told; the
 // opponent is not, and does not read the brief until it is served (س74). «إنهاء النيابة» by the rapporteur (decision 100).
 
-function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: string; originalLocation: string | null }> {
+function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: string; originalLocation: string | null; payment: ClaimPaymentInput | null }> {
   const code = channel === 'ELECTRONIC' ? 'case.brief.file' : 'case.brief.file-paper';
   return {
     input: 'json',
@@ -1056,24 +1057,25 @@ function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: st
       const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
       if (refusedSigning) return refusedSigning;
       const originalLocation = 'originalLocation' in parsed.data ? (parsed.data as { originalLocation: string }).originalLocation : null;
-      return { ok: true, value: { draftId: parsed.data.draftId, originalLocation } };
+      return { ok: true, value: { draftId: parsed.data.draftId, originalLocation, payment: parsed.data.payment ?? null } };
     },
     async run(context) {
       const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
-      const filed = await fileBrief(tx, { caseFileId, snapshot, subject, actor, now, draftId: value.draftId, channel, originalLocation: value.originalLocation, legalBasis: basisOfAct(code, context) });
-      if (!filed.ok) throw new InputRefused(filed.reason, filed.status, filed.code);
-      await inform(tx, context, code, 'notifications.case.brief-filed', { day: moroccoDay(now) });
+      const filed = await fileBrief(tx, { caseFileId, snapshot, subject, actor, now, draftId: value.draftId, channel, originalLocation: value.originalLocation, payment: value.payment, legalBasis: basisOfAct(code, context) });
+      if (!filed.ok) throw new InputRefused(filed.reason, filed.status, filed.code, filed.record ?? null);
+      await inform(tx, context, code, filed.value.claims > 0 || !filed.value.concludes ? 'notifications.case.claim-filed' : 'notifications.case.brief-filed', { day: moroccoDay(now) });
       return {
         data: {
           briefId: filed.value.briefId,
           filedAt: filed.value.filedAt.toISOString(),
           textSha256: filed.value.textSha256,
           afterReady: filed.value.afterReady,
+          fee: filed.value.fee,
           documents: filed.value.documents.map((d) => ({ id: d.id, sha256: d.sha256, title: d.title })),
         },
         party: filed.value.partyId,
-        // It meets the reply limit of its party alone (art. 6; lot 4ج).
-        endsLimitsOf: [filed.value.partyId],
+        // It meets the reply limit of its party alone (art. 6; lot 4ج), when it concludes: a claim alone does not (lot 4ط).
+        endsLimitsOf: filed.value.concludes ? [filed.value.partyId] : [],
       };
     },
   };
@@ -1613,7 +1615,8 @@ function actRequestConflict(error: unknown): boolean {
 /** A payment that failed or was given up, told once its act is rolled back: of a measure's sum (lot 4د), or of a fee (lot 4ح). */
 type FailedPayment =
   | { readonly action: 'case.investigation.deposit-failed'; readonly details: { caseFileId: string; investigationId: string; partyId: string; outcome: 'FAILED' | 'CANCELLED' } }
-  | { readonly action: 'case.fee.completion-failed'; readonly details: { caseFileId: string; orderId: string; partyId: string; outcome: 'FAILED' | 'CANCELLED' } };
+  | { readonly action: 'case.fee.completion-failed'; readonly details: { caseFileId: string; orderId: string; partyId: string; outcome: 'FAILED' | 'CANCELLED' } }
+  | { readonly action: 'case.claims.fee-failed'; readonly details: { caseFileId: string; draftId: string; partyId: string; outcome: 'FAILED' | 'CANCELLED' } };
 
 /** A refusal raised by an executor once inside its transaction: nothing it wrote stays. */
 class InputRefused extends Error {

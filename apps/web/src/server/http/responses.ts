@@ -105,6 +105,12 @@ export type ErrorCode =
   | 'ANSWER_DATE_PAST'
   | 'PAYMENT_DATE_OUT_OF_RANGE'
   | 'FEE_PAYMENT_NOT_COMPLETED'
+  // Lot 4ط (arts. 26, 106, 173 and 619): the claims filed in the course of a case, and their fee.
+  | 'BRIEF_KIND_NOT_OF_PARTY'
+  | 'CLAIMS_REQUIRED'
+  | 'CLAIMS_NOT_ADMITTED'
+  | 'CLAIM_FEE_REQUIRED'
+  | 'CLAIM_FEE_CHANGED'
   | 'ADDRESS_NOT_TRIED'
   | 'FEE_RAISE_TO_DECIDE'
   | 'FEES_ABOVE_SUM'

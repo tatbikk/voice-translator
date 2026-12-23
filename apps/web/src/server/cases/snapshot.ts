@@ -4,6 +4,7 @@ import {
   CASE_FACTS,
   DEADLINE_CODES,
   PARTY_FACTS,
+  CONCLUSION_KINDS,
   moroccoDay,
   type CaseFact,
   type CaseSnapshot,
@@ -592,9 +593,9 @@ export async function caseSnapshot(
     select: { id: true },
   });
   if (replies.length > 0 && !replyToCome && !replies.some((t) => t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime())) facts.add('REPLIES_LAPSED');
-  // The defendant's side filed its conclusions with the rapporteur (art. 104; س105), and the month counter was opened.
+  // The defendant's side filed its conclusions with the rapporteur (art. 104; س105), a claim being none (lot 4ط), and the month counter was opened.
   const concluded = await db.brief.findFirst({
-    where: { caseFileId, filedAfterReady: false, partyId: { in: file.parties.filter((p) => ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'].includes(p.side)).map((p) => p.id) } },
+    where: { caseFileId, filedAfterReady: false, kind: { in: [...CONCLUSION_KINDS] }, partyId: { in: file.parties.filter((p) => ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'].includes(p.side)).map((p) => p.id) } },
     select: { id: true },
   });
   if (concluded) facts.add('DEFENDANT_CONCLUDED');

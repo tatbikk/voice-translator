@@ -69,7 +69,8 @@ async function fileOf(db: Db, caseFileId: string) {
           addresses: { where: { supersededAt: null }, select: { kind: true, value: true, source: true } },
         },
       },
-      claims: { select: { nature: true, amountCents: true } },
+      // The application's own claims and fee, never those filed in the course of the case (lot 4ط).
+      claims: { where: { briefId: null }, select: { nature: true, amountCents: true } },
       documents: {
         where: { docType: 'APPLICATION' },
         orderBy: { depositedAt: 'asc' },
@@ -80,7 +81,7 @@ async function fileOf(db: Db, caseFileId: string) {
         },
       },
       payments: { where: { purpose: 'COURT_FEE', status: 'SUCCEEDED' }, select: { id: true } },
-      fees: { select: { totalCents: true } },
+      fees: { where: { briefId: null }, select: { totalCents: true } },
     },
   });
 }

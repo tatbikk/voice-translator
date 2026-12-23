@@ -269,6 +269,13 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     module: '@/app/api/v1/brief-drafts/[draftId]/text/route',
   },
   {
+    id: 'brief-drafts.claims',
+    method: 'POST',
+    path: '/api/v1/brief-drafts/:draftId/claims',
+    access: { kind: 'action', action: 'brief.draft.edit' },
+    module: '@/app/api/v1/brief-drafts/[draftId]/claims/route',
+  },
+  {
     id: 'brief-drafts.main',
     method: 'POST',
     path: '/api/v1/brief-drafts/:draftId/main',

@@ -22,13 +22,13 @@ export interface StoredAssessment {
 
 /**
  * Whether the amount of a payment rests on something the fee table marked
- * uncertain. Only a court fee comes from the fee engine: a sum fixed by a
+ * uncertain. Only a court fee, of the application or of a claim filed later (lot 4ط), comes from the fee engine: a sum fixed by a
  * decision carries no mark. A payment recorded without its opening (the demo
  * seed's) is read from the assessments kept on its file, by its amount; an
  * amount no stored assessment accounts for is shown uncertain.
  */
 export function paidAmountUncertain(payment: PaidAmount, fileAssessments: readonly StoredAssessment[] = []): boolean {
-  if (payment.purpose !== 'COURT_FEE') return false;
+  if (payment.purpose !== 'COURT_FEE' && payment.purpose !== 'CLAIM_FEE') return false;
   if (payment.intent) return storedFeeUncertain(payment.intent.breakdown);
   const matching = fileAssessments.filter((assessment) => assessment.totalCents === payment.amountCents);
   return matching.length === 0 || matching.some((assessment) => storedFeeUncertain(assessment.breakdown));

@@ -54,7 +54,7 @@ describe('lot 4ط: the claims of a brief', () => {
       expect(claimsAdmitted('FIRST_INSTANCE', status)).toBe(true);
       expect(claimsAdmitted('APPEAL', status)).toBe(false);
     }
-    for (const status of ['REGISTERED', 'READY', 'IN_DELIBERATION', 'JUDGED'] as const) expect(claimsAdmitted('FIRST_INSTANCE', status)).toBe(false);
+    for (const status of ['REGISTERED', 'READY', 'IN_DELIBERATION', 'JUDGMENT_ISSUED'] as const) expect(claimsAdmitted('FIRST_INSTANCE', status)).toBe(false);
   });
 
   it('are read strictly: a known nature, a whole amount, nothing else', () => {

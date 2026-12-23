@@ -1,7 +1,19 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { briefActOf, SECURITY_POLICY, stripInvisible, type Resource, type UserSubject } from '@mahkama/core';
+import {
+  BRIEF_KINDS,
+  briefActOf,
+  briefKindAllowed,
+  claimsAdmitted,
+  claimsRequired,
+  SECURITY_POLICY,
+  stripInvisible,
+  type BriefClaim,
+  type BriefKind,
+  type Resource,
+  type UserSubject,
+} from '@mahkama/core';
 import { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { sha256Hex } from '../documents/service';
@@ -9,6 +21,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
 import { caseSnapshot } from '../cases/snapshot';
+import { claimsAdmittedIn, claimsFee, claimsOf, setBriefClaims, type ClaimsFee } from './claims';
 import { docxParagraphs, inspectUpload, isArchiveRefusal, pastedParagraphs, uploadTitle } from '../uploads/inspect';
 
 // «إيداع مذكرة» (Phase 4, lot 4ب; arts. 103, 628 and 631): a brief is drafted before it is filed, by whoever may file
@@ -20,7 +33,6 @@ import { docxParagraphs, inspectUpload, isArchiveRefusal, pastedParagraphs, uplo
 
 type Tx = Prisma.TransactionClient;
 
-export const BRIEF_KINDS = ['REPLY', 'REJOINDER', 'POST_EXPERTISE'] as const;
 export const DOCUMENT_NATURES = ['ORIGINAL', 'CERTIFIED_COPY', 'PHOTOCOPY'] as const;
 
 export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly status: number; readonly code: ErrorCode };
@@ -43,6 +55,7 @@ const draftSelect = {
   channel: true,
   kind: true,
   paragraphs: true,
+  claims: true,
   mainStorageKey: true,
   mainSha256: true,
   mainByteSize: true,
@@ -78,8 +91,10 @@ export interface BriefDraftView {
   readonly caseFileId: string;
   readonly partyId: string;
   readonly channel: 'ELECTRONIC' | 'PAPER';
-  readonly kind: (typeof BRIEF_KINDS)[number];
+  readonly kind: BriefKind;
   readonly paragraphs: readonly string[];
+  /** the claims it states (lot 4ط) */
+  readonly claims: readonly BriefClaim[];
   readonly main: { readonly mediaType: string; readonly sha256: string; readonly byteSize: number } | null;
   readonly exhibits: readonly { readonly id: string; readonly title: string; readonly declaredNature: string; readonly mediaType: string; readonly sha256: string; readonly byteSize: number }[];
 }
@@ -92,9 +107,24 @@ export function briefDraftView(draft: BriefDraftRow): BriefDraftView {
     channel: draft.channel,
     kind: draft.kind,
     paragraphs: paragraphsOf(draft.paragraphs),
+    claims: claimsOf(draft.claims),
     main: draft.mainStorageKey && draft.mainSha256 && draft.mainMediaType && draft.mainByteSize !== null ? { mediaType: draft.mainMediaType, sha256: draft.mainSha256, byteSize: draft.mainByteSize } : null,
     exhibits: draft.exhibits.map((e) => ({ id: e.id, title: e.title, declaredNature: e.declaredNature, mediaType: e.mediaType, sha256: e.sha256, byteSize: e.byteSize })),
   };
+}
+
+/** The draft with the court fee its claims call for now; null when it owes none. */
+export async function briefDraftDetail(draft: BriefDraftRow, now: Date): Promise<BriefDraftView & { readonly fee: ClaimsFee | null }> {
+  const view = briefDraftView(draft);
+  return { ...view, fee: await claimsFee(view.claims, now) };
+}
+
+/** The claims of the draft replaced as a whole (lot 4ط); none may be stated where none may be filed (art. 106; س117). */
+export async function replaceBriefClaims(draft: BriefDraftRow, actor: EventActor, claims: readonly BriefClaim[], now: Date): Promise<Outcome<BriefDraftRow>> {
+  if (claims.length > 0 && !(await claimsAdmittedIn(draft.caseFileId))) return refuse(409, 'CLAIMS_NOT_ADMITTED');
+  if (!(await setBriefClaims(draft, actor, claims, now))) return refuse(404, 'NOT_FOUND');
+  const fresh = await loadBriefDraft(draft.id);
+  return fresh ? { ok: true, value: fresh } : refuse(404, 'NOT_FOUND');
 }
 
 /**
@@ -116,6 +146,9 @@ export async function createBriefDraft(
   if (!party) return refuse(422, 'INVALID_INPUT');
   // Counsel drafts for the party he represents, never for another of the file (art. 103; memo, lot 4ب).
   if (channel === 'ELECTRONIC' && !party.counselUserIds.includes(subject.userId)) return refuse(403, 'FORBIDDEN');
+  // A counter claim is the defence's, the additional and corrective applications the claimant's (lot 4ط).
+  if (!briefKindAllowed(input.kind, party.side)) return refuse(422, 'BRIEF_KIND_NOT_OF_PARTY');
+  if (snapshot && claimsRequired(input.kind) && !claimsAdmitted(snapshot.kind, snapshot.status)) return refuse(409, 'CLAIMS_NOT_ADMITTED');
   return eventTransaction(async (tx) => {
     const open = await tx.briefDraft.count({ where: { ownerUserId: subject.userId, caseFileId, filedAt: null } });
     if (open >= SECURITY_POLICY.briefs.maxOpenDraftsPerCase) return refuse(409, 'DRAFT_LIMIT');

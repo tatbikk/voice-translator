@@ -888,8 +888,12 @@ model Claim {
   filedAt     DateTime      @db.Timestamptz(3)
   /// the plaintiffs who make the claim (decision 92); partyId is kept for the running version
   claimants   ClaimParty[]
+  /// the brief that filed it in the course of the case (lot 4ط); null for a claim of the application
+  briefId     String?       @db.Uuid
+  brief       Brief?        @relation(fields: [briefId], references: [id], onDelete: Restrict)
 
   @@index([caseFileId])
+  @@index([briefId])
 }
 
 /// One plaintiff who makes a claim, as the case card names them, or every plaintiff for a claim naming none (decision 92).
@@ -1473,6 +1477,10 @@ model FeeAssessment {
   breakdown    Json
   assessedAt   DateTime  @db.Timestamptz(3)
 
+  /// the brief whose claims it was computed on (lot 4ط)
+  briefId String? @unique @db.Uuid
+  brief   Brief?  @relation(fields: [briefId], references: [id], onDelete: Restrict)
+
   @@index([caseFileId])
 }
 
@@ -1502,6 +1510,9 @@ model Payment {
   receiptDocumentId    String?           @db.Uuid
   /// the time of the operation, successful or not (art. 628)
   paidAt               DateTime          @db.Timestamptz(3)
+  /// the brief whose claims it paid the fee of (lot 4ط)
+  briefId              String?           @unique @db.Uuid
+  brief                Brief?            @relation(fields: [briefId], references: [id], onDelete: Restrict)
   investigationDeposit Investigation?
   feeCompletion        PreparationOrder?
 
@@ -2000,6 +2011,13 @@ enum BriefKind {
   REJOINDER
   /// «مستنتجات بعد الخبرة»
   POST_EXPERTISE
+  /// «طلب مقابل» (art. 26; lot 4ط)
+  COUNTER_CLAIM
+  /// «طلب عارض» (arts. 69 and 173 to 176)
+  INCIDENTAL_CLAIM
+  /// «مقال إضافي» and «مقال إصلاحي» (decision 145, item 13)
+  ADDITIONAL_APPLICATION
+  CORRECTIVE_APPLICATION
 }
 
 /// A brief being drafted, its author's alone: counsel for his party (ELECTRONIC), or the registration clerk for the
@@ -2013,6 +2031,8 @@ model BriefDraft {
   channel        DocumentChannel
   kind           BriefKind
   paragraphs     Json?
+  /// the claims it states, as the core reads them (BriefClaimsSchema; lot 4ط)
+  claims         Json            @default("[]")
   mainStorageKey String?         @unique
   mainSha256     String?         @db.Char(64)
   mainByteSize   Int?
@@ -2080,6 +2100,9 @@ model Brief {
 
   exhibits          Document[]         @relation("BriefExhibits")
   pleas             IncompetencePlea[]
+  claims            Claim[]
+  feeAssessment     FeeAssessment?
+  feePayment        Payment?
   preparationOrders PreparationOrder[]
 
   @@index([caseFileId])

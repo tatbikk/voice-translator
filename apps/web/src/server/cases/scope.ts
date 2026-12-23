@@ -1,5 +1,6 @@
 import 'server-only';
 import {
+  CONCLUSION_KINDS,
   moroccoDay,
   organisationReach,
   startOfMoroccoDay,
@@ -144,7 +145,7 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     return { holds: where, not: { NOT: where } };
   },
   DEFENDANT_CONCLUDED: () => {
-    const where: Where = { briefs: { some: { filedAfterReady: false, party: { is: { side: { in: ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'] } } } } } };
+    const where: Where = { briefs: { some: { filedAfterReady: false, kind: { in: [...CONCLUSION_KINDS] }, party: { is: { side: { in: ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'] } } } } } };
     return { holds: where, not: { NOT: where } };
   },
   PREPARATION_MONTH_OPENED: () => {

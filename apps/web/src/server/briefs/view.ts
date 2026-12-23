@@ -1,5 +1,5 @@
 import 'server-only';
-import { briefVisible, documentVisible, onCourtSide, type CaseSnapshot, type UserSubject } from '@mahkama/core';
+import { briefVisible, documentVisible, onCourtSide, type BriefKind, type CaseSnapshot, type UserSubject } from '@mahkama/core';
 import { getDb } from '../db';
 import { serviceChannelsOf } from '../cases/summons';
 import { paragraphsOf } from './drafts';
@@ -21,7 +21,7 @@ export interface BriefView {
   readonly id: string;
   readonly partyId: string;
   readonly partyName: string;
-  readonly kind: 'REPLY' | 'REJOINDER' | 'POST_EXPERTISE';
+  readonly kind: BriefKind;
   readonly channel: 'ELECTRONIC' | 'PAPER';
   readonly filedAt: Date;
   readonly served: boolean;
@@ -38,6 +38,9 @@ export interface BriefView {
   /** the place of the original of a paper brief: the court's and the filer's to read */
   readonly paperOriginalLocation: string | null;
   readonly exhibits: readonly BriefExhibitView[];
+  /** what it claims, one by one, and the court fee paid with it (lot 4ط) */
+  readonly claims: readonly { readonly id: string; readonly category: string; readonly nature: string; readonly amountCents: bigint | null; readonly description: string | null }[];
+  readonly feePaid: { readonly amountCents: bigint; readonly operationRef: string; readonly paidAt: Date } | null;
 }
 
 export interface BriefServiceView {
@@ -61,6 +64,8 @@ const briefSelect = {
   paperOriginalLocation: true,
   filedAfterReady: true,
   serviceDocumentId: true,
+  claims: { orderBy: { amountCents: { sort: 'desc', nulls: 'last' } }, select: { id: true, category: true, nature: true, amountCents: true, basis: true } },
+  feePayment: { select: { amountCents: true, operationRef: true, paidAt: true } },
   exhibits: { orderBy: { depositedAt: 'asc' }, select: { id: true, title: true, declaredNature: true, mediaType: true, sha256: true, visibility: true, depositedByUserId: true, addresseePartyId: true, depositedByPartyId: true } },
 } as const;
 
@@ -93,6 +98,8 @@ function toView(subject: UserSubject, snapshot: CaseSnapshot, brief: BriefRow, n
     exhibits: brief.exhibits
       .filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId, d.addresseePartyId, d.depositedByPartyId))
       .map((d) => ({ documentId: d.id, title: d.title, declaredNature: d.declaredNature, mediaType: d.mediaType, sha256: d.sha256 })),
+    claims: brief.claims.map((c) => ({ id: c.id, category: c.category, nature: c.nature, amountCents: c.amountCents, description: c.basis })),
+    feePaid: brief.feePayment,
   };
 }
 

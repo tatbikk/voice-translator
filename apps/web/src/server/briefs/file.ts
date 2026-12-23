@@ -1,12 +1,13 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { moroccoDay, SECURITY_POLICY, stripInvisible, type CaseSnapshot, type LegalBasis, type UserSubject } from '@mahkama/core';
+import { briefClaimsIssue, briefKindAllowed, concludes, moroccoDay, SECURITY_POLICY, stripInvisible, type CaseSnapshot, type LegalBasis, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { createCaseDocument } from '../documents/service';
 import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
 import { createNotification } from '../notifications/service';
+import { ClaimPayment, claimsOf, recordClaims, settleClaimsFee, type ClaimPaymentInput } from './claims';
 import { paragraphsOf } from './drafts';
 import { textSha256 } from './text-hash';
 
@@ -15,11 +16,11 @@ import { textSha256 } from './text-hash';
 // is signed with its author's secret (checked before the transaction) and files, in one transaction, the brief, the
 // document it was filed as and its exhibits, all «لم تبلغ بعد»: read by the court and by whoever stands for the party
 // that filed them (visibility PARTY_AND_COURT; core: documentVisible, briefVisible) until the rapporteur serves them
-// (lot 4ج). Its event names identifiers and counts, never the text. «إنهاء النيابة» is the rapporteur's (decision 100).
+// (lot 4ج). A brief that claims pays the court fee of its claims with its filing (lot 4ط, briefs/claims.ts). Its event names identifiers and counts, never the text. «إنهاء النيابة» is the rapporteur's (decision 100).
 
 type Tx = Prisma.TransactionClient;
 
-export const FileBriefBody = z.strictObject({ draftId: z.uuid(), secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() });
+export const FileBriefBody = z.strictObject({ draftId: z.uuid(), payment: ClaimPayment.optional(), secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() });
 export const FilePaperBriefBody = FileBriefBody.extend({
   originalLocation: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(300)),
 });
@@ -29,7 +30,8 @@ export const EndRepresentationBody = z.strictObject({
   secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(),
 });
 
-export type FileOutcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string; readonly status: number; readonly code: ErrorCode };
+type FailedClaimFee = Extract<Awaited<ReturnType<typeof settleClaimsFee>>, { readonly ok: false }>['record'];
+export type FileOutcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string; readonly status: number; readonly code: ErrorCode; readonly record?: FailedClaimFee };
 const refuse = (reason: string, status: number, code: ErrorCode) => ({ ok: false, reason, status, code }) as const;
 
 export interface FiledBrief {
@@ -40,6 +42,11 @@ export interface FiledBrief {
   readonly textSha256: string | null;
   /** filed once the case was declared ready: kept, marked, never served (art. 106, paras. 2 and 3) */
   readonly afterReady: boolean;
+  /** whether it concludes, and so meets its party's time to reply; a claim alone does not (lot 4ط) */
+  readonly concludes: boolean;
+  readonly claims: number;
+  /** the court fee paid with it for its claims, null when it claims nothing */
+  readonly fee: { readonly amountCents: number; readonly operationRef: string; readonly paidAt: string } | null;
   readonly documents: readonly { readonly id: string; readonly sha256: string; readonly title: string | null }[];
 }
 
@@ -54,6 +61,7 @@ export async function fileBrief(
     readonly draftId: string;
     readonly channel: 'ELECTRONIC' | 'PAPER';
     readonly originalLocation: string | null;
+    readonly payment: ClaimPaymentInput | null;
     readonly legalBasis: LegalBasis;
   },
 ): Promise<FileOutcome<FiledBrief>> {
@@ -76,6 +84,13 @@ export async function fileBrief(
   const hasMain = draft.mainStorageKey !== null && draft.mainSha256 !== null && draft.mainMediaType !== null && draft.mainByteSize !== null;
   if (paragraphs.length === 0 && !hasMain) return refuse('EMPTY', 422, 'DRAFT_INCOMPLETE');
   if (input.channel === 'PAPER' && !hasMain) return refuse('NO_SCAN', 422, 'DRAFT_INCOMPLETE');
+  if (!briefKindAllowed(draft.kind, party.side)) return refuse('KIND', 422, 'BRIEF_KIND_NOT_OF_PARTY');
+  const claims = claimsOf(draft.claims);
+  const issue = briefClaimsIssue(draft.kind, claims.length);
+  if (issue) return refuse(issue, 422, issue);
+  // Asked of the gateway last: every other refusal came before (lot 4ط).
+  const settled = await settleClaimsFee({ draft, snapshot: input.snapshot, claims, payment: input.payment, now });
+  if (!settled.ok) return settled;
 
   const documents: { id: string; sha256: string; title: string | null }[] = [];
   let mainDocumentId: string | null = null;
@@ -165,7 +180,10 @@ export async function fileBrief(
     actor,
     legalBasis,
   });
-  return { ok: true, value: { briefId, partyId: draft.partyId, filedAt: now, textSha256: hash, afterReady, documents } };
+  const fee = settled.fee
+    ? await recordClaims(tx, { caseFileId, briefId, kind: draft.kind, party, channel: input.channel, payerUserId: subject.userId, claims, fee: settled.fee, actor, now })
+    : null;
+  return { ok: true, value: { briefId, partyId: draft.partyId, filedAt: now, textSha256: hash, afterReady, concludes: concludes(draft.kind), claims: claims.length, fee, documents } };
 }
 
 /** «إنهاء النيابة» (decision 100): the rapporteur ends a representation of the file, with its reason; the lawyer is told. */

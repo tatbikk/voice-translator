@@ -44,7 +44,7 @@ export async function receiptView(draftId: string): Promise<ReceiptView | null> 
       court: { select: { name: true } },
       documents: { orderBy: { depositedAt: 'asc' }, select: { id: true, docType: true, title: true, declaredNature: true, sha256: true, generated: true } },
       payments: {
-        where: { status: 'SUCCEEDED' },
+        where: { status: 'SUCCEEDED', briefId: null },
         orderBy: { paidAt: 'asc' },
         take: 1,
         select: { operationRef: true, amountCents: true, paidAt: true, purpose: true, intent: { select: { breakdown: true } } },

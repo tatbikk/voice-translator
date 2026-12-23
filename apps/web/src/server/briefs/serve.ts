@@ -144,6 +144,7 @@ export async function serveBrief(
       filedAfterReady: true,
       document: { select: { id: true, sha256: true } },
       exhibits: { orderBy: { depositedAt: 'asc' }, select: { id: true, sha256: true } },
+      claims: { orderBy: { id: 'asc' }, select: { category: true, nature: true, amountCents: true } },
     },
   });
   if (!brief || brief.caseFileId !== caseFileId) return refuse('BRIEF', 404, 'NOT_FOUND');
@@ -170,6 +171,8 @@ export async function serveBrief(
       // The hash of its text and of each document served (F4-07): what was served is what was filed.
       textSha256: paragraphs.length > 0 ? textSha256(paragraphs) : null,
       documents: documents.map((d) => ({ id: d.id, sha256: d.sha256 })),
+      // What it claims, as it was filed (lot 4ط).
+      claims: brief.claims.map((c) => ({ category: c.category, nature: c.nature, amountCents: c.amountCents === null ? null : Number(c.amountCents) })),
       partyIds: parties,
       partyNames: parties.map((id) => names.get(id) ?? ''),
       channels: parties.map((id) => channels.get(id) ?? 'BAILIFF'),

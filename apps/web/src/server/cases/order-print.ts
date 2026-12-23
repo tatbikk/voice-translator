@@ -5,6 +5,8 @@ import {
   CURE_PRIOR_PROCEDURES,
   cureWarningBasis,
   cureWarningBasisProvisional,
+  BRIEF_KINDS,
+  concludes,
   cureWarningPenalty,
   formatMoroccoDate,
   formatMoroccoTime,
@@ -229,19 +231,30 @@ function referralBody(record: OrderRecord, signer: string, signerRole: string, b
 function exchangeBody(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null): Body {
   const names = texts(record.partyNames).join(t('documents.orderCopy.separator'));
   if (record.act === 'BRIEF_SERVICE') {
-    const kind = text(record.kind);
+    const kind = BRIEF_KINDS.find((k) => k === text(record.kind)) ?? 'REPLY';
+    const claims = (Array.isArray(record.claims) ? record.claims : []) as { category?: unknown; nature?: unknown; amountCents?: unknown }[];
     return {
       title: t('documents.title.order-copy.BRIEF_SERVICE'),
-      intro: t('documents.orderCopy.briefService.intro', {
+      intro: t(concludes(kind) ? 'documents.orderCopy.briefService.intro' : 'documents.orderCopy.briefService.introClaim', {
         judge: signer,
         role: signerRole,
         basis: basisText(basis, [103, 630]),
-        kind: t(`briefs.kind.${['REPLY', 'REJOINDER', 'POST_EXPERTISE'].includes(kind) ? kind : 'REPLY'}`),
+        kind: t(`briefs.kind.${kind}`),
         filer: text(record.filerName),
         day: formatMoroccoDate(new Date(text(record.filedAt))),
         addressees: names,
       }),
-      paragraphs: text(record.textSha256) !== '' ? [t('documents.orderCopy.briefService.hash', { hash: text(record.textSha256) })] : [],
+      paragraphs: [
+        ...(text(record.textSha256) !== '' ? [t('documents.orderCopy.briefService.hash', { hash: text(record.textSha256) })] : []),
+        // The claims it carries, served with it (lot 4ط).
+        ...claims.map((c) =>
+          t(c.amountCents === null ? 'documents.orderCopy.briefService.claimNoAmount' : 'documents.orderCopy.briefService.claim', {
+            category: t(`case.claims.category.${text(c.category)}`),
+            nature: t(`case.claims.nature.${text(c.nature)}`),
+            ...(typeof c.amountCents === 'number' ? { amount: dirhamsText(BigInt(c.amountCents)) } : {}),
+          }),
+        ),
+      ],
       closing: t('documents.orderCopy.briefService.closing'),
     };
   }

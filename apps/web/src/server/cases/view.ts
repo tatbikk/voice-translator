@@ -244,6 +244,8 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   );
   // An order of the preparation, its service and what paid it: the court's and its party's (lot 4ح, R4H-2).
   const ofParty = (partyId: string | null) => courtSide || (partyId !== null && standsFor(subject, snapshot, partyId));
+  const ofBrief = (row: { readonly briefId: string | null }) => row.briefId === null || visibleBriefIds.has(row.briefId);
+  const paidFor = (entry: { readonly paymentId: string | null }) => file.payments.filter((p) => p.id === entry.paymentId);
   const visibleLimitIds = new Set(visibleLimits.map((t) => t.id));
   return onlyTabs(tabs, {
     notifications,
@@ -310,7 +312,8 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       deemedServed: snapshot.parties.some((sp) => sp.partyId === p.id && (sp.facts as readonly string[]).includes('DEEMED_SERVED')),
     })),
     notes: file.notes.filter(notesVisible).map((n) => ({ id: n.id, reason: n.reason, text: n.text, createdAt: n.createdAt, authorRole: n.authorRole })),
-    claims: file.claims.map((c) => ({
+    // A claim filed by a brief, its fee and its payment are read by whoever reads that brief (lot 4ط; س74).
+    claims: file.claims.filter(ofBrief).map((c) => ({
       id: c.id,
       category: c.category,
       nature: c.nature,
@@ -357,7 +360,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
       };
     }),
     payments: {
-      fees: file.fees.map((f) => ({
+      fees: file.fees.filter(ofBrief).map((f) => ({
         id: f.id,
         filing: f.filing,
         totalCents: f.totalCents,
@@ -365,7 +368,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         // Read from the assessment as it was stored, as everywhere the amount is shown (independent review IR-26).
         uncertain: storedFeeUncertain(f.breakdown),
       })),
-      payments: file.payments.filter((p) => p.purpose !== FEE_COMPLETION || ofParty(p.payerPartyId)).map((p) => ({
+      payments: file.payments.filter((p) => ofBrief(p) && (p.purpose !== FEE_COMPLETION || ofParty(p.payerPartyId))).map((p) => ({
         id: p.id,
         purpose: p.purpose,
         amountCents: p.amountCents,
@@ -374,7 +377,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         paidAt: p.paidAt,
         uncertain: paidAmountUncertain(p, file.fees),
       })),
-      treasury: file.treasury.filter((e) => e.purpose !== FEE_COMPLETION || ofParty(file.payments.find((p) => p.id === e.paymentId)?.payerPartyId ?? null)).map((e) => ({
+      treasury: file.treasury.filter((e) => paidFor(e).every((p) => ofBrief(p)) && (e.purpose !== FEE_COMPLETION || ofParty(paidFor(e)[0]?.payerPartyId ?? null))).map((e) => ({
         id: e.id,
         direction: e.direction,
         purpose: e.purpose,
@@ -469,6 +472,8 @@ const OFF_TIMELINE: ReadonlySet<string> = new Set([
   // A brief being drafted is its author's alone (lot 4ب): the file's timeline never tells that one is being prepared.
   'brief.draft.created',
   'brief.draft.updated',
+  // A payment that failed or was given up filed nothing (lot 4ط): its author's alone, told on his screen.
+  'case.claims.fee-failed',
   // Nor that a report is (review of lot 4هـ, R4E-6).
   'expert.report-draft.created',
   'expert.report-draft.updated',

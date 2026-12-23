@@ -1,5 +1,6 @@
 import 'server-only';
 import { authorize, type AuthorizationContext, type UserSubject } from '@mahkama/core';
+import { CLAIM_FEE } from '../briefs/claims';
 import { getDb } from '../db';
 import { parseCard } from '../filings/drafts';
 import { paidAmountUncertain } from '../payments/uncertainty';
@@ -31,8 +32,11 @@ export interface Ledger {
   readonly deposits: readonly LedgerPayment[];
 }
 
-/** The court fee, and what completed it on a warning (art. 619; lot 4ح): the second is matched with no fee, the judge fixed it. */
-const COURT_FEES: readonly string[] = ['COURT_FEE', 'COURT_FEE_COMPLETION'];
+/**
+ * The court fee, what completed it on a warning (art. 619; lot 4ح), matched with no fee since the judge fixed it, and the fee of
+ * the claims a brief filed (lot 4ط), matched with those claims.
+ */
+const COURT_FEES: readonly string[] = ['COURT_FEE', 'COURT_FEE_COMPLETION', CLAIM_FEE];
 
 const LIMIT = 100;
 
@@ -63,13 +67,16 @@ export async function cashierLedger(subject: UserSubject, context: Authorization
           fees: { select: { totalCents: true, breakdown: true } },
         },
       },
+      brief: { select: { claims: { select: { nature: true, amountCents: true } } } },
       intent: { select: { breakdown: true, draft: { select: { card: true } } } },
     },
   });
   // «مطابقتها للطلبات»: the fee the claims call for, from the file's claims once filed, from the draft's before.
   const called = await Promise.all(
     rows.map((r) =>
-      r.purpose !== 'COURT_FEE'
+      r.brief
+        ? feeCalledFor(r.brief.claims, r.paidAt)
+        : r.purpose !== 'COURT_FEE'
         ? Promise.resolve(null)
         : feeCalledFor(r.caseFile ? r.caseFile.claims : r.intent ? parseCard(r.intent.draft.card).claims : [], r.paidAt),
     ),
