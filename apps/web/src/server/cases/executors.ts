@@ -1316,6 +1316,8 @@ function expertAct<T extends object>(
   told: string | null,
   /** what the expert is told, in his own words (lot 4و); as the others when not given */
   toldExpert: string | null = told,
+  /** what else the act does once written and told, in its transaction */
+  after: ((context: ActContext<T>) => Promise<void>) | null = null,
 ): ActExecutor<T> {
   return {
     input: 'json',
@@ -1331,6 +1333,7 @@ function expertAct<T extends object>(
       const done = await run(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(code, context) });
       if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
       if (told !== null) await inform(tx, context, code, told, {}, { filingExpertUserId: done.filingExpertUserId ?? null }, toldExpert ?? told);
+      if (after !== null) await after(context);
       return {
         data: { ...done.value },
         ...(done.limits && (done.onService === undefined || done.onService.length > 0) ? { limits: done.limits } : {}),
@@ -1364,17 +1367,6 @@ const expertMinutes: ActExecutor<MinutesFiling> = {
     const filed = await fileMinutes(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.expert.attendance-minutes', context) });
     if (!filed.ok) throw new InputRefused(filed.reason, filed.status, filed.code);
     return { data: filed.value };
-  },
-};
-
-/** «إدخال الحكم في الاختصاص النوعي» (lot 4ز): it opens the conclusions kept from the opponent (F4-23). */
-const pleaJudged = expertAct<PleaJudgmentValue>('case.incompetence.record-judgment', PleaJudgmentBody, recordPleaJudgment, 'notifications.case.incompetence-judged');
-const pleaJudgment: ActExecutor<PleaJudgmentValue> = {
-  ...pleaJudged,
-  async run(context) {
-    const result = await pleaJudged.run(context);
-    await tellOfOpenedConclusions(context);
-    return result;
   },
 };
 
@@ -1618,7 +1610,8 @@ const EXECUTORS = actExecutors({
   'case.prosecution.grant-time': expertAct<{ days: number }>('case.prosecution.grant-time', GrantTimeBody, grantTime, 'notifications.case.prosecution-time-fixed') as ActExecutor<never>,
   'case.incompetence.confirm': expertAct<ConfirmPleaValue>('case.incompetence.confirm', ConfirmPleaBody, confirmPlea, 'notifications.case.incompetence-confirmed') as ActExecutor<never>,
   'case.incompetence.raise': expertAct<RaisePleaValue>('case.incompetence.raise', RaisePleaBody, raisePlea, 'notifications.case.incompetence-raised') as ActExecutor<never>,
-  'case.incompetence.record-judgment': pleaJudgment as ActExecutor<never>,
+  // It opens the conclusions kept from the opponent (F4-23).
+  'case.incompetence.record-judgment': expertAct<PleaJudgmentValue>('case.incompetence.record-judgment', PleaJudgmentBody, recordPleaJudgment, 'notifications.case.incompetence-judged', undefined, tellOfOpenedConclusions) as ActExecutor<never>,
   // Lot 4ح: the orders of the preparation (orders/acts.ts).
   'case.production.request': preparationAct<RequestValue>('case.production.request', RequestBody, requestProduction, 'notifications.case.production-requested') as ActExecutor<never>,
   'case.order.produce-document': preparationAct<OrderDocumentValue>('case.order.produce-document', OrderDocumentBody, orderProduction, 'notifications.case.production-ordered', 'notifications.case.production-granted') as ActExecutor<never>,
