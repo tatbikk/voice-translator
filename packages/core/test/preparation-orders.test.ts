@@ -77,7 +77,9 @@ describe('lot 4ح: a document held by a party or by another (art. 122)', () => {
     for (const code of ['case.order.produce-document', 'case.production.refuse']) {
       expect(can(rapporteur, code, snapshot(['PRODUCTION_REQUESTED'])), code).toBe(true);
       for (const other of [plaintiffCounsel, defenseCounsel, clerk]) expect(can(other, code, snapshot(['PRODUCTION_REQUESTED'])), code).toBe(false);
-      for (const status of ['IN_NOTIFICATION', 'READY', 'IN_DELIBERATION'] as const) expect(can(rapporteur, code, snapshot(['PRODUCTION_REQUESTED'], { status })), `${code} ${status}`).toBe(false);
+      // Once ready, a request may still be refused, never granted (review R4H-5).
+      expect(can(rapporteur, code, snapshot(['PRODUCTION_REQUESTED'], { status: 'READY' })), code).toBe(code === 'case.production.refuse');
+      for (const status of ['IN_NOTIFICATION', 'IN_DELIBERATION'] as const) expect(can(rapporteur, code, snapshot(['PRODUCTION_REQUESTED'], { status })), `${code} ${status}`).toBe(false);
       expect(declared(code)?.signature, code).toBe(true);
     }
     // Of his own motion he orders a party to produce a document (art. 105); there is nothing to refuse without a request.

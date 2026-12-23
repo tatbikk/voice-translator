@@ -650,6 +650,22 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     as: () => judgeClient(),
     run: async (client: Client, caseFileId: string) => json('case.order.complete-fee', { partyId: partyOf.get(caseFileId), amountCents: 25_000, reason: 'نقص في الرسم', days: 10, secret: await judgeSecret() })(client, caseFileId),
   },
+  'case.preparation-order.serve-again': {
+    file: async () => {
+      const caseFileId = await step(await exchangeFile({ brief: false }), 'case.order.produce-document');
+      // Its service failed by the bailiff before; the party is served in its counsel's account now.
+      await sql(`DELETE FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = 'DOCUMENT_PRODUCTION'`, [caseFileId]);
+      const order = await one<{ id: string; documentId: string; partyId: string }>(`SELECT id, "documentId", "partyId" FROM "PreparationOrder" WHERE "caseFileId" = $1`, [caseFileId]);
+      await sql(`UPDATE "Envelope" SET "preparationOrderId" = NULL WHERE "caseFileId" = $1`, [caseFileId]);
+      await sql(
+        `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "dispatchedAt", "documentId", "fixedDays", "preparationOrderId", "createdAt") VALUES (gen_random_uuid(), $1, $2, 'PRODUCTION_ORDER', 'BAILIFF', 'FAILED_MOVED', now(), $3, 10, $4, now())`,
+        [caseFileId, order.partyId, order.documentId, order.id],
+      );
+      return caseFileId;
+    },
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.preparation-order.serve-again', { orderId: await preparationOrderOf(caseFileId) })(client, caseFileId),
+  },
   'case.fee.complete': {
     file: async () => step(await exchangeFile({ brief: false }), 'case.order.complete-fee'),
     as: () => lawyerClient(),

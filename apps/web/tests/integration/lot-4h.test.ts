@@ -57,7 +57,7 @@ async function subjectOf(user: TestUser): Promise<UserSubject> {
 }
 
 /** The acts of the lot that carry no secret (docs/phases/phase-4.md, «الشطر 4ح»). */
-const UNSIGNED = new Set(['case.production.request', 'case.production.impediment', 'case.original.answer', 'case.fee.complete']);
+const UNSIGNED = new Set(['case.production.request', 'case.production.impediment', 'case.original.answer', 'case.fee.complete', 'case.preparation-order.serve-again']);
 const act = (user: TestUser, s: Setup, code: string, body: Record<string, unknown> = {}) =>
   as(user).then((c) => c.post<Record<string, unknown>>(`/api/v1/cases/${s.file}/actions/${code}`, UNSIGNED.has(code) ? body : { secret: SECRET, ...body }));
 const must = async (user: TestUser, s: Setup, code: string, body: Record<string, unknown> = {}) => {
@@ -97,6 +97,7 @@ const warn = async (s: Setup, amountCents = 25_000, days = 10) => (await must(s.
 const limits = (s: Setup, code: string) => sql<{ status: string; lastDay: string; partyId: string | null }>(`SELECT status::text AS status, "lastDay", "partyId" FROM "TimeLimit" WHERE "caseFileId" = $1 AND "ruleCode" = $2 ORDER BY "startsAt", id`, [s.file, code]);
 const events = (s: Setup, action: string) => count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = $2`, [s.file, action]);
 const told = (user: TestUser, s: Setup, templateKey: string) => count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = $3`, [user.id, s.file, templateKey]);
+const factsOf = async (s: Setup) => (await caseSnapshot(s.file, clock.now()))?.facts ?? [];
 const orders = (s: Setup) => count(`SELECT count(*) FROM "PreparationOrder" WHERE "caseFileId" = $1`, [s.file]);
 const readsFile = async (user: TestUser, s: Setup, documentId: string) => (await (await as(user)).get(`/api/v1/cases/${s.file}/documents/${documentId}/file`)).status;
 const today = () => moroccoDay(clock.now());
@@ -438,5 +439,123 @@ describe('lot 4ح: what the database and the lists keep', () => {
     expect((await upload(s.defense, s, FILE, { orderId })).status).toBe(200);
     await expect(sql(`UPDATE "PreparationOrder" SET "completedAt" = NULL WHERE id = $1`, [orderId])).rejects.toThrow();
     await expect(sql(`UPDATE "ProductionRequest" SET "documentKind" = 'آخر' WHERE "caseFileId" = $1`, [s.file])).rejects.toThrow();
+  });
+});
+
+describe('lot 4ح: the independent review (docs/security/phase-4-review.md, R4H-1 to R4H-6)', () => {
+  const AGAIN = 'case.preparation-order.serve-again';
+  /** The defendant without counsel: served by an envelope, never in an account. */
+  const withoutCounsel = (s: Setup) => sql(`UPDATE "Representation" SET "endedAt" = now() WHERE "partyId" = $1`, [s.scenario.defendantPartyId]);
+  const withCounsel = (s: Setup) => sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt", "accountServiceConsentAt") VALUES (gen_random_uuid(), $1, $2, now(), now())`, [s.scenario.defendantPartyId, s.defense.id]);
+  const serviceFails = (s: Setup) => sql(`UPDATE "Envelope" SET status = 'FAILED_MOVED', "dispatchedAt" = now() WHERE "caseFileId" = $1 AND status = 'READY'`, [s.file]);
+
+  it('R4H-1: an order whose service failed is served again as it is, by the rapporteur alone, and one limit runs', async () => {
+    const s = await setup();
+    await withoutCounsel(s);
+    const orderId = await orderDocument(s);
+    await refused(403, s.judge, s, AGAIN, { orderId });
+    await serviceFails(s);
+    expect(await factsOf(s)).toContain('PREPARATION_SERVICE_FAILED');
+    expect((await viewOf(s.judge, s)).orders[0]).toMatchObject({ serviceFailed: true });
+    const foreign = await setup();
+    const other = await orderDocument(foreign);
+    for (const user of [s.plaintiff, s.clerk]) await refused(403, user, s, AGAIN, { orderId });
+    await refused(404, s.judge, s, AGAIN, { orderId: other });
+    expect(await limits(s, 'DOCUMENT_PRODUCTION')).toEqual([]);
+    await withCounsel(s);
+    await must(s.judge, s, AGAIN, { orderId });
+    expect(await limits(s, 'DOCUMENT_PRODUCTION')).toMatchObject([{ status: 'RUNNING', partyId: s.scenario.defendantPartyId }]);
+    expect(await factsOf(s)).not.toContain('PREPARATION_SERVICE_FAILED');
+    await refused(403, s.judge, s, AGAIN, { orderId });
+    expect(await orders(s)).toBe(1);
+  });
+
+  it('R4H-1: another warning of a party takes the place of the one before: one sum is owed, once', async () => {
+    const s = await setup();
+    const first = await warn(s, 25_000);
+    const second = await warn(s, 30_000);
+    expect((await limits(s, 'FEE_COMPLETION')).map((l) => l.status).sort()).toEqual(['CLOSED', 'RUNNING']);
+    await refused(409, s.plaintiff, s, PAY, { orderId: first, outcome: 'SUCCEEDED' });
+    await refused(409, cashier, s, COUNTER, { orderId: first, receiptReference: 'OLD-1', paidOn: today() });
+    await must(s.plaintiff, s, PAY, { orderId: second, outcome: 'SUCCEEDED' });
+    expect(await count(`SELECT count(*) FROM "TreasuryEntry" WHERE "caseFileId" = $1`, [s.file])).toBe(1);
+    expect(await factsOf(s)).not.toContain('FEE_AWAITED');
+    expect((await viewOf(s.judge, s)).orders.map((o) => o.state)).toEqual(['SUPERSEDED', 'DONE']);
+  });
+
+  it('R4H-1: a warning replaced while on its way serves nothing more', async () => {
+    const s = await setup();
+    await withoutCounsel(s);
+    const body = { partyId: s.scenario.defendantPartyId, amountCents: 25_000, reason: 'سبب', days: 10 };
+    await must(s.judge, s, WARN, body);
+    await must(s.judge, s, WARN, body);
+    await sql(`UPDATE "Envelope" SET status = 'DISPATCHED', "dispatchedAt" = now() WHERE "caseFileId" = $1 AND status = 'READY'`, [s.file]);
+    await must(s.judge, s, WARN, body);
+    const envelopes = await sql<{ status: string; ended: boolean }>(`SELECT status::text AS status, "supersededAt" IS NOT NULL AS ended FROM "Envelope" WHERE "caseFileId" = $1 ORDER BY "createdAt"`, [s.file]);
+    expect(envelopes).toEqual([{ status: 'SUPERSEDED', ended: false }, { status: 'DISPATCHED', ended: true }, { status: 'READY', ended: false }]);
+  });
+
+  it('R4H-2: an order, its service and what paid it are the court’s and its party’s, everywhere on the file', async () => {
+    const s = await setup();
+    const warned = await must(s.judge, s, WARN, { partyId: s.scenario.plaintiffPartyId, amountCents: 25_000, reason: 'سبب', days: 10 });
+    const third = await must(s.judge, s, ORDER, { requestId: await request(s, ofBank(s)), days: 10 });
+    await must(s.plaintiff, s, PAY, { orderId: warned.orderId, outcome: 'SUCCEEDED' });
+    while ((await runJobs()) > 0); // the queue of the whole file, not its first batches
+    const copies = await sql<{ id: string }>(`SELECT id FROM "Document" WHERE "attestsDocumentId" = ANY($1::uuid[]) AND "docType" = 'ORDER_COPY'`, [[warned.documentId, third.documentId]]);
+    expect(copies).toHaveLength(2);
+    for (const id of [warned.documentId as string, third.documentId as string, ...copies.map((c) => c.id)]) {
+      expect(await readsFile(s.defense, s, id), id).toBe(404);
+      expect(await readsFile(s.plaintiff, s, id), id).toBe(200);
+      expect(await readsFile(s.judge, s, id), id).toBe(200);
+    }
+    const opponent = await viewOf(s.defense, s);
+    expect(opponent.orders).toEqual([]);
+    expect(opponent.view.timeline.filter((e) => /preparation-order|case\.fee|complete-fee/.test(`${e.action} ${e.detailAction ?? ''}`))).toEqual([]);
+    expect(opponent.view.services.filter((e) => e.purpose === 'FEE_WARNING')).toEqual([]);
+    expect(opponent.view.payments.payments).toEqual([]);
+    expect(opponent.view.payments.treasury).toEqual([]);
+    const own = await viewOf(s.plaintiff, s);
+    expect(own.view.services.map((e) => e.purpose)).toContain('FEE_WARNING');
+    expect(own.view.payments.payments).toHaveLength(1);
+    expect(own.orders.map((o) => o.copyDocumentId === null)).toEqual([false, false]);
+  });
+
+  it('R4H-3: a fee paid in time meets its limit whenever the cashier records it, in deliberation too', async () => {
+    const s = await setup();
+    const orderId = await warn(s, 25_000, 1);
+    const paidOn = today();
+    await limitPasses(s, 'FEE_COMPLETION');
+    await sql(`UPDATE "TimeLimit" SET status = 'ELAPSED' WHERE "caseFileId" = $1`, [s.file]);
+    await sql(`UPDATE "CaseFile" SET status = 'IN_DELIBERATION' WHERE id = $1`, [s.file]);
+    await must(cashier, s, COUNTER, { orderId, receiptReference: `T-${randomUUID().slice(0, 8)}`, paidOn });
+    expect((await limits(s, 'FEE_COMPLETION')).map((l) => l.status)).toEqual(['MET']);
+    const late = await setup();
+    const lateOrder = await warn(late, 25_000, 1);
+    await limitPasses(late, 'FEE_COMPLETION');
+    await must(cashier, late, COUNTER, { orderId: lateOrder, receiptReference: `T-${randomUUID().slice(0, 8)}`, paidOn: today() });
+    expect((await limits(late, 'FEE_COMPLETION')).map((l) => l.status)).not.toContain('MET');
+  });
+
+  it('R4H-4: what met an order leaves its party a receipt: its moment, and the reference or the hash', async () => {
+    const s = await setup();
+    const orderId = await orderDocument(s);
+    expect((await upload(s.defense, s, FILE, { orderId })).status).toBe(200);
+    const stored = await one<{ sha256: string; at: Date }>(`SELECT sha256, "depositedAt" AS at FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'PRODUCED_DOCUMENT'`, [s.file]);
+    expect((await viewOf(s.defense, s)).orders[0]?.receipt).toEqual({ at: stored.at, operationRef: null, sha256: stored.sha256 });
+    // The party that asked follows the answer, not the receipt of another.
+    expect((await viewOf(s.plaintiff, s)).orders[0]?.receipt).toBeNull();
+    const paid = await must(s.plaintiff, s, PAY, { orderId: await warn(s), outcome: 'SUCCEEDED' });
+    expect((await viewOf(s.plaintiff, s)).orders.find((o) => o.kind === 'FEE')?.receipt).toMatchObject({ operationRef: paid.operationRef });
+  });
+
+  it('R4H-5 and R4H-6: a request is refused once the case is ready too; an original is not promised beyond ninety days', async () => {
+    const s = await setup();
+    const requestId = await request(s);
+    const orderId = (await must(s.judge, s, ORIGINAL, { documentIds: [s.scenario.applicationDocumentId], days: 10 })).orderId as string;
+    for (const on of ['9999-12-31', addDays(today(), 91)]) await refused(422, s.plaintiff, s, ANSWER, { orderId, mode: 'REGISTRY', on });
+    await sql(`UPDATE "CaseFile" SET status = 'READY' WHERE id = $1`, [s.file]);
+    await refused(403, s.judge, s, ORDER, { requestId, days: 10 });
+    await must(s.judge, s, REFUSE, { requestId, reason: 'اعتبرت القضية جاهزة' });
+    expect(await factsOf(s)).not.toContain('PRODUCTION_REQUESTED');
   });
 });
