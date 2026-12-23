@@ -83,7 +83,7 @@ test.describe('the claims filed in the course of a case (Phase 4, lot 4ط)', () 
     await counsel.getByRole('button', { name: BRIEFS.startDraft, exact: true }).click();
     await counsel.getByLabel(BRIEFS.text, { exact: true }).fill(L.textLine);
     await counsel.getByRole('button', { name: BRIEFS.saveText, exact: true }).click();
-    await expect(counsel.getByRole('status').filter({ hasText: /فقرة مرقمة/ })).toBeVisible();
+    await expect(counsel.getByRole('status').filter({ hasText: /الفقرات المرقمة/ })).toBeVisible();
     await counsel.getByLabel(L.nature, { exact: true }).selectOption({ label: L.damages });
     await counsel.getByLabel(L.amount, { exact: true }).fill('12.500,57');
     await counsel.getByLabel(L.basis, { exact: true }).fill(L.basisText);
