@@ -10,7 +10,9 @@ import {
   HEARING_PRESIDENTS,
   MINUTES_NOTE_MAX,
   MINUTES_TEXT_MAX,
+  minutesClerk,
   minutesKnown,
+  minutesPresident,
   SECURITY_POLICY,
   stripInvisible,
   type AttendanceEntry,
@@ -136,8 +138,8 @@ type Minutes = Prisma.HearingMinutesGetPayload<{ select: typeof MINUTES }>;
 
 const entriesOf = (value: Prisma.JsonValue | undefined): AttendanceEntry[] => (value ?? []) as unknown as AttendanceEntry[];
 const declarationsOf = (value: Prisma.JsonValue): MinutesDeclaration[] => value as unknown as MinutesDeclaration[];
-const isClerkOf = (subject: UserSubject, listing: Listing) => subject.role === 'CLERK_HEARING' && listing.hearing.benchClerkUserId === subject.userId;
-const isPresidentOf = (subject: UserSubject, listing: Listing) => (HEARING_PRESIDENTS as readonly RoleCode[]).includes(subject.role) && listing.hearing.benchPresidentUserId === subject.userId;
+const isClerkOf = (subject: UserSubject, listing: Listing) => minutesClerk(subject, { clerkUserId: listing.hearing.benchClerkUserId });
+const isPresidentOf = (subject: UserSubject, listing: Listing) => minutesPresident(subject, { presidentUserId: listing.hearing.benchPresidentUserId });
 
 /** The parties of the file and the claims each makes, of the application or of a brief served: none of a brief its opponent may not know of (س74). */
 async function declaringParties(db: Pick<Tx, 'caseParty'>, caseFileId: string) {

@@ -1,4 +1,4 @@
-import { ACTIONS, formatMoroccoDate, formatMoroccoTime, resolveLegalBasis, statusLabelKey, type ActionCode, type HearingMode } from '@mahkama/core';
+import { ACTIONS, formatMoroccoDate, formatMoroccoTime, resolveLegalBasis, statusLabelKey, type ActionCode, type HearingMode, type MinutesStage } from '@mahkama/core';
 import type { Translator } from '@/i18n/translate';
 import { dateTime } from '@/components/case/format';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
@@ -52,6 +52,8 @@ export function HearingDay({
   const sitting = day.openedAt !== null && day.heldAt === null;
   // The link to the acts of a file in the sitting: the clerk marks, the president decides.
   const rowAct = composition?.clerk.userId === viewerId ? 'hearingDay.files.markAttendance' : composition?.president.userId === viewerId ? 'hearingDay.files.decide' : null;
+  // The link to the minutes for whoever has something there (core, minutesKnown): everyone once signed, its clerk before, its president once it waits.
+  const linksMinutes = (stage: MinutesStage) => stage === 'SIGNED' || composition?.clerk.userId === viewerId || (stage === 'SUBMITTED' && composition?.president.userId === viewerId);
   const state = day.heldAt
     ? t('hearingDay.facts.raisedAt', { time: formatMoroccoTime(day.heldAt) })
     : day.openedAt
@@ -179,6 +181,7 @@ export function HearingDay({
                     </td>
                     <td className={TABLE.td} data-testid="row-hearing">
                       <FileSitting t={t} file={f} />
+                      {f.minutes ? <MinutesStageLine t={t} caseFileId={f.caseFileId} stage={f.minutes} links={linksMinutes(f.minutes)} /> : null}
                     </td>
                   </tr>
                 ))}
@@ -189,6 +192,15 @@ export function HearingDay({
         {day.cut ? <p className="mt-3 text-sm text-text-muted">{t('hearingDay.files.more', { count: HEARING_FILES_SHOWN })}</p> : null}
       </section>
     </div>
+  );
+}
+
+/** Where the minutes of the file in this hearing stand. */
+function MinutesStageLine({ t, caseFileId, stage, links }: { t: Translator; caseFileId: string; stage: MinutesStage; links: boolean }) {
+  return (
+    <p className="mt-2" data-testid="row-minutes">
+      {links ? <a href={`/cases/${caseFileId}#hearing-minutes`}>{t('hearingMinutes.row')}</a> : t('hearingMinutes.row')}: {t(`hearingMinutes.stage.${stage}`)}
+    </p>
   );
 }
 

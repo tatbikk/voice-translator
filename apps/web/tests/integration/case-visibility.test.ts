@@ -134,10 +134,12 @@ describe('a signature circle completes only with its signatures (P1-S-04)', () =
       purpose: 'JUDGMENT',
       signers: [{ userId: scenario.users.rapporteur.id, roleAssignmentId: scenario.users.rapporteur.roleAssignmentId }],
     });
-    await expect(sql(`UPDATE "SignatureCircle" SET status = 'COMPLETED' WHERE id = $1`, [id])).rejects.toThrow();
+    // Closed as the application closes it, so that what refuses is the missing signature and nothing else.
+    await expect(sql(`UPDATE "SignatureCircle" SET status = 'COMPLETED', "completedAt" = now() WHERE id = $1`, [id])).rejects.toThrow();
     await expect(sql(`UPDATE "SignatureCircle" SET signers = '[]'::jsonb WHERE id = $1`, [id])).rejects.toThrow();
     await expect(sql(`DELETE FROM "SignatureCircle" WHERE id = $1`, [id])).rejects.toThrow();
-    await sql(`UPDATE "SignatureCircle" SET status = 'VOIDED' WHERE id = $1`, [id]);
+    await expect(sql(`UPDATE "SignatureCircle" SET status = 'VOIDED' WHERE id = $1`, [id]), 'a circle voided says why').rejects.toThrow();
+    await sql(`UPDATE "SignatureCircle" SET status = 'VOIDED', "voidReason" = 'WITHDRAWN' WHERE id = $1`, [id]);
     await expect(sql(`UPDATE "SignatureCircle" SET status = 'OPEN' WHERE id = $1`, [id])).rejects.toThrow();
   });
 });

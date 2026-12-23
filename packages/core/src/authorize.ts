@@ -11,7 +11,8 @@ import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, PRESIDENT_DEPUTY_HOLDER
 import { CONDITIONS } from './conditions';
 import { INSTITUTION_ROLES, seesOrganizationParty } from './institution';
 import { asDelegatingLawyer, assistsCounselOf, assistsOpponents, delegatingLawyers } from './law-firm';
-import { conditionHolds, envelopeConditionHolds, HEARING_PRESIDENTS, holdsRelation, type Holder } from './procedure/conditions';
+import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
+import { minutesClerk, minutesPresident } from './procedure/hearing-minutes';
 import { missionUnderWay } from './procedure/investigation';
 import { PRESENTATION_STATUSES, type PleaKnown, type PresentationScope } from './procedure/prosecution';
 import type { CaseSnapshot } from './procedure/snapshot';
@@ -176,8 +177,7 @@ export function briefVisible(subject: UserSubject, snapshot: CaseSnapshot, brief
 export function minutesKnown(subject: UserSubject, snapshot: CaseSnapshot, minutes: { readonly clerkUserId: string; readonly presidentUserId: string; readonly signed: boolean }): boolean {
   if (!CASE_VIEW_HOLDERS.some((h) => holds(subject, snapshot, h))) return false;
   if (minutes.signed) return true;
-  if (subject.role === 'CLERK_HEARING') return subject.userId === minutes.clerkUserId;
-  return (HEARING_PRESIDENTS as readonly RoleCode[]).includes(subject.role) && subject.userId === minutes.presidentUserId && holdsRelation(subject, snapshot, 'PANEL');
+  return minutesClerk(subject, minutes) || (minutesPresident(subject, minutes) && holdsRelation(subject, snapshot, 'PANEL'));
 }
 
 /**

@@ -30,6 +30,8 @@ import { ExchangeActButton, type ExchangePartyChoice } from '@/components/case/E
 import { ExchangeTimeline, type ExchangeLimit } from '@/components/case/ExchangeTimeline';
 import { HEARING_ACT_CODES, HearingActsSection, HearingResults, type HearingActView } from '@/components/case/HearingSections';
 import { attendanceForm, decisionPreview } from '@/server/hearings/decisions';
+import { MINUTES_ACT_CODES, MinutesSection } from '@/components/case/MinutesSection';
+import { minutesOf } from '@/server/hearings/minutes';
 import { InvestigationActButton, InvestigationDepositPanel } from '@/components/case/InvestigationActs';
 import { InvestigationRegister } from '@/components/case/InvestigationRegister';
 import { expertIncidentActs } from '@/components/case/expert-incident-acts';
@@ -285,7 +287,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     }
   }
   // «إنهاء النيابة» is taken beside each counsel of a party (lot 4ب), not in the bar.
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !PANEL_ACTS.includes(a.code) && !PREPARATION_ACTS.includes(a.code) && !WRITTEN_ORDER_ACTS.includes(a.code) && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.') && !(HEARING_ACT_CODES as readonly string[]).includes(a.code));
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !PANEL_ACTS.includes(a.code) && !PREPARATION_ACTS.includes(a.code) && !WRITTEN_ORDER_ACTS.includes(a.code) && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.') && !(HEARING_ACT_CODES as readonly string[]).includes(a.code) && !(MINUTES_ACT_CODES as readonly string[]).includes(a.code));
   const endCounselAct = actions.find((a) => a.code === 'case.counsel.end');
   const courtSide = onCourtSide(context.subject, resource.snapshot);
   // The three acts of the exchange of briefs (lot 4ج), each only when the core listed it for this subject.
@@ -356,6 +358,15 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     if (a) hearingActs[code] = { label: a.label, lines: linesOf(a) };
   }
   const hearingDict = dictionary(context.locale, ['errors.', 'common.', 'case.act.', 'exchange.party.', 'hearingDecision.', 'attendance.', 'hearingResults.', 'filing.listSeparator']);
+
+  // Lot 5ج: the minutes of the file, hearing after hearing, as the server gives them to this subject.
+  const minutes = await minutesOf(context.subject, resource.snapshot, clock.now());
+  const minutesActs: Partial<Record<(typeof MINUTES_ACT_CODES)[number], HearingActView>> = {};
+  for (const code of MINUTES_ACT_CODES) {
+    const a = actions.find((x) => x.code === code);
+    if (a) minutesActs[code] = { label: a.label, lines: linesOf(a) };
+  }
+  const minutesDict = dictionary(context.locale, ['errors.', 'common.', 'case.act.secret', 'case.amount', 'case.claims.', 'case.parties.side.', 'exchange.party.', 'attendance.', 'documents.minutes.', 'hearingMinutes.']);
 
   // «الخط الزمني للتبادل» (lot 4ج): the reply limits and the month counter, as the file's limits state them.
   const now = clock.now();
@@ -581,6 +592,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       <CertificateNotes rows={certificateNotes} t={t} />
       <FailedServiceParties rows={failedParties} caseFileId={resource.snapshot.caseFileId} lines={failureLines} t={t} dict={actDict} />
       <HearingActsSection t={t} dict={hearingDict} caseFileId={resource.snapshot.caseFileId} acts={hearingActs} form={sittingForm} preview={preview} />
+      <MinutesSection t={t} dict={minutesDict} caseFileId={resource.snapshot.caseFileId} views={minutes} acts={minutesActs} />
       <HearingResults t={t} results={view.hearings} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">

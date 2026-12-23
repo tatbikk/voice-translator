@@ -1,7 +1,9 @@
 // The minutes of a file in a hearing and the register of the hearing (Phase 5, lot 5ج; arts. 8, 91, 112 and 189 to 191; decision 164;
 // س143): whose turn it is to write, sign, give back or correct them, who knows of them before both signed, what a party withdraws or
 // settles in the hearing, and who signs the register. Pure: the server gives the minutes as the database holds them.
+import type { RoleCode } from '../roles';
 import type { UserSubject } from '../subject';
+import { HEARING_PRESIDENTS } from './conditions';
 import type { AttendanceEntry } from './hearing-decisions';
 import { presidesHearing, type HearingSnapshot } from './hearing-day';
 import type { PartySide } from './snapshot';
@@ -49,6 +51,15 @@ export function minutesDuties(rows: readonly MinutesRow[]): MinutesDuties {
     correctors: of((r) => (r.stage === 'SIGNED' && !r.correctionPending ? r.clerkUserId : null)),
   };
 }
+
+/** Whether the subject acts on these minutes as their clerk: in that role, whatever else the same person holds. */
+export const minutesClerk = (subject: UserSubject, minutes: { readonly clerkUserId: string | null }): boolean => subject.role === 'CLERK_HEARING' && subject.userId === minutes.clerkUserId;
+/** Whether the subject acts on them as the president of the hearing: in a role that presides. */
+export const minutesPresident = (subject: UserSubject, minutes: { readonly presidentUserId: string | null }): boolean =>
+  (HEARING_PRESIDENTS as readonly RoleCode[]).includes(subject.role) && subject.userId === minutes.presidentUserId;
+/** What the roll says of minutes its reader may know of: a draft is its clerk's alone, and nobody else is told that one is begun or not. */
+export const minutesStageShown = (subject: UserSubject, stage: MinutesStage): MinutesStage | null =>
+  subject.role === 'CLERK_HEARING' || stage === 'SUBMITTED' || stage === 'SIGNED' ? stage : null;
 
 /** «التنازل عن الدعوى», «التنازل عن الطلب» (art. 189) and «الصلح» (art. 8), stated in the hearing and held by its minutes. */
 export const DECLARATION_KINDS = ['ACTION_WITHDRAWN', 'CLAIM_WITHDRAWN', 'CONCILIATION'] as const;

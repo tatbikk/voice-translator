@@ -1,14 +1,15 @@
 // Phase 5, lot 5ب: what happens in a hearing, in the browser (desktop project). The president of the first commercial panel
 // opens the hearing that sits today (seed-hearing-decisions.ts); its clerk marks the presences of the three files; the
 // president adjourns one whose second defendant is absent, reserves one and returns one, then raises the hearing. The counsel
-// of the reserved file reads the result on its page, and «تتبع الملف» gives the outcome without a reason. The hearing is
-// opened once: the path runs once on a fresh database.
+// of the reserved file reads the result on its page, and «تتبع الملف» gives the outcome without a reason. Then (lot 5ج) the
+// clerk writes and signs the minutes of the three files, the president signs two and gives one back, counsel reads the signed
+// ones, and both sign the register of the hearing. The hearing is opened once: the path runs once on a fresh database.
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { DEMO_CASES, DEMO_COURTS, DEMO_USERS } from '../../src/cli/seed-data/accounts';
 import { DEMO_CASE_CONTENT } from '../../src/cli/seed-data/cases';
 import { DEMO_HEARING_DECISION_FILES as FILES } from '../../src/cli/seed-data/hearing-decisions';
 import { desktopOnly, expectAccessible, expectNoViolation, monitor, passGateUi, secrets, switchUi, useOwnAddress, type Monitor } from '../helpers/e2e';
-import { FORMS, HEARING_DAY, HEARING_DECISION as L } from '../helpers/labels';
+import { FORMS, HEARING_DAY, HEARING_DECISION as L, HEARING_MINUTES as M } from '../helpers/labels';
 
 desktopOnly();
 
@@ -88,7 +89,34 @@ async function confirm(page: Page, dialog: Locator): Promise<void> {
   await loaded;
 }
 
-test.describe('the decisions of a hearing (Phase 5, lot 5ب)', () => {
+// What the second path starts from: the hearing raised by the first, and the pages of its files.
+let sittingUrl = '';
+const caseUrls = new Map<number, string>();
+
+const sectionOf = (page: Page) => page.getByTestId('hearing-minutes');
+
+/** A button of the minutes on the case page; returns its window. */
+async function openMinutesAct(page: Page, name: string): Promise<Locator> {
+  await sectionOf(page).getByRole('button', { name, exact: true }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function signMinutesOf(page: Page): Promise<void> {
+  const dialog = await openMinutesAct(page, M.sign);
+  await dialog.getByLabel(L.secret).fill(secrets().seedPassword);
+  await confirm(page, dialog);
+}
+
+async function saveDraft(page: Page): Promise<void> {
+  await sectionOf(page).getByRole('button', { name: M.save, exact: true }).click();
+  await expect(sectionOf(page)).toContainText(M.saved);
+}
+
+test.describe('the decisions of a hearing and its minutes (Phase 5, lots 5ب and 5ج)', () => {
+  test.describe.configure({ mode: 'serial' });
+
   test('the hearing is opened, attendance marked, three files decided on, and the result read', async ({ browser }) => {
     test.setTimeout(420_000);
     const personas: Persona[] = [];
@@ -97,6 +125,7 @@ test.describe('the decisions of a hearing (Phase 5, lot 5ب)', () => {
       personas.push(president);
       const { page } = president;
       const hearing = await openSitting(page);
+      sittingUrl = hearing;
       const facts = page.getByTestId('hearing-facts');
 
       // 1. «عقد الجلسة».
@@ -110,12 +139,11 @@ test.describe('the decisions of a hearing (Phase 5, lot 5ب)', () => {
       // 2. The clerk marks the presences; the second defendant of the adjourned file is absent.
       const clerk = await persona(browser, FILES.clerk);
       personas.push(clerk);
-      const urls = new Map<number, string>();
       for (const file of [FILES.adjourn, FILES.reserve, FILES.return]) {
         await clerk.page.goto(hearing);
         await rowOf(clerk.page, file).getByRole('link', { name: L.attendance }).click();
         await clerk.page.waitForURL(/\/cases\/[0-9a-f-]{36}#hearing-acts$/);
-        urls.set(file, clerk.page.url().replace(/#.*$/, ''));
+        caseUrls.set(file, clerk.page.url().replace(/#.*$/, ''));
         const dialog = await openAct(clerk.page, L.attendance);
         for (const [index, p] of partiesOf(file).entries()) {
           const absent = file === FILES.adjourn && index === 2;
@@ -129,7 +157,7 @@ test.describe('the decisions of a hearing (Phase 5, lot 5ب)', () => {
       await noSidewaysScroll(clerk.page, 'the presences on the case page');
       await expectNoViolation(clerk.page, clerk.mon, 'the case page of the clerk');
 
-      const urlOf = (file: number) => urls.get(file) ?? '';
+      const urlOf = (file: number) => caseUrls.get(file) ?? '';
       const results = page.getByTestId('hearing-results');
       const signWith = async (dialog: Locator) => dialog.getByLabel(L.secret).fill(secrets().seedPassword);
 
@@ -208,6 +236,129 @@ test.describe('the decisions of a hearing (Phase 5, lot 5ب)', () => {
       } finally {
         await visitorContext.close();
       }
+    } finally {
+      for (const p of personas) await p.context.close();
+    }
+  });
+
+  test('the minutes are signed by the clerk then the president, read by counsel, and the register signed', async ({ browser }) => {
+    test.setTimeout(420_000);
+    const personas: Persona[] = [];
+    const urlOf = (file: number) => caseUrls.get(file) ?? '';
+    try {
+      const president = await persona(browser, FILES.president);
+      personas.push(president);
+      const clerk = await persona(browser, FILES.clerk);
+      personas.push(clerk);
+      const lawyer = await persona(browser, 'lawyer.defendants');
+      personas.push(lawyer);
+      const { page } = president;
+      const register = page.getByTestId('hearing-register');
+
+      // 1. The register waits for the minutes of the three files.
+      await page.goto(sittingUrl);
+      await expect(register).toContainText(M.pending);
+      await expect(register.getByRole('button')).toHaveCount(0);
+
+      // 2. The clerk reaches the minutes from the row of a file, drafts them with a withdrawal by the plaintiff, and signs.
+      await clerk.page.goto(sittingUrl);
+      await expect(rowOf(clerk.page, FILES.reserve).getByTestId('row-minutes')).toContainText(M.none);
+      await rowOf(clerk.page, FILES.reserve).getByRole('link', { name: M.row, exact: true }).click();
+      await clerk.page.waitForURL(/\/cases\/[0-9a-f-]{36}#hearing-minutes$/);
+      const section = sectionOf(clerk.page);
+      await section.getByLabel(M.proceedings, { exact: true }).fill('حضرت المدعية وصرحت أمام الهيئة بتصريح مفترض لاختبار المسار');
+      await section.getByLabel(M.submissions, { exact: true }).fill('أدلت المدعية بوثيقة مفترضة');
+      await section.getByRole('button', { name: M.addWithdrawal, exact: true }).click();
+      const plaintiff = partiesOf(FILES.reserve)[0]?.name ?? '';
+      await section.getByLabel(M.party, { exact: true }).selectOption({ label: `${plaintiff} (${M.plaintiff})` });
+      await expectAccessible(clerk.page, 'the draft of the minutes');
+      await noSidewaysScroll(clerk.page, 'the draft of the minutes');
+      await saveDraft(clerk.page);
+      await expect(section.getByTestId('minutes-stage')).toContainText(M.draft);
+      // A lawyer of the file knows nothing of a draft.
+      await lawyer.page.goto(urlOf(FILES.reserve));
+      await expect(sectionOf(lawyer.page)).toHaveCount(0);
+      const signing = await openMinutesAct(clerk.page, M.sign);
+      await signing.getByLabel(L.secret).fill(secrets().seedPassword);
+      await expectAccessible(clerk.page, 'the window «توقيع المحضر»');
+      await confirm(clerk.page, signing);
+      await expect(section.getByTestId('minutes-stage')).toContainText(M.submitted);
+      await expect(section.getByTestId('minutes-record')).toContainText(M.withdrawn);
+      await expectAccessible(clerk.page, 'minutes signed by the clerk');
+      await noSidewaysScroll(clerk.page, 'minutes signed by the clerk');
+
+      for (const file of [FILES.adjourn, FILES.return]) {
+        await clerk.page.goto(urlOf(file));
+        await section.getByLabel(M.proceedings, { exact: true }).fill('ما راج مفترض لاختبار المسار');
+        await saveDraft(clerk.page);
+        await signMinutesOf(clerk.page);
+        await expect(section.getByTestId('minutes-stage')).toContainText(M.submitted);
+      }
+      await expectNoViolation(clerk.page, clerk.mon, 'the minutes of the clerk');
+
+      // 3. The president signs two and gives the third back with a remark.
+      for (const file of [FILES.reserve, FILES.adjourn]) {
+        await page.goto(urlOf(file));
+        if (file === FILES.reserve) {
+          await expect(sectionOf(page).getByTestId('minutes-record')).toContainText(M.withdrawn);
+          await expectAccessible(page, 'minutes waiting for the president');
+          await noSidewaysScroll(page, 'minutes waiting for the president');
+        }
+        await signMinutesOf(page);
+        await expect(sectionOf(page).getByTestId('minutes-stage')).toContainText(M.signed);
+      }
+      await page.goto(urlOf(FILES.return));
+      const back = await openMinutesAct(page, M.giveBack);
+      await back.getByLabel(M.remark).fill('ملاحظة مفترضة: يرجى إتمام ما راج');
+      await expectAccessible(page, 'the window «إعادة المحضر إلى كاتبه»');
+      await confirm(page, back);
+      await expect(sectionOf(page)).toHaveCount(0);
+
+      // 4. The clerk reads the remark, completes his text, signs again; nothing is signed while a change is not saved.
+      await clerk.page.goto(urlOf(FILES.return));
+      await expect(section.getByTestId('minutes-returned')).toContainText('يرجى إتمام ما راج');
+      await section.getByLabel(M.proceedings, { exact: true }).fill('ما راج مفترض، متمم بعد الملاحظة');
+      await expect(section).toContainText(M.unsaved);
+      await expect(section.getByRole('button', { name: M.sign, exact: true })).toHaveCount(0);
+      await expectAccessible(clerk.page, 'minutes given back');
+      await noSidewaysScroll(clerk.page, 'minutes given back');
+      await saveDraft(clerk.page);
+      await signMinutesOf(clerk.page);
+      await page.goto(urlOf(FILES.return));
+      await signMinutesOf(page);
+      await expect(sectionOf(page).getByTestId('minutes-stage')).toContainText(M.signed);
+
+      // 5. Counsel reads the signed minutes, with both signatures and nothing to do on them.
+      await lawyer.page.goto(urlOf(FILES.reserve));
+      const read = sectionOf(lawyer.page);
+      await expect(read.getByTestId('minutes-record')).toContainText(M.withdrawn);
+      await expect(read.getByTestId('minutes-signatures').getByRole('listitem')).toHaveCount(2);
+      await expect(read.getByRole('button')).toHaveCount(0);
+      await expectAccessible(lawyer.page, 'signed minutes of counsel');
+      await noSidewaysScroll(lawyer.page, 'signed minutes of counsel');
+      await expectNoViolation(lawyer.page, lawyer.mon, 'the minutes read by counsel');
+
+      // 6. «سجل الجلسة»: the clerk signs it, then the president.
+      await page.goto(sittingUrl);
+      await expect(register).toContainText(M.ready);
+      await expect(register.getByRole('button')).toHaveCount(0);
+      for (const file of [FILES.adjourn, FILES.reserve, FILES.return]) await expect(rowOf(page, file).getByTestId('row-minutes')).toContainText(M.signed);
+      for (const signer of [clerk, president]) {
+        await signer.page.goto(sittingUrl);
+        const card = signer.page.getByTestId('hearing-register');
+        await card.getByRole('button', { name: M.signRegister, exact: true }).click();
+        const dialog = signer.page.getByRole('alertdialog');
+        await dialog.getByLabel(L.secret).fill(secrets().seedPassword);
+        await expectAccessible(signer.page, 'the window «توقيع سجل الجلسة»');
+        await confirm(signer.page, dialog);
+        await expect(card.locator('tr[data-register-case]')).toHaveCount(3);
+        await expect(card.getByRole('button', { name: M.signRegister, exact: true })).toHaveCount(0);
+        await expectAccessible(signer.page, '«سجل الجلسة»');
+        await noSidewaysScroll(signer.page, '«سجل الجلسة»');
+      }
+      await expect(register.getByTestId('register-signatures').getByRole('listitem')).toHaveCount(2);
+      await expect(register.getByTestId('register-signatures').getByText(M.valid, { exact: true })).toHaveCount(2);
+      await expectNoViolation(page, president.mon, 'the register read by the president');
     } finally {
       for (const p of personas) await p.context.close();
     }

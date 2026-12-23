@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { HearingMode } from '@mahkama/core';
+import { SECURITY_POLICY, type HearingMode } from '@mahkama/core';
 import { apiPost, navigate } from '@/components/client/api';
 import { errorText, tr, type Dict } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
@@ -256,6 +256,51 @@ export function SessionButton({ hearingId, act, label, lines, dict }: { hearingI
         {label}
       </Button>
       <ConfirmDialog open={open} onOpenChange={setOpen} busy={busy} error={error} onConfirm={() => void run()} lines={{ ...lines, title: label, confirm: t('common.confirm'), cancel: t('common.cancel') }} />
+    </>
+  );
+}
+
+/** «توقيع سجل الجلسة» (lot 5ج), with the signing secret, which never stays in the browser. */
+export function RegisterSignButton({ hearingId, label, lines, dict }: { hearingId: string; label: string; lines: Lines; dict: Dict }) {
+  const t = (key: string) => tr(dict, key);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [secret, setSecret] = useState('');
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    const res = await apiPost(`/api/v1/court/hearings/${hearingId}/register`, { secret });
+    setBusy(false);
+    setSecret('');
+    if (!res.ok) {
+      setError(errorText(dict, res.error.messageKey));
+      return;
+    }
+    setOpen(false);
+    navigate(window.location.pathname);
+  };
+
+  return (
+    <>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setError(null);
+          setSecret('');
+          setOpen(true);
+        }}
+      >
+        {label}
+      </Button>
+      <ConfirmDialog open={open} onOpenChange={setOpen} busy={busy} error={error} onConfirm={() => void run()} lines={{ ...lines, title: label, confirm: t('common.confirm'), cancel: t('common.cancel') }}>
+        <div>
+          <label htmlFor="register-secret" className="mb-1.5 block font-medium">{t('case.act.secret')}</label>
+          <p className="mb-2 text-sm text-text-muted">{t('case.act.secretHint.text')}</p>
+          <input id="register-secret" type="password" autoComplete="off" maxLength={SECURITY_POLICY.fields.passwordMax} className={CONTROL} value={secret} onChange={(e) => { setSecret(e.target.value); }} />
+        </div>
+      </ConfirmDialog>
     </>
   );
 }

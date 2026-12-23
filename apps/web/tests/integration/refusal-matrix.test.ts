@@ -879,7 +879,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
       // and the opening of a file by its rapporteur (lot 4a), which writes a record of its own and no act of the file.
       // The expert's mission is read by its own two endpoints, never the file (lot 4هـ).
       // The file downloaded, and the private notes of its judges, no act of the file either (lot 4ك).
-      const reads = ['case.view', 'case.actions.list', 'case.file.download', 'case.judge-notes.write', 'case.document.read', 'case.file.open', 'case.mission.document.read', 'case.mission.report-draft.create', 'case.mission.report-draft.edit'];
+      // The minutes, whose text is longer than the route of the acts reads: the act itself, executed as every act is (lot 5ج).
+      const reads = ['case.minutes.record', 'case.view', 'case.actions.list', 'case.file.download', 'case.judge-notes.write', 'case.document.read', 'case.file.open', 'case.mission.document.read', 'case.mission.report-draft.create', 'case.mission.report-draft.edit'];
       for (const endpoint of ENDPOINTS) {
         const action = endpoint.access.action ?? '';
         if (action.startsWith('case.')) expect(reads, endpoint.id).toContain(action);

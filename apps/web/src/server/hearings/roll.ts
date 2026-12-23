@@ -6,6 +6,7 @@ import {
   formatCaseNumber,
   judgesHearing,
   minutesKnown,
+  minutesStageShown,
   type AttendanceEntry,
   type CaseSnapshot,
   type HearingMode,
@@ -97,7 +98,7 @@ function minutesStageFor(subject: UserSubject, snapshot: CaseSnapshot, hearing: 
   if (!hearing.composition) return null;
   const stage: MinutesStage = !minutes ? 'NONE' : minutes.signedAt !== null ? 'SIGNED' : minutes.documentId !== null ? 'SUBMITTED' : 'DRAFT';
   if (!minutesKnown(subject, snapshot, { ...hearing.composition, signed: stage === 'SIGNED' })) return null;
-  return subject.role === 'CLERK_HEARING' || stage === 'SUBMITTED' || stage === 'SIGNED' ? stage : null;
+  return minutesStageShown(subject, stage);
 }
 
 /** The listings that make the roll of a hearing: those open in it, and those a decision was taken on; never one moved or taken away. */

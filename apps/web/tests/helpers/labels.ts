@@ -908,6 +908,31 @@ export const HEARING_DECISION = {
   lastHearing: 'نتيجة آخر جلسة',
 } as const;
 
+// Phase 5, lot 5ج: the minutes of a file in a hearing and the register of the hearing (hearing-minutes.json).
+export const HEARING_MINUTES = {
+  row: 'محضر الجلسة',
+  none: 'لم يحرر المحضر بعد',
+  submitted: 'ينتظر توقيع رئيس الجلسة',
+  signed: 'موقع ومقفل',
+  draft: 'المحضر قيد التحرير',
+  proceedings: 'ما راج بالجلسة',
+  submissions: 'ما أدلي به',
+  addWithdrawal: 'إضافة تنازل عن الدعوى',
+  party: 'الطرف',
+  plaintiff: 'المدعي',
+  save: 'حفظ المسودة',
+  saved: 'حفظت المسودة.',
+  unsaved: /تعديلات لم تحفظ/,
+  sign: 'توقيع المحضر',
+  giveBack: 'إعادة المحضر إلى كاتبه',
+  remark: 'ملاحظتكم',
+  withdrawn: /بتنازله عن الدعوى التي أقامها بصفة أصلية/,
+  pending: /لم يوقع محضرها من كاتب الجلسة ورئيسها بعد: 3/,
+  ready: /محاضر ملفات الجلسة موقعة كلها/,
+  signRegister: 'توقيع سجل الجلسة',
+  valid: 'التوقيع صحيح',
+} as const;
+
 /** «إعدادات الذكاء الاصطناعي» (Phase 8, lot 8أ). */
 export const AI_SETTINGS = {
   provider: 'المزود',
