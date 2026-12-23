@@ -82,9 +82,10 @@ export default async function FindCasePage({ searchParams }: { searchParams: Pro
             <ButtonLink href={`/cases/${opened}`} variant="primary">{t('find.open')}</ButtonLink>
           </div>
         ) : null}
-        {submitted && number && court && !opened ? (
-          <div className="space-y-6">
-            <Notice tone="info" live>{t('find.notOpen')}</Notice>
+        {/* Also once the file is open to him: he may appear for another party of the same side (lot 4ل). */}
+        {submitted && number && court ? (
+          <div className={opened ? 'mt-8 space-y-6' : 'space-y-6'}>
+            {opened ? <p>{t('find.another')}</p> : <Notice tone="info" live>{t('find.notOpen')}</Notice>}
             <AppearanceForm
               courtId={court.id}
               courtName={court.name}

@@ -9,6 +9,7 @@ import {
   documentVisible,
   knowsCase,
   namesKingdom,
+  opposingSides,
   partyFieldsFor,
   placesOf,
   placesReplacedBy,
@@ -186,5 +187,18 @@ describe('an assistant between two sides, and a country that is the Kingdom', ()
   it('knows the Kingdom by its names, whatever their writing, and no other country by them', () => {
     for (const name of ['المغرب', 'المَغْرِب', ' المملكة المغربية', 'المغـرب', 'Maroc', 'MOROCCO', 'Royaume du Maroc', 'Marruecos', 'MA']) expect(namesKingdom(name), name).toBe(true);
     for (const name of ['فرنسا', 'France', 'الجزائر', 'Madagascar', 'موريتانيا', 'Mali']) expect(namesKingdom(name), name).toBe(false);
+  });
+});
+
+// Lot 4ل: the acceptance path of Phase 4 («تنصب شركة باء والسيد جيم محاميا», study, station 5).
+describe('the sides that oppose each other', () => {
+  it('every side opposes every other, save the defendant and his guarantor', () => {
+    expect(opposingSides('DEFENDANT', 'GUARANTOR')).toBe(false);
+    expect(opposingSides('GUARANTOR', 'DEFENDANT')).toBe(false);
+    for (const side of ['PLAINTIFF', 'DEFENDANT', 'GUARANTOR', 'APPELLANT', 'RESPONDENT', 'ENFORCEMENT_CREDITOR', 'ENFORCEMENT_DEBTOR', 'GARNISHEE']) expect(opposingSides(side, side), side).toBe(false);
+    for (const [a, b] of [['PLAINTIFF', 'DEFENDANT'], ['PLAINTIFF', 'GUARANTOR'], ['APPELLANT', 'RESPONDENT'], ['APPELLANT', 'GUARANTOR'], ['ENFORCEMENT_CREDITOR', 'ENFORCEMENT_DEBTOR'], ['ENFORCEMENT_DEBTOR', 'GARNISHEE'], ['ENFORCEMENT_CREDITOR', 'GARNISHEE']] as const) {
+      expect(opposingSides(a, b), `${a}/${b}`).toBe(true);
+      expect(opposingSides(b, a), `${b}/${a}`).toBe(true);
+    }
   });
 });

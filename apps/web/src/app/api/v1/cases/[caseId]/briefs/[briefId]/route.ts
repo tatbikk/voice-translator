@@ -17,6 +17,13 @@ export const GET = defineEndpoint({
   handler: async ({ params, subject, resource }) => {
     if (subject.kind !== 'user' || resource?.kind !== 'case') return fail(404, 'NOT_FOUND');
     const brief = await briefOf(subject, resource.snapshot, params.briefId);
-    return brief ? ok({ ...brief, filedAt: brief.filedAt.toISOString() }) : fail(404, 'NOT_FOUND');
+    if (!brief) return fail(404, 'NOT_FOUND');
+    // The amounts of its claims and of its fee are integers of cents: JSON writes no bigint.
+    return ok({
+      ...brief,
+      filedAt: brief.filedAt.toISOString(),
+      claims: brief.claims.map((c) => ({ ...c, amountCents: c.amountCents === null ? null : Number(c.amountCents) })),
+      feePaid: brief.feePaid === null ? null : { ...brief.feePaid, amountCents: Number(brief.feePaid.amountCents) },
+    });
   },
 });

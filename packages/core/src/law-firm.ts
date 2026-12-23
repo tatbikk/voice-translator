@@ -18,6 +18,17 @@ export function delegatingLawyers(subject: UserSubject): readonly string[] {
   return subject.role === ASSISTANT ? (subject.delegatingLawyerUserIds ?? []) : [];
 }
 
+/** The guarantor of a defendant defends with him (study, station 5: «تنصب شركة باء والسيد جيم محاميا»). */
+const CAMP: Readonly<Record<string, string>> = { GUARANTOR: 'DEFENDANT' };
+
+/**
+ * Whether two sides of a file oppose each other, so that one lawyer never stands for both (R4B-1): every side opposes every other,
+ * save the defendant and his guarantor.
+ */
+export function opposingSides(a: string, b: string): boolean {
+  return (CAMP[a] ?? a) !== (CAMP[b] ?? b);
+}
+
 type Assisted = { readonly side: string; readonly counselUserIds: readonly string[] };
 
 /**
@@ -27,7 +38,7 @@ type Assisted = { readonly side: string; readonly counselUserIds: readonly strin
 export function assistsOpponents(subject: UserSubject, parties: readonly Assisted[]): boolean {
   const lawyers = delegatingLawyers(subject);
   const assisted = parties.map((p) => ({ side: p.side, by: p.counselUserIds.filter((id) => lawyers.includes(id)) })).filter((p) => p.by.length > 0);
-  return assisted.some((a) => assisted.some((b) => a.side !== b.side && !a.by.some((id) => b.by.includes(id))));
+  return assisted.some((a) => assisted.some((b) => opposingSides(a.side, b.side) && !a.by.some((id) => b.by.includes(id))));
 }
 
 /** Whether the subject assists a counsel of the party. */

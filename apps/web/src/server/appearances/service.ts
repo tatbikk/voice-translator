@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { APPEARANCE_STATUSES, lawArticles, moroccoDay, normalizeIdNumber, normalizeSummonsCode, SECURITY_POLICY, stripInvisible, type UserSubject } from '@mahkama/core';
+import { APPEARANCE_STATUSES, lawArticles, moroccoDay, normalizeIdNumber, normalizeSummonsCode, opposingSides, SECURITY_POLICY, stripInvisible, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
@@ -115,13 +115,14 @@ export async function fileAppearance(subject: UserSubject, actor: EventActor, in
     const already = await tx.representation.count({ where: { partyId, lawyerUserId: subject.userId, endedAt: null } });
     if (already > 0) return { ok: false, status: 409, code: 'ALREADY_COUNSEL' } as const;
     // Counsel of a party never appears for a party of another side of the file (review R4B-1; س74): he would read the
-    // briefs of his client's opponent before they are served. He knows the file already, so the answer is his own.
+    // briefs of his client's opponent before they are served. A guarantor is of the defendant's side (core, opposingSides). He knows the file already, so the answer is his own.
     const parties = await tx.caseParty.findMany({
       where: { caseFileId },
       select: { id: true, side: true, representations: { where: { lawyerUserId: subject.userId, endedAt: null }, select: { id: true } } },
     });
     const side = parties.find((p) => p.id === partyId)?.side;
-    if (parties.some((p) => p.side !== side && p.representations.length > 0)) return { ok: false, status: 409, code: 'OPPOSING_COUNSEL' } as const;
+    if (side === undefined) return NO_MATCH;
+    if (parties.some((p) => opposingSides(p.side, side) && p.representations.length > 0)) return { ok: false, status: 409, code: 'OPPOSING_COUNSEL' } as const;
     // A representation the rapporteur ended is not taken up again by appearing (review R4B-2; decision 100).
     const ended = await tx.representation.count({ where: { partyId, lawyerUserId: subject.userId, endedByUserId: { not: null } } });
     if (ended > 0) return { ok: false, status: 409, code: 'REPRESENTATION_ENDED' } as const;
