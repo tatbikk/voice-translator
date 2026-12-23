@@ -424,7 +424,7 @@ describe('lot 4ح: what the database and the lists keep', () => {
     await orderDocument(s, 10, ofBank(s));
     await warn(s);
     const listed = async (user: TestUser) =>
-      (await getDb().timeLimit.findMany({ where: { AND: [{ caseFileId: s.file }, limitsReadable(await subjectOf(user))] }, select: { ruleCode: true } })).map((l) => l.ruleCode).sort();
+      (await getDb().timeLimit.findMany({ where: { AND: [{ caseFileId: s.file }, await limitsReadable(await subjectOf(user))] }, select: { ruleCode: true } })).map((l) => l.ruleCode).sort();
     expect(await listed(s.defense)).toEqual(['DOCUMENT_PRODUCTION']);
     expect(await listed(s.plaintiff)).toEqual(['FEE_COMPLETION']);
     expect(await listed(s.judge)).toEqual(['DOCUMENT_PRODUCTION', 'FEE_COMPLETION']);

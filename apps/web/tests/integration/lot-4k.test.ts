@@ -174,11 +174,17 @@ describe('lot 4ك: «ملاحظاتي الخاصة» (س67)', () => {
     expect(JSON.stringify(view, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v))).not.toContain('4K-PRIVATE');
   });
 
-  it('a row moved to another judge or to another file does not open', async () => {
+  it('a row copied to another judge or to another file does not open', async () => {
     const s = await setup();
+    const other = await setup();
     expectIs(await write(s.judge, s, NOTE), 200);
-    await sql(`UPDATE "JudgeNote" SET "judgeUserId" = $2 WHERE "caseFileId" = $1`, [s.file, s.member.id]);
-    await expect(read(s.member, s)).rejects.toThrow();
+    const copy = (file: string, judge: TestUser) =>
+      sql(`INSERT INTO "JudgeNote" (id, "caseFileId", "judgeUserId", ciphertext, iv, tag, "keyVersion", revision, "updatedAt") SELECT gen_random_uuid(), $2, $3, ciphertext, iv, tag, "keyVersion", revision, now() FROM "JudgeNote" WHERE "caseFileId" = $1 AND "judgeUserId" = $4`, [s.file, file, judge.id, s.judge.id]);
+    await copy(s.file, s.member);
+    await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [other.file, s.judge.id]);
+    await copy(other.file, s.judge);
+    expect(await read(s.member, s)).toMatchObject({ text: '', unreadable: true });
+    expect(await read(s.judge, other)).toMatchObject({ text: '', unreadable: true });
   });
 
   it('are not overwritten from an older page, and are emptied by their judge', async () => {

@@ -108,13 +108,14 @@ ALTER TABLE "JudgeNote" ADD CONSTRAINT "JudgeNote_sealed" CHECK (octet_length("i
 -- A row is of one judge and one file for good: only what he writes changes, each write after the last.
 CREATE FUNCTION judge_note_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF NEW."id" IS DISTINCT FROM OLD."id" OR NEW."revision" IS DISTINCT FROM OLD."revision" + 1 THEN
+  IF NEW."id" IS DISTINCT FROM OLD."id" OR NEW."caseFileId" IS DISTINCT FROM OLD."caseFileId" OR NEW."judgeUserId" IS DISTINCT FROM OLD."judgeUserId"
+     OR NEW."revision" IS DISTINCT FROM OLD."revision" + 1 THEN
     RAISE EXCEPTION 'JudgeNote_guard: a write follows the last one' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END;
 $$;
-CREATE TRIGGER "JudgeNote_guard" BEFORE UPDATE OF "ciphertext", "iv", "tag", "keyVersion", "revision" ON "JudgeNote" FOR EACH ROW EXECUTE FUNCTION judge_note_guard();
+CREATE TRIGGER "JudgeNote_guard" BEFORE UPDATE ON "JudgeNote" FOR EACH ROW EXECUTE FUNCTION judge_note_guard();
 
 ALTER TABLE "WrittenOrder"
   ADD CONSTRAINT "WrittenOrder_text" CHECK (length(btrim("text")) BETWEEN 1 AND 5000),

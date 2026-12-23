@@ -128,7 +128,15 @@ export const SECURITY_POLICY = {
    * «تنزيل الملف» (lot 4ك; art. 102): the whole file, streamed document by document. The size is bounded below what an archive
    * without the 64-bit extension holds; a file beyond it is asked for at the registry.
    */
-  archive: { perSession: { max: 10, windowMs: 10 * MINUTE }, maxBytes: 1024 * MIB, maxEntries: 5_000 },
+  archive: {
+    perSession: { max: 10, windowMs: 10 * MINUTE },
+    maxBytes: 1024 * MIB,
+    maxEntries: 5_000,
+    /** downloads under way at once: each holds up to two documents in memory (review R4K-3) */
+    concurrent: { perAccount: 2, perServer: 8 },
+    /** a download its reader takes nothing of for so long is closed */
+    stallMs: MINUTE,
+  },
   /** a reminder is sent this many days before the last day of a limit (س127) */
   deadlineReminder: { days: 3 },
   fields: { passwordMin: 12, passwordMax: 128, email: 254, name: 120, phone: 32, requestReferenceMin: 8, requestReferenceMax: 64 },

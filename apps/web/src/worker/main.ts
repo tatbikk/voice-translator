@@ -6,6 +6,7 @@
 import { runDeemedServices } from '@/server/cases/deemed';
 import { supersedePastMeetings } from '@/server/expert/acts';
 import { runMonthCounterLapses } from '@/server/briefs/month-counter';
+import { reprintMissingBriefReceipts } from '@/server/briefs/receipt-print';
 import { reprintMissingMinutes } from '@/server/cases/service-failure';
 import { clock } from '@/server/clock';
 import { runDeadlineReminders } from '@/server/deadlines/reminders';
@@ -61,6 +62,8 @@ async function main(): Promise<void> {
   scheduler.every(THROTTLE_EVERY_MS, 'deadline-reminders', () => runDeadlineReminders(clock.now()));
   // The minutes of impossible service signed and never printed, put back in the queue (lot 7, F3-39).
   scheduler.every(MAINTENANCE_EVERY_MS, 'reprint-service-minutes', () => reprintMissingMinutes());
+  // The receipts of briefs never printed (lot 4ك, R4K-9).
+  scheduler.every(MAINTENANCE_EVERY_MS, 'reprint-brief-receipts', () => reprintMissingBriefReceipts(clock.now()));
   scheduler.every(MAINTENANCE_EVERY_MS, 'chain-verification', (stopping) => verifyEventChain({ stopping }));
   scheduler.every(MAINTENANCE_EVERY_MS, 'cleanup', () => cleanupExpired());
 

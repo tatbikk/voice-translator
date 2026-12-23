@@ -221,9 +221,15 @@ function calendarReader(calendar: HolidayCalendar, settings: TimeLimitRuleSet['s
   };
 }
 
+/** More days off in a row than any calendar has: past it the calendar is wrong, and no limit is given. */
+const MAX_DAYS_OFF = 60;
+
 function extendPastHolidays(calendar: CalendarReader, day: string, steps: TimeLimitStep[]): string {
   let current = day;
-  while (calendar.isHoliday(current)) current = addDays(current, 1);
+  for (let n = 0; calendar.isHoliday(current); n += 1) {
+    if (n >= MAX_DAYS_OFF) throw new RangeError('no working day in the calendar');
+    current = addDays(current, 1);
+  }
   if (current !== day) steps.push({ kind: 'HOLIDAY_EXTENSION', from: day, to: current });
   return current;
 }

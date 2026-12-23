@@ -28,7 +28,10 @@ import { holidayCalendar, interestRules, NoRuleInForceError, timeLimitRules } fr
 export const CALCULATOR_TOOLS = ['limit', 'interest', 'daily', 'total'] as const;
 export type CalculatorTool = (typeof CALCULATOR_TOOLS)[number];
 
-const day = z.string().refine(isCalendarDay);
+/** The years the calculator counts in: beyond any file, and well within the calendar of the engine (review R4K-1). */
+const FIRST_DAY = '1900-01-01';
+const LAST_DAY = '2199-12-31';
+const day = z.string().refine((d) => isCalendarDay(d) && d >= FIRST_DAY && d <= LAST_DAY);
 /** «486000», «486000.50» or «486000,50», as cents. */
 const sum = z
   .string()

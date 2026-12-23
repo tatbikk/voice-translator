@@ -612,7 +612,12 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
           />
           {investigationSection}
           <Tabs items={tabs} label={t('case.tabs.label')} />
-          {notes ? (
+          {notes?.unreadable ? (
+            <section aria-labelledby="judge-notes-title" data-testid="judge-notes" className="card mt-8 px-5 py-5">
+              <h2 id="judge-notes-title" className="text-xl">{t('judgeNotes.title')}</h2>
+              <p className="mt-2">{t('judgeNotes.unreadable')}</p>
+            </section>
+          ) : notes ? (
             <JudgeNotesPanel
               caseFileId={caseFileId}
               initialText={notes.text}

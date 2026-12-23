@@ -19,6 +19,7 @@ export const GET = defineEndpoint({
   handler: async ({ session, subject, resource }) => {
     if (!session || subject.kind !== 'user' || resource?.kind !== 'case') return fail(401, 'SESSION_REQUIRED');
     const archive = await archiveOf(subject, resource.snapshot, session.actor, clock.now());
+    if (!archive.ok && archive.reason === 'BUSY') return fail(429, 'TOO_MANY_REQUESTS', { retryAfterSeconds: 60 });
     if (!archive.ok) return archive.reason === 'TOO_LARGE' ? fail(413, 'ARCHIVE_TOO_LARGE') : notFound();
     return new Response(archive.stream, {
       status: 200,

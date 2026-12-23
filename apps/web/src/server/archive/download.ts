@@ -9,6 +9,7 @@ import { basisOf } from '../events/basis';
 import { log, errorFields } from '../log';
 import { recordOpening } from '../organizations/space';
 import { briefText, fileDataText, indexText, type IndexRow } from './content';
+import { takeDownloadSlot } from './slots';
 import { safeName, ZipWriter } from './zip';
 
 // «تنزيل الملف» (arts. 102 and 621; conception, line 173; س125; Phase 4, lot 4ك): one archive of what the requester reads of the file and
@@ -28,9 +29,22 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
 const utf8 = (text: string) => new TextEncoder().encode(`\ufeff${text}`);
 const numbered = (i: number, digits: number) => String(i + 1).padStart(digits, '0');
 
-export type ArchiveOutcome = { readonly ok: true; readonly fileName: string; readonly stream: ReadableStream<Uint8Array> } | { readonly ok: false; readonly reason: 'NOT_FOUND' | 'TOO_LARGE' };
+export type ArchiveOutcome = { readonly ok: true; readonly fileName: string; readonly stream: ReadableStream<Uint8Array> } | { readonly ok: false; readonly reason: 'NOT_FOUND' | 'TOO_LARGE' | 'BUSY' };
 
-export async function archiveOf(subject: UserSubject, snapshot: CaseSnapshot, actor: EventActor, now: Date): Promise<ArchiveOutcome> {
+export async function archiveOf(subject: UserSubject, snapshot: CaseSnapshot, actor: EventActor, now: Date, { stallMs = SECURITY_POLICY.archive.stallMs }: { readonly stallMs?: number } = {}): Promise<ArchiveOutcome> {
+  const release = takeDownloadSlot(subject.userId);
+  if (!release) return { ok: false, reason: 'BUSY' };
+  let started = false;
+  try {
+    const outcome = await prepare(subject, snapshot, actor, now, release, stallMs);
+    started = outcome.ok;
+    return outcome;
+  } finally {
+    if (!started) release();
+  }
+}
+
+async function prepare(subject: UserSubject, snapshot: CaseSnapshot, actor: EventActor, now: Date, release: () => void, stallMs: number): Promise<ArchiveOutcome> {
   const { caseFileId } = snapshot;
   const view = await caseView(caseFileId, subject, snapshot);
   if (!view) return { ok: false, reason: 'NOT_FOUND' };
@@ -60,8 +74,6 @@ export async function archiveOf(subject: UserSubject, snapshot: CaseSnapshot, ac
       legalBasis: basisOf('case.file.download', now, { kind: 'case', snapshot }),
     }),
   );
-  // «سجل الاطلاع» (art. 626): what was served on a party of the reader's organisation is opened by its download, as one by one.
-  for (const d of documents) await recordOpening(subject, d.id, caseFileId);
 
   const local = moroccoLocal(now);
   const zip = new ZipWriter(local);
@@ -96,32 +108,65 @@ export async function archiveOf(subject: UserSubject, snapshot: CaseSnapshot, ac
       }
       const name = `${folder.documents}/${numbered(i, 4)} - ${safeName(title, t(`case.docType.${d.docType}`))}.${EXTENSIONS[d.mediaType] ?? 'bin'}`;
       index.push({ ...row, name, reason: null });
+      // «سجل الاطلاع» (art. 626): what was served on a party of the reader's organisation is opened by its download, as one by one:
+      // once its bytes are found whole, and never one left out (review R4K-4).
+      await recordOpening(subject, d.id, caseFileId);
       yield zip.entry(name, stored.bytes);
     }
     yield zip.entry(`${safeName(t('archive.name.index'), 'index')}.txt`, utf8(indexText(t, number, index, briefNames, now)));
     yield zip.end();
   }
 
-  const source = parts();
-  /** the reader left: what is still read is thrown away, and no error is one */
-  let left = false;
-  const stream = new ReadableStream<Uint8Array>({
+  return { ok: true, fileName: `${safeName(t('archive.name.archive', { number: number.replaceAll('/', '-') }), 'file')}.zip`, stream: streamOf(parts(), caseFileId, release, stallMs) };
+}
+
+/** What leaves at once: a slow reader shows he still reads by taking one piece of a large document after the other. */
+const PIECE_BYTES = 256 * 1024;
+
+/** The parts as they are asked for, piece by piece. Its place is given back at its end, whichever: read, given up, failed or stalled. */
+function streamOf(source: AsyncGenerator<Uint8Array>, caseFileId: string, release: () => void, stallMs: number): ReadableStream<Uint8Array> {
+  let part: Uint8Array = new Uint8Array();
+  let ended = false;
+  let stalled: ReturnType<typeof setTimeout> | undefined;
+  const end = () => {
+    ended = true;
+    clearTimeout(stalled);
+    part = new Uint8Array();
+    release();
+  };
+  return new ReadableStream<Uint8Array>({
     async pull(controller) {
+      clearTimeout(stalled);
       try {
-        const next = await source.next();
-        if (left) return;
-        if (next.done) controller.close();
-        else controller.enqueue(next.value);
+        while (part.byteLength === 0) {
+          const next = await source.next();
+          // The reader left while the document was read.
+          if (ended) return;
+          if (next.done) {
+            end();
+            controller.close();
+            return;
+          }
+          part = next.value;
+        }
+        controller.enqueue(part.slice(0, PIECE_BYTES));
+        part = part.subarray(PIECE_BYTES);
+        stalled = setTimeout(() => {
+          end();
+          controller.error(new Error('the download stalled'));
+          void source.return(undefined);
+        }, stallMs);
+        stalled.unref();
       } catch (error) {
         // The archive stays without its end: what the reader received does not open as a whole one.
+        end();
         log.error('archive: interrupted', { caseFileId, ...errorFields(error) });
         controller.error(error);
       }
     },
     async cancel() {
-      left = true;
+      end();
       await source.return(undefined);
     },
   });
-  return { ok: true, fileName: `${safeName(t('archive.name.archive', { number: number.replaceAll('/', '-') }), 'file')}.zip`, stream };
 }

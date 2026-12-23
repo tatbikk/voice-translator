@@ -69,10 +69,19 @@ export function startOfMoroccoDay(day: string): Date {
   return moroccoInstant(`${day} 00:00`);
 }
 
-export function addDays(day: string, n: number): string {
-  const [y, m, d] = day.split('-').map(Number);
-  const t = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, (d ?? 1) + n));
+/**
+ * A day as text. Outside the years 1000 to 9999 it has no four-digit year: «+010000-01» compares and counts wrongly, and a
+ * year below 100 is read in the twentieth century (review of lot 4ك, R4K-1). Such a day is refused, never carried on.
+ */
+function dayText(t: Date, from: number): string {
+  const year = t.getUTCFullYear();
+  if (!(from >= 1000 && year >= 1000 && year <= 9999)) throw new RangeError('a day outside the calendar');
   return t.toISOString().slice(0, 10);
+}
+
+export function addDays(day: string, n: number): string {
+  const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
+  return dayText(new Date(Date.UTC(y, m - 1, d + n)), y);
 }
 
 export function addMonths(day: string, n: number): string {
@@ -80,7 +89,7 @@ export function addMonths(day: string, n: number): string {
   const target = new Date(Date.UTC(y, m - 1 + n, 1));
   const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
   target.setUTCDate(Math.min(d, last));
-  return target.toISOString().slice(0, 10);
+  return dayText(target, y);
 }
 
 /** Days strictly between two days (both excluded). */

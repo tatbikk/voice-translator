@@ -61,6 +61,8 @@ export function WrittenOrderWindow({ caseFileId, label, lines, dict, data, parti
   const choose = (code: WrittenOrderTemplate | '') => {
     setTemplate(code);
     setPending(null);
+    // It would tell the parties of the brief not served (review R4K-8).
+    if (code === 'KEEP_BRIEF') setOpenToParties(false);
     if (code === '') return;
     if (untouched()) apply(code);
     else setPending(code);
@@ -165,7 +167,7 @@ export function WrittenOrderWindow({ caseFileId, label, lines, dict, data, parti
             </select>
           </div>
           <label className="flex min-h-11 items-center gap-2">
-            <input type="checkbox" className="h-5 w-5 shrink-0" checked={openToParties} onChange={(e) => { setOpenToParties(e.target.checked); }} />
+            <input type="checkbox" className="h-5 w-5 shrink-0" checked={openToParties} disabled={template === 'KEEP_BRIEF'} onChange={(e) => { setOpenToParties(e.target.checked); }} />
             <span>{t('writtenOrders.window.open')}</span>
           </label>
           <div>

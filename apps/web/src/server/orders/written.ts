@@ -44,7 +44,8 @@ export const WrittenOrderBody = z.strictObject({
   partyId: z.uuid().optional(),
   openToParties: z.boolean(),
   secret,
-});
+  // An order not to serve a brief would tell its opponent of the brief (review R4K-8; س74).
+}).refine((v) => !(v.template === 'KEEP_BRIEF' && v.openToParties), { path: ['openToParties'] });
 export type WrittenOrderValue = Omit<z.infer<typeof WrittenOrderBody>, 'secret'>;
 
 export const RecordExecutionBody = z.strictObject({ orderId: z.uuid(), outcome: z.enum(WRITTEN_ORDER_OUTCOMES), on: z.iso.date(), note: text(2_000), secret });

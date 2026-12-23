@@ -165,7 +165,7 @@ export async function unifiedList(subject: UserSubject, page = 1, pageSize: numb
       nextHearing: { select: { startsAt: true } },
       parties: { where: { organizationId }, select: { id: true, side: true } },
       organizationAllocations: { where: { organizationId }, select: { unitId: true, unit: { select: { name: true } } } },
-      timeLimits: { where: { status: 'RUNNING', endsAt: { gt: now }, AND: [limitsReadable(subject)] }, orderBy: { endsAt: 'asc' }, select: { ruleCode: true, endsAt: true, partyId: true } },
+      timeLimits: { where: { status: 'RUNNING', endsAt: { gt: now }, AND: [await limitsReadable(subject)] }, orderBy: { endsAt: 'asc' }, select: { ruleCode: true, endsAt: true, partyId: true } },
     },
     orderBy: { id: 'asc' },
     take: LIST_CAP + 1,

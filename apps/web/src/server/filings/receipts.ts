@@ -34,7 +34,7 @@ export interface ReceiptRow {
  * of them, and is not selected.
  */
 async function receiptVisible(subject: UserSubject): Promise<Prisma.DocumentWhereInput> {
-  const own = (await getDb().caseParty.findMany({ where: ownParty(subject), select: { id: true } })).map((p) => p.id);
+  const own = (await getDb().caseParty.findMany({ where: await ownParty(subject), select: { id: true } })).map((p) => p.id);
   return {
     OR: [
       { visibility: 'CASE' },

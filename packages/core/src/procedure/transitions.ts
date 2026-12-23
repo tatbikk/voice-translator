@@ -525,7 +525,8 @@ at(5, 'case.order.written', {
   signature: true, sets: ['WRITTEN_ORDER_AWAITED'], notifies: ['EXECUTING_OFFICE'], level: 'HUMAN_DECISION',
 });
 at(5, 'case.order.record-execution', {
-  statuses: between('RAPPORTEUR_ASSIGNED', 'IN_DELIBERATION'), holders: [h(WRITTEN_ORDER_OFFICES, 'COURT_STAFF')], when: [{ orderForOffice: true }], articles: [105],
+  // One still awaited when the judgment is given is recorded after it (review R4K-9).
+  statuses: between('RAPPORTEUR_ASSIGNED', 'JUDGMENT_ISSUED'), holders: [h(WRITTEN_ORDER_OFFICES, 'COURT_STAFF')], when: [{ orderForOffice: true }], articles: [105],
   signature: true, awaited: true, notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
 // «عرض الملف على النيابة العامة» (art. 20; lot 4ز; ت-266): the rapporteur's, signed, on a file referred to her: every document

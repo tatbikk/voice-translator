@@ -21,7 +21,7 @@ export async function deadlineCalendar(subject: UserSubject, context: Authorizat
   if (!authorize(subject, 'deadlines.calendar.view', undefined, context).allowed || !context.now) return emptyPage(PAGE_SIZE.calendar);
   const now = context.now;
   const db = getDb();
-  const where = { status: 'RUNNING' as const, endsAt: { gt: now }, caseFile: scopesWhere(subject, now), AND: [limitsReadable(subject)] };
+  const where = { status: 'RUNNING' as const, endsAt: { gt: now }, caseFile: scopesWhere(subject, now), AND: [await limitsReadable(subject)] };
   const limits = await readPage(PAGE_SIZE.calendar, page, () => db.timeLimit.count({ where }), (window) =>
     db.timeLimit.findMany({
       where,

@@ -91,7 +91,7 @@ export async function dashboardFor(
     endsAt: { gt: now, lte: new Date(now.getTime() + APPROACHING_MS) },
     caseFile: scopesWhere(subject, now),
     // Of those files, the limits he may read (lot 4ز): the case page's own rule.
-    AND: [limitsReadable(subject)],
+    AND: [await limitsReadable(subject)],
   };
   const limits = await readPage(PAGE_SIZE.deadlines, pages.deadlines, () => db.timeLimit.count({ where: limitsWhere }), (window) =>
     db.timeLimit.findMany({

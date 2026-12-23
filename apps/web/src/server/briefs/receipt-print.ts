@@ -9,6 +9,7 @@ import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { dirhamsText } from '../filings/generated';
+import { enqueue } from '../jobs/queue';
 import { paragraphsOf } from './drafts';
 import { textSha256 } from './text-hash';
 
@@ -123,4 +124,24 @@ export async function printBriefReceipt(briefId: string, context: PrintContext =
     await tx.briefReceipt.create({ data: { briefId: brief.id, documentId: id } });
     await appendEvent(tx, { action: 'case.brief.receipt-printed', details: { caseFileId, briefId: brief.id, documentId: id }, caseFileId, legalBasis });
   });
+}
+
+/**
+ * The briefs filed and left without their receipt for ten minutes (a job that failed for good, one lost, or a brief filed before the
+ * receipts were printed): their printing put back in the queue, the latest first (review R4K-9; as F3-39).
+ */
+export async function reprintMissingBriefReceipts(now: Date, limit = 25): Promise<number> {
+  const db = getDb();
+  const waiting = await db.$queryRaw<{ id: string; caseFileId: string }[]>`
+    SELECT b."id", b."caseFileId" FROM "Brief" b
+     WHERE b."filedAt" < ${new Date(now.getTime() - 10 * 60_000)}
+       AND NOT EXISTS (SELECT 1 FROM "BriefReceipt" r WHERE r."briefId" = b."id")
+       AND NOT EXISTS (SELECT 1 FROM "Job" j WHERE j."type" = 'case.brief-receipt.print' AND j."status" IN ('PENDING', 'RUNNING') AND j."payload"->>'briefId' = b."id"::text)
+     ORDER BY b."filedAt" DESC, b."id" ASC LIMIT ${limit}`;
+  for (const { id, caseFileId } of waiting) {
+    const filed = await db.event.findFirst({ where: { caseFileId, action: 'case.brief.filed', details: { path: ['briefId'], equals: id } }, select: { legalBasis: true } });
+    const legalBasis = (filed?.legalBasis as LegalBasis | null | undefined) ?? undefined;
+    await enqueue(null, 'case.brief-receipt.print', { briefId: id, ...(legalBasis ? { legalBasis } : {}) });
+  }
+  return waiting.length;
 }
