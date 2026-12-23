@@ -168,7 +168,7 @@ function snapshot(options: SnapshotOptions): CaseSnapshot {
     parties: kind === 'ENFORCEMENT' ? enforcementParties(options) : parties(options),
     deadlines: (options.deadlines ?? []).map((d) => ({ code: d.code, partyId: d.partyId ?? null, endsAt: days(d.endsInDays) })),
     nextSignerUserIds: options.nextSigner ? [id(options.nextSigner)] : [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     ...(options.minutesClerk ? { minutesWriterUserIds: [id(options.minutesClerk)], minutesClerkSignerUserIds: options.minutesDecided ? [id(options.minutesClerk)] : [] } : {}),
     garnisheeOrganizationIds: options.garnishee ? [BANK] : [],
     summonsCodeHolderUserIds: options.summonsCodeHolder ? [id('محامي المدعى عليهما')] : [],

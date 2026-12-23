@@ -140,7 +140,7 @@ describe('what a relation asks of the subject alone', () => {
     parties: [party(counsel)],
     deadlines: [],
     nextSignerUserIds: [USER],
-    minutesNextSignerUserIds: [USER],
+    minutesNextSigners: [{ userId: USER, courtId: COURT, panelId: PANEL }],
     garnisheeOrganizationIds: [ORG],
     summonsCodeHolderUserIds: [USER],
     cassationAccreditedUserIds: [USER],

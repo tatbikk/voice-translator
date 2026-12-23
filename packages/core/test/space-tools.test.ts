@@ -57,7 +57,7 @@ const snapshot = (shape: Partial<CaseSnapshot> = {}): CaseSnapshot => ({
   ],
   deadlines: [],
   nextSignerUserIds: [],
-  minutesNextSignerUserIds: [],
+  minutesNextSigners: [],
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],

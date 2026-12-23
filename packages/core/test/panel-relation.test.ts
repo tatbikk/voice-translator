@@ -26,7 +26,7 @@ const snapshot: CaseSnapshot = {
   parties: [],
   deadlines: [],
   nextSignerUserIds: [],
-  minutesNextSignerUserIds: [],
+  minutesNextSigners: [],
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],

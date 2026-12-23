@@ -45,7 +45,7 @@ const snapshot: CaseSnapshot = {
   ],
   deadlines: [],
   nextSignerUserIds: [],
-  minutesNextSignerUserIds: [],
+  minutesNextSigners: [],
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],

@@ -61,7 +61,7 @@ const snapshot = (n: number, rapporteur: number): CaseSnapshot => ({
   deadlines: [],
   presidentDeputyUserIds: [],
   nextSignerUserIds: [],
-  minutesNextSignerUserIds: [],
+  minutesNextSigners: [],
   garnisheeOrganizationIds: [],
   summonsHolderUserIds: [],
 } as unknown as CaseSnapshot);

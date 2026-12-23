@@ -64,7 +64,7 @@ const counselledCase: Resource = {
     parties: [{ partyId: OTHER_ID, side: 'PLAINTIFF', counselUserIds: [USER_ID], litigantUserId: null, organizationId: null, facts: [] }],
     deadlines: [],
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],

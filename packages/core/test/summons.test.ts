@@ -168,7 +168,7 @@ describe('who sees a superseded envelope (memo row 40)', () => {
     parties: [{ partyId: PARTY, side: 'PLAINTIFF', counselUserIds: [ME], litigantUserId: null, organizationId: null, facts: [] }],
     deadlines: [],
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],

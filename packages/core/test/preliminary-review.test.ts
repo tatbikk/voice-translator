@@ -136,7 +136,7 @@ describe('who sees «الفحص الأولي» (lot 4c)', () => {
     parties: [{ partyId: '44444444-4444-4444-8444-444444444444', side: 'PLAINTIFF', counselUserIds: [], litigantUserId: null, organizationId: null, facts: [] }],
     deadlines: [],
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],

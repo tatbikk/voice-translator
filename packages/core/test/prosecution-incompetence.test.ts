@@ -58,7 +58,7 @@ const snapshot = (facts: CaseFact[] = [], shape: { status?: CaseStatus; presente
   ],
   deadlines: [],
   nextSignerUserIds: [],
-  minutesNextSignerUserIds: [],
+  minutesNextSigners: [],
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],

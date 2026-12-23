@@ -425,7 +425,7 @@ describe('what every page of «ينتظر إجراء مني» shows is what the 
         if (!snapshot) continue;
         const resource = { kind: 'case', snapshot } as const;
         if (!authorize(subject, 'case.view', resource, context()).allowed) continue;
-        const acts = availableActions(subject, resource, context()).filter((rule) => rule.procedure !== undefined && awaitsHolder(rule.procedure, resource, NOW)).map((rule) => rule.labelKey);
+        const acts = availableActions(subject, resource, context()).filter((rule) => rule.procedure !== undefined && awaitsHolder(rule.procedure, resource, NOW, subject)).map((rule) => rule.labelKey);
         if (acts.length > 0) granted.set(id, acts);
       }
       const pages = await allPages(subject);

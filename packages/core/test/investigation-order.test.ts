@@ -69,7 +69,7 @@ function snapshot(shape: Shape = {}): CaseSnapshot {
     ],
     deadlines,
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],

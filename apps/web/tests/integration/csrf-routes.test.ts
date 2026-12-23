@@ -22,7 +22,7 @@ import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { Client, describeResponse, loadEndpoints, type ApiResponse, type EndpointEntry, type RequestOptions } from '../helpers/http';
-import { HEARING_SECRET, sittingFile } from '../helpers/hearings';
+import { HEARING_SECRET, registerToSign, sittingFile } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
@@ -670,7 +670,8 @@ const PROBES: Readonly<Record<string, Probe>> = {
     await sql(`UPDATE "HearingListing" SET outcome = 'REMOVED', "outcomeAt" = now() WHERE "caseFileId" = $1`, [caseFileId]);
     await sql(`UPDATE "Hearing" SET "heldAt" = now() WHERE id = $1`, [hearingId]);
     const c = await login(clerk);
-    return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/register`, { secret: HEARING_SECRET }, o) };
+    const sha256 = await registerToSign(hearingId);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/register`, { sha256, secret: HEARING_SECRET }, o) };
   },
 };
 

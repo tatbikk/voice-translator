@@ -53,7 +53,7 @@ function snapshotWith(overrides: Partial<CaseSnapshot> & { b?: PartyFact[]; j?: 
     ],
     deadlines: [],
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],
@@ -328,14 +328,14 @@ describe('«تعيين الجلسة» awaits the rapporteur only before the firs
   const hearing = action('case.hearing.set');
 
   it('awaits him while no hearing is set', () => {
-    expect(awaitsHolder(hearing, at('RAPPORTEUR_ASSIGNED', []), NOW)).toBe(true);
+    expect(awaitsHolder(hearing, at('RAPPORTEUR_ASSIGNED', []), NOW, rapporteurJudge)).toBe(true);
   });
 
   it('does not await him once a hearing is set, though he may still set a new one (IR-46)', () => {
     for (const status of ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'] as const) {
       const resource = at(status, ['HEARING_SET']);
       expect(authorize(rapporteurJudge, 'case.hearing.set', resource, CONTEXT).allowed, status).toBe(true);
-      expect(awaitsHolder(hearing, resource, NOW), status).toBe(false);
+      expect(awaitsHolder(hearing, resource, NOW, rapporteurJudge), status).toBe(false);
     }
   });
 
@@ -347,8 +347,8 @@ describe('«تعيين الجلسة» awaits the rapporteur only before the firs
   });
 
   it('awaits an act with no further condition as before', () => {
-    expect(awaitsHolder(action('case.summons.order'), at('RAPPORTEUR_ASSIGNED', ['HEARING_SET']), NOW)).toBe(true);
-    expect(awaitsHolder(action('case.order.cure-defects'), at('RAPPORTEUR_ASSIGNED', []), NOW)).toBe(false);
+    expect(awaitsHolder(action('case.summons.order'), at('RAPPORTEUR_ASSIGNED', ['HEARING_SET']), NOW, rapporteurJudge)).toBe(true);
+    expect(awaitsHolder(action('case.order.cure-defects'), at('RAPPORTEUR_ASSIGNED', []), NOW, rapporteurJudge)).toBe(false);
   });
 });
 

@@ -34,7 +34,7 @@ function snapshot(facts: CaseFact[], status: CaseSnapshot['status'] = 'IN_PREPAR
     parties: [{ partyId: PARTY, side: 'DEFENDANT', counselUserIds: [LAWYER], litigantUserId: null, organizationId: null, facts: [] }],
     deadlines: [],
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],

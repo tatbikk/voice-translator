@@ -59,7 +59,7 @@ function snapshotWith(unit: string | null): CaseSnapshot {
     parties: [{ partyId: PARTY, side: 'DEFENDANT', counselUserIds: [], litigantUserId: null, organizationId: ORG, organizationUnitId: unit, facts: [] }],
     deadlines: [],
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],

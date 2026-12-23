@@ -25,7 +25,7 @@ const base: CaseSnapshot = {
   parties: [{ partyId: PARTY, side: 'DEFENDANT', counselUserIds: [], litigantUserId: null, organizationId: null, facts: [] }],
   deadlines: [],
   nextSignerUserIds: [],
-  minutesNextSignerUserIds: [],
+  minutesNextSigners: [],
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],

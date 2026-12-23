@@ -175,7 +175,7 @@ describe('lot 5أ: who reads the roll of a hearing with its indicators, and the 
     ],
     deadlines: [],
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: [],
+    minutesNextSigners: [],
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
     cassationAccreditedUserIds: [],

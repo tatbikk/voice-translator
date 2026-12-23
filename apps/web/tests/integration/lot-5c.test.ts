@@ -11,7 +11,7 @@ import { caseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
 import { getDb } from '@/server/db';
 import { documentStore } from '@/server/documents/store';
-import { minutesOf } from '@/server/hearings/minutes';
+import { minutesAwaiting, minutesOf } from '@/server/hearings/minutes';
 import { registerOf } from '@/server/hearings/register';
 import { hearingResource } from '@/server/hearings/resource';
 import { checkSigningSecret, verifyDocumentSignatures } from '@/server/signature/service';
@@ -19,7 +19,7 @@ import { login } from '../helpers/auth';
 import { count, one, runtime, sql } from '../helpers/db';
 import { createPanel, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { giveSigningSecret, runJobs } from '../helpers/filings';
-import { HEARING_SECRET as SECRET, sittingFile, type SittingFile } from '../helpers/hearings';
+import { composeAndOpen, earlierToday, HEARING_SECRET as SECRET, markEveryonePresent, NO_TEXT, registerToSign, sittingFile, textToSign, type SittingFile } from '../helpers/hearings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables } from '../helpers/rules';
@@ -70,7 +70,8 @@ async function written(f: SittingFile, extra: Record<string, unknown> = {}): Pro
   expect(res.status, describeResponse(res)).toBe(200);
   return res.data!.minutesId;
 }
-const clerkSigns = (f: SittingFile, minutesId: string, extra: Record<string, unknown> = {}, user = b.clerk) => act<{ documentId: string }>(user, f, 'case.minutes.sign', { minutesId, expectedVersion: 1, secret: SECRET, ...extra });
+const clerkSigns = async (f: SittingFile, minutesId: string, extra: Record<string, unknown> = {}, user = b.clerk) =>
+  act<{ documentId: string }>(user, f, 'case.minutes.sign', { minutesId, expectedVersion: 1, contentSha256: await textToSign(f.caseFileId, b.clerk), secret: SECRET, ...extra });
 const hashOf = async (minutesId: string) => (await one<{ sha256: string }>(`SELECT d.sha256 FROM "HearingMinutes" m JOIN "Document" d ON d.id = m."documentId" WHERE m.id = $1`, [minutesId])).sha256;
 const presidentSigns = async (f: SittingFile, minutesId: string, extra: Record<string, unknown> = {}, user = b.president) => act(user, f, 'case.minutes.sign', { minutesId, sha256: await hashOf(minutesId), secret: SECRET, ...extra });
 const giveBack = async (f: SittingFile, minutesId: string, extra: Record<string, unknown> = {}, user = b.president) => act(user, f, 'case.minutes.return', { minutesId, sha256: await hashOf(minutesId), reason: 'لم يدون حضور الوكيل', ...extra });
@@ -96,6 +97,31 @@ const viewOf = async (user: TestUser, f: SittingFile) => caseView(f.caseFileId, 
 const refusedTo = async (send: (user: TestUser) => Promise<ApiResponse>, users: readonly TestUser[]) => {
   for (const user of users) expect([403, 404], user.email).toContain((await send(user)).status);
 };
+const register = async (user: TestUser, hearingId: string, extra: Record<string, unknown> = {}) => (await as(user)).post(`/api/v1/court/hearings/${hearingId}/register`, { sha256: await registerToSign(hearingId), secret: SECRET, ...extra });
+const raise = async (hearingId: string) => (await as(b.president)).post(`/api/v1/court/hearings/${hearingId}/raise`, {});
+async function snapshotOf(hearingId: string) {
+  const resource = await hearingResource(hearingId);
+  if (resource?.kind !== 'hearing') throw new Error('no hearing');
+  return resource.snapshot;
+}
+/** The hearing the file was adjourned to, held today by the same bench under this clerk, the parties present. */
+async function sitAgain(f: SittingFile, clerk: TestUser): Promise<SittingFile> {
+  await sql(`UPDATE "Hearing" SET "startsAt" = $2 WHERE id = $1`, [f.nextHearingId, earlierToday()]);
+  await composeAndOpen(f.nextHearingId, { president: b.president, members: b.members, clerk });
+  await markEveryonePresent(f.caseFileId, clerk);
+  const { id } = await one<{ id: string }>(`SELECT id FROM "HearingListing" WHERE "caseFileId" = $1 AND "hearingId" = $2`, [f.caseFileId, f.nextHearingId]);
+  return { ...f, clerk, hearingId: f.nextHearingId, listingId: id };
+}
+/** A brief of a party, filed then, and served then or not at all. */
+async function brief(f: SittingFile, partyId: string, filedAt: Date, servedAt: Date | null): Promise<void> {
+  const [draftId, orderId] = [randomUUID(), randomUUID()];
+  await sql(`INSERT INTO "BriefDraft" (id, "caseFileId", "partyId", "ownerUserId", channel, kind, "createdAt", "updatedAt", "filedAt") VALUES ($1, $2, $3, $4, 'ELECTRONIC', 'REPLY', $5, $5, $5)`, [draftId, f.caseFileId, partyId, defenseLawyer.id, filedAt]);
+  if (servedAt) await sql(`INSERT INTO "Document" (id, "caseFileId", "storageKey", sha256, "byteSize", "mediaType", "docType", channel, "depositedAt", generated, visibility) VALUES ($1, $2, $3, $4, 1, 'application/json', 'ORDER', 'ELECTRONIC', $5, true, 'DEPOSITOR_AND_COURT')`, [orderId, f.caseFileId, `cases/${f.caseFileId}/${orderId}`, 'e'.repeat(64), servedAt]);
+  await sql(
+    `INSERT INTO "Brief" (id, "caseFileId", "partyId", "draftId", kind, channel, paragraphs, "filedByUserId", "filedAt", "servedAt", "serviceDocumentId", "filedAfterReady") VALUES ($1, $2, $3, $4, 'REPLY', 'ELECTRONIC', '["نص"]'::jsonb, $5, $6, $7, $8, false)`,
+    [randomUUID(), f.caseFileId, partyId, draftId, defenseLawyer.id, filedAt, servedAt, servedAt ? orderId : null],
+  );
+}
 /** A case act refused by the state of the file or the relation of who asks (endpoint.ts). */
 const NOT_NOW = 403;
 
@@ -314,17 +340,8 @@ describe('lot 5ج: who knows of the minutes', () => {
   it('a brief not served is not told of in what was submitted (س74)', async () => {
     const f = await file();
     const at = (days: number) => new Date(clock.now().getTime() - days * DAY);
-    const brief = async (partyId: string, served: boolean) => {
-      const [draftId, orderId] = [randomUUID(), randomUUID()];
-      await sql(`INSERT INTO "BriefDraft" (id, "caseFileId", "partyId", "ownerUserId", channel, kind, "createdAt", "updatedAt", "filedAt") VALUES ($1, $2, $3, $4, 'ELECTRONIC', 'REPLY', $5, $5, $5)`, [draftId, f.caseFileId, partyId, defenseLawyer.id, at(2)]);
-      if (served) await sql(`INSERT INTO "Document" (id, "caseFileId", "storageKey", sha256, "byteSize", "mediaType", "docType", channel, "depositedAt", generated, visibility) VALUES ($1, $2, $3, $4, 1, 'application/json', 'ORDER', 'ELECTRONIC', $5, true, 'DEPOSITOR_AND_COURT')`, [orderId, f.caseFileId, `cases/${f.caseFileId}/${orderId}`, 'e'.repeat(64), at(1)]);
-      await sql(
-        `INSERT INTO "Brief" (id, "caseFileId", "partyId", "draftId", kind, channel, paragraphs, "filedByUserId", "filedAt", "servedAt", "serviceDocumentId", "filedAfterReady") VALUES ($1, $2, $3, $4, 'REPLY', 'ELECTRONIC', '["نص"]'::jsonb, $5, $6, $7, $8, false)`,
-        [randomUUID(), f.caseFileId, partyId, draftId, defenseLawyer.id, at(2), served ? at(1) : null, served ? orderId : null],
-      );
-    };
-    await brief(f.partyIds[1], true);
-    await brief(f.partyIds[0], false);
+    await brief(f, f.partyIds[1], at(2), at(1));
+    await brief(f, f.partyIds[0], at(2), null);
     const minutesId = await written(f);
     await adjourn(f);
     expect((await clerkSigns(f, minutesId)).status).toBe(200);
@@ -385,12 +402,8 @@ describe('lot 5ج: a withdrawal or a settlement stated in the hearing (arts. 8 a
 });
 
 describe('lot 5ج: «توقيع سجل الجلسة» (arts. 91 and 112)', () => {
-  const register = async (user: TestUser, hearingId: string, extra: Record<string, unknown> = {}) => (await as(user)).post(`/api/v1/court/hearings/${hearingId}/register`, { secret: SECRET, ...extra });
-  const raise = async (hearingId: string) => (await as(b.president)).post(`/api/v1/court/hearings/${hearingId}/raise`, {});
   const read = async (user: TestUser, hearingId: string) => {
-    const resource = await hearingResource(hearingId);
-    if (resource?.kind !== 'hearing') throw new Error('no hearing');
-    return registerOf(await subjectOf(user), resource.snapshot);
+    return registerOf(await subjectOf(user), await snapshotOf(hearingId));
   };
 
   it('waits for the closing and for every minutes, then is its clerk’s and its president’s, once each', async () => {
@@ -425,6 +438,97 @@ describe('lot 5ج: «توقيع سجل الجلسة» (arts. 91 and 112)', () =>
       await expect(run(`UPDATE "HearingRegisterSignature" SET position = position`)).rejects.toThrow();
       await expect(run(`DELETE FROM "HearingRegisterSignature"`)).rejects.toThrow();
     }
+  });
+});
+
+describe('lot 5ج: what its review found', () => {
+  const RETURNED = { attendanceVersion: 1, reason: 'استكمال التجهيز', secret: SECRET };
+
+  it('R5C-1: the file gone to another panel, its minutes and their annexes stay the president’s of the hearing, who reads nothing else of it', async () => {
+    const { f, minutesId } = await submitted();
+    const { panelId } = await one<{ panelId: string }>(`SELECT "panelId" FROM "RoleAssignment" WHERE id = $1`, [otherPresident.roleAssignmentId]);
+    await sql(`UPDATE "CaseFile" SET "panelId" = $2 WHERE id = $1`, [f.caseFileId, panelId]);
+    const awaiting = async (user: TestUser) => minutesAwaiting(await subjectOf(user), await snapshotOf(f.hearingId), clock.now());
+    await refusedTo((user) => presidentSigns(f, minutesId, {}, user), [otherPresident, b.members[0], secondClerk]);
+    expect((await (await as(b.president)).get(`/api/v1/cases/${f.caseFileId}`)).status).toBe(404);
+    // He reads the text on the page of his hearing, and nobody else does.
+    expect((await awaiting(b.president)).map((x) => [x.caseFileId, x.views.map((v) => [v.stage, v.may.sign, v.may.giveBack, v.record?.proceedings])])).toEqual([[f.caseFileId, [['SUBMITTED', true, true, PROCEEDINGS]]]]);
+    for (const user of [otherPresident, b.clerk, b.members[0]]) expect(await awaiting(user), user.email).toEqual([]);
+    expect(await seen(otherPresident, f)).toEqual([]);
+    expect((await presidentSigns(f, minutesId)).status).toBe(200);
+    expect(await awaiting(b.president)).toEqual([]);
+    const annex = await correct(f, minutesId);
+    expect(annex.status, describeResponse(annex)).toBe(200);
+    expect((await one<{ targetPath: string }>(`SELECT "targetPath" FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = 'notifications.case.minutes-annex-to-sign'`, [b.president.id, f.caseFileId])).targetPath).toBe(`/court/hearings/${f.hearingId}`);
+    expect((await awaiting(b.president))[0]?.views[0]?.corrections.map((c) => c.stage)).toEqual(['SUBMITTED']);
+    await refusedTo((user) => presidentSigns(f, annex.data!.minutesId, {}, user), [otherPresident]);
+    expect((await presidentSigns(f, annex.data!.minutesId)).status).toBe(200);
+    expect((await raise(f.hearingId)).status).toBe(200);
+    expect([(await register(b.clerk, f.hearingId)).status, (await register(b.president, f.hearingId)).status]).toEqual([200, 200]);
+  });
+
+  it('R5C-2: a brief is told of in the minutes of the first hearing decided on after its service, once', async () => {
+    const f = await file();
+    const now = clock.now().getTime();
+    const [p, d] = f.partyIds;
+    // Filed and served once the first hearing had begun, before what was decided in it.
+    await brief(f, p, new Date(now - 20_000), new Date(now - 10_000));
+    await adjourn(f);
+    // Filed long before the first hearing, served after it.
+    await brief(f, d, new Date(now - 2 * DAY), clock.now());
+    const again = await sitAgain(f, b.clerk);
+    expect((await act(b.president, again, 'case.hearing.return-to-rapporteur', RETURNED)).status).toBe(200);
+    for (const [sitting, party] of [[f, 'شركة مدعية للاختبار'], [again, 'شركة مدعى عليها للاختبار']] as const) {
+      await written(sitting);
+      const view = (await seen(b.clerk, f)).find((v) => v.listingId === sitting.listingId);
+      expect(view?.preview?.record.briefs.map((x) => x.party)).toEqual([party]);
+    }
+  });
+
+  it('R5C-3: the clerk signs the whole text he read, the minutes and the register', async () => {
+    const f = await file();
+    const minutesId = await written(f);
+    expect((await seen(b.clerk, f))[0]?.preview).toBeNull();
+    await adjourn(f);
+    const [shown] = await seen(b.clerk, f);
+    expect([shown?.preview?.record.proceedings, shown?.preview?.record.decision.kind, shown?.preview?.record.decision.reasonCode]).toEqual([PROCEEDINGS, 'ADJOURNED', 'DEFENCE_TIME']);
+    const sha = shown?.preview?.sha256;
+    // Something he did not read came in since: a brief served before the decision, as the rows now have it.
+    await brief(f, f.partyIds[1], new Date(clock.now().getTime() - 2 * DAY), new Date(clock.now().getTime() - DAY));
+    const stale = await clerkSigns(f, minutesId, { contentSha256: sha });
+    expect([stale.status, stale.code]).toEqual([409, 'MINUTES_CHANGED']);
+    expect((await clerkSigns(f, minutesId, { contentSha256: undefined })).status).toBe(422);
+    expect(await count(`SELECT count(*) FROM "Document" WHERE "caseFileId" = $1 AND "docType" = 'HEARING_MINUTES'`, [f.caseFileId])).toBe(0);
+    expect((await clerkSigns(f, minutesId)).status).toBe(200);
+    const [signedView] = await seen(b.president, f);
+    expect([signedView?.record?.briefs.length, signedView?.preview]).toEqual([1, null]);
+    expect((await presidentSigns(f, minutesId)).status).toBe(200);
+    expect((await raise(f.hearingId)).status).toBe(200);
+    for (const user of [b.clerk, b.president]) {
+      const wrong = await register(user, f.hearingId, { sha256: NO_TEXT });
+      expect([wrong.status, wrong.code]).toEqual([409, 'REGISTER_CHANGED']);
+      expect((await register(user, f.hearingId, { sha256: undefined })).status).toBe(422);
+      expect((await register(user, f.hearingId)).status).toBe(200);
+    }
+  });
+
+  it('R5C-4: minutes nobody began await the clerk of their hearing, not the one of the next', async () => {
+    const f = await file();
+    await adjourn(f);
+    await sitAgain(f, secondClerk);
+    const awaits = async (user: TestUser) => {
+      const subject = await subjectOf(user);
+      return (await getDb().caseFile.count({ where: { AND: [scopesWhere(subject, clock.now(), awaitedScope(subject)), { id: f.caseFileId }] } })) === 1;
+    };
+    expect([await awaits(b.clerk), await awaits(secondClerk)]).toEqual([true, false]);
+  });
+
+  it('R5C-5: a register refused for its secret leaves its trace, and nothing of the secret', async () => {
+    const { f } = await signed();
+    expect((await raise(f.hearingId)).status).toBe(200);
+    expect((await register(b.clerk, f.hearingId, { secret: 'wrong-secret-value' })).status).toBe(422);
+    const traces = await sql<{ outcome: string; details: Record<string, unknown> }>(`SELECT outcome::text AS outcome, details FROM "Event" WHERE action = 'hearing.register.refused' AND details->>'hearingId' = $1`, [f.hearingId]);
+    expect(traces).toEqual([{ outcome: 'DENIED', details: { hearingId: f.hearingId, reason: 'SIGNING_SECRET_INVALID' } }]);
   });
 });
 

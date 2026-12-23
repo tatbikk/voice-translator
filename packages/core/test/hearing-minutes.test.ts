@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   authorize,
+  awaitsHolder,
   declarationProblem,
   minutesDuties,
   minutesKnown,
@@ -53,7 +54,7 @@ const clerk = user(4, 'CLERK_HEARING');
 const otherClerk = user(5, 'CLERK_HEARING');
 const counsel = user(6, 'LAWYER', { courtId: null });
 
-const row = (shape: Partial<MinutesRow> = {}): MinutesRow => ({ clerkUserId: clerk.userId, presidentUserId: president.userId, decided: true, stage: 'DRAFT', correctionPending: false, ...shape });
+const row = (shape: Partial<MinutesRow> = {}): MinutesRow => ({ clerkUserId: clerk.userId, presidentUserId: president.userId, courtId: COURT, panelId: PANEL, decided: true, stage: 'DRAFT', correctionPending: false, ...shape });
 const file = (rows: readonly MinutesRow[], shape: Partial<CaseSnapshot> = {}): CaseSnapshot => {
   const duties = minutesDuties(rows);
   return {
@@ -74,7 +75,8 @@ const file = (rows: readonly MinutesRow[], shape: Partial<CaseSnapshot> = {}): C
     ],
     deadlines: [],
     nextSignerUserIds: [],
-    minutesNextSignerUserIds: duties.signers,
+    minutesNextSigners: duties.signers,
+    minutesToBeginUserIds: duties.beginners,
     minutesWriterUserIds: duties.writers,
     minutesClerkSignerUserIds: duties.clerkSigners,
     minutesCorrectorUserIds: duties.correctors,
@@ -133,6 +135,27 @@ describe('lot 5ج: whose turn the minutes are', () => {
     expect([acts(clerk, two), acts(otherClerk, two), acts(president, two)]).toEqual([[], [RECORD], [SIGN, RETURN]]);
   });
 
+  it('stay the president’s of the hearing once the file went to another panel, and never the new one’s (review R5C-1)', () => {
+    const newPresident = user(9, 'PANEL_PRESIDENT', { panelId: OTHER_PANEL });
+    for (const rows of [[row({ stage: 'SUBMITTED' })], [row({ stage: 'SIGNED', correctionPending: true })]]) {
+      const moved = file(rows, { panelId: OTHER_PANEL });
+      expect([acts(president, moved), acts(newPresident, moved)]).toEqual([[SIGN, RETURN], []]);
+      // The minutes alone: nothing else of a file that is his panel’s no more.
+      expect(may(president, 'case.view', moved)).toBe(false);
+      expect(may(president, 'case.document.read', moved)).toBe(false);
+      expect(acts(user(1, 'PANEL_PRESIDENT', { panelId: OTHER_PANEL }), moved)).toEqual([]);
+    }
+    expect(acts(president, file([row()], { panelId: OTHER_PANEL }))).toEqual([]);
+  });
+
+  it('await the clerk of the hearing nobody began the minutes of, not another’s (review R5C-4)', () => {
+    const record = PROCEDURE_ACTIONS.find((a) => a.code === RECORD)!;
+    const awaits = (subject: UserSubject, rows: readonly MinutesRow[]) => awaitsHolder(record, { kind: 'case', snapshot: file(rows) }, NOW, subject);
+    const two = [row({ stage: 'NONE' }), row({ clerkUserId: otherClerk.userId, decided: false, stage: 'NONE' })];
+    expect([awaits(clerk, two), awaits(otherClerk, two)]).toEqual([true, false]);
+    expect([awaits(clerk, [row()]), awaits(clerk, [row({ stage: 'NONE', decided: false })])]).toEqual([false, false]);
+  });
+
   it('are signed, and given back without a signature', () => {
     const of = (code: string) => PROCEDURE_ACTIONS.find((a) => a.code === code);
     expect([of(RECORD)?.signature, of(SIGN)?.signature, of(RETURN)?.signature, of(CORRECT)?.signature]).toEqual([false, true, false, true]);
@@ -145,7 +168,7 @@ describe('lot 5ج: whose turn the minutes are', () => {
 });
 
 describe('lot 5ج: who knows of the minutes', () => {
-  const pending = { clerkUserId: clerk.userId, presidentUserId: president.userId, signed: false };
+  const pending = { clerkUserId: clerk.userId, presidentUserId: president.userId, courtId: COURT, panelId: PANEL, signed: false };
   const everyone = [clerk, president, member, rapporteur, otherClerk, counsel, user(9, 'COURT_PRESIDENT'), user(9, 'CLERK_REGISTRATION')];
   it('before both signed, the two alone; after, whoever opens the file', () => {
     const snapshot = file([row({ stage: 'SUBMITTED' })]);
@@ -158,6 +181,9 @@ describe('lot 5ج: who knows of the minutes', () => {
     expect(minutesKnown(user(4, 'LAWYER', { courtId: null }), snapshot, pending)).toBe(false);
     expect(minutesKnown(user(4, 'CLERK_HEARING', { courtId: OTHER_COURT }), snapshot, pending)).toBe(false);
     expect(minutesKnown(user(1, 'PANEL_PRESIDENT', { panelId: OTHER_PANEL }), snapshot, pending)).toBe(false);
+    // The file gone to another panel: still its president’s, never the new one’s (review R5C-1).
+    const moved = file([row({ stage: 'SUBMITTED' })], { panelId: OTHER_PANEL });
+    expect([minutesKnown(president, moved, pending), minutesKnown(user(9, 'PANEL_PRESIDENT', { panelId: OTHER_PANEL }), moved, pending)]).toEqual([true, false]);
   });
 });
 

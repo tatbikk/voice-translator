@@ -35,7 +35,7 @@ const snapshot: CaseSnapshot = {
     { partyId: PLAINTIFF, side: 'PLAINTIFF', counselUserIds: [LAWYER], litigantUserId: null, organizationId: null, facts: [] },
     { partyId: DEFENDANT, side: 'DEFENDANT', counselUserIds: [OPPONENT], litigantUserId: null, organizationId: null, facts: [] },
   ],
-  deadlines: [], nextSignerUserIds: [], minutesNextSignerUserIds: [], garnisheeOrganizationIds: [], summonsCodeHolderUserIds: [], cassationAccreditedUserIds: [], procedure: 'WRITTEN', presidentDeputyUserIds: [],
+  deadlines: [], nextSignerUserIds: [], minutesNextSigners: [], garnisheeOrganizationIds: [], summonsCodeHolderUserIds: [], cassationAccreditedUserIds: [], procedure: 'WRITTEN', presidentDeputyUserIds: [],
 };
 const file: Resource = { kind: 'case', snapshot };
 const subject = (role: RoleCode, userId: string, extra: Partial<UserSubject> = {}): UserSubject => ({

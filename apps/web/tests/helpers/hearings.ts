@@ -1,11 +1,15 @@
 // A hearing sitting now and a file listed in it, written through the OWNER connection under the guards of the database (Phase 5, lot
 // 5ب): its composition fixed, opened by its president, the presences marked by its clerk when asked.
 import { randomUUID } from 'node:crypto';
-import { moroccoDay, startOfMoroccoDay } from '@mahkama/core';
+import { moroccoDay, startOfMoroccoDay, type UserSubject } from '@mahkama/core';
+import { caseSnapshot } from '@/server/cases/snapshot';
 import { clock } from '@/server/clock';
+import { minutesOf } from '@/server/hearings/minutes';
+import { registerPreview } from '@/server/hearings/register';
+import { hearingResource } from '@/server/hearings/resource';
 import { createCaseFile, createPanel, createUser, theCourt, type TestUser } from './factories';
 import { giveSigningSecret } from './filings';
-import { sql } from './db';
+import { one, sql } from './db';
 
 export const HEARING_SECRET = ['Hearing', 'secret', '2026'].join('-');
 const DAY = 86_400_000;
@@ -103,4 +107,21 @@ export async function sittingFile(options: { open?: boolean; marked?: boolean; b
   if (!options.beside) await composeAndOpen(hearingId, { president, members, clerk }, options.open === false ? { open: false } : {});
   if (options.marked) await markEveryonePresent(file.id, clerk);
   return { president, members, clerk, panelId, caseFileId: file.id, hearingId, nextHearingId, partyIds, listingId };
+}
+
+/** The text the clerk is about to sign, as his page gives it to him (review R5C-3); a hash of nothing while there is none. */
+export async function textToSign(caseFileId: string, clerk: TestUser): Promise<string> {
+  const { courtId } = await one<{ courtId: string }>(`SELECT "courtId" FROM "RoleAssignment" WHERE id = $1`, [clerk.roleAssignmentId]);
+  const subject: UserSubject = { kind: 'user', userId: clerk.id, role: 'CLERK_HEARING', roleAssignmentId: clerk.roleAssignmentId, courtId, panelId: null, organizationId: null, isDemoAccount: false, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' };
+  const snapshot = await caseSnapshot(caseFileId, clock.now());
+  const views = snapshot ? await minutesOf(subject, snapshot, clock.now()) : [];
+  return views.find((v) => v.preview)?.preview?.sha256 ?? NO_TEXT;
+}
+export const NO_TEXT = '0'.repeat(64);
+
+/** The text of the register of a hearing as its page gives it to whoever signs it next (review R5C-3). */
+export async function registerToSign(hearingId: string): Promise<string> {
+  const [kept] = await sql<{ sha256: string }>(`SELECT sha256 FROM "HearingRegister" WHERE "hearingId" = $1`, [hearingId]);
+  const resource = await hearingResource(hearingId);
+  return kept?.sha256 ?? (resource?.kind === 'hearing' ? (await registerPreview(resource.snapshot))?.sha256 : undefined) ?? NO_TEXT;
 }

@@ -61,7 +61,7 @@ const snapshot = (shape: Shape = {}): CaseSnapshot => ({
   parties: [{ partyId: PARTY, side: 'PLAINTIFF', counselUserIds: [LAWYER], litigantUserId: null, organizationId: null, facts: [] }],
   deadlines: [],
   nextSignerUserIds: [],
-  minutesNextSignerUserIds: [],
+  minutesNextSigners: [],
   garnisheeOrganizationIds: [],
   summonsCodeHolderUserIds: [],
   cassationAccreditedUserIds: [],

@@ -51,7 +51,7 @@ import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { fileCase, giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
-import { draftMinutes, giveBackInHearing, HEARING_SECRET, sittingFile, type SittingFile } from '../helpers/hearings';
+import { draftMinutes, giveBackInHearing, HEARING_SECRET, sittingFile, textToSign, type SittingFile } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 import { pdfBytes } from '../helpers/samples';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -623,7 +623,7 @@ const RUNS: Readonly<Record<string, ActRun>> = {
   'case.minutes.sign': {
     file: () => minutedFile(),
     as: () => login(sittingNow().clerk),
-    run: async (client: Client, caseFileId: string) => json('case.minutes.sign', { minutesId: (await minutesRow(caseFileId)).id, expectedVersion: 1, secret: HEARING_SECRET })(client, caseFileId),
+    run: async (client: Client, caseFileId: string) => json('case.minutes.sign', { minutesId: (await minutesRow(caseFileId)).id, expectedVersion: 1, contentSha256: await textToSign(caseFileId, sittingNow().clerk), secret: HEARING_SECRET })(client, caseFileId),
   },
   'case.minutes.return': {
     file: async () => step(await minutedFile(), 'case.minutes.sign'),

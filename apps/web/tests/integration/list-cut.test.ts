@@ -387,7 +387,7 @@ describe('what the query selects is what the core grants', () => {
         if (!snapshot) continue;
         const resource = { kind: 'case', snapshot } as const;
         if (!authorize(subject, 'case.view', resource, context()).allowed) continue;
-        if (availableActions(subject, resource, context()).some((rule) => rule.procedure !== undefined && awaitsHolder(rule.procedure, resource, NOW))) awaited.push(id);
+        if (availableActions(subject, resource, context()).some((rule) => rule.procedure !== undefined && awaitsHolder(rule.procedure, resource, NOW, subject))) awaited.push(id);
       }
       const shown = await allPages(async (page) => (await dashboardFor(subject, null, context(), { awaiting: page, deadlines: 1 })).waiting);
       expect(new Set(ids(shown))).toEqual(new Set(awaited));
