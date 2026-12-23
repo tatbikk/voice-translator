@@ -237,10 +237,12 @@ const placeless = (address: CardAddress): CardAddress => {
  * it is, typed again or of another company (review of IR-08). Its place unknown,
  * so is whether it lies within the court's district (decision 69).
  */
-async function withRegisterSources(card: FilingCard, mayReadRegister: boolean): Promise<FilingCard> {
+async function withRegisterSources(card: FilingCard, mayReadRegister: boolean, stored: FilingCard): Promise<FilingCard> {
   const parties = await Promise.all(
     card.parties.map(async (party) => {
-      const claimed = ADDRESS_FIELDS.filter((field) => party[field]?.source === 'COMMERCIAL_REGISTER');
+      // Whoever may not ask the register keeps what it answered his lawyer, for the same company and address (lot 4ي, R4J-11).
+      const before = mayReadRegister ? undefined : stored.parties.find((p) => p.key === party.key && p.idNumber === party.idNumber && p.name === party.name);
+      const claimed = ADDRESS_FIELDS.filter((field) => party[field]?.source === 'COMMERCIAL_REGISTER' && (!before?.[field] || canonicalJson(before[field]) !== canonicalJson(party[field])));
       if (claimed.length === 0) return party;
       // The register is asked for whoever may look it up himself (memo row 40): a litigant's card never
       // asks it, so that it cannot confirm guesses of a company's name and address (review SEC-115-02).
@@ -296,7 +298,7 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
     // a litigant's own plaintiff with the name and the identity number of his account (memo row 35).
     const env = getEnv();
     const mayReadRegister = authorize(subject, 'registers.commercial.lookup', undefined, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed;
-    card = withLitigantIdentity(await withRegisterSources({ ...parsed.data, parties: parsed.data.parties.map(shownForKind) }, mayReadRegister), await draftFiler(draft));
+    card = withLitigantIdentity(await withRegisterSources({ ...parsed.data, parties: parsed.data.parties.map(shownForKind) }, mayReadRegister, current), await draftFiler(draft));
     // A section the server rewrote (a field the card does not show for the party, an address no
     // longer «from the register») is not attested in this request: the depositor attests what he
     // sees, and sees it again first.

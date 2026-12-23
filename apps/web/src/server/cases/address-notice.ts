@@ -44,8 +44,11 @@ type Tx = Prisma.TransactionClient;
 
 export const CHANGE_ACT = 'case.address.change-notice';
 export const ELECT_ACT = 'case.address.elect';
-/** The most files one act reaches: the log is locked meanwhile. What remains is told, and reached by the same act again. */
-export const MAX_FILES = 100;
+/**
+ * The most files one act reaches: the log is locked meanwhile (a hundred took 1.7 s beside the database, R4J-12). What remains
+ * is told, and reached by the same act again.
+ */
+export const MAX_FILES = 50;
 
 const text = (max: number) => z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(max));
 const locality = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);

@@ -194,7 +194,11 @@ describe('a draft belongs to its author alone (memo row 2)', () => {
   });
 
   it('refuses the office assistant, the registry clerk, a judge and the administrator', async () => {
-    for (const name of ['assistant', 'judge', 'admin', 'cashier'] as const) {
+    // An assistant holds the drafts he prepares for a lawyer who delegated him (lot 4ي): any other is unknown to him.
+    const assistant = await as('assistant');
+    await expectRefused(() => assistant.get(`/api/v1/filings/${draftId}`), 404, 'NOT_FOUND');
+    await expectRefused(() => assistant.post('/api/v1/filings', {}), 403, 'FORBIDDEN');
+    for (const name of ['judge', 'admin', 'cashier'] as const) {
       const client = await as(name);
       await expectRefused(() => client.get(`/api/v1/filings/${draftId}`), 403, 'FORBIDDEN');
       await expectRefused(() => client.post('/api/v1/filings', {}), 403, 'FORBIDDEN');

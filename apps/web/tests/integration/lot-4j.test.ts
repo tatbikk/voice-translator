@@ -549,6 +549,22 @@ describe('lot 4ي: the findings of its review', () => {
     expect(await pasteApplication(draft, 'كتب بعد إنهاء التفويض', actor)).toMatchObject({ ok: false, status: 409, code: 'DRAFT_CHANGED' });
   });
 
+  it('R4J-11: saving the card, he keeps the address the register gave his lawyer, and gives none that source himself', async () => {
+    const lawyer = await lawyerOf(firm, 'register-lawyer');
+    const assistant = await assistantOf(firm, 'register-assistant');
+    await delegated(lawyer, assistant);
+    const c = await as(assistant);
+    const draftId = (await c.post<{ draftId: string }>('/api/v1/filings/prepared', { lawyerUserId: lawyer.id })).data?.draftId ?? '';
+    const office = { value: 'شارع المثال، الرباط', source: 'COMMERCIAL_REGISTER', locality: 'rabat' };
+    const card = (summary: string, registeredOffice: object) => ({ parties: [{ key: 'p1', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة السجل', idNumber: 'DEMO-RC-4J', registeredOffice }], summary, claims: [] });
+    await sql(`UPDATE "FilingDraft" SET card = $2::jsonb WHERE id = $1`, [draftId, JSON.stringify(card('قبل', office))]);
+    const saved = async () => (await one<{ office: unknown }>(`SELECT card->'parties'->0->'registeredOffice' AS office FROM "FilingDraft" WHERE id = $1`, [draftId])).office;
+    expectIs(await c.post(`/api/v1/filings/${draftId}`, { card: card('بعد', office) }), 200);
+    expect(await saved()).toEqual(office);
+    expectIs(await c.post(`/api/v1/filings/${draftId}`, { card: card('بعد', { ...office, value: 'عنوان آخر' }) }), 200);
+    expect(await saved()).toEqual({ value: 'عنوان آخر', source: 'DECLARED' });
+  });
+
   it('R4J-6: an organisation known already is joined by an assistant alone, and the log names it', async () => {
     const c = await sure(admin);
     const create = (role: string, organizationId: string, n: number) =>
