@@ -1,9 +1,11 @@
 // Phase 8, lot 8أ, written before the code: what the core decides of the AI layer (docs/phases/phase-8.md, «الشطر 8أ»; art. 624;
 // conception, lines 23 to 37 and 425; decisions 96, 160, 301 and 302).
-//   - No function is built yet: none can be used, nor activated in a court, whatever the administrator assigned to it.
+//   - A function not built can be neither used nor activated in a court, whatever the administrator assigned to it (the summary is
+//     built since lot 8ب).
 //   - A request is decided on the activation in the file's court, then on the subject's right, then on the isolation of the file;
 //     a file its subject may not know is «not found», whether the function is active in its court or not.
-//   - What is sent comes from the file asked about alone, and only from documents the subject may read in it.
+//   - What is sent comes from the file asked about alone, and only from documents and briefs the subject may read in it; nothing is
+//     asked while the file is in deliberation (lot 8ب, until lot 8ن).
 //   - In production an external provider needs an explicit permission, and speech is never transcribed by one.
 //   - The settings are the system administrator's alone; every change is a human decision that opens its confirmation window.
 //   - What a provider answers is checked against the template and its paragraphs before anyone sees it.
@@ -24,6 +26,7 @@ import {
   providerPermitted,
   validateEventDetails,
   type AiFunctionDefinition,
+  type AiSource,
   type CaseSnapshot,
   type Resource,
   type RoleCode,
@@ -77,26 +80,27 @@ const document = (n: number, rapporteur: number, visibility: 'CASE' | 'PANEL' | 
 /** A function as a later lot will build it, usable by whoever may open the file. */
 const built: AiFunctionDefinition = { code: 'SUMMARY', capability: 'TEXT', action: 'case.view' };
 const judge = user(1, 'JUDGE_RAPPORTEUR');
+const UNBUILT = AI_FUNCTION_CODES.filter((code) => code !== 'SUMMARY');
 
-describe('the functions of the layer (lot 8أ)', () => {
-  it('are each named once, with a known capability, and none is built yet', () => {
+describe('the functions of the layer (lots 8أ and 8ب)', () => {
+  it('are each named once, with a known capability, and the summary alone is built', () => {
     expect(new Set(AI_FUNCTION_CODES).size).toBe(AI_FUNCTION_CODES.length);
     for (const code of AI_FUNCTION_CODES) {
       expect(AI_FUNCTIONS[code].code).toBe(code);
       expect(AI_CAPABILITIES).toContain(AI_FUNCTIONS[code].capability);
-      expect(AI_FUNCTIONS[code].action, code).toBeNull();
+      expect(AI_FUNCTIONS[code].action, code).toBe(code === 'SUMMARY' ? 'case.ai.summary' : null);
     }
   });
 
   it('cannot be used while not built, even marked active', () => {
-    for (const code of AI_FUNCTION_CODES) {
-      const decided = decideAiUse({ fn: AI_FUNCTIONS[code], active: true, subject: judge, resource: file(1, 1), passages: [document(1, 1)], context: CONTEXT });
+    for (const code of UNBUILT) {
+      const decided = decideAiUse({ fn: AI_FUNCTIONS[code], active: true, subject: judge, resource: file(1, 1), sources: [document(1, 1)], context: CONTEXT });
       expect(decided, code).toEqual({ allowed: false, reason: 'FUNCTION_NOT_ACTIVE' });
     }
   });
 
   it('are not activated while not built, not measured or not assigned', () => {
-    expect(activationRefusal({ fn: AI_FUNCTIONS.SUMMARY, measured: true, assigned: true })).toBe('AI_FUNCTION_NOT_READY');
+    expect(activationRefusal({ fn: AI_FUNCTIONS.ASK_FILE, measured: true, assigned: true })).toBe('AI_FUNCTION_NOT_READY');
     expect(activationRefusal({ fn: built, measured: false, assigned: true })).toBe('AI_FUNCTION_NOT_MEASURED');
     expect(activationRefusal({ fn: built, measured: true, assigned: false })).toBe('AI_FUNCTION_NOT_ASSIGNED');
     expect(activationRefusal({ fn: built, measured: true, assigned: true })).toBeNull();
@@ -105,7 +109,7 @@ describe('the functions of the layer (lot 8أ)', () => {
 
 describe('the gate of a request', () => {
   const ask = (input: Partial<Parameters<typeof decideAiUse>[0]>) =>
-    decideAiUse({ fn: built, active: true, subject: judge, resource: file(1, 1), passages: [document(1, 1)], context: CONTEXT, ...input });
+    decideAiUse({ fn: built, active: true, subject: judge, resource: file(1, 1), sources: [document(1, 1)], context: CONTEXT, ...input });
 
   it('lets through the judge of the file, on a document of the file', () => {
     expect(ask({})).toEqual({ allowed: true });
@@ -124,17 +128,37 @@ describe('the gate of a request', () => {
   });
 
   it('refuses a passage of another file, even one the same judge may read', () => {
-    expect(ask({ passages: [document(1, 1), document(2, 1)] })).toEqual({ allowed: false, reason: 'OUTSIDE_FILE' });
+    expect(ask({ sources: [document(1, 1), document(2, 1)] })).toEqual({ allowed: false, reason: 'OUTSIDE_FILE' });
   });
 
   it('refuses a passage of a document the subject may not read in the file', () => {
     const clerk = user(4, 'CLERK_HEARING');
     expect(ask({ subject: clerk })).toEqual({ allowed: true });
-    expect(ask({ subject: clerk, passages: [document(1, 1, 'PANEL')] })).toEqual({ allowed: false, reason: 'PASSAGE_NOT_READABLE' });
+    expect(ask({ subject: clerk, sources: [document(1, 1, 'PANEL')] })).toEqual({ allowed: false, reason: 'PASSAGE_NOT_READABLE' });
+  });
+
+  it('lets a brief through to whoever reads it, and refuses one not served to the other side (س74)', () => {
+    const brief = (n: number, servedAt: Date | null = null): AiSource => ({ kind: 'case-brief', caseFileId: id(500 + n), id: id(800 + n), partyId: id(41), servedAt });
+    expect(ask({ sources: [document(1, 1), brief(1)] })).toEqual({ allowed: true });
+    expect(ask({ sources: [brief(2)] }), 'of another file').toEqual({ allowed: false, reason: 'OUTSIDE_FILE' });
+    const counsel = user(5, 'LAWYER', null);
+    const parties = [
+      { partyId: id(41), side: 'PLAINTIFF', counselUserIds: [], litigantUserId: null, organizationId: null },
+      { partyId: id(42), side: 'DEFENDANT', counselUserIds: [counsel.userId], litigantUserId: null, organizationId: null },
+    ];
+    const defended = { kind: 'case', snapshot: { ...snapshot(1, 1), parties } as unknown as CaseSnapshot } satisfies Resource;
+    expect(ask({ subject: counsel, resource: defended, sources: [brief(1)] })).toEqual({ allowed: false, reason: 'PASSAGE_NOT_READABLE' });
+    expect(ask({ subject: counsel, resource: defended, sources: [brief(1, NOW)] }), 'once served').toEqual({ allowed: true });
+  });
+
+  it('refuses every function while the file is in deliberation', () => {
+    const deliberating = { ...snapshot(1, 1), status: 'IN_DELIBERATION' } as CaseSnapshot;
+    expect(ask({ resource: { kind: 'case', snapshot: deliberating } })).toEqual({ allowed: false, reason: 'IN_DELIBERATION' });
+    expect(ask({ subject: user(2, 'JUDGE_RAPPORTEUR'), resource: { kind: 'case', snapshot: deliberating } }), 'the file of another tells nothing').toEqual({ allowed: false, reason: 'NOT_FOUND' });
   });
 
   it('refuses a passage that is no document of a file, and a request on anything but a file', () => {
-    expect(ask({ passages: [file(1, 1)] })).toEqual({ allowed: false, reason: 'OUTSIDE_FILE' });
+    expect(ask({ sources: [file(1, 1)] })).toEqual({ allowed: false, reason: 'OUTSIDE_FILE' });
     expect(ask({ resource: { kind: 'new-filing' } }).allowed).toBe(false);
     expect(ask({ resource: undefined }).allowed).toBe(false);
   });
@@ -193,6 +217,9 @@ describe('the settings of the layer are the system administrator\'s alone', () =
         'admin.ai.function.activate',
         'admin.ai.function.deactivate',
         'admin.ai.user-cap.set',
+        // lot 8ب
+        'admin.ai.measurement.run',
+        'admin.ai.measurement.assess',
       ].sort(),
     );
   });

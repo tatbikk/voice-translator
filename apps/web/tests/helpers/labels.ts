@@ -26,6 +26,7 @@ export const PAGE_TITLES = {
   dashboard: 'لوحة البداية', // contract §7, study
   office: 'حساب المكتب', // screens.office; study, «من حساب مكتبه»
   calculator: 'الآلة الحاسبة', // screens.cases-:caseId-calculator; conception, line 355
+  synthesis: 'المذكرة التركيبية', // screens.cases-:caseId-synthesis; glossary, study «المرحلة الخامسة» (lot 8ب)
   deadlines: 'تقويم الآجال', // screens.deadlines; conception, line 177
   notifications: 'الإشعارات', // contract §7
   account: 'الحساب الشخصي', // contract §7, study (fifth element of the top bar)
@@ -33,6 +34,7 @@ export const PAGE_TITLES = {
   adminAccounts: 'الحسابات', // contract §7
   adminAccountsNew: 'إنشاء حساب', // contract §7
   adminAccount: 'الحساب',
+  adminAiMeasurement: 'تقرير القياس', // proposed: screens.admin-ai-measurements-:measurementId (lot 8ب)
   demoOutbox: 'صندوق الرسائل الصادرة', // contract §7, prompt
   caseFile: 'صفحة الملف', // study «العناصر المشتركة» (Phase 1)
   // Phase 2 (docs/phases/phase-2.md)

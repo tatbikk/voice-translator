@@ -21,6 +21,7 @@ import { caseScenario, hearingToPreside, openExpertMission } from '../helpers/ca
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
+import { measurementUnderWay, summaryOfFile } from '../helpers/ai-fixtures';
 import { Client, describeResponse, loadEndpoints, type ApiResponse, type EndpointEntry, type RequestOptions } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -344,6 +345,22 @@ const PROBES: Readonly<Record<string, Probe>> = {
     await client.post('/api/v1/admin/ai/functions/SUMMARY/activate', { courtId });
     return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/functions/SUMMARY/deactivate', { courtId }, o) };
   },
+  // Lot 8ب: the measurement of a function, before its activation (decision 303).
+  'admin.ai.measurement.start': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    await client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-csrf' }] });
+    return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/functions/SUMMARY/measurements', { rank: 0 }, o) };
+  },
+  'admin.ai.measurement.next': async () => {
+    const { client, measurementId } = await measurementUnderWay();
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/ai/measurements/${measurementId}/next`, {}, o) };
+  },
+  'admin.ai.measurement.assess': async () => {
+    const { client, measurementId } = await measurementUnderWay();
+    const ran = await client.post<{ itemCode: string }>(`/api/v1/admin/ai/measurements/${measurementId}/next`, {});
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/ai/measurements/${measurementId}/assess`, { itemCode: ran.data!.itemCode, verdict: 'ACCEPTED' }, o) };
+  },
   'admin.ai.user-cap.set': async () => {
     const { client } = await adminSession();
     return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/user-cap', { dailyCap: 40 }, o) };
@@ -538,6 +555,17 @@ const PROBES: Readonly<Record<string, Probe>> = {
     await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [file.id, judge.id]);
     const c = await login(judge);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/cases/${file.id}/judge-notes`, { text: 'ملاحظة', revision: 0 }, o) };
+  },
+  // Phase 8, lot 8ب: the summary of a file, asked and closed by its judge.
+  'cases.ai.summary.request': async () => {
+    const { c, path, body } = await summaryOfFile();
+    return { witness: 'changes', send: (o) => c.post(path, body, o) };
+  },
+  'cases.ai.summary.close': async () => {
+    const { c, path, body } = await summaryOfFile();
+    const asked = await c.post<{ proposalId: string }>(path, body);
+    expect(asked.status, describeResponse(asked)).toBe(200);
+    return { witness: 'changes', send: (o) => c.post(`${path}/${asked.data!.proposalId}/close`, { decision: 'ACCEPT' }, o) };
   },
   // A GET with effects (V-16): it asks the signature provider and records signature.verified, in the reader's name.
   'cases.document.signatures': async () => {

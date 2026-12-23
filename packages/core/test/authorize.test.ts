@@ -145,6 +145,7 @@ const passingResource: Partial<Record<string, Resource>> = {
   'brief.draft.create': counselledCase,
   'brief.draft.edit': { kind: 'brief-draft', snapshot: (counselledCase as { snapshot: CaseSnapshot }).snapshot, ownerUserId: USER_ID, channel: 'ELECTRONIC', filed: false },
   'case.judge-notes.write': counselledCase,
+  'case.ai.summary': counselledCase,
   'case.calculator.use': counselledCase,
   'case.file.download': counselledCase,
   'case.mission.view': missionCase,
@@ -300,6 +301,8 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'admin.ai.trial.run': ['SYSTEM_ADMIN'],
   'admin.ai.function.activate': ['SYSTEM_ADMIN'],
   'admin.ai.function.deactivate': ['SYSTEM_ADMIN'],
+  'admin.ai.measurement.run': ['SYSTEM_ADMIN'],
+  'admin.ai.measurement.assess': ['SYSTEM_ADMIN'],
   'admin.ai.user-cap.set': ['SYSTEM_ADMIN'],
   'admin.outages.record': ['SYSTEM_ADMIN'],
   'admin.outages.end': ['SYSTEM_ADMIN'],
@@ -332,6 +335,8 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // Phase 4, lot 4ك (test/space-tools.test.ts): the judges of the file for their notes and their calculator, none of whom this matrix
   // relates to its file; the parties' side for the download; the lawyer and his assistant for the calendar.
   'case.judge-notes.write': [],
+  // Phase 8, lot 8ب (test/ai-summary.test.ts): the rapporteur of the file, whom this matrix does not relate to its file.
+  'case.ai.summary': [],
   'case.calculator.use': [],
   'case.file.download': ['LAWYER'],
   'deadlines.calendar.view': ['LAWYER', 'LAWYER_ASSISTANT'],

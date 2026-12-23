@@ -1,7 +1,8 @@
 // Phase 8, lot 8أ, written before the code: the place of the AI layer in the architecture (docs/phases/phase-8.md, «المذكرة
 // الأمنية» and «الشطر 8أ»; the prompt: «طبقة الذكاء الاصطناعي لا تكتب في الملف»).
 //   - Its adapters are reached from the layer alone, and the way out of the platform from its adapters alone.
-//   - It writes in its own tables, never in a file's; only its settings write to the event log.
+//   - It writes in its own tables, never in a file's; only its settings, its measurements and the end of a proposal write to the
+//     event log. Of a file it reads the documents and the briefs filed, by one module; no other module reads the proposals (lot 8ب).
 //   - No instruction is written in the code, and a version of the instructions, once shipped, is never changed.
 //   - The test adapter is in no build, and nothing in the application calls what is there for the tests.
 import { createHash } from 'node:crypto';
@@ -36,7 +37,7 @@ describe('the AI layer in the architecture', () => {
   });
 
   it('writes in its own tables alone', () => {
-    const OWN = new Set(['aiProviderKey', 'aiAssignment', 'aiActivation', 'aiUsage', 'aiLayerSetting']);
+    const OWN = new Set(['aiProviderKey', 'aiAssignment', 'aiActivation', 'aiUsage', 'aiLayerSetting', 'aiProposal', 'aiMeasurement', 'aiMeasurementItem']);
     const hits = layer.flatMap((f) =>
       [...f.code.matchAll(/\.\s*(\w+)\s*\.\s*(?:create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\s*\(/g)]
         .filter((m) => !OWN.has(m[1] ?? ''))
@@ -44,11 +45,29 @@ describe('the AI layer in the architecture', () => {
     );
     expect(hits).toEqual([]);
     expect(layer.flatMap((f) => findAll(f, 'bare', /\$(?:executeRaw|queryRaw)\b/g))).toEqual([]);
-    expect(layer.filter((f) => f.rel !== 'server/ai/settings.ts').flatMap((f) => findAll(f, 'bare', /\b(?:appendEvent|eventTransaction|appendStandaloneEvent)\b/g))).toEqual([]);
+    expect(layer.filter((f) => !['server/ai/settings.ts', 'server/ai/measurement.ts', 'server/ai/proposals.ts'].includes(f.rel)).flatMap((f) => findAll(f, 'bare', /\b(?:appendEvent|eventTransaction|appendStandaloneEvent)\b/g))).toEqual([]);
+  });
+
+  it('takes no text to send: the gate loads it, and one module reads a file, from its documents and its briefs alone (F8-01)', () => {
+    const FILE_TABLES = new Set(['document', 'documentParagraph', 'brief', 'caseParty']);
+    const read = (f: (typeof layer)[number]) => [...f.code.matchAll(/(?:getDb\(\)|\bdb|\btx)\s*\.\s*(\w+)\s*\.\s*\w+\s*\(/g)].map((m) => m[1] ?? '');
+    const own = (table: string) => table.startsWith('ai');
+    const hits = layer.flatMap((f) => read(f).filter((table) => !own(table) && !(f.rel === 'server/ai/sources.ts' && FILE_TABLES.has(table)) && !(['server/ai/settings.ts', 'server/ai/view.ts'].includes(f.rel) && ['court', 'secretSetting'].includes(table))).map((table) => `${f.rel} reads ${table}`));
+    expect(hits).toEqual([]);
+    expect(layer.find((f) => f.rel === 'server/ai/sources.ts')).toBeDefined();
+    const gate = layer.find((f) => f.rel === 'server/ai/gate.ts');
+    const request = /export interface AiRequest<T> \{([\s\S]*?)\n\}/.exec(gate?.code ?? '')?.[1] ?? '';
+    expect(request).toMatch(/\bcaseFileId: string;/);
+    expect(request).toMatch(/\bsources: readonly AiSourceRef\[\];/);
+    expect(request, 'no field of a request holds a text or a resource').not.toMatch(/\b(?:text|input|paragraphs|passages|file)\??:/);
+  });
+
+  it('the proposals are read by the layer alone, never by the file, its archive nor its timeline (س300)', () => {
+    expect(all.filter((f) => !f.rel.startsWith('server/ai/')).flatMap((f) => findAll(f, 'code', /\baiProposal\b/g))).toEqual([]);
   });
 
   it('imports from the server only what it is listed to need (review R8A-3)', () => {
-    const MAY = new Set(['server/auth/sessions.ts', 'server/auth/tokens.ts', 'server/clock.ts', 'server/config/env.ts', 'server/db.ts', 'server/events/append.ts', 'server/http/responses.ts', 'server/log.ts', 'server/secrets/store.ts', 'server/security/rate-limit.ts', 'server/security/refusals.ts']);
+    const MAY = new Set(['server/auth/sessions.ts', 'server/auth/tokens.ts', 'server/cases/resources.ts', 'server/clock.ts', 'server/config/env.ts', 'server/db.ts', 'server/events/append.ts', 'server/http/responses.ts', 'server/keys.ts', 'server/log.ts', 'server/secrets/store.ts', 'server/security/rate-limit.ts', 'server/security/refusals.ts']);
     const hits = layer.flatMap((f) =>
       specifiers(f)
         .map((s) => resolveImport(f, s.value))
@@ -84,8 +103,8 @@ describe('the AI layer in the architecture', () => {
     expect(all.filter((f) => f.text.includes(AI_TEST_ADAPTER_MARKER)).map((f) => f.rel)).toEqual([]);
   });
 
-  it('every version of the instructions is locked by its hash', () => {
-    const dir = join(SRC_ROOT, 'server', 'ai', 'instructions');
+  it.each(['instructions', 'measurement-sets'])('every version of the %s is locked by its hash', (folder) => {
+    const dir = join(SRC_ROOT, 'server', 'ai', folder);
     expect(existsSync(dir)).toBe(true);
     const files = readdirSync(dir).filter((f) => f !== 'versions.json').sort();
     expect(files.length).toBeGreaterThan(0);
@@ -93,7 +112,7 @@ describe('the AI layer in the architecture', () => {
     expect(Object.keys(locked).sort()).toEqual(files);
     for (const file of files) {
       const text = readFileSync(join(dir, file));
-      expect(createHash('sha256').update(text).digest('hex'), `${file}: a change of instructions is a new version`).toBe(locked[file]);
+      expect(createHash('sha256').update(text).digest('hex'), `${file}: a change is a new version`).toBe(locked[file]);
       const { id, version } = JSON.parse(text.toString('utf8')) as { id: string; version: number };
       expect(file).toBe(`${id}.v${String(version)}.json`);
     }

@@ -60,6 +60,12 @@ test.describe('the tools of the spaces (Phase 4, lot 4ك)', () => {
       await field.fill(note);
       await page.getByTestId('judge-notes').getByRole('button', { name: L.save, exact: true }).click();
       await expect(page.getByTestId('judge-notes')).toContainText(L.notesSaved);
+      // The page refreshed itself: a window opened after it still carries the nonce of the page's first load (F8-05).
+      await page.waitForLoadState('networkidle');
+      await page.getByTestId('case.order.written').click();
+      await expect(page.getByRole('alertdialog')).toBeVisible();
+      await expectNoViolation(page, judge.mon, 'a window opened after a refresh');
+      await page.keyboard.press('Escape');
       await page.reload();
       await expect(field).toHaveValue(note);
       await expectAccessible(page, 'the file of the judge with its tools');

@@ -16,8 +16,6 @@ import { setAiFunctionForTests } from '@/server/ai/functions';
 import { numbered, runAiFunction } from '@/server/ai/gate';
 import { runTrial, testKey } from '@/server/ai/settings';
 import { setOutboundTransportForTests } from '@/server/outbound/client';
-import { documentResource, caseResource } from '@/server/cases/resources';
-import { clock } from '@/server/clock';
 import { adminSession, type AdminSession } from '../helpers/admin';
 import { login } from '../helpers/auth';
 import { fakeNetwork, json, modelsBody, successBody, type FakeNetwork } from '../helpers/ai-transport';
@@ -347,10 +345,10 @@ describe('the production mode (decision 96)', () => {
 describe('the activation in a court', () => {
   const activate = (courtId: string, act = 'activate', code = 'SUMMARY') => admin.client.post(`${BASE}/functions/${code}/${act}`, { courtId });
 
-  it('is refused for every function of this lot: none is built', async () => {
+  it('is refused for every function not built, and for the one built, not measured (lot 8ب)', async () => {
     const keyId = await addKey();
     expectOk(await assign(['SUMMARY'], [{ keyId, model: 'deepseek-flash' }]));
-    for (const code of AI_FUNCTION_CODES) expectCode(await activate(scenario.courtId, 'activate', code), 409, 'AI_FUNCTION_NOT_READY');
+    for (const code of AI_FUNCTION_CODES) expectCode(await activate(scenario.courtId, 'activate', code), 409, code === 'SUMMARY' ? 'AI_FUNCTION_NOT_MEASURED' : 'AI_FUNCTION_NOT_READY');
     expect(await count(`SELECT count(*) FROM "AiActivation"`)).toBe(0);
   });
 
@@ -380,6 +378,7 @@ describe('the gate of a request on a file', () => {
     const keyId = await addKey();
     expectOk(await assign(['SUMMARY'], [{ keyId, model: 'deepseek-flash' }]));
     expectOk(await admin.client.post(`${BASE}/functions/SUMMARY/activate`, { courtId: scenario.courtId }));
+    await writeText(SECRET_TEXT);
     otherFileId = (await createCaseFile({ courtId: scenario.courtId })).id;
     await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [otherFileId, scenario.users.rapporteur.id]);
   });
@@ -387,24 +386,24 @@ describe('the gate of a request on a file', () => {
 
   const subjectOf = (u: TestUser, courtId: string | null = scenario.courtId, panelId: string | null = null) =>
     ({ kind: 'user', userId: u.id, role: u.roles[0]!.role, roleAssignmentId: u.roleAssignmentId, courtId, panelId, organizationId: null, isDemoAccount: true, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' }) as const;
-  const ask = async (options: { user?: TestUser; fileId?: string; documentId?: string; documentFileId?: string; text?: string; instructions?: { id: string; version: number } } = {}) => {
+  // The gate loads the text itself since lot 8ب (F8-01): it is asked by the identifiers of a file and of its documents.
+  const ask = async (options: { user?: TestUser; fileId?: string; documentId?: string; courtId?: string; instructions?: { id: string; version: number } } = {}) => {
     const user = options.user ?? scenario.users.rapporteur;
-    const fileId = options.fileId ?? scenario.caseFileId;
-    const now = clock.now();
-    const source = await documentResource(options.documentFileId ?? scenario.caseFileId, options.documentId ?? scenario.applicationDocumentId, now);
     return runAiFunction({
       functionCode: 'SUMMARY',
-      subject: subjectOf(user),
+      subject: subjectOf(user, options.courtId),
       actor: { userId: user.id, roleAssignmentId: user.roleAssignmentId, role: user.roles[0]!.role, viaDemoSwitch: false },
       clientIdHash: 'b'.repeat(64),
       sessionId: null,
-      file: await caseResource(fileId, now),
-      passages: source ? [{ source, text: options.text ?? SECRET_TEXT }] : [],
-      instructions: options.instructions ?? { id: 'trial', version: 1 },
+      caseFileId: options.fileId ?? scenario.caseFileId,
+      sources: [{ kind: 'document', id: options.documentId ?? scenario.applicationDocumentId }],
+      instructions: options.instructions ?? { id: 'summary', version: 1 },
       schema: { type: 'object' },
       check: (text) => JSON.parse(text) as unknown,
     });
   };
+  const writeText = (text: string) =>
+    sql(`INSERT INTO "DocumentParagraph" (id, "documentId", position, text) VALUES (gen_random_uuid(), $1, 1, $2) ON CONFLICT ("documentId", position) DO UPDATE SET text = EXCLUDED.text`, [scenario.applicationDocumentId, text]);
 
   it('answers the judge of the file, and writes in the technical log who, when and what model, never the content', async () => {
     const before = await usageCount();
@@ -413,9 +412,9 @@ describe('the gate of a request on a file', () => {
     expect(network.sent).toHaveLength(1);
     expect(network.sent[0]?.text).toContain(SECRET_TEXT);
     expect(events, 'a judge who asks leaves no event of his file').toEqual([]);
-    expect(await usageCount()).toBe(before + 1);
-    const row = await one(`SELECT * FROM "AiUsage" ORDER BY at DESC, id LIMIT 1`);
-    expect(row).toMatchObject({ purpose: 'FUNCTION', functionCode: 'SUMMARY', userId: scenario.users.rapporteur.id, caseFileId: scenario.caseFileId, courtId: scenario.courtId, provider: 'DEEPSEEK', model: 'deepseek-flash', instructionsVersion: 'trial.v1', result: 'OK' });
+    expect(await usageCount(), 'one row before it leaves, one with its result (F8-03)').toBe(before + 2);
+    const row = await one(`SELECT * FROM "AiUsage" WHERE result <> 'SENT' ORDER BY "recordedAt" DESC LIMIT 1`);
+    expect(row).toMatchObject({ purpose: 'FUNCTION', functionCode: 'SUMMARY', userId: scenario.users.rapporteur.id, caseFileId: scenario.caseFileId, courtId: scenario.courtId, provider: 'DEEPSEEK', model: 'deepseek-flash', instructionsVersion: 'summary.v1', result: 'OK' });
     expect(JSON.stringify(row)).not.toContain(SECRET_TEXT);
     expect(JSON.stringify(row)).not.toContain('ملخص تجريبي');
   });
@@ -437,15 +436,9 @@ describe('the gate of a request on a file', () => {
 
   it('sends nothing for a court where the function is not active', async () => {
     const elsewhere = await createCourt();
-    const user = scenario.users.rapporteur;
     const { id: fileId } = await createCaseFile({ courtId: elsewhere.id });
-    await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [fileId, user.id]);
-    const now = clock.now();
-    const file = await caseResource(fileId, now);
-    const res = await runAiFunction({
-      functionCode: 'SUMMARY', subject: subjectOf(user, elsewhere.id), actor: null, clientIdHash: 'b'.repeat(64), sessionId: null, file, passages: [],
-      instructions: { id: 'trial', version: 1 }, schema: { type: 'object' }, check: (t) => t,
-    });
+    await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [fileId, scenario.users.rapporteur.id]);
+    const res = await ask({ fileId, courtId: elsewhere.id });
     expect(res).toEqual({ ok: false, reason: 'FUNCTION_NOT_ACTIVE' });
     expect(network.sent).toEqual([]);
   });
@@ -480,7 +473,9 @@ describe('the gate of a request on a file', () => {
 
   it('refuses a request beyond its size before it counts or leaves (review R8A-12)', async () => {
     const hits = await count(`SELECT count(*) FROM "RateLimitHit" WHERE key LIKE 'ai-%'`);
-    expect(await ask({ text: 'نص '.repeat(400_000) })).toEqual({ ok: false, reason: 'TOO_LARGE' });
+    await writeText('نص '.repeat(400_000));
+    expect(await ask()).toEqual({ ok: false, reason: 'TOO_LARGE' });
+    await writeText(SECRET_TEXT);
     expect(network.sent).toEqual([]);
     expect(await count(`SELECT count(*) FROM "RateLimitHit" WHERE key LIKE 'ai-%'`)).toBe(hits);
   });

@@ -22,7 +22,8 @@ import { ROLE_CODES, moroccoCalendarDate, moroccoDay, type RoleCode } from '@mah
 import { accountDraft, activationLinkFor, adminSession, createAccount, emailIds } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor, wrongCode } from '../helpers/auth';
 import { hearingToPreside, openExpertMission } from '../helpers/cases';
-import { capturingEvents, notificationsOf, sql, type EventRow } from '../helpers/db';
+import { measurementUnderWay, summaryOfFile } from '../helpers/ai-fixtures';
+import { capturingEvents, count, notificationsOf, sql, type EventRow } from '../helpers/db';
 import {
   createCaseFile,
   createCourt,
@@ -229,6 +230,9 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/admin/ai/functions/:code/activate': adminWithReauth,
   'POST /api/v1/admin/ai/functions/:code/deactivate': adminWithReauth,
   'POST /api/v1/admin/ai/user-cap': adminWithReauth,
+  'POST /api/v1/admin/ai/functions/:code/measurements': adminWithReauth,
+  'POST /api/v1/admin/ai/measurements/:id/next': adminWithReauth,
+  'POST /api/v1/admin/ai/measurements/:id/assess': adminWithReauth,
   // Lot «سجل الأعطال والشهادة الورقية»: the outage register (decision 111).
   'POST /api/v1/admin/outages': adminWithReauth,
   'POST /api/v1/admin/outages/:id/end': adminWithReauth,
@@ -268,6 +272,9 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   // for the staff of the court, nor for anyone else here.
   'GET /api/v1/cases/:caseId/archive': caseOpen,
   'POST /api/v1/cases/:caseId/judge-notes': caseOpen,
+  // Phase 8, lot 8ب: the summary of a file is its rapporteur's, none of the matrix's subjects.
+  'POST /api/v1/cases/:caseId/ai/summary': caseOpen,
+  'POST /api/v1/cases/:caseId/ai/summary/:proposalId/close': caseOpen,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
   'POST /api/v1/cases/:caseId/open': caseOpen,
   // Phase 4, lot 4ب: «الإدلاء بالنيابة» from the lawyer's space; a brief's draft by whoever may file one in the file (on
@@ -364,6 +371,9 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/admin/ai/functions/:code/activate': { kinds: ['action'], action: 'admin.ai.function.activate' },
   'POST /api/v1/admin/ai/functions/:code/deactivate': { kinds: ['action'], action: 'admin.ai.function.deactivate' },
   'POST /api/v1/admin/ai/user-cap': { kinds: ['action'], action: 'admin.ai.user-cap.set' },
+  'POST /api/v1/admin/ai/functions/:code/measurements': { kinds: ['action'], action: 'admin.ai.measurement.run' },
+  'POST /api/v1/admin/ai/measurements/:id/next': { kinds: ['action'], action: 'admin.ai.measurement.run' },
+  'POST /api/v1/admin/ai/measurements/:id/assess': { kinds: ['action'], action: 'admin.ai.measurement.assess' },
   'POST /api/v1/admin/outages': { kinds: ['action'], action: 'admin.outages.record' },
   'POST /api/v1/admin/outages/:id/end': { kinds: ['action'], action: 'admin.outages.end' },
   'POST /api/v1/admin/outages/:id/bulletin': { kinds: ['action'], action: 'admin.outages.bulletin' },
@@ -396,6 +406,8 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
   'GET /api/v1/cases/:caseId/archive': { kinds: ['action'], action: 'case.file.download' },
   'POST /api/v1/cases/:caseId/judge-notes': { kinds: ['action'], action: 'case.judge-notes.write' },
+  'POST /api/v1/cases/:caseId/ai/summary': { kinds: ['action'], action: 'case.ai.summary' },
+  'POST /api/v1/cases/:caseId/ai/summary/:proposalId/close': { kinds: ['action'], action: 'case.ai.summary' },
   'POST /api/v1/cases/:caseId/uploads/:action': { kinds: ['named-action'] },
   'POST /api/v1/cases/:caseId/open': { kinds: ['action'], action: 'case.file.open' },
   'POST /api/v1/appearances': { kinds: ['action'], action: 'counsel.appearance.file' },
@@ -577,6 +589,11 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'POST /api/v1/admin/ai/functions/:code/activate': ({ client }) => client.post('/api/v1/admin/ai/functions/SUMMARY/activate', { courtId: randomUUID() }),
   'POST /api/v1/admin/ai/functions/:code/deactivate': ({ client }) => client.post('/api/v1/admin/ai/functions/SUMMARY/deactivate', { courtId: randomUUID() }),
   'POST /api/v1/admin/ai/user-cap': ({ client }) => client.post('/api/v1/admin/ai/user-cap', { dailyCap: 40 }),
+  'POST /api/v1/admin/ai/functions/:code/measurements': ({ client }) => client.post('/api/v1/admin/ai/functions/SUMMARY/measurements', { rank: 3 }),
+  'POST /api/v1/admin/ai/measurements/:id/next': ({ client }) => client.post(`/api/v1/admin/ai/measurements/${randomUUID()}/next`, {}),
+  'POST /api/v1/admin/ai/measurements/:id/assess': ({ client }) => client.post(`/api/v1/admin/ai/measurements/${randomUUID()}/assess`, { itemCode: 'x', verdict: 'ACCEPTED' }),
+  'POST /api/v1/cases/:caseId/ai/summary': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/ai/summary`, { sources: [{ kind: 'document', id: fixtures.documentId }] }),
+  'POST /api/v1/cases/:caseId/ai/summary/:proposalId/close': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/ai/summary/${randomUUID()}/close`, { decision: 'ACCEPT' }),
   'POST /api/v1/admin/outages': ({ client }) => client.post('/api/v1/admin/outages', { startedAt: pastHour().toISOString() }),
   'POST /api/v1/admin/outages/:id/end': ({ client }) => client.post(`/api/v1/admin/outages/${randomUUID()}/end`, { endedAt: new Date().toISOString() }),
   'POST /api/v1/admin/outages/:id/bulletin': ({ client }) => client.post(`/api/v1/admin/outages/${randomUUID()}/bulletin`, { reference: 'BLG-MATRIX-1' }),
@@ -864,8 +881,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
     it('reaches a case file only through its reading and the two endpoints that name the action (Phase 1 memo row 9, Phase 2)', () => {
       // and the opening of a file by its rapporteur (lot 4a), which writes a record of its own and no act of the file.
       // The expert's mission is read by its own two endpoints, never the file (lot 4هـ).
-      // The file downloaded, and the private notes of its judges, no act of the file either (lot 4ك).
-      const reads = ['case.view', 'case.actions.list', 'case.file.download', 'case.judge-notes.write', 'case.document.read', 'case.file.open', 'case.mission.document.read', 'case.mission.report-draft.create', 'case.mission.report-draft.edit'];
+      // The file downloaded, and the private notes of its judges, no act of the file either (lot 4ك); nor its summary (lot 8ب).
+      const reads = ['case.ai.summary', 'case.view', 'case.actions.list', 'case.file.download', 'case.judge-notes.write', 'case.document.read', 'case.file.open', 'case.mission.document.read', 'case.mission.report-draft.create', 'case.mission.report-draft.edit'];
       for (const endpoint of ENDPOINTS) {
         const action = endpoint.access.action ?? '';
         if (action.startsWith('case.')) expect(reads, endpoint.id).toContain(action);
@@ -951,6 +968,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
       readonly run: () => Promise<ApiResponse>;
       /** one of these actions must be among the appended events (empty: any event) */
       readonly actions: readonly string[];
+      /** a request to a model: two rows of the technical log and no event (decision 301) */
+      readonly technicalLogAlone?: true;
     }
     /** Endpoints with no success path, and why. */
     const NO_SUCCESS_PATH: Readonly<Record<string, string>> = {
@@ -1195,6 +1214,31 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const { client } = await adminSession();
         await client.csrf();
         return { run: () => client.post('/api/v1/admin/ai/user-cap', { dailyCap: 40 }), actions: ['ai.user-cap.changed'] };
+      },
+      'POST /api/v1/admin/ai/functions/:code/measurements': async () => {
+        const { client } = await adminSession();
+        const keyId = await aiKeyRow(client);
+        await client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-matrix' }] });
+        return { run: () => client.post('/api/v1/admin/ai/functions/SUMMARY/measurements', { rank: 0 }), actions: ['ai.measurement.started'] };
+      },
+      // What is asked of a model is in the technical log, never in the event log (decision 301).
+      'POST /api/v1/admin/ai/measurements/:id/next': async () => {
+        const { client, measurementId } = await measurementUnderWay();
+        return { run: () => client.post(`/api/v1/admin/ai/measurements/${measurementId}/next`, {}), actions: [], technicalLogAlone: true };
+      },
+      'POST /api/v1/admin/ai/measurements/:id/assess': async () => {
+        const { client, measurementId } = await measurementUnderWay();
+        const ran = await client.post<{ itemCode: string }>(`/api/v1/admin/ai/measurements/${measurementId}/next`, {});
+        return { run: () => client.post(`/api/v1/admin/ai/measurements/${measurementId}/assess`, { itemCode: ran.data!.itemCode, verdict: 'ACCEPTED' }), actions: ['ai.measurement.assessed'] };
+      },
+      'POST /api/v1/cases/:caseId/ai/summary': async () => {
+        const { c, path, body } = await summaryOfFile();
+        return { run: () => c.post(path, body), actions: [], technicalLogAlone: true };
+      },
+      'POST /api/v1/cases/:caseId/ai/summary/:proposalId/close': async () => {
+        const { c, path, body } = await summaryOfFile();
+        const asked = await c.post<{ proposalId: string }>(path, body);
+        return { run: () => c.post(`${path}/${asked.data!.proposalId}/close`, { decision: 'ACCEPT' }), actions: ['ai.proposal.closed'] };
       },
       'POST /api/v1/admin/outages': async () => {
         const { client } = await adminSession();
@@ -1544,9 +1588,16 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
       if (!fixture) continue;
       it(`${key} appends an event when it succeeds`, async () => {
         const success = await fixture();
+        const usage = () => count(`SELECT count(*) FROM "AiUsage"`);
+        const asked = await usage();
         const { result: res, events } = await capturingEvents(success.run);
         expect(res.status, describeResponse(res)).toBeGreaterThanOrEqual(200);
         expect(res.status, describeResponse(res)).toBeLessThan(300);
+        if (success.technicalLogAlone) {
+          expect(events.map((e) => e.action), `${key} says in the event log that a model was asked`).toEqual([]);
+          expect(await usage(), `${key} left no row in the technical log`).toBe(asked + 2);
+          return;
+        }
         expect(events.length, `${key} appended no event`).toBeGreaterThan(0);
         if (success.actions.length > 0) {
           const actions = events.map((e) => e.action);
