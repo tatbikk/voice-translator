@@ -39,6 +39,8 @@ export interface ApiResponse<T = unknown> {
   readonly status: number;
   readonly headers: Headers;
   readonly text: string;
+  /** the body as it was sent (an archive, lot 4ك) */
+  readonly bytes: Uint8Array;
   /** the parsed body when it is JSON, otherwise undefined */
   readonly json: unknown;
   /** the body when it has the shape of the platform envelope */
@@ -385,7 +387,8 @@ export class Client {
   }
 
   private async absorb<T>(method: Method, path: string, endpointId: string, response: Response): Promise<ApiResponse<T>> {
-    const text = await response.text();
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const text = new TextDecoder().decode(bytes);
     const setCookies = response.headers.getSetCookie();
     for (const header of setCookies) {
       const { name, value, attributes } = parseSetCookie(header);
@@ -420,6 +423,7 @@ export class Client {
       status: response.status,
       headers: response.headers,
       text,
+      bytes,
       json,
       envelope,
       data: envelope?.ok ? envelope.data : undefined,
