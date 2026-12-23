@@ -46,7 +46,7 @@ import {
 } from './paper-certificate';
 import { inspectUpload, uploadTitle } from '../uploads/inspect';
 import type { ClaimPaymentInput } from '../briefs/claims';
-import { EndRepresentationBody, endRepresentation, FileBriefBody, fileBrief, FilePaperBriefBody } from '../briefs/file';
+import { EndRepresentationBody, endRepresentation, FileBriefBody, fileBrief, FilePaperBriefBody, type FiledBrief } from '../briefs/file';
 import { DeclareReadyBody, declareReady, grantReplyDeadline, ReplyDeadlineBody, ServeBriefBody, serveBrief } from '../briefs/serve';
 import {
   AuthorizeOtherBody,
@@ -1047,6 +1047,12 @@ const bailiffFiling: EnvelopeActExecutor<ScanFiling> = {
 // own, signed with its author's secret; what they write is server/briefs/file.ts's. The rapporteur is told; the
 // opponent is not, and does not read the brief until it is served (س74). «إنهاء النيابة» by the rapporteur (decision 100).
 
+/** What the rapporteur is told was filed (lot 4ط): a brief, one that carries claims, a counter or incidental claim, or an application. */
+function filingNotice(filed: Pick<FiledBrief, 'kind' | 'concludes' | 'claims'>): string {
+  if (filed.concludes) return filed.claims > 0 ? 'notifications.case.brief-with-claims-filed' : 'notifications.case.brief-filed';
+  return filed.kind === 'ADDITIONAL_APPLICATION' || filed.kind === 'CORRECTIVE_APPLICATION' ? 'notifications.case.application-filed' : 'notifications.case.claim-filed';
+}
+
 function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: string; originalLocation: string | null; payment: ClaimPaymentInput | null }> {
   const code = channel === 'ELECTRONIC' ? 'case.brief.file' : 'case.brief.file-paper';
   return {
@@ -1063,7 +1069,7 @@ function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: st
       const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
       const filed = await fileBrief(tx, { caseFileId, snapshot, subject, actor, now, draftId: value.draftId, channel, originalLocation: value.originalLocation, payment: value.payment, legalBasis: basisOfAct(code, context) });
       if (!filed.ok) throw new InputRefused(filed.reason, filed.status, filed.code, filed.record ?? null);
-      await inform(tx, context, code, filed.value.claims > 0 || !filed.value.concludes ? 'notifications.case.claim-filed' : 'notifications.case.brief-filed', { day: moroccoDay(now) });
+      await inform(tx, context, code, filingNotice(filed.value), { day: moroccoDay(now) });
       return {
         data: {
           briefId: filed.value.briefId,

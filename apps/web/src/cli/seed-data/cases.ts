@@ -21,7 +21,7 @@ export interface DemoParty {
   readonly addressSource: 'DECLARED' | 'COMMERCIAL_REGISTER';
   /** the number of the party's national identity card, which the simulated database of the card answers (lot 6ج) */
   readonly idNumber?: string;
-  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered';
+  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered' | 'lawyer.claiming' | 'lawyer.countering';
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
   /** the party is linked to this demo litigant's account, which accepted electronic service (lot 4هـ) */
@@ -695,6 +695,55 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     ],
     claims: [
       { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 54_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  // Phase 4, lot 4ط: the counter and additional claims (seed-data/claims.ts).
+  {
+    number: 1245,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريد مواد تغليف',
+    rapporteur: 'judge.rapporteur.eighth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد حاء كاف', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 84', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.claiming' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد ذال نون', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 86', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.countering' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 41_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1246,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أشغال كهرباء',
+    rapporteur: 'judge.rapporteur.eighth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد كاف ثاء', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 88', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.claiming' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد شين ياء', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 90', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.countering' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 38_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1247,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن خدمات نقل بضائع',
+    rapporteur: 'judge.rapporteur.eighth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد فاء واو', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 92', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.claiming' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد لام غين', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 94', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.countering' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 52_000 },
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },

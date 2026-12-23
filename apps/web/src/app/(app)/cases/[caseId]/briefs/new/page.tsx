@@ -1,4 +1,4 @@
-import { briefActOf, formatCaseNumber } from '@mahkama/core';
+import { BRIEF_KINDS, briefActOf, briefKindsOf, CLAIM_NATURE_CODES, claimsAdmitted, claimsRequired, CONCLUSION_KINDS, formatCaseNumber } from '@mahkama/core';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { dictionary } from '@/i18n/dictionary';
@@ -7,7 +7,7 @@ import { BriefEditor } from '@/components/briefs/BriefEditor';
 import { Frame } from '@/components/shell/Frames';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { openBriefDrafts } from '@/server/briefs/drafts';
+import { briefDraftDetail, loadBriefDraft, openBriefDrafts } from '@/server/briefs/drafts';
 import { clock } from '@/server/clock';
 import { actionViews } from '@/server/cases/actions-view';
 import { caseResource } from '@/server/cases/resources';
@@ -40,10 +40,20 @@ export default async function NewBriefPage({ params }: { params: Promise<{ caseI
   if (!view) return null;
   // Counsel drafts only for a party he represents; the registration clerk for any party of the file.
   const represented = new Set(resource.snapshot.parties.filter((p) => p.counselUserIds.includes(subject.userId)).map((p) => p.partyId));
-  const parties = view.parties.filter((p) => paper || represented.has(p.id)).map((p) => ({ id: p.id, name: p.displayName }));
+  const sides = new Map(resource.snapshot.parties.map((p) => [p.partyId, p.side]));
+  // The kinds of each party's side, without those that need a claim where none may be filed (lot 4ط).
+  const admitted = claimsAdmitted(resource.snapshot.kind, resource.snapshot.status);
+  const parties = view.parties.flatMap((p) => {
+    const side = sides.get(p.id);
+    return side && (paper || represented.has(p.id)) ? [{ id: p.id, name: p.displayName, kinds: briefKindsOf(side).filter((k) => admitted || !claimsRequired(k)) }] : [];
+  });
   const drafts = (await openBriefDrafts(subject, caseFileId)).filter((d) => d.channel === (paper ? 'PAPER' : 'ELECTRONIC'));
+  // The open draft with the fee its claims call for now (lot 4ط).
+  const last = drafts.at(-1);
+  const row = last ? await loadBriefDraft(last.id) : null;
+  const initialDraft = row ? await briefDraftDetail(row, clock.now()) : null;
   const numberText = formatCaseNumber(view.header.number);
-  const dict = dictionary(context.locale, ['errors.', 'common.', 'briefs.', 'case.nature.', 'case.docType.BRIEF', 'filing.choose', 'filing.documents.add', 'filing.documents.remove', 'terms.documentNature', 'case.act.secret', 'exchange.receipt.']);
+  const dict = dictionary(context.locale, ['errors.', 'common.', 'briefs.', 'case.nature.', 'case.docType.BRIEF', 'filing.choose', 'filing.documents.add', 'filing.documents.remove', 'terms.documentNature', 'case.act.secret', 'exchange.receipt.', 'case.claims.nature.', 'case.amount', 'filing.fee.', 'fees.basis.', 'investigations.deposit.outcome.', 'investigations.deposit.simulated']);
   return (
     <Frame context={context}>
       <PageHeader title={t(paper ? 'briefs.title.paper' : 'briefs.title.electronic')} intro={t(paper ? 'briefs.intro.paper' : 'briefs.intro.electronic')}>
@@ -59,7 +69,11 @@ export default async function NewBriefPage({ params }: { params: Promise<{ caseI
           numberText={numberText}
           channel={paper ? 'PAPER' : 'ELECTRONIC'}
           parties={parties}
-          initialDraft={drafts.at(-1) ?? null}
+          defaultKinds={CONCLUSION_KINDS}
+          requiredKinds={BRIEF_KINDS.filter(claimsRequired)}
+          natures={CLAIM_NATURE_CODES}
+          claimsAdmitted={admitted}
+          initialDraft={initialDraft}
           lines={{ effectLabel: t('actions.confirm.effect'), effect: act.effect, notifiedLabel: t('actions.confirm.notified'), notified: act.notified, basisLabel: t('actions.confirm.legalBasis'), basis: act.legalBasis }}
           title={act.label}
           dict={dict}

@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { formatMoroccoDate } from '@mahkama/core';
 import { apiPost, navigate } from '@/components/client/api';
-import { errorText, money } from '@/components/client/messages';
+import { errorText } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
+import { FeeTable } from './FeeTable';
 import { CONTROL, LabeledInput, type StepProps } from './parts';
 import { stepNumber } from './steps';
 
@@ -13,9 +14,7 @@ import { stepNumber } from './steps';
 // rate, the way the rates apply or the fee of a claim without a fixed amount is
 // an open question, and paid through the gateway. A claim without a fixed
 // amount that the table does not put outside the base has a line of its own.
-// The amount is never sent by the browser. A rate is written with the decimal
-// comma, the dot being the thousands separator of the platform (glossary,
-// rule 7; review P2-L-20). Online it is screen 6: «أداء الرسوم القضائية» opens
+// The amount is never sent by the browser. Online it is screen 6: «أداء الرسوم القضائية» opens
 // once the lawyer signed, and its success registers the file (decision 120);
 // on paper it is screen 5, before the clerk's authentication.
 
@@ -55,38 +54,7 @@ export function FeeStep({ view, dict, t, busy, update }: StepProps) {
   return (
     <div>
       <p className="mb-5 text-text-muted">{t('filing.fee.intro')}</p>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-start">
-          <caption className="sr-only">{t('filing.fee.caption')}</caption>
-          <thead>
-            <tr className="border-b border-line-strong">
-              <th scope="col" className="px-2 py-2 text-start">{t('filing.fee.columns.line')}</th>
-              <th scope="col" className="px-2 py-2 text-start">{t('filing.fee.columns.base')}</th>
-              <th scope="col" className="px-2 py-2 text-start">{t('filing.fee.columns.amount')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {fee.lines.map((line, i) => (
-              <tr key={`${line.kind}:${String(i)}`} className="border-b border-line">
-                <th scope="row" className="px-2 py-2 text-start font-normal">
-                  {t(line.basis, line.claimNature ? { claim: t(`case.claims.nature.${line.claimNature}`) } : {})}
-                  {line.rateBasisPoints !== null ? ` (${t('filing.fee.rate', { rate: (line.rateBasisPoints / 100).toString().replace('.', ',') })})` : ''}
-                  {line.uncertain ? <span className="block text-sm text-elapsed">{t('common.provisionalValue')}</span> : null}
-                </th>
-                <td className="px-2 py-2">{line.baseCents === null ? '—' : money(dict, line.baseCents)}</td>
-                <td className="px-2 py-2">{money(dict, line.amountCents)}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th scope="row" className="px-2 py-3 text-start">{t('filing.fee.total')}</th>
-              <td />
-              <td className="px-2 py-3 font-semibold">{money(dict, fee.totalCents)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <FeeTable lines={fee.lines} totalCents={fee.totalCents} dict={dict} t={t} />
       {fee.uncertain ? <p className="mt-3 text-elapsed">{t('common.provisionalValue')}: {t('filing.fee.uncertainWhy')}</p> : null}
       {fee.excluded.length > 0 ? (
         <p className="mt-3 text-sm text-text-muted">

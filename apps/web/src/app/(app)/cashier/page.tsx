@@ -63,6 +63,7 @@ function Ledger({ t, rows, empty, label, match }: { t: Translator; rows: readonl
               <th scope="row" className={TABLE.rowHeader}>
                 <bdi dir="ltr">{r.operationRef}</bdi>
                 <span className="block text-sm font-normal text-text-muted">{dateTime(t, r.paidAt)}</span>
+                <span className="block text-sm font-normal text-text-muted">{t(`case.payments.purpose.${r.purpose}`)}</span>
               </th>
               <td className={TABLE.td}>{r.caseFile ? <a href={`/cases/${r.caseFile.id}`}><CaseNumber value={r.caseFile} labelTemplate={numberLabel} /></a> : t('cashier.notFiled')}</td>
               <td className={TABLE.td}>

@@ -155,6 +155,10 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'judge.rapporteur.seventh', fullName: 'القاضي شين راء', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
   { key: 'lawyer.producing', fullName: 'الأستاذ لام واو', roles: [{ role: 'LAWYER' }] },
   { key: 'lawyer.ordered', fullName: 'الأستاذة ميم ياء', roles: [{ role: 'LAWYER' }] },
+  // Phase 4, lot 4ط: a rapporteur and the two counsel of the files of the counter and additional claims (seed-data/claims.ts).
+  { key: 'judge.rapporteur.eighth', fullName: 'القاضي فاء كاف', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
+  { key: 'lawyer.claiming', fullName: 'الأستاذ نون جيم', roles: [{ role: 'LAWYER' }] },
+  { key: 'lawyer.countering', fullName: 'الأستاذة طاء سين', roles: [{ role: 'LAWYER' }] },
 ];
 
 export function demoEmail(key: string): string {
@@ -261,4 +265,9 @@ export const DEMO_CASES: readonly DemoCase[] = [
   { court: 'firstInstance', number: 1242, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 31, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1243, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 32, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1244, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 33, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4ط: the claims filed in the course of a case, written in preparation and brought to their states by the
+  // acts (seed-claims.ts).
+  { court: 'firstInstance', number: 1245, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 34, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1246, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 35, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1247, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 36, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

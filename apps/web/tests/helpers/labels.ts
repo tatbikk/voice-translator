@@ -737,3 +737,30 @@ export const PREPARATION = {
   place: 'خزانة مكتب التقييد (مكان مفترض)',
   warning: 'رسم الطلبات الإضافية (سبب مفترض)',
 } as const;
+
+/** The claims filed in the course of a case (Phase 4, lot 4ط; arts. 26, 69, 176 and 619): briefs.*, case.claims.* and case.payments.*. */
+export const CASE_CLAIMS = {
+  kindCounter: 'طلب مقابل', // briefs.kind.COUNTER_CLAIM
+  kindAdditional: 'المقال الإضافي', // glossary: briefs.kind.ADDITIONAL_APPLICATION
+  party: 'الطرف',
+  kind: 'نوع المذكرة',
+  nature: 'طبيعة الطلب',
+  damages: 'تعويض', // case.claims.nature.DAMAGES
+  amount: 'المبلغ بالدرهم',
+  basis: 'بيان الطلب وأساسه (اختياري)',
+  basisText: 'تعويض عن عيوب البضاعة المسلمة (أساس مفترض لبيئة العرض).',
+  textLine: 'يلتمس المدعى عليه الحكم بالتعويض على وجه المقابلة (فقرة مفترضة لبيئة العرض).',
+  save: 'حفظ الطلبات',
+  payAndFile: 'أداء الرسم وإيداع الطلب',
+  provisional: 'قيمة مؤقتة غير مؤكدة',
+  cancelled: 'إلغاء الأداء',
+  succeeded: 'نجاح الأداء',
+  notCompleted: /لم يتم الأداء|لم ينجح|لم يتم/,
+  feePaid: /رسم الطلبات المؤدى/,
+  claimsTab: 'الطلبات',
+  paymentsTab: 'الأداءات',
+  counterSection: 'claims-COUNTER',
+  noClaims: 'لا توجد في هذا الملف طلبات من هذا الصنف.',
+  claimFee: 'رسم الطلبات المقابلة والعارضة', // case.payments.purpose.CLAIM_FEE
+  claimFiled: /أودع طلب عارض أو مقابل/,
+} as const;

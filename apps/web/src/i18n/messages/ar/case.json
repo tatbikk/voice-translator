@@ -615,7 +615,7 @@
   "documents.orderCopy.investigation.heldClosing": "وتم بذلك تحقيق الدعوى في هذا الإجراء.",
   "documents.orderCopy.investigation.reason": "وذلك للتعليل الآتي: {reason}",
   "documents.orderCopy.briefService.intro": "نحن {judge}، {role} في الملف المشار إلى مراجعه أعلاه، بناء على {basis}، نأمر بتبليغ {kind} أدلى بها {filer} بتاريخ {day}، مع مستنداتها، إلى: {addressees}.",
-  "documents.orderCopy.briefService.introClaim": "نحن {judge}، {role} في الملف المشار إلى مراجعه أعلاه، بناء على {basis}، نأمر بتبليغ {kind} أدلى به {filer} بتاريخ {day}، مع مستنداته، إلى: {addressees}.",
+  "documents.orderCopy.briefService.introClaim": "نحن {judge}، {role} في الملف المشار إلى مراجعه أعلاه، بناء على {basis}، نأمر بتبليغ «{kind}» من {filer}، المودع بتاريخ {day}، مع مستنداته، إلى: {addressees}.",
   "documents.orderCopy.briefService.hash": "بصمة نص المذكرة: {hash}",
   "documents.orderCopy.briefService.claim": "{category}: {nature}، بمبلغ {amount}.",
   "documents.orderCopy.briefService.claimNoAmount": "{category}: {nature}، بلا مبلغ محدد.",

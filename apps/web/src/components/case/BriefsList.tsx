@@ -3,10 +3,12 @@ import { formatMoroccoDate, formatMoroccoTime } from '@mahkama/core';
 import type { Translator } from '@/i18n/translate';
 import type { BriefView } from '@/server/briefs/view';
 import { cx } from '@/components/ui/cx';
+import { dirhams } from './format';
 
 // «المذكرات» of the documents tab (lot 4ب): each brief the viewer reads, with its party, its kind, its date, «لم تبلغ بعد» while the
 // rapporteur has not served it (س74), «وردت ورقيا» for a paper brief, its numbered paragraphs (text, escaped by React, never
-// HTML), its file or scan and its exhibits as links to the document route, which the core guards again document by document.
+// HTML), its file or scan and its exhibits as links to the document route, which the core guards again document by document;
+// what it claims and the court fee paid with it (lot 4ط).
 
 const TAG = 'inline-block rounded border-2 px-2 text-sm font-semibold';
 
@@ -52,6 +54,26 @@ export function BriefsList({
                   ))}
                 </ol>
               </>
+            ) : null}
+            {b.claims.length > 0 ? (
+              <>
+                <h5 className="mt-3 text-sm font-semibold">{t('case.briefs.claims')}</h5>
+                <ul className="mt-1 list-disc space-y-1 ps-6" data-testid="brief-claims">
+                  {b.claims.map((c) => (
+                    <li key={c.id}>
+                      {c.amountCents === null
+                        ? t('case.briefs.claimNoAmount', { nature: t(`case.claims.nature.${c.nature}`) })
+                        : t('case.briefs.claim', { nature: t(`case.claims.nature.${c.nature}`), amount: dirhams(t, c.amountCents) })}
+                      {c.description ? <span className="block text-sm text-text-muted">{c.description}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {b.feePaid ? (
+              <p className="mt-2 text-sm" data-testid="brief-fee">
+                {t('case.briefs.feePaid', { amount: dirhams(t, b.feePaid.amountCents) })} <bdi dir="ltr" className="ltr-run">{b.feePaid.operationRef}</bdi>
+              </p>
             ) : null}
             {b.documentId ? (
               <p className="mt-3 text-sm">

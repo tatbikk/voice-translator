@@ -1,31 +1,46 @@
 'use client';
 
-import { formatMoroccoDate, formatMoroccoTime, SECURITY_POLICY } from '@mahkama/core';
+import { formatMoroccoDate, formatMoroccoTime, SECURITY_POLICY, type BriefKind } from '@mahkama/core';
 import { useRef, useState } from 'react';
 import { apiGet, apiPost, apiPostBytes, type ApiResult } from '@/components/client/api';
-import { errorText, tr, type Dict } from '@/components/client/messages';
+import { errorText, money, tr, type Dict } from '@/components/client/messages';
 import { clearRequestKey, requestKeyFor } from '@/components/client/request-key';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog';
+import { claimsDirty, claimsOfRows, ClaimsSection, rowsOf, type ClaimRow } from './ClaimsSection';
+import type { ClaimsFee } from '@/server/briefs/claims';
 import type { BriefDraftView } from '@/server/briefs/drafts';
 
 // «إيداع مذكرة» (arts. 103, 628 and 631; lot 4ب) and «إيداع ورقي» (س63). The draft is made first, for a party and a kind, and is
 // its author's alone; its text pasted or its file (Word, PDF), its exhibits each with a type and a nature, are sent as they are
 // given; filing is the act of the file, signed with the author's secret in the confirmation window, and answers with the
 // receipt: the date and the hour (art. 628) and the fingerprint of each document. A paper draft is the registration clerk's:
-// the scan, its exhibits scanned, and the place where the original is kept.
+// the scan, its exhibits scanned, and the place where the original is kept. A brief may state claims, and some kinds must
+// (lot 4ط): their court fee, computed by the platform, is paid on the simulated gateway in the same act that files it.
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base text-text';
-const KINDS = ['REPLY', 'REJOINDER', 'POST_EXPERTISE'] as const;
+const OUTCOMES = ['SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
 const NATURES = ['ORIGINAL', 'CERTIFIED_COPY', 'PHOTOCOPY'] as const;
 const MIB = 1024 * 1024;
+
+/** The draft as its route answers it: with the court fee its claims call for now. */
+export type DraftDetail = BriefDraftView & { readonly fee: ClaimsFee | null };
 
 export interface BriefEditorProps {
   readonly caseFileId: string;
   readonly numberText: string;
   readonly channel: 'ELECTRONIC' | 'PAPER';
-  readonly parties: readonly { readonly id: string; readonly name: string }[];
-  readonly initialDraft: BriefDraftView | null;
+  /** each with the kinds its side may file now (lot 4ط), computed by the server */
+  readonly parties: readonly { readonly id: string; readonly name: string; readonly kinds: readonly BriefKind[] }[];
+  /** the kinds offered before a party is chosen */
+  readonly defaultKinds: readonly BriefKind[];
+  /** the kinds that are nothing without a claim */
+  readonly requiredKinds: readonly BriefKind[];
+  /** the natures of a claim */
+  readonly natures: readonly string[];
+  /** whether claims may be filed in the file now (art. 106) */
+  readonly claimsAdmitted: boolean;
+  readonly initialDraft: DraftDetail | null;
   readonly lines: Omit<ConfirmLines, 'confirm' | 'cancel' | 'title'>;
   readonly title: string;
   readonly dict: Dict;
@@ -36,15 +51,19 @@ interface Receipt {
   readonly filedAt: Date;
   readonly documents: readonly { id: string; sha256: string; title: string | null }[];
   readonly textSha256: string | null;
+  readonly fee: { readonly amountCents: number; readonly operationRef: string } | null;
 }
 
-export function BriefEditor({ caseFileId, numberText, channel, parties, initialDraft, lines, title, dict }: BriefEditorProps) {
+export function BriefEditor({ caseFileId, numberText, channel, parties, defaultKinds, requiredKinds, natures, claimsAdmitted, initialDraft, lines, title, dict }: BriefEditorProps) {
   const t = (key: string, params?: Readonly<Record<string, string | number>>) => tr(dict, key, params);
   const paper = channel === 'PAPER';
   const code = paper ? 'case.brief.file-paper' : 'case.brief.file';
-  const [draft, setDraft] = useState<BriefDraftView | null>(initialDraft);
+  const [draft, setDraft] = useState<DraftDetail | null>(initialDraft);
   const [partyId, setPartyId] = useState(parties.length === 1 ? (parties[0]?.id ?? '') : '');
-  const [kind, setKind] = useState<(typeof KINDS)[number]>('REPLY');
+  const claimsRequired = (value: BriefKind) => requiredKinds.includes(value);
+  const [kind, setKind] = useState<BriefKind>('REPLY');
+  const [rows, setRows] = useState<readonly ClaimRow[]>(initialDraft ? rowsOf(initialDraft.claims, claimsRequired(initialDraft.kind)) : []);
+  const [outcome, setOutcome] = useState<(typeof OUTCOMES)[number] | ''>('');
   const [text, setText] = useState(initialDraft ? initialDraft.paragraphs.join('\n') : '');
   const [exhibitFile, setExhibitFile] = useState<File | null>(null);
   const [exhibitTitle, setExhibitTitle] = useState('');
@@ -63,7 +82,7 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
   const failure = (res: Extract<ApiResult<unknown>, { ok: false }>): string => (res.error.code === 'DRAFT_LIMIT' ? t('briefs.draftLimit') : errorText(dict, res.error.messageKey));
 
   /** One change of the draft, followed by a reading of it; says what was done, or why not. */
-  const change = async (work: () => Promise<ApiResult<unknown>>, done: string | ((view: BriefDraftView) => string)): Promise<boolean> => {
+  const change = async (work: () => Promise<ApiResult<unknown>>, done: string | ((view: DraftDetail) => string)): Promise<boolean> => {
     if (!draft) return false;
     setBusy(true);
     setError(null);
@@ -74,7 +93,7 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
       setError(failure(res));
       return false;
     }
-    const fresh = await apiGet<BriefDraftView>(`/api/v1/brief-drafts/${draft.id}`);
+    const fresh = await apiGet<DraftDetail>(`/api/v1/brief-drafts/${draft.id}`);
     setBusy(false);
     if (!fresh.ok) {
       setError(failure(fresh));
@@ -93,19 +112,37 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
     setBusy(true);
     setError(null);
     setMessage(null);
-    const created = await apiPost<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId, kind });
+    const created = await apiPost<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId, kind: chosen });
     if (!created.ok) {
       setBusy(false);
       setError(failure(created));
       return;
     }
-    const view = await apiGet<BriefDraftView>(`/api/v1/brief-drafts/${created.data.draftId}`);
+    const view = await apiGet<DraftDetail>(`/api/v1/brief-drafts/${created.data.draftId}`);
     setBusy(false);
     if (!view.ok) {
       setError(failure(view));
       return;
     }
     setDraft(view.data);
+    setRows(rowsOf(view.data.claims, claimsRequired(view.data.kind)));
+  };
+
+  const saveClaims = (claims: readonly Record<string, unknown>[] | null) => {
+    if (!draft) return;
+    const built = claims ? { ok: true as const, claims } : claimsOfRows(rows);
+    if (!built.ok) {
+      setMessage(null);
+      setError(t(built.key, { n: built.n }));
+      return;
+    }
+    void change(
+      () => apiPost(`/api/v1/brief-drafts/${draft.id}/claims`, { claims: built.claims }),
+      (view) => {
+        setRows(rowsOf(view.claims, claimsRequired(view.kind)));
+        return t('briefs.claims.saved');
+      },
+    );
   };
 
   const saveText = () => {
@@ -162,29 +199,63 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
       setError(t(paper ? 'briefs.file.incomplete.paper' : 'briefs.file.incomplete.electronic'));
       return;
     }
+    // What is filed and paid is what is saved: a claim typed and not saved stops the filing.
+    if (claimsAdmitted && claimsDirty(rows, draft.claims)) {
+      setError(t('briefs.claims.unsaved'));
+      return;
+    }
+    if (claimsRequired(draft.kind) && draft.claims.length === 0) {
+      setError(t('errors.CLAIMS_REQUIRED'));
+      return;
+    }
+    if (draft.claims.length > 0 && !draft.fee) {
+      setError(t('filing.fee.unavailable'));
+      return;
+    }
     setError(null);
     setDialogError(null);
     setSecret('');
+    setOutcome('');
     requestKey.current = requestKeyFor(caseFileId, `${code}:${draft.id}`);
     setOpen(true);
   };
 
   const file = async () => {
     if (!draft) return;
+    const owed = draft.claims.length > 0 ? draft.fee : null;
+    if (owed && outcome === '') {
+      setDialogError(t('briefs.pay.missing'));
+      return;
+    }
     setBusy(true);
     setDialogError(null);
-    const body: Record<string, unknown> = { draftId: draft.id, secret, ...(paper ? { originalLocation: location.trim() } : {}) };
-    const res = await apiPost<{ briefId: string; filedAt: string; textSha256: string | null; documents: Receipt['documents'] }>(`/api/v1/cases/${caseFileId}/actions/${code}`, body, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, `${code}:${draft.id}`) });
+    const body: Record<string, unknown> = {
+      draftId: draft.id,
+      secret,
+      ...(paper ? { originalLocation: location.trim() } : {}),
+      // The amount shown, never one the browser computes: the server refuses it if it is no longer the amount due.
+      ...(owed ? { payment: { outcome, amountCents: owed.totalCents } } : {}),
+    };
+    const res = await apiPost<{ briefId: string; filedAt: string; textSha256: string | null; fee: Receipt['fee']; documents: Receipt['documents'] }>(`/api/v1/cases/${caseFileId}/actions/${code}`, body, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, `${code}:${draft.id}`) });
     setBusy(false);
     setSecret('');
     if (!res.ok) {
       setDialogError(errorText(dict, res.error.messageKey));
+      if (res.error.code === 'FEE_PAYMENT_NOT_COMPLETED') {
+        // Nothing was filed: the next attempt is a new request.
+        clearRequestKey(caseFileId, `${code}:${draft.id}`);
+        requestKey.current = '';
+      }
+      if (res.error.code === 'CLAIM_FEE_CHANGED') {
+        const fresh = await apiGet<DraftDetail>(`/api/v1/brief-drafts/${draft.id}`);
+        if (fresh.ok) setDraft(fresh.data);
+      }
       return;
     }
     clearRequestKey(caseFileId, `${code}:${draft.id}`);
     requestKey.current = '';
     setOpen(false);
-    setReceipt({ briefId: res.data.briefId, filedAt: new Date(res.data.filedAt), textSha256: res.data.textSha256, documents: res.data.documents });
+    setReceipt({ briefId: res.data.briefId, filedAt: new Date(res.data.filedAt), textSha256: res.data.textSha256, fee: res.data.fee, documents: res.data.documents });
   };
 
   const partyName = (id: string) => parties.find((p) => p.id === id)?.name ?? '';
@@ -205,6 +276,12 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
           <dt className="text-sm font-semibold text-text-muted">{t('briefs.receipt.at')}</dt>
           <dd>{t('common.dateTime', { date: formatMoroccoDate(receipt.filedAt), time: formatMoroccoTime(receipt.filedAt) })}</dd>
         </dl>
+        {receipt.fee ? (
+          <p className="mt-4" data-testid="receipt-fee">
+            {t('briefs.receipt.fee', { amount: money(dict, receipt.fee.amountCents) })}
+            <span className="block text-sm text-text-muted">{t('briefs.receipt.operation')}: <bdi dir="ltr" className="ltr-run">{receipt.fee.operationRef}</bdi></span>
+          </p>
+        ) : null}
         {receipt.textSha256 ? (
           <p className="mt-4 text-sm" data-testid="receipt-text-sha">
             <span className="font-semibold">{t('exchange.receipt.textSha')}</span>: <bdi dir="ltr" className="ltr-run break-all">{receipt.textSha256}</bdi>
@@ -230,6 +307,9 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
     );
   }
 
+  const kinds = parties.find((p) => p.id === partyId)?.kinds ?? defaultKinds;
+  const chosen = kinds.includes(kind) ? kind : 'REPLY';
+
   if (!draft) {
     return (
       <section aria-labelledby="brief-start" className="card px-5 py-6 sm:px-7">
@@ -246,8 +326,8 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
         </div>
         <div className="mb-5">
           <label htmlFor="brief-kind" className="mb-1.5 block font-medium text-ink-900">{t('briefs.kind')}</label>
-          <select id="brief-kind" className={CONTROL} value={kind} onChange={(e) => { setKind(e.target.value as (typeof KINDS)[number]); }}>
-            {KINDS.map((k) => (
+          <select id="brief-kind" className={CONTROL} value={chosen} onChange={(e) => { setKind(e.target.value as BriefKind); }}>
+            {kinds.map((k) => (
               <option key={k} value={k}>{t(`briefs.kind.${k}`)}</option>
             ))}
           </select>
@@ -350,11 +430,37 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, initialD
         </fieldset>
       </section>
 
+      {claimsAdmitted ? (
+        <ClaimsSection natures={natures} rows={rows} onChange={setRows} onSave={() => { saveClaims(null); }} required={claimsRequired(draft.kind)} fee={draft.fee} hasSaved={draft.claims.length > 0} busy={busy} dict={dict} t={t} />
+      ) : draft.claims.length > 0 ? (
+        // Claims kept with a draft since claims stopped being admitted: they can only be taken out.
+        <section className="card px-5 py-6 sm:px-7">
+          <p className="mb-3">{t('errors.CLAIMS_NOT_ADMITTED')}</p>
+          <Button variant="secondary" disabled={busy} onClick={() => { saveClaims([]); }}>{t('briefs.claims.removeStale')}</Button>
+        </section>
+      ) : null}
+
       <div>
-        <Button disabled={busy} onClick={ask}>{t(paper ? 'briefs.file.submit.paper' : 'briefs.file.submit.electronic')}</Button>
+        <Button disabled={busy} onClick={ask}>{t(draft.claims.length > 0 ? 'briefs.file.submit.claims' : paper ? 'briefs.file.submit.paper' : 'briefs.file.submit.electronic')}</Button>
       </div>
 
       <ConfirmDialog open={open} onOpenChange={setOpen} busy={busy} error={dialogError} onConfirm={() => void file()} lines={{ ...lines, title, confirm: t('common.confirm'), cancel: t('common.cancel') }}>
+        {draft.claims.length > 0 && draft.fee ? (
+          <div className="mb-4">
+            <p className="font-semibold" data-testid="amount-due">{t('briefs.pay.amount', { amount: money(dict, draft.fee.totalCents) })}</p>
+            {draft.fee.uncertain ? <p className="text-sm text-elapsed">{t('common.provisionalValue')}</p> : null}
+            <p className="mt-2 text-sm text-text-muted">{t('investigations.deposit.simulated')}</p>
+            <fieldset className="mt-2">
+              <legend className="font-medium">{t('briefs.pay.outcome')}</legend>
+              {OUTCOMES.map((o) => (
+                <label key={o} className="flex min-h-11 items-center gap-2">
+                  <input type="radio" name="brief-outcome" value={o} checked={outcome === o} onChange={() => { setOutcome(o); }} />
+                  {t(`investigations.deposit.outcome.${o}`)}
+                </label>
+              ))}
+            </fieldset>
+          </div>
+        ) : null}
         <div>
           <label htmlFor="brief-secret" className="mb-1.5 block font-medium">{t('case.act.secret')}</label>
           <p className="mb-2 text-sm text-text-muted">{t('case.act.secretHint')}</p>

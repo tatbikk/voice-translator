@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { briefClaimsIssue, briefKindAllowed, concludes, moroccoDay, SECURITY_POLICY, stripInvisible, type CaseSnapshot, type LegalBasis, type UserSubject } from '@mahkama/core';
+import { briefClaimsIssue, briefKindAllowed, concludes, moroccoDay, SECURITY_POLICY, stripInvisible, type BriefKind, type CaseSnapshot, type LegalBasis, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { createCaseDocument } from '../documents/service';
 import { appendEvent, type EventActor } from '../events/append';
@@ -44,6 +44,7 @@ export interface FiledBrief {
   readonly afterReady: boolean;
   /** whether it concludes, and so meets its party's time to reply; a claim alone does not (lot 4ط) */
   readonly concludes: boolean;
+  readonly kind: BriefKind;
   readonly claims: number;
   /** the court fee paid with it for its claims, null when it claims nothing */
   readonly fee: { readonly amountCents: number; readonly operationRef: string; readonly paidAt: string } | null;
@@ -183,7 +184,7 @@ export async function fileBrief(
   const fee = settled.fee
     ? await recordClaims(tx, { caseFileId, briefId, kind: draft.kind, party, channel: input.channel, payerUserId: subject.userId, claims, fee: settled.fee, actor, now })
     : null;
-  return { ok: true, value: { briefId, partyId: draft.partyId, filedAt: now, textSha256: hash, afterReady, concludes: concludes(draft.kind), claims: claims.length, fee, documents } };
+  return { ok: true, value: { briefId, partyId: draft.partyId, filedAt: now, textSha256: hash, afterReady, concludes: concludes(draft.kind), kind: draft.kind, claims: claims.length, fee, documents } };
 }
 
 /** «إنهاء النيابة» (decision 100): the rapporteur ends a representation of the file, with its reason; the lawyer is told. */

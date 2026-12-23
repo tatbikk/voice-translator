@@ -171,6 +171,7 @@ describe('lot 4ط: the claims of the draft', () => {
     const filed = await act(s.plaintiff, s, FILE, { draftId: corrective });
     expect(filed.status, describeResponse(filed)).toBe(200);
     expect(await left(s)).toEqual({ ...NOTHING, briefs: 1 });
+    expect(await told(s.judge, s, 'notifications.case.application-filed')).toBe(1);
   });
 });
 
@@ -238,6 +239,9 @@ describe('lot 4ط: the fee is the platform’s to compute, and is paid with the 
     const carrying = await draftOf(s.defense, s, s.scenario.defendantPartyId, 'REPLY');
     expect((await act(s.defense, s, FILE, { draftId: carrying })).status).toBe(422);
     expect((await act(s.defense, s, FILE, { draftId: carrying, ...(await paid()) })).status).toBe(200);
+    // The rapporteur is told of each for what it is.
+    expect(await told(s.judge, s, 'notifications.case.brief-filed')).toBe(1);
+    expect(await told(s.judge, s, 'notifications.case.brief-with-claims-filed')).toBe(1);
     expect(await left(s)).toEqual({ briefs: 2, claims: 1, payments: 1, treasury: 1, fees: 1 });
   });
 
