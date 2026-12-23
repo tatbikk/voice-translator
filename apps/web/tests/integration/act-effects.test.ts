@@ -385,7 +385,7 @@ const RUNS: Readonly<Record<string, ActRun>> = {
   },
   'case.brief.file-paper': {
     file: async () => briefFile(),
-    as: async () => login(registryUser),
+    as: () => registryClient(),
     run: async (client: Client, caseFileId: string) => {
       const created = await client.post<{ draftId: string }>(`/api/v1/cases/${caseFileId}/brief-drafts`, { partyId: partyOf.get(caseFileId), kind: 'REJOINDER' });
       const draftId = created.data?.draftId ?? '';
@@ -600,6 +600,24 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     as: () => lawyerClient(),
     run: async (client: Client, caseFileId: string) => json('case.address.elect', { partyId: partyOf.get(caseFileId), value: 'مكتب المحامي', locality: 'casablanca' })(client, caseFileId),
   },
+  // An order in the judge's own words, and what became of it, by the office he named (lot 4ك).
+  'case.order.written': {
+    file: () => exchangeFile({ brief: false }),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.order.written', { template: 'BLANK', text: 'يضم الملف المستعار إلى هذا الملف', office: 'CLERK_REGISTRATION', openToParties: false, secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.order.record-execution': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.order.written'),
+    as: () => registryClient(),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.order.record-execution', {
+        orderId: (await one<{ id: string }>(`SELECT id FROM "WrittenOrder" WHERE "caseFileId" = $1`, [caseFileId])).id,
+        outcome: 'EXECUTED',
+        on: moroccoDay(clock.now()),
+        note: 'ضم الملف',
+        secret: await giveSigningSecret(registryUser.id, 'Registry-secret-2026'),
+      })(client, caseFileId),
+  },
   'case.order.produce-document': {
     file: () => exchangeFile({ brief: false }),
     as: () => judgeClient(),
@@ -634,7 +652,7 @@ const RUNS: Readonly<Record<string, ActRun>> = {
   },
   'case.production.record-paper': {
     file: async () => step(await exchangeFile({ brief: false }), 'case.order.produce-document'),
-    as: async () => login(registryUser),
+    as: () => registryClient(),
     run: async (client: Client, caseFileId: string) =>
       produced('case.production.record-paper', { orderId: await preparationOrderOf(caseFileId), nature: 'ORIGINAL', location: 'الخزانة 1', secret: await giveSigningSecret(registryUser.id, 'Registry-secret-2026') })(client, caseFileId),
   },
@@ -653,7 +671,7 @@ const RUNS: Readonly<Record<string, ActRun>> = {
   },
   'case.original.receive': {
     file: async () => step(await exchangeFile({ brief: false }), 'case.order.produce-original'),
-    as: async () => login(registryUser),
+    as: () => registryClient(),
     run: async (client: Client, caseFileId: string) => json('case.original.receive', { orderId: await preparationOrderOf(caseFileId), location: 'الخزانة 1', secret: await giveSigningSecret(registryUser.id, 'Registry-secret-2026') })(client, caseFileId),
   },
   'case.order.complete-fee': {
@@ -810,6 +828,8 @@ const judgeSecret = async () => giveSigningSecret((await briefJudge()).id, 'Brie
 /** One session each for the acts of lot 4د: an account signed in too often within the window is locked. */
 let judgeSession: Client | null = null;
 const judgeClient = async (): Promise<Client> => (judgeSession ??= await login(await briefJudge()));
+let registrySession: Client | null = null;
+const registryClient = async (): Promise<Client> => (registrySession ??= await login(registryUser));
 let prosecutorSession: Client | null = null;
 const prosecutorClient = async (): Promise<Client> => (prosecutorSession ??= await login(prosecutorUser));
 /** Lot 4ز: a file of the exchange referred to the prosecution of the court. */

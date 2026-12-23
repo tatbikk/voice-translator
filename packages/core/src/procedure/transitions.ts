@@ -14,6 +14,7 @@ import type { Resource } from '../subject';
 import { DEPUTY_ROLES, caseConditionHolds, type Condition, type EnvelopeCondition, type Holder, type Relation } from './conditions';
 import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot, PartyFact } from './snapshot';
 import { PRESENTATION_STATUSES } from './prosecution';
+import { WRITTEN_ORDER_OFFICES } from './written-orders';
 import { statusesBetween, type CaseKind, type CaseStatus } from './states';
 
 export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contact';
@@ -35,7 +36,8 @@ export type ProcedureResource = 'case' | 'envelope' | 'new-filing' | 'own-contac
  * - FILING_EXPERT: the expert who deposited the report an act concerns, whatever measure followed (lot 4و), told in his space;
  * - CASHIER: the cashier's office of the file's court, which pays on the judge's leave (art. 120; lot 4و);
  * - COURT_PRESIDENT: the president of the file's court, before whom the fees are objected to (art. 197; lot 4و);
- * - PANEL_PRESIDENT: the president of the file's panel, who presides over its hearing (conception, line 367; lot 4ز).
+ * - PANEL_PRESIDENT: the president of the file's panel, who presides over its hearing (conception, line 367; lot 4ز);
+ * - EXECUTING_OFFICE: the office of the file's court an order in the judge's own words names, which carries it out (lot 4ك).
  * The server resolves a target to users only once it is built; an act informing another is refused when the server loads.
  */
 export const NOTIFY_TARGETS = [
@@ -55,6 +57,7 @@ export const NOTIFY_TARGETS = [
   'CASHIER',
   'COURT_PRESIDENT',
   'PANEL_PRESIDENT',
+  'EXECUTING_OFFICE',
 ] as const;
 export type NotifyTarget = (typeof NOTIFY_TARGETS)[number];
 
@@ -513,6 +516,17 @@ at(5, 'case.fee.record-completion', {
   // What was paid in time and not recorded yet is recorded in deliberation too (review R4H-3).
   statuses: between('RAPPORTEUR_ASSIGNED', 'IN_DELIBERATION'), holders: [staff('CLERK_CASHIER')], when: [{ fact: 'FEE_AWAITED' }], articles: [619, 628],
   signature: true, meets: ['FEE_COMPLETION'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+// «أمر بصيغة القاضي» (art. 105: «يتخذ القاضي المقرر الإجراءات لجعل القضية جاهزة للحكم»; conception, lines 269 and 349; ت-187, ت-254;
+// س124; lot 4ك): in his own words, signed, for the office he names. It opens no limit, serves nobody and moves no file: what has
+// such an effect has its own act. The office records what became of it, for the rapporteur.
+at(5, 'case.order.written', {
+  statuses: between('RAPPORTEUR_ASSIGNED', 'READY'), holders: [rapporteur], articles: [105],
+  signature: true, sets: ['WRITTEN_ORDER_AWAITED'], notifies: ['EXECUTING_OFFICE'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.order.record-execution', {
+  statuses: between('RAPPORTEUR_ASSIGNED', 'IN_DELIBERATION'), holders: [h(WRITTEN_ORDER_OFFICES, 'COURT_STAFF')], when: [{ orderForOffice: true }], articles: [105],
+  signature: true, awaited: true, notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
 // «عرض الملف على النيابة العامة» (art. 20; lot 4ز; ت-266): the rapporteur's, signed, on a file referred to her: every document
 // and brief filed until then, listed in the order. Another presentation takes the place of the one before, and ends its

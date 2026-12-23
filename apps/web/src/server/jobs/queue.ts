@@ -63,6 +63,9 @@ export const JOB_TYPES = {
   // Phase 4, lot 4ي (art. 77).
   /** the receipt of a change of address, in one of the files it reached */
   'case.address-notice.print': z.strictObject({ addressNoticeId: z.uuid(), legalBasis: actBasis }),
+  // Phase 4, lot 4ك (art. 628).
+  /** the receipt of a brief filed */
+  'case.brief-receipt.print': z.strictObject({ briefId: z.uuid(), legalBasis: actBasis }),
 } as const;
 
 /** Technical values of the queue (real time), not legal rules. */
@@ -93,6 +96,7 @@ export const JOB_POLICY = {
     'case.certificate.print': 90_000,
     'case.service-minutes.print': 90_000,
     'case.address-notice.print': 90_000,
+    'case.brief-receipt.print': 90_000,
   },
 } as const;
 

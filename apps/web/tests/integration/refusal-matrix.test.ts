@@ -244,6 +244,10 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/report-drafts/:draftId/annexes/:annexId/remove': caseOpen,
   'GET /api/v1/cases/:caseId/documents/:documentId/file': caseRead,
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': caseRead,
+  // Phase 4, lot 4ك: the file is downloaded by the side of a party, and the private notes are the judges' of the file: neither exists
+  // for the staff of the court, nor for anyone else here.
+  'GET /api/v1/cases/:caseId/archive': caseOpen,
+  'POST /api/v1/cases/:caseId/judge-notes': caseOpen,
   'POST /api/v1/cases/:caseId/uploads/:action': caseStamp,
   'POST /api/v1/cases/:caseId/open': caseOpen,
   // Phase 4, lot 4ب: «الإدلاء بالنيابة» from the lawyer's space; a brief's draft by whoever may file one in the file (on
@@ -357,6 +361,8 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/report-drafts/:draftId/annexes/:annexId/remove': { kinds: ['action'], action: 'case.mission.report-draft.edit' },
   'GET /api/v1/cases/:caseId/documents/:documentId/file': { kinds: ['action'], action: 'case.document.read' },
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': { kinds: ['action'], action: 'case.document.read' },
+  'GET /api/v1/cases/:caseId/archive': { kinds: ['action'], action: 'case.file.download' },
+  'POST /api/v1/cases/:caseId/judge-notes': { kinds: ['action'], action: 'case.judge-notes.write' },
   'POST /api/v1/cases/:caseId/uploads/:action': { kinds: ['named-action'] },
   'POST /api/v1/cases/:caseId/open': { kinds: ['action'], action: 'case.file.open' },
   'POST /api/v1/appearances': { kinds: ['action'], action: 'counsel.appearance.file' },
@@ -571,6 +577,8 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'GET /api/v1/organization/files': ({ client }) => client.get('/api/v1/organization/files'),
   'GET /api/v1/cases/:caseId/documents/:documentId/file': ({ client }) =>
     client.get(`/api/v1/cases/${fixtures.caseFile.id}/documents/${fixtures.documentId}/file`),
+  'GET /api/v1/cases/:caseId/archive': ({ client }) => client.get(`/api/v1/cases/${fixtures.caseFile.id}/archive`),
+  'POST /api/v1/cases/:caseId/judge-notes': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/judge-notes`, { text: 'ملاحظة', revision: 0 }),
   'GET /api/v1/cases/:caseId/documents/:documentId/signatures': ({ client }) =>
     client.get(`/api/v1/cases/${fixtures.caseFile.id}/documents/${fixtures.documentId}/signatures`),
   'POST /api/v1/cases/:caseId/uploads/:action': ({ client }) =>
@@ -808,7 +816,8 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
     it('reaches a case file only through its reading and the two endpoints that name the action (Phase 1 memo row 9, Phase 2)', () => {
       // and the opening of a file by its rapporteur (lot 4a), which writes a record of its own and no act of the file.
       // The expert's mission is read by its own two endpoints, never the file (lot 4هـ).
-      const reads = ['case.view', 'case.actions.list', 'case.document.read', 'case.file.open', 'case.mission.document.read', 'case.mission.report-draft.create', 'case.mission.report-draft.edit'];
+      // The file downloaded, and the private notes of its judges, no act of the file either (lot 4ك).
+      const reads = ['case.view', 'case.actions.list', 'case.file.download', 'case.judge-notes.write', 'case.document.read', 'case.file.open', 'case.mission.document.read', 'case.mission.report-draft.create', 'case.mission.report-draft.edit'];
       for (const endpoint of ENDPOINTS) {
         const action = endpoint.access.action ?? '';
         if (action.startsWith('case.')) expect(reads, endpoint.id).toContain(action);
@@ -1352,6 +1361,15 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const client = await login(judge);
         await client.csrf();
         return { run: () => client.post(`/api/v1/cases/${file.id}/open`, {}), actions: ['case.file.opened'] };
+      },
+      'POST /api/v1/cases/:caseId/judge-notes': async () => {
+        const court = await theCourt();
+        const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }] });
+        const file = await createCaseFile({ courtId: court.id, status: 'RAPPORTEUR_ASSIGNED' });
+        await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [file.id, judge.id]);
+        const client = await login(judge);
+        await client.csrf();
+        return { run: () => client.post(`/api/v1/cases/${file.id}/judge-notes`, { text: 'ملاحظة', revision: 0 }), actions: ['case.judge-notes.saved'] };
       },
       'POST /api/v1/court/delegations': async () => {
         const court = await theCourt();

@@ -51,6 +51,7 @@ const NOTIFIED: Readonly<Record<string, string>> = {
   CASHIER: 'صندوق المحكمة',
   COURT_PRESIDENT: 'رئيس المحكمة',
   PANEL_PRESIDENT: 'رئيس الهيئة',
+  EXECUTING_OFFICE: 'المكتب الذي وجه إليه الأمر',
 };
 
 /** The envelope's states an act leads to (review R4). */

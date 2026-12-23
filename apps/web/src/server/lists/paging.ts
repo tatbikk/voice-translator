@@ -26,6 +26,8 @@ export const PAGE_SIZE = {
   awaiting: 10,
   /** «ملفات جديدة» of the rapporteur (Phase 3, lot 4b) */
   newFiles: 10,
+  /** «تقويم الآجال» (lot 4ك) */
+  calendar: 25,
   /** «آجال تقترب» */
   deadlines: 10,
   /** «تعيين القاضي المقرر»: the files waiting for their rapporteur */

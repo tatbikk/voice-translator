@@ -596,6 +596,7 @@
   "case.timeline.event.case.declared-ready": "اعتبار القضية جاهزة",
   "documents.title.order-copy.BRIEF_SERVICE": "أمر بتبليغ مذكرة",
   "documents.title.order-copy.REPLY_DEADLINE": "أمر بمنح أجل للتعقيب",
+  "documents.title.order-copy.WRITTEN_ORDER": "أمر القاضي المقرر",
   "documents.title.order-copy.CASE_READY": "أمر باعتبار القضية جاهزة",
   "documents.title.order-copy.INVESTIGATION_ORDER": "أمر بإجراء تحقيق",
   "documents.title.order-copy.INVESTIGATION_OTHER_PARTY": "أمر بالإذن للطرف الآخر بالإيداع",

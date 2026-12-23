@@ -755,6 +755,8 @@ model CaseFile {
   productionRequests      ProductionRequest[]
   preparationOrders       PreparationOrder[]
   addressNotices          AddressNotice[]
+  judgeNotes              JudgeNote[]
+  writtenOrders           WrittenOrder[]
   feeOrders               ExpertFeeOrder[]
 
   @@unique([courtId, number, code, year])
@@ -867,6 +869,7 @@ model CaseParty {
   preparationOrders        PreparationOrder[]        @relation("PreparationOrderAddressee")
   preparationOrdersAsked   PreparationOrder[]        @relation("PreparationOrderRequester")
   addressNotices           AddressNotice[]
+  writtenOrders            WrittenOrder[]
 
   @@unique([id, caseFileId])
   @@index([caseFileId])
@@ -1083,6 +1086,8 @@ model Document {
   expertFeeAuthorization        ExpertFeeOrder?          @relation("ExpertFeeAuthorization")
   expertFeeObjection            ExpertFeeObjection?      @relation("ExpertFeeObjection")
   expertFeeRulings              ExpertFeeObjection[]     @relation("ExpertFeeRuling")
+  briefReceipt                  BriefReceipt?
+  writtenOrder                  WrittenOrder?
 
   @@index([caseFileId])
   @@index([attestsDocumentId])
@@ -1129,6 +1134,8 @@ model TimeLimit {
   /// the order of the preparation it belongs to (lot 4ح): meeting one order leaves the limit of another running
   preparationOrderId String?           @db.Uuid
   preparationOrder   PreparationOrder? @relation(fields: [preparationOrderId], references: [id], onDelete: Restrict)
+
+  reminders DeadlineReminder[]
 
   @@index([caseFileId])
   @@index([preparationOrderId])
@@ -2183,6 +2190,7 @@ model Brief {
   feeAssessment     FeeAssessment?
   feePayment        Payment?
   preparationOrders PreparationOrder[]
+  receipt           BriefReceipt?
 
   @@index([caseFileId])
 }
@@ -2585,4 +2593,82 @@ model PreparationOrder {
 
   @@index([caseFileId])
   @@index([briefId])
+}
+
+/// «ملاحظاتي الخاصة» (lot 4ك; conception, line 353; س67): what one judge writes for himself on a file, one row for each judge and
+/// file. Encrypted by the server for that very judge and file: whoever reads the database alone reads nothing of it; it is no part
+/// of the file, of its events, of its download nor of any indicator.
+model JudgeNote {
+  id          String   @id @default(uuid()) @db.Uuid
+  caseFileId  String   @db.Uuid
+  caseFile    CaseFile @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  judgeUserId String   @db.Uuid
+  ciphertext  Bytes
+  iv          Bytes
+  tag         Bytes
+  keyVersion  Int
+  /// counts the writes: a page older than the last one never overwrites it
+  revision    Int
+  updatedAt   DateTime @db.Timestamptz(3)
+
+  @@unique([caseFileId, judgeUserId])
+}
+
+enum WrittenOrderTemplate {
+  BLANK
+  NOTIFY_PERSON
+  REGISTERED_MAIL
+  KEEP_BRIEF
+  CALL_FILE
+}
+
+enum WrittenOrderOutcome {
+  EXECUTED
+  IMPOSSIBLE
+}
+
+/// «أمر بصيغة القاضي» (lot 4ك; art. 105; س124): an order the rapporteur wrote in his own words for an office of the registry; what it
+/// says never changes, and what became of it is written once (trigger WrittenOrder_guard). It has no effect on the file.
+model WrittenOrder {
+  id               String               @id @default(uuid()) @db.Uuid
+  caseFileId       String               @db.Uuid
+  caseFile         CaseFile             @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  documentId       String               @unique @db.Uuid
+  document         Document             @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  template         WrittenOrderTemplate
+  text             String
+  office           RoleCode
+  /// the party it concerns, when the judge names one
+  partyId          String?              @db.Uuid
+  party            CaseParty?           @relation(fields: [partyId, caseFileId], references: [id, caseFileId], onDelete: Restrict)
+  openToParties    Boolean
+  orderedByUserId  String               @db.Uuid
+  orderedAt        DateTime             @db.Timestamptz(3)
+  executedAt       DateTime?            @db.Timestamptz(3)
+  executedByUserId String?              @db.Uuid
+  executionOutcome WrittenOrderOutcome?
+  executedOn       DateTime?            @db.Date
+  executionNote    String?
+
+  @@index([caseFileId])
+}
+
+/// The printed receipt of a brief (lot 4ك; art. 628: «بوصل يتضمن تاريخ وساعة»), once for a brief.
+model BriefReceipt {
+  briefId    String   @id @db.Uuid
+  brief      Brief    @relation(fields: [briefId], references: [id], onDelete: Restrict)
+  documentId String   @unique @db.Uuid
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+}
+
+/// A reminder of a time limit sent to an account (lot 4ك; conception, line 177; س127), once for each last day the limit had.
+model DeadlineReminder {
+  id          String    @id @default(uuid()) @db.Uuid
+  timeLimitId String    @db.Uuid
+  timeLimit   TimeLimit @relation(fields: [timeLimitId], references: [id], onDelete: Restrict)
+  userId      String    @db.Uuid
+  lastDay     String
+  sentAt      DateTime  @db.Timestamptz(3)
+
+  @@unique([timeLimitId, userId, lastDay])
 }

@@ -15,7 +15,7 @@ import type { Prisma } from '@/generated/prisma/client';
 export const OF_ONE_PARTY: readonly string[] = ['REPLY', 'FEE_OBJECTION', 'DOCUMENT_PRODUCTION', 'ORIGINAL_PRODUCTION', 'FEE_COMPLETION'];
 
 /** The parties the subject stands for (core, standsFor): by counsel, by his own account, or within his organisation. */
-function ownParty(subject: UserSubject): Prisma.CasePartyWhereInput {
+export function ownParty(subject: UserSubject): Prisma.CasePartyWhereInput {
   const reach = organisationReach(subject);
   return {
     OR: [

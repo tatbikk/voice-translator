@@ -7,6 +7,7 @@ import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './p
 import { COURT_REFERRAL_GROUNDS } from './filing/referrals';
 import { NOTE_REASONS } from './procedure/notes';
 import { ORIGINAL_ANSWER_MODES, PREPARATION_ORDER_KINDS } from './procedure/preparation-orders';
+import { WRITTEN_ORDER_OFFICES, WRITTEN_ORDER_OUTCOMES, WRITTEN_ORDER_TEMPLATES } from './procedure/written-orders';
 import { ORDERED_CHANNELS } from './procedure/summons';
 import { BAILIFF_DECLINE_REASONS, SERVICE_ENVELOPE_PURPOSES } from './procedure/bailiff';
 import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
@@ -646,6 +647,14 @@ export const EVENT_TYPES = {
   'case.original.received': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, documents: count }) },
   'case.fee.completed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, paymentId: id, partyId: id, amountCents: count }) },
   'case.fee.completion-failed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, partyId: id, outcome: z.enum(['FAILED', 'CANCELLED']) }) },
+  // Lot 4ك. An order in the judge's own words, its office and what became of it, never its text; that a judge saved his private
+  // notes, never whose words nor how many; a file downloaded, and the documents it held.
+  'case.written-order.given': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, documentId: id, office: z.enum(WRITTEN_ORDER_OFFICES), template: z.enum(WRITTEN_ORDER_TEMPLATES), openToParties: z.boolean() }) },
+  'case.written-order.executed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, documentId: id, outcome: z.enum(WRITTEN_ORDER_OUTCOMES), executedOn: z.iso.date() }) },
+  'case.judge-notes.saved': { outcome: 'DONE', details: detailsOf({ caseFileId: id, notesId: id }) },
+  'case.brief.receipt-printed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, briefId: id, documentId: id }) },
+  'case.time-limit.reminded': { outcome: 'DONE', details: detailsOf({ caseFileId: id, timeLimitId: id, lastDay: z.iso.date(), recipients: count }) },
+  'case.file.downloaded': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documents: count, briefs: count, bytes: count, manifestSha256: hash }) },
   'case.incompetence.judged': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, documentId: id, competent: z.boolean() }) },
   /** the printed copy of a signed order of the file, attesting it (decision 113, item 4; lot 4d) */
   'case.order.printed': {

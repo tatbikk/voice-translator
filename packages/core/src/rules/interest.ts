@@ -2,6 +2,7 @@
 // simple interest by days on a 365-day year, from the day it runs to the day of
 // payment, plus damages and costs, less what was paid. The rate is data
 // (rules/interest.json), uncertain until the administration confirms it.
+import { interestCents } from './calculator';
 import type { Dated } from './in-force';
 import type { Setting } from './time-limits';
 
@@ -30,15 +31,16 @@ export function liquidateDebt(input: {
   readonly paidCents: number;
 }): Liquidation {
   const days = Math.max(0, Math.round((Date.parse(`${input.to}T00:00:00Z`) - Date.parse(`${input.from}T00:00:00Z`)) / 86_400_000));
-  const interestCents = Math.floor((input.principalCents * input.annualRateBasisPoints * days) / (10_000 * 365) + 0.5);
-  const totalCents = input.principalCents + interestCents + input.damagesCents + input.costsCents - input.paidCents;
+  // Of whole numbers of any size: a product of ordinary numbers loses cents on a large sum (lot 4ك).
+  const interest = interestCents(input.principalCents, input.annualRateBasisPoints, days);
+  const totalCents = input.principalCents + interest + input.damagesCents + input.costsCents - input.paidCents;
   return {
     days,
-    interestCents,
+    interestCents: interest,
     totalCents,
     lines: [
       { kind: 'PRINCIPAL', amountCents: input.principalCents },
-      { kind: 'INTEREST', amountCents: interestCents },
+      { kind: 'INTEREST', amountCents: interest },
       { kind: 'DAMAGES', amountCents: input.damagesCents },
       { kind: 'COSTS', amountCents: input.costsCents },
       { kind: 'PAID', amountCents: -input.paidCents },

@@ -83,9 +83,9 @@ const events = (s: Setup, action: string) => count(`SELECT count(*) FROM "Event"
 const told = (user: TestUser, s: Setup, templateKey: string) => count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = $3`, [user.id, s.file, templateKey]);
 
 /** Another account of its own party, served in it. */
-async function litigantOf(s: Setup, partyId: string): Promise<TestUser> {
+async function litigantOf(s: Setup, partyId: string, accepted = true): Promise<TestUser> {
   const user = await createUser({ roles: ['LITIGANT'], label: 'litigant-4k' });
-  await sql(`UPDATE "CaseParty" SET "litigantUserId" = $2, "eServiceAcceptedAt" = now() WHERE id = $1`, [partyId, user.id]);
+  await sql(`UPDATE "CaseParty" SET "litigantUserId" = $2, "eServiceAcceptedAt" = CASE WHEN $3 THEN now() END WHERE id = $1`, [partyId, user.id, accepted]);
   return user;
 }
 
@@ -356,7 +356,7 @@ describe('lot 4ك: «تنزيل الملف» (arts. 102 and 621)', () => {
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(new Set(entries.map((e) => e.name)).size).toBe(entries.length);
     for (const { name } of entries) {
-      expect(name).not.toMatch(/(^|\/)\.\.?(\/|$)|^\/|\\|:|[\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+      expect(name).not.toMatch(/(^|\/)\.\.?(\/|$)|^\/|\\|:|\p{Cc}|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/u);
       expect(name.split('/').length).toBeLessThanOrEqual(2);
     }
     const logged = await sql<{ details: { documents: number } }>(`SELECT details FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.file.downloaded'`, [s.file]);
@@ -438,8 +438,7 @@ describe('lot 4ك: «تقويم الآجال» and its reminder (arts. 602 and 6
 
   it('reminds no account that may not open the file, nor counsel whose representation ended', async () => {
     const s = await setup();
-    const litigant = await litigantOf(s, s.scenario.defendantPartyId);
-    await sql(`UPDATE "CaseParty" SET "eServiceAcceptedAt" = NULL WHERE id = $1`, [s.scenario.defendantPartyId]);
+    const litigant = await litigantOf(s, s.scenario.defendantPartyId, false);
     await sql(`UPDATE "Representation" SET "endedAt" = now() WHERE "lawyerUserId" = $1`, [s.defense.id]);
     await limitOf(s, 'REPLY', s.scenario.defendantPartyId, day(2));
     await runDeadlineReminders(clock.now());

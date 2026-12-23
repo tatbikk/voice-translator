@@ -8,6 +8,7 @@ import { supersedePastMeetings } from '@/server/expert/acts';
 import { runMonthCounterLapses } from '@/server/briefs/month-counter';
 import { reprintMissingMinutes } from '@/server/cases/service-failure';
 import { clock } from '@/server/clock';
+import { runDeadlineReminders } from '@/server/deadlines/reminders';
 import { closeDb } from '@/server/db';
 import { enforceBoot } from '@/server/boot/check';
 import { registerPaidSignedDrafts } from '@/server/filings/registration';
@@ -56,6 +57,8 @@ async function main(): Promise<void> {
   // The summonses of an expert to a meeting that passed, still at the office: dispatched no more (lot 4و).
   scheduler.every(THROTTLE_EVERY_MS, 'past-expert-meetings', () => supersedePastMeetings(clock.now()));
   scheduler.every(THROTTLE_EVERY_MS, 'month-counter-lapses', () => runMonthCounterLapses(clock.now()));
+  // The limits about to run out (lot 4ك; س127): told once to whoever stands for their party.
+  scheduler.every(THROTTLE_EVERY_MS, 'deadline-reminders', () => runDeadlineReminders(clock.now()));
   // The minutes of impossible service signed and never printed, put back in the queue (lot 7, F3-39).
   scheduler.every(MAINTENANCE_EVERY_MS, 'reprint-service-minutes', () => reprintMissingMinutes());
   scheduler.every(MAINTENANCE_EVERY_MS, 'chain-verification', (stopping) => verifyEventChain({ stopping }));

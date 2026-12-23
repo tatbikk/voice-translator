@@ -17,7 +17,7 @@ import { accountDraft, adminSession, createAccount } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor, reauthenticate } from '../helpers/auth';
 import { caseScenario, openExpertMission } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
-import { createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
+import { createCaseFile, createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { Client, describeResponse, loadEndpoints, type ApiResponse, type EndpointEntry, type RequestOptions } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
@@ -463,6 +463,15 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'registers.commercial.lookup': async () => {
     const c = await lawyerSession();
     return { witness: 'passes', send: (o) => c.get('/api/v1/registers/commercial', { ...o, query: { number: 'RC-DEMO-1001' } }) };
+  },
+  // Lot 4ك: a judge's private notes.
+  'cases.judge-notes': async () => {
+    const court = await theCourt();
+    const judge = await createUser({ roles: [{ role: 'JUDGE_RAPPORTEUR', courtId: court.id }], label: 'notes-judge' });
+    const file = await createCaseFile({ courtId: court.id, status: 'IN_PREPARATION' });
+    await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [file.id, judge.id]);
+    const c = await login(judge);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/cases/${file.id}/judge-notes`, { text: 'ملاحظة', revision: 0 }, o) };
   },
   // A GET with effects (V-16): it asks the signature provider and records signature.verified, in the reader's name.
   'cases.document.signatures': async () => {

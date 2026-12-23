@@ -15,6 +15,8 @@ describe('the recipients of an act', () => {
       'COURT_PRESIDENT',
       'DESIGNATED_BAILIFF',
       'DESIGNATOR',
+      // lot 4ك: the office an order in the judge's own words names
+      'EXECUTING_OFFICE',
       'FILING_EXPERT',
       'FORMER_RAPPORTEUR',
       'NOTIFICATION_OFFICE',

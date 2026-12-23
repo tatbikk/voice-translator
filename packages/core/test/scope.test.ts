@@ -66,10 +66,12 @@ describe('the files a list may show (case.view)', () => {
 });
 
 describe('the files in which an act awaits the subject («ينتظر إجراء مني»)', () => {
-  it('for the registry office: «مقيد» and not stamped, the state of «تأشير»', () => {
+  it('for the registry office: «مقيد» and not stamped, the state of «تأشير»; and an order written for that office (lot 4ك)', () => {
     const stamp = ACTIONS['case.registration.stamp']?.procedure;
+    const execution = ACTIONS['case.order.record-execution']?.procedure;
     expect(awaitedScope(subjectOf('CLERK_REGISTRATION'))).toEqual([
       { relations: ['COURT_STAFF'], statuses: ['REGISTERED'], kinds: stamp?.kinds, when: [{ notFact: 'REGISTRATION_STAMPED' }] },
+      { relations: ['COURT_STAFF'], statuses: execution?.statuses, kinds: execution?.kinds, when: [{ orderForOffice: true }] },
     ]);
   });
 

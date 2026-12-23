@@ -1,6 +1,7 @@
 import 'server-only';
 import { printSummons } from '../cases/dispatch';
 import { printAddressNotice } from '../cases/address-notice-print';
+import { printBriefReceipt } from '../briefs/receipt-print';
 import { printBailiffCertificate } from '../cases/certificate-print';
 import { printServiceMinutes } from '../cases/service-failure';
 import { printReceiptNotice, sendDepositMessage } from '../cases/deposit';
@@ -37,4 +38,6 @@ export const JOB_HANDLERS: JobHandlers = {
   'case.service-minutes.print': (payload, context) => printServiceMinutes(payload.caseFileId, payload.partyId, context, payload.legalBasis ?? null),
   // Phase 4, lot 4ي (art. 77).
   'case.address-notice.print': (payload, context) => printAddressNotice(payload.addressNoticeId, context, payload.legalBasis ?? null),
+  // Phase 4, lot 4ك (art. 628).
+  'case.brief-receipt.print': (payload, context) => printBriefReceipt(payload.briefId, context, payload.legalBasis ?? null),
 };

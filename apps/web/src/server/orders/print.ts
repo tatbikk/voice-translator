@@ -50,3 +50,19 @@ export function preparationBody(record: Readonly<Record<string, unknown>> & { re
   const own = act === 'PRODUCTION_ORDER' && text(record.requesterName) === '' ? 'own.' : '';
   return { title: t(`documents.title.order-copy.${act}`), intro: t(`${T}.${own}intro`, common), paragraphs, closing: t(`${T}.${own}closing`, common) };
 }
+
+/**
+ * «أمر بصيغة القاضي» (lot 4ك; art. 105): the judge's words as he wrote them, a line a paragraph, then the office that carries it out.
+ * The template escapes every value: what he writes is read, never interpreted.
+ */
+export function writtenOrderBody(record: Readonly<Record<string, unknown>>, w: { readonly signer: string; readonly role: string; readonly basis: string }): { title: string; intro: string; paragraphs: readonly string[]; closing: string } {
+  const T = 'documents.orderCopy.written';
+  const lines = text(record.text).split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
+  const party = text(record.partyName);
+  return {
+    title: t('documents.title.order-copy.WRITTEN_ORDER'),
+    intro: t(`${T}.intro`, { signer: w.signer, role: w.role, basis: w.basis }),
+    paragraphs: party === '' ? lines : [...lines, t(`${T}.party`, { party })],
+    closing: t(`${T}.closing`, { office: t(`roles.${text(record.office)}`) }),
+  };
+}

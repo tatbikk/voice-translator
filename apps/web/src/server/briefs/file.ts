@@ -7,6 +7,7 @@ import { createCaseDocument } from '../documents/service';
 import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
 import { sha256Schema } from '../http/schemas';
+import { enqueue } from '../jobs/queue';
 import { createNotification } from '../notifications/service';
 import { ClaimPayment, claimsOf, recordClaims, settleClaimsFee, type ClaimPaymentInput } from './claims';
 import { briefContentDigest, paragraphsOf } from './drafts';
@@ -185,6 +186,7 @@ export async function fileBrief(
     actor,
     legalBasis,
   });
+  await enqueue(tx, 'case.brief-receipt.print', { briefId, legalBasis });
   const fee = settled.fee
     ? await recordClaims(tx, { caseFileId, briefId, kind: draft.kind, party, channel: input.channel, payerUserId: subject.userId, claims, fee: settled.fee, actor, now })
     : null;

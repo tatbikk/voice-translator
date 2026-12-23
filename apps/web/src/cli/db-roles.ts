@@ -130,6 +130,10 @@ async function main(): Promise<void> {
     // Phase 4, lot 4ح: a request for a document and an order of the preparation change only by their later steps, each once
     // (triggers ProductionRequest_guard and PreparationOrder_guard); neither is ever deleted.
     await client.query(`REVOKE DELETE, TRUNCATE ON "ProductionRequest", "PreparationOrder" FROM ${ident}`);
+    // Phase 4, lot 4ك: an order in the judge's own words changes only by what became of it, once (trigger WrittenOrder_guard); the
+    // receipt of a brief and a reminder sent are written once. A judge's notes are never deleted: he empties them.
+    await client.query(`REVOKE DELETE, TRUNCATE ON "WrittenOrder", "JudgeNote" FROM ${ident}`);
+    await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "BriefReceipt", "DeadlineReminder" FROM ${ident}`);
     // Phase 4, lot 4ط: what is claimed is written once, with who claims it (triggers Claim_guard and ClaimParty_guard).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "Claim", "ClaimParty" FROM ${ident}`);
     // Phase 3, lot 4هـ: a version of a hearing's roll is written once; a listing is never deleted (a move keeps it, IR-46).

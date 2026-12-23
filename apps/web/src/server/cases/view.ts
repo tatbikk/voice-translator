@@ -25,6 +25,7 @@ import {
 const OPENED_ON_SERVICE: ReadonlySet<string> = new Set(PROCEDURE_ACTIONS.flatMap((a) => a.opensOnService));
 import { clock } from '../clock';
 import { getDb } from '../db';
+import { explanationOf, type LimitExplanation } from '../deadlines/explain';
 import { indicativeOf } from './indicative';
 import { PREPARATION_PURPOSES } from './deposit';
 import { OF_ONE_PARTY } from './limits-read';
@@ -40,6 +41,54 @@ import { timeLimitRulesById } from '../rules/store';
 // decision the subject may not see is not loaded at all. The timeline is a view
 // of the event log, never a second record (prompt, rule 4).
 
+
+/** A time limit as the tab «الآجال» and «تقويم الآجال» show it. */
+export interface LimitView {
+  readonly id: string;
+  readonly ruleCode: string;
+  readonly party: string | null;
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+  readonly lastDay: string;
+  readonly status: string;
+  readonly uncertain: boolean;
+  readonly articles: readonly number[];
+  /** the event it runs from and what its lapse entails (i18n suffixes, P1-A-16) */
+  readonly startsFrom: string | null;
+  readonly effectOnExpiry: string | null;
+  /** its date relied on something unsettled: the counter says the court decides */
+  readonly courtDecides: boolean;
+  /** how it was counted, from the steps kept with it (lot 4ك) */
+  readonly explanation: LimitExplanation;
+}
+
+/** A stored limit with the table it was computed with, not the one in force today (review IR-27). */
+export function limitView(
+  t: { readonly id: string; readonly ruleCode: string; readonly startsAt: Date; readonly endsAt: Date; readonly lastDay: string; readonly status: string; readonly electronic: boolean; readonly computation: unknown },
+  party: string | null,
+  table: TimeLimitRuleSet | null,
+): LimitView {
+  const rule = table?.rules.find((r) => r.code === t.ruleCode);
+  const uncertain = computationUncertain(t.computation);
+  return {
+    id: t.id,
+    ruleCode: t.ruleCode,
+    party,
+    startsAt: t.startsAt,
+    endsAt: t.endsAt,
+    lastDay: t.lastDay,
+    status: t.status,
+    uncertain,
+    // The basis it was computed with, stored with it; else the rule of its stored version (IR-27).
+    articles: storedArticles(t.computation) ?? rule?.articles ?? [],
+    // A limit an act opens on the service of its order runs from that service, whatever its table says (F4-09, lot 4د).
+    startsFrom: OPENED_ON_SERVICE.has(t.ruleCode) ? 'service' : (rule?.startsFrom ?? null),
+    effectOnExpiry: rule?.effectOnExpiry ?? null,
+    // An unsettled date: the court decides (open question 1, P1-A-16).
+    courtDecides: uncertain,
+    explanation: explanationOf(t.computation, t.electronic),
+  };
+}
 
 export interface CaseHeader {
   readonly id: string;
@@ -118,22 +167,7 @@ export interface CaseView {
     /** the receipt notice is in an account that is not a lawyer's: «قيمة مؤقتة غير مؤكدة» (open question 2) */
     receiptProvisional: boolean;
   }[];
-  readonly deadlines: readonly {
-    id: string;
-    ruleCode: string;
-    party: string | null;
-    startsAt: Date;
-    endsAt: Date;
-    lastDay: string;
-    status: string;
-    uncertain: boolean;
-    articles: readonly number[];
-    /** the event it runs from and what its lapse entails (i18n suffixes, P1-A-16) */
-    startsFrom: string | null;
-    effectOnExpiry: string | null;
-    /** its date relied on something unsettled: the counter says the court decides */
-    courtDecides: boolean;
-  }[];
+  readonly deadlines: readonly LimitView[];
   readonly payments: {
     readonly fees: readonly { id: string; filing: string; totalCents: bigint; assessedAt: Date; uncertain: boolean }[];
     /** `uncertain`: the amount rests on something the fee table marked uncertain (independent review IR-26) */
@@ -338,27 +372,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
     // The limits of lot 4ز: the prosecution's time to those who follow it, the court's eight days to those who may know of the plea.
     // A party's side reads its own reply limits, never the month counter nor another party's reply limit, whose state
     // («استوفي» by a brief) would tell of a brief it may not read yet (lot 4ج, review R4C-1; س74).
-    deadlines: visibleLimits.map((t) => {
-      const rule = tables.get(t.ruleSetId)?.rules.find((r) => r.code === t.ruleCode);
-      const uncertain = computationUncertain(t.computation);
-      return {
-        id: t.id,
-        ruleCode: t.ruleCode,
-        party: t.partyId ? (partyName.get(t.partyId) ?? null) : null,
-        startsAt: t.startsAt,
-        endsAt: t.endsAt,
-        lastDay: t.lastDay,
-        status: t.status,
-        uncertain,
-        // The basis it was computed with, stored with it; else the rule of its stored version (IR-27).
-        articles: storedArticles(t.computation) ?? rule?.articles ?? [],
-        // A limit an act opens on the service of its order runs from that service, whatever its table says (F4-09, lot 4د).
-        startsFrom: OPENED_ON_SERVICE.has(t.ruleCode) ? 'service' : (rule?.startsFrom ?? null),
-        effectOnExpiry: rule?.effectOnExpiry ?? null,
-        // An unsettled date: the court decides (open question 1, P1-A-16).
-        courtDecides: uncertain,
-      };
-    }),
+    deadlines: visibleLimits.map((t) => limitView(t, t.partyId ? (partyName.get(t.partyId) ?? null) : null, tables.get(t.ruleSetId) ?? null)),
     payments: {
       fees: file.fees.filter(ofBrief).map((f) => ({
         id: f.id,
@@ -476,6 +490,12 @@ const OFF_TIMELINE: ReadonlySet<string> = new Set([
   'case.claims.fee-failed',
   // The receipt of a change of address printed (lot 4ي): the change itself shows by its own event.
   'case.address.notice-printed',
+  // Lot 4ك: that a judge keeps notes is his alone (س67); a download is an access, as a document read; the receipt of a brief printed
+  // and a reminder sent are no act.
+  'case.judge-notes.saved',
+  'case.file.downloaded',
+  'case.brief.receipt-printed',
+  'case.time-limit.reminded',
   // Nor that a report is (review of lot 4هـ, R4E-6).
   'expert.report-draft.created',
   'expert.report-draft.updated',
@@ -554,6 +574,9 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   'case.order.produce-original',
   'case.order.complete-fee',
   'case.preparation-order.serve-again',
+  // Lot 4ك: the act's line names no order; one opened to the parties shows by its own event, which names its document.
+  'case.order.written',
+  'case.order.record-execution',
 ]);
 /**
  * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons

@@ -127,6 +127,8 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'PROVISIONAL_ENFORCEMENT',
   'SIGNATURES_COMPLETE',
   'SIGNATURE_CIRCLE_OPEN',
+  // lot 4ك: from the orders in the judge's own words
+  'WRITTEN_ORDER_AWAITED',
 ]);
 
 /**
@@ -333,6 +335,9 @@ export function orderServiceFailed(envelopes: readonly { readonly status: string
   const standing = envelopes.filter((e) => e.supersededAt === null);
   return standing.some((e) => e.status.startsWith('FAILED_')) && !standing.some((e) => e.deemedServedAt !== null || (NOT_FAILED as readonly string[]).includes(e.status));
 }
+/** Lot 4ك: an order in the judge's own words its office has not carried out (art. 105; scope.ts reads the same clause). */
+export const WRITTEN_ORDER_AWAITED = { writtenOrders: { some: { executedAt: null } } } as const satisfies Prisma.CaseFileWhereInput;
+
 export const PREPARATION_FACTS = {
   PRODUCTION_REQUESTED: { productionRequests: { some: { decidedAt: null } } },
   PRODUCTION_AWAITED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'DOCUMENT' } } },
@@ -603,6 +608,9 @@ export async function caseSnapshot(
   const [presentation] = file.presentations;
   for (const fact of prosecutionFacts(file.briefs.length, presentation, file.incompetencePlea)) facts.add(fact);
   for (const fact of preparationFacts(file.productionRequests.length, file.preparationOrders)) facts.add(fact);
+  // Lot 4ك: the offices an order in the judge's own words waits for.
+  const writtenOrderOffices = [...new Set((await db.writtenOrder.findMany({ where: { caseFileId, executedAt: null }, select: { office: true } })).map((o) => o.office))];
+  if (writtenOrderOffices.length > 0) facts.add('WRITTEN_ORDER_AWAITED');
   const investigation = file.investigations[0];
   const awaitsDeposit =
     investigation !== undefined &&
@@ -741,6 +749,7 @@ export async function caseSnapshot(
     // The written procedure is the rule before first-degree courts (art. 95); the oral
     // procedure of art. 96 and its articles come with the case types that follow it (IR-53).
     procedure: 'WRITTEN',
+    writtenOrderOffices,
     // The judges the president delegated to assign, while in force at the platform's time (decision 87).
     presidentDeputyUserIds: await deputiesOf(file.courtId, now, db),
   };

@@ -99,6 +99,12 @@ export const ACTION_CODES = [
   'office.delegation.end',
   'filing.draft.prepare',
   'admin.lawyers.firm',
+  // Phase 4, lot 4ك: the tools of the spaces: the judge's private notes (س67), his calculator, the whole file downloaded by a
+  // party (art. 102), and the lawyer's calendar of time limits (conception, line 177).
+  'case.judge-notes.write',
+  'case.calculator.use',
+  'case.file.download',
+  'deadlines.calendar.view',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -200,6 +206,22 @@ export const CASE_VIEW_HOLDERS: readonly Holder[] = [
   { roles: ['LITIGANT'], relations: ['LITIGANT'] },
   { roles: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'], relations: ['ADMIN_PARTY'] },
   PRESIDENT_DEPUTY_HOLDER,
+];
+
+/**
+ * The judges of the file, for what is theirs alone (lot 4ك): its rapporteur and the judges of its panel, never the president of the
+ * court, its registry nor the prosecution.
+ */
+const JUDGES_OF_FILE: readonly Holder[] = [
+  { roles: JUDGES, relations: ['RAPPORTEUR'] },
+  { roles: [...JUDGES, 'PANEL_PRESIDENT', 'PANEL_MEMBER'], relations: ['PANEL'] },
+];
+
+/** «للأطراف أو من ينوب عنهم» (art. 102): counsel and the parties themselves; not the assistant of a lawyer (س28). */
+const PARTIES_OF_FILE: readonly Holder[] = [
+  { roles: ['LAWYER'], relations: ['COUNSEL'] },
+  { roles: ['LITIGANT'], relations: ['LITIGANT'] },
+  { roles: ['PUBLIC_ADMIN_SUPERVISOR', 'PUBLIC_ADMIN_LITIGATION', 'STATE_JUDICIAL_AGENT'], relations: ['ADMIN_PARTY'] },
 ];
 
 /**
@@ -879,6 +901,50 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['SYSTEM_ADMIN'],
     requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'ROLE_NOT_REVOKED', 'ROLE_HOLDS_BAR_STANDING'],
     resourceKind: 'role-assignment',
+  }),
+  // «ملاحظاتي الخاصة» (conception, line 353; س67; lot 4ك): each judge's own, read and written by him alone while the file is his;
+  // no text of the law provides for them, so none is cited.
+  'case.judge-notes.write': rule('case.judge-notes.write', {
+    level: 'SCRIPT',
+    legalBasis: PLATFORM_ADMINISTRATION,
+    confirm: false,
+    button: false,
+    holders: [...new Set(JUDGES_OF_FILE.flatMap((h) => h.roles))],
+    caseHolders: JUDGES_OF_FILE,
+    requires: [],
+    resourceKind: 'case',
+  }),
+  // «الآلة الحاسبة» (conception, line 355; arts. 602 and 603; lot 4ك): it writes nothing.
+  'case.calculator.use': rule('case.calculator.use', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(602, 603),
+    confirm: false,
+    button: false,
+    holders: [...new Set(JUDGES_OF_FILE.flatMap((h) => h.roles))],
+    caseHolders: JUDGES_OF_FILE,
+    requires: [],
+    resourceKind: 'case',
+  }),
+  // «تنزيل الملف» (arts. 102 and 621; conception, line 173; س125; lot 4ك): what the requester reads of it, document by document.
+  'case.file.download': rule('case.file.download', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(102, 621),
+    confirm: false,
+    button: false,
+    holders: PARTIES_OF_FILE.flatMap((h) => h.roles),
+    caseHolders: PARTIES_OF_FILE,
+    requires: [],
+    resourceKind: 'case',
+  }),
+  // «تقويم الآجال» (conception, line 177; arts. 602 and 639; lot 4ك): the running limits the lawyer may read, explained.
+  'deadlines.calendar.view': rule('deadlines.calendar.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(602, 639),
+    confirm: false,
+    button: false,
+    holders: ['LAWYER', 'LAWYER_ASSISTANT'],
+    requires: [],
+    resourceKind: null,
   }),
   'court.delegation.end': rule('court.delegation.end', {
     level: 'HUMAN_DECISION',

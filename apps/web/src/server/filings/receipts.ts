@@ -3,16 +3,20 @@ import { authorize, type AuthorizationContext, type UserSubject } from '@mahkama
 import { getDb } from '../db';
 import { caseSnapshot } from '../cases/snapshot';
 import { scopesWhere } from '../cases/scope';
-import { emptyPage, PAGE_SIZE, readPage, type Page } from '../lists/paging';
+import type { Prisma } from '@/generated/prisma/client';
+import { ownParty } from '../cases/limits-read';
+import { emptyPage, PAGE_SIZE, readPage, withRows, type Page } from '../lists/paging';
+import { log } from '../log';
 
 // «سجل الوصولات» (conception, line 191: «ويقترح أن تجمع هذه الوصولات في حيز واحد بالواجهة، مرتبة بحسب الملف وتاريخها»;
 // arts. 628 and 629; Phase 3, lot 8). The receipts the platform issued in the files the user may open: the receipt of
-// deposit, the receipt of payment, the receipt notice and the receipt of a change of address (lot 4ي). They are selected in the query by the relations through
-// which the core lets the user open a file (as «لائحة الملفات»), a page at a time, by file (the latest first) then by
-// date; and each row is confirmed by the core as a read of that document (case.document.read), so that the register
-// never shows a receipt the file's page would not.
+// deposit, the receipt of payment, the receipt notice, the receipt of a change of address (lot 4ي) and the receipt of a brief (lot 4ك).
+// They are selected in the query by the relations through which the core lets the user open a file (as «لائحة الملفات») and by
+// the visibility under which it lets him read each document, so that the database counts and pages them whatever their number
+// (F4-01), by file (the latest first) then by date; and each row of the page is confirmed by the core as a read of that
+// document (case.document.read), so that the register never shows a receipt the file's page would not.
 
-export const RECEIPT_TYPES = ['FILING_RECEIPT', 'PAYMENT_RECEIPT', 'RECEIPT_NOTICE', 'ADDRESS_NOTICE'] as const;
+export const RECEIPT_TYPES = ['FILING_RECEIPT', 'PAYMENT_RECEIPT', 'RECEIPT_NOTICE', 'ADDRESS_NOTICE', 'BRIEF_RECEIPT'] as const;
 export type ReceiptType = (typeof RECEIPT_TYPES)[number];
 
 export interface ReceiptRow {
@@ -25,43 +29,61 @@ export interface ReceiptRow {
 }
 
 /**
- * The most receipts one register reads before the core's check (F3-50): the files a lawyer or a litigant may open hold
- * far fewer. Beyond it the oldest are left out, without notice yet (review R4A-2, in docs/security/findings.md).
+ * The query's form of the core's documentVisible for a party's side (the holders of the register): open to the whole file; or to the
+ * party it is addressed to, or that filed it; or deposited by the user himself. A document of the panel's or the judge's is of none
+ * of them, and is not selected.
  */
-export const RECEIPTS_READ_MAX = 2000;
+async function receiptVisible(subject: UserSubject): Promise<Prisma.DocumentWhereInput> {
+  const own = (await getDb().caseParty.findMany({ where: ownParty(subject), select: { id: true } })).map((p) => p.id);
+  return {
+    OR: [
+      { visibility: 'CASE' },
+      { visibility: 'ADDRESSEE', addresseePartyId: { in: own } },
+      { visibility: 'PARTY_AND_COURT', depositedByPartyId: { in: own } },
+      { visibility: 'DEPOSITOR_AND_COURT', depositedByUserId: subject.userId },
+    ],
+  };
+}
 
 export async function receiptsOf(subject: UserSubject, context: AuthorizationContext, page = 1): Promise<Page<ReceiptRow>> {
   if (!authorize(subject, 'receipts.list', undefined, context).allowed || !context.now) return emptyPage(PAGE_SIZE.receipts);
   const now = context.now;
   const db = getDb();
-  const where = { docType: { in: [...RECEIPT_TYPES] }, withdrawnAt: null, caseFile: scopesWhere(subject, now) };
-  // Every candidate is read, then each is confirmed by the core as a read of that document, and only then counted and
-  // paged: the total and the pages count what is shown, never a receipt the core hides (F3-50, PH3-R-4).
-  const candidates = await db.document.findMany({
-    where,
-    orderBy: [{ caseFile: { year: 'desc' } }, { caseFile: { number: 'desc' } }, { caseFileId: 'asc' }, { depositedAt: 'desc' }, { id: 'asc' }],
-    take: RECEIPTS_READ_MAX,
-    select: {
-      id: true,
-      caseFileId: true,
-      docType: true,
-      title: true,
-      depositedAt: true,
-      visibility: true,
-      depositedByUserId: true,
-      addresseePartyId: true,
-      depositedByPartyId: true,
-      caseFile: { select: { number: true, code: true, year: true } },
-    },
-  });
+  const where: Prisma.DocumentWhereInput = { docType: { in: [...RECEIPT_TYPES] }, withdrawnAt: null, caseFile: scopesWhere(subject, now), AND: [await receiptVisible(subject)] };
+  const found = await readPage(PAGE_SIZE.receipts, page, () => db.document.count({ where }), (window) =>
+    db.document.findMany({
+      where,
+      orderBy: [{ caseFile: { year: 'desc' } }, { caseFile: { number: 'desc' } }, { caseFileId: 'asc' }, { depositedAt: 'desc' }, { id: 'asc' }],
+      ...window,
+      select: {
+        id: true,
+        caseFileId: true,
+        docType: true,
+        title: true,
+        depositedAt: true,
+        visibility: true,
+        depositedByUserId: true,
+        addresseePartyId: true,
+        depositedByPartyId: true,
+        caseFile: { select: { number: true, code: true, year: true } },
+      },
+    }),
+  );
+  // One snapshot a file of the page, and no other.
   const snapshots = new Map<string, Awaited<ReturnType<typeof caseSnapshot>>>();
   const shown: ReceiptRow[] = [];
-  for (const d of candidates) {
+  for (const d of found.rows) {
     if (!snapshots.has(d.caseFileId)) snapshots.set(d.caseFileId, await caseSnapshot(d.caseFileId, now));
     const snapshot = snapshots.get(d.caseFileId);
-    if (!snapshot) continue;
-    const resource = { kind: 'case-document' as const, snapshot, visibility: d.visibility, documentId: d.id, depositorUserId: d.depositedByUserId, addresseePartyId: d.addresseePartyId, depositorPartyId: d.depositedByPartyId };
-    if (!authorize(subject, 'case.document.read', resource, context).allowed) continue;
+    const allowed =
+      snapshot !== undefined &&
+      snapshot !== null &&
+      authorize(subject, 'case.document.read', { kind: 'case-document', snapshot, visibility: d.visibility, documentId: d.id, depositorUserId: d.depositedByUserId, addresseePartyId: d.addresseePartyId, depositorPartyId: d.depositedByPartyId }, context).allowed;
+    if (!allowed) {
+      // The query and the core disagree: the core decides, and the difference is a fault to look at.
+      log.warn('receipts: a row the query selected is refused by the core', { documentId: d.id });
+      continue;
+    }
     shown.push({
       documentId: d.id,
       caseFileId: d.caseFileId,
@@ -71,10 +93,5 @@ export async function receiptsOf(subject: UserSubject, context: AuthorizationCon
       issuedAt: d.depositedAt,
     });
   }
-  return readPage(
-    PAGE_SIZE.receipts,
-    page,
-    () => Promise.resolve(shown.length),
-    (window) => Promise.resolve(shown.slice(window.skip, window.skip + window.take)),
-  );
+  return withRows(found, shown);
 }

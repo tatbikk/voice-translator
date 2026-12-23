@@ -2,6 +2,7 @@
 // which actions are available (study, «المسطرة آلة حالات»). The server builds
 // it from the database for every request (src/server/cases/snapshot.ts); the
 // core never reads the database, the clock or the request.
+import type { RoleCode } from '../roles';
 import type { MissionScope } from './investigation';
 import type { PresentationScope, WithheldConclusions } from './prosecution';
 import type { CaseKind, CaseStatus } from './states';
@@ -103,6 +104,8 @@ export const CASE_FACTS = [
   'FEE_AWAITED',
   // the service of such an order failed, and none is done nor on its way
   'PREPARATION_SERVICE_FAILED',
+  // Lot 4ك (derived, never written; procedure/written-orders.ts): an order in the judge's own words waits for its office.
+  'WRITTEN_ORDER_AWAITED',
   'MINUTES_RECORDED',
   'MINUTES_SIGNED',
   'JUDGMENT_DRAFTED',
@@ -305,6 +308,8 @@ export interface CaseSnapshot {
   readonly cassationAccreditedUserIds: readonly string[];
   /** written or oral (art. 97): the article the rapporteur's assignment rests on (IR-53) */
   readonly procedure: 'WRITTEN' | 'ORAL';
+  /** the offices of the registry an order in the judge's own words waits for (lot 4ك); absent without one */
+  readonly writtenOrderOffices?: readonly RoleCode[];
   /** the judges of the file's court whose delegation to assign is in force at the snapshot's time (decision 87) */
   readonly presidentDeputyUserIds: readonly string[];
 }

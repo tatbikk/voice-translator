@@ -138,6 +138,9 @@ const passingResource: Partial<Record<string, Resource>> = {
   // Lot 4ب: a file the subject is counsel in, in preparation; a draft of his own there.
   'brief.draft.create': counselledCase,
   'brief.draft.edit': { kind: 'brief-draft', snapshot: (counselledCase as { snapshot: CaseSnapshot }).snapshot, ownerUserId: USER_ID, channel: 'ELECTRONIC', filed: false },
+  'case.judge-notes.write': counselledCase,
+  'case.calculator.use': counselledCase,
+  'case.file.download': counselledCase,
   'case.mission.view': missionCase,
   'case.mission.document.read': { kind: 'mission-document', snapshot: missionCase.snapshot, documentId: OTHER_ID },
   'case.mission.report-draft.create': missionCase,
@@ -295,6 +298,12 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'case.mission.document.read': ['EXPERT'],
   'case.mission.report-draft.create': ['EXPERT'],
   'case.mission.report-draft.edit': ['EXPERT'],
+  // Phase 4, lot 4ك (test/space-tools.test.ts): the judges of the file for their notes and their calculator, none of whom this matrix
+  // relates to its file; the parties' side for the download; the lawyer and his assistant for the calendar.
+  'case.judge-notes.write': [],
+  'case.calculator.use': [],
+  'case.file.download': ['LAWYER'],
+  'deadlines.calendar.view': ['LAWYER', 'LAWYER_ASSISTANT'],
 };
 
 describe('authorization matrix: every role against every action', () => {

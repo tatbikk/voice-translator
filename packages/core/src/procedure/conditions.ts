@@ -88,6 +88,8 @@ export type Condition =
    */
   | { readonly everyParty: PartyCondition }
   | { readonly rapporteur: 'ASSIGNED' | 'NONE' }
+  /** an order in the judge's own words waits for the subject's own office (lot 4ك) */
+  | { readonly orderForOffice: true }
   | { readonly administrativeCourt: true };
 
 export type EnvelopeCondition =
@@ -272,6 +274,7 @@ export function conditionHolds(condition: Condition, subject: UserSubject, snaps
   if ('anyParty' in condition) return snapshot.parties.some((p) => partyMatches(p, condition.anyParty, snapshot, now));
   if ('everyParty' in condition) return everyPartyMatches(condition.everyParty, snapshot, now);
   if ('rapporteur' in condition) return (snapshot.rapporteurUserId !== null) === (condition.rapporteur === 'ASSIGNED');
+  if ('orderForOffice' in condition) return (snapshot.writtenOrderOffices ?? []).includes(subject.role);
   return snapshot.administrativeCourt;
 }
 
@@ -283,10 +286,10 @@ function everyPartyMatches(condition: PartyCondition, snapshot: CaseSnapshot, no
 
 /**
  * A condition on the file alone, with no subject: the condition of an automatic transition
- * (IR-48, IR-51). A condition on the subject's own party holds for nobody.
+ * (IR-48, IR-51). A condition on the subject's own party, or on his office, holds for nobody.
  */
 export function caseConditionHolds(condition: Condition, snapshot: CaseSnapshot, now: Date): boolean {
-  if ('clientParty' in condition) return false;
+  if ('clientParty' in condition || 'orderForOffice' in condition) return false;
   if ('anyOf' in condition) return condition.anyOf.some((c) => caseConditionHolds(c, snapshot, now));
   if ('fact' in condition) return snapshot.facts.includes(condition.fact);
   if ('notFact' in condition) return !snapshot.facts.includes(condition.notFact);

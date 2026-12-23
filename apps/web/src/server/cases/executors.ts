@@ -17,6 +17,7 @@ import {
   type CaseSnapshot,
   type LegalBasis,
   type NotifyTarget,
+  type RoleCode,
   type UserSubject,
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
@@ -213,6 +214,7 @@ import {
   type ServeOrderAgainValue,
   type ThirdServiceValue,
 } from '../orders/acts';
+import { giveWrittenOrder, recordExecution, RecordExecutionBody, WrittenOrderBody, type RecordExecutionValue, type WrittenOrderValue } from '../orders/written';
 import { envelopeSnapshot } from '../envelopes/snapshot';
 import { CHANGE_ACT, changeAddress, ChangeBody, ELECT_ACT, electAddress, ElectBody, type ChangeValue, type ElectValue } from './address-notice';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
@@ -277,6 +279,8 @@ interface InformFacts {
   readonly designatorUserIds?: readonly string[];
   /** the expert whose report the act concerns (lot 4و) */
   readonly filingExpertUserId?: string | null;
+  /** the office an order in the judge's own words names (lot 4ك) */
+  readonly office?: RoleCode;
 }
 
 // Every target is resolved by its own resolver; one without a resolver is refused, never sent to the
@@ -356,6 +360,15 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
       select: { userId: true },
     });
     return [...new Set(presidents.map((p) => p.userId))];
+  },
+  // The clerks of the office the order names, in the file's court, whose role stands and whose account is active (lot 4ك).
+  EXECUTING_OFFICE: async (tx, snapshot, facts) => {
+    if (!facts.office) return [];
+    const clerks = await tx.roleAssignment.findMany({
+      where: { role: facts.office, courtId: snapshot.courtId, revokedAt: null, user: { disabledAt: null } },
+      select: { userId: true },
+    });
+    return [...new Set(clerks.map((c) => c.userId))];
   },
   PROSECUTION_OF_COURT: async (tx, snapshot) => {
     const prosecutors = await tx.roleAssignment.findMany({
@@ -1351,12 +1364,12 @@ function prosecutionRecord<T extends object>(
 }
 
 /** What an act on the orders of the preparation answers beyond an expert's (lot 4ح; server/orders/acts.ts). */
-type PreparationOutcome = ExpertOutcome<object> & { readonly endsLimitsOfOrder?: OrderMet; readonly toldParties?: readonly string[]; readonly legalBasis?: LegalBasis; readonly record?: FailedPayment };
+type PreparationOutcome = ExpertOutcome<object> & { readonly endsLimitsOfOrder?: OrderMet; readonly toldParties?: readonly string[]; readonly legalBasis?: LegalBasis; readonly record?: FailedPayment; readonly office?: RoleCode };
 
 /** Carries out an act on the orders of the preparation, tells whom the table names, then the parties the act names. */
 async function preparationRun(code: string, context: ActContext<unknown>, done: PreparationOutcome, told: string | null, toldParties: string | null): Promise<ActResult> {
   if (!done.ok) throw new InputRefused(done.reason, done.status, done.code, done.record ?? null);
-  if (told !== null) await inform(context.tx, context, code, told);
+  if (told !== null) await inform(context.tx, context, code, told, {}, done.office ? { office: done.office } : {});
   if (toldParties !== null) for (const partyId of done.toldParties ?? []) await informParty(context.tx, context, partyId, toldParties);
   return {
     data: { ...done.value },
@@ -1568,6 +1581,9 @@ const EXECUTORS = actExecutors({
   'case.fee.complete': preparationAct<PayFeeValue>('case.fee.complete', PayFeeBody, payFee, 'notifications.case.fee-completed') as ActExecutor<never>,
   'case.fee.record-completion': preparationAct<RecordFeeValue>('case.fee.record-completion', RecordFeeBody, recordFee, 'notifications.case.fee-completed') as ActExecutor<never>,
   'case.investigation.serve-again': orderServedAgain as ActExecutor<never>,
+  // Lot 4ك: an order in the judge's own words, and what became of it (orders/written.ts).
+  'case.order.written': preparationAct<WrittenOrderValue>('case.order.written', WrittenOrderBody, giveWrittenOrder, 'notifications.case.written-order', 'notifications.case.written-order-opened') as ActExecutor<never>,
+  'case.order.record-execution': preparationAct<RecordExecutionValue>('case.order.record-execution', RecordExecutionBody, recordExecution, 'notifications.case.written-order-executed') as ActExecutor<never>,
   // Lot 4ي: the act tells whoever serves the party itself, in every file it reaches.
   [CHANGE_ACT]: preparationAct<ChangeValue>(CHANGE_ACT, ChangeBody, changeAddress, null) as ActExecutor<never>,
   [ELECT_ACT]: preparationAct<ElectValue>(ELECT_ACT, ElectBody, electAddress, null) as ActExecutor<never>,

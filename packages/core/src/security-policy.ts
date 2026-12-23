@@ -122,6 +122,15 @@ export const SECURITY_POLICY = {
     maxStoredBytesPerDraft: 300 * MIB,
     writesPerSession: { max: 300, windowMs: HOUR },
   },
+  /** the private notes of a judge on a file (lot 4ك; س67) */
+  judgeNotes: { maxChars: 20_000, bodyBytes: 128 * 1024 },
+  /**
+   * «تنزيل الملف» (lot 4ك; art. 102): the whole file, streamed document by document. The size is bounded below what an archive
+   * without the 64-bit extension holds; a file beyond it is asked for at the registry.
+   */
+  archive: { perSession: { max: 10, windowMs: 10 * MINUTE }, maxBytes: 1024 * MIB, maxEntries: 5_000 },
+  /** a reminder is sent this many days before the last day of a limit (س127) */
+  deadlineReminder: { days: 3 },
   fields: { passwordMin: 12, passwordMax: 128, email: 254, name: 120, phone: 32, requestReferenceMin: 8, requestReferenceMax: 64 },
   /** maxWaiting: hashing calls queued behind the running ones; past it the call fails (503, review S-03) */
   argon2: { concurrency: 4, maxWaiting: 32, memoryCost: 19456, timeCost: 2, parallelism: 1, outputLen: 32 },

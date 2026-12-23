@@ -22,7 +22,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, PREPARATION_FACTS, PREPARATION_PARTY_FACTS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME } from './snapshot';
+import { DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, PREPARATION_FACTS, PREPARATION_PARTY_FACTS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME, WRITTEN_ORDER_AWAITED } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -178,6 +178,7 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
       },
     ]),
   ),
+  WRITTEN_ORDER_AWAITED: () => ({ holds: WRITTEN_ORDER_AWAITED, not: { NOT: WRITTEN_ORDER_AWAITED } }),
   // Lot 4ح: the requests for a document and the orders of the preparation not met yet.
   ...Object.fromEntries(
     Object.entries(PREPARATION_FACTS).map(([fact, read]) => {
@@ -401,6 +402,8 @@ function conditionWhere(condition: Condition, subject: UserSubject, t: At): Wher
     return { AND: [{ parties: { some: concerned } }, { parties: { none: { AND: [concerned, { NOT: partyWhere(rest, t) }] } } }] };
   }
   if ('rapporteur' in condition) return { rapporteurUserId: condition.rapporteur === 'NONE' ? null : { not: null } };
+  // Lot 4ك: an order in the judge's own words waits for the subject's own office.
+  if ('orderForOffice' in condition) return { writtenOrders: { some: { executedAt: null, office: subject.role } } };
   return { court: { specialty: 'ADMINISTRATIVE' } };
 }
 
