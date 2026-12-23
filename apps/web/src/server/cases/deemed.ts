@@ -113,7 +113,7 @@ async function deem(envelopeId: string, caseFileId: string, refusedAt: Date, rul
     await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${envelopeId}::uuid FOR UPDATE`;
     const envelope = await tx.envelope.findUnique({
       where: { id: envelopeId },
-      select: { partyId: true, purpose: true, status: true, deemedServedAt: true, fixedDays: true, documentId: true, personal: true, hearingId: true, supersededAt: true, caseFile: { select: { nextHearingId: true } } },
+      select: { partyId: true, purpose: true, status: true, createdAt: true, deemedServedAt: true, fixedDays: true, documentId: true, personal: true, hearingId: true, supersededAt: true, caseFile: { select: { nextHearingId: true } } },
     });
     if (!envelope || envelope.status !== 'REFUSED' || envelope.deemedServedAt !== null) return false;
     // Read again under the locks: no effect from a summons superseded or calling to another hearing (F3-47).

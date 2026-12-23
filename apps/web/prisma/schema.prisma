@@ -122,9 +122,17 @@ model Panel {
   @@index([courtId])
 }
 
+/// Phase 4, lot 4ي (art. 625): a lawyer's office, or a professional civil company («الشركة المدنية المهنية للمحاماة»)
+enum LawFirmKind {
+  OFFICE
+  PROFESSIONAL_COMPANY
+}
+
 model Organization {
   id        String           @id @default(uuid()) @db.Uuid
   kind      OrganizationKind
+  /// of a law firm alone (check Organization_firm_kind; lot 4ي); null reads as an office
+  firmKind  LawFirmKind?
   name      String
   isDemo    Boolean          @default(false)
   createdAt DateTime         @default(now()) @db.Timestamptz(3)
@@ -134,6 +142,64 @@ model Organization {
   units       OrganizationUnit[]
   contacts    OrganizationContact[]
   allocations OrganizationCaseAllocation[]
+  delegations AssistantDelegation[]
+}
+
+/// Phase 4, lot 4ي (art. 625; س28): a lawyer opens his files to an assistant of his own firm, to read and to prepare drafts.
+/// Written once, ended once (trigger AssistantDelegation_guard); one running per lawyer and assistant (partial index).
+enum DelegationEndReason {
+  LAWYER
+  FIRM_MANAGER
+  CAPACITY_LOST
+  FIRM_CHANGED
+}
+
+model AssistantDelegation {
+  id                    String               @id @default(uuid()) @db.Uuid
+  organizationId        String               @db.Uuid
+  organization          Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  lawyerAssignmentId    String               @db.Uuid
+  lawyerAssignment      RoleAssignment       @relation("DelegationLawyer", fields: [lawyerAssignmentId], references: [id], onDelete: Restrict)
+  lawyerUserId          String               @db.Uuid
+  assistantAssignmentId String               @db.Uuid
+  assistantAssignment   RoleAssignment       @relation("DelegationAssistant", fields: [assistantAssignmentId], references: [id], onDelete: Restrict)
+  assistantUserId       String               @db.Uuid
+  grantedAt             DateTime             @db.Timestamptz(3)
+  endedAt               DateTime?            @db.Timestamptz(3)
+  endedByUserId         String?              @db.Uuid
+  endReason             DelegationEndReason?
+
+  @@index([assistantAssignmentId])
+  @@index([lawyerAssignmentId])
+  @@index([organizationId])
+}
+
+/// Phase 4, lot 4ي (arts. 77 and 78): what a lawyer notified of his client's address in one file. One act writes one row in
+/// each file it reaches, under the same `noticeId`; never changed nor erased, its printed receipt set once (AddressNotice_guard).
+enum AddressNoticeChange {
+  PLACE
+  EMAIL
+  ELECTED
+}
+
+model AddressNotice {
+  id           String              @id @default(uuid()) @db.Uuid
+  noticeId     String              @db.Uuid
+  caseFileId   String              @db.Uuid
+  caseFile     CaseFile            @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  partyId      String              @db.Uuid
+  party        CaseParty           @relation(fields: [partyId, caseFileId], references: [id, caseFileId], onDelete: Restrict)
+  lawyerUserId String              @db.Uuid
+  change       AddressNoticeChange
+  addressId    String              @unique @db.Uuid
+  address      PartyAddress        @relation(fields: [addressId], references: [id], onDelete: Restrict)
+  /// how many files the act reached
+  files        Int
+  filedAt      DateTime            @db.Timestamptz(3)
+  documentId   String?             @unique @db.Uuid
+
+  @@unique([noticeId, caseFileId])
+  @@index([caseFileId])
 }
 
 /// Phase 3, lot 7: the kind of a sub-account of an organisation (conception, line 405: «حسابات فرعية للمصالح القانونية
@@ -314,8 +380,13 @@ model RoleAssignment {
   organizationUnitId String?            @db.Uuid
   organizationUnit   OrganizationUnit?  @relation(fields: [organizationUnitId], references: [id])
   serviceDeputy      Boolean            @default(false)
+  /// Phase 4, lot 4ي: the lawyer manages his firm (check RoleAssignment_firm_manager)
+  firmManager        Boolean            @default(false)
 
   sessions Session[]
+
+  delegationsAsLawyer    AssistantDelegation[] @relation("DelegationLawyer")
+  delegationsAsAssistant AssistantDelegation[] @relation("DelegationAssistant")
 
   delegationsGranted CourtDelegation[]      @relation("DelegationGrantor")
   assignmentsActed   RapporteurAssignment[] @relation("AssignmentActor")
@@ -683,6 +754,7 @@ model CaseFile {
   // lot 4ح
   productionRequests      ProductionRequest[]
   preparationOrders       PreparationOrder[]
+  addressNotices          AddressNotice[]
   feeOrders               ExpertFeeOrder[]
 
   @@unique([courtId, number, code, year])
@@ -794,6 +866,7 @@ model CaseParty {
   productionsHeld          ProductionRequest[]       @relation("ProductionHolder")
   preparationOrders        PreparationOrder[]        @relation("PreparationOrderAddressee")
   preparationOrdersAsked   PreparationOrder[]        @relation("PreparationOrderRequester")
+  addressNotices           AddressNotice[]
 
   @@unique([id, caseFileId])
   @@index([caseFileId])
@@ -835,6 +908,8 @@ model PartyAddress {
   withinCourtDistrict Boolean?
   validFrom           DateTime      @db.Timestamptz(3)
   supersededAt        DateTime?     @db.Timestamptz(3)
+
+  notice AddressNotice?
 
   @@index([partyId])
 }
@@ -1677,6 +1752,8 @@ model FilingDraft {
   ownerUserId             String           @db.Uuid
   owner                   User             @relation(fields: [ownerUserId], references: [id])
   ownerRoleAssignmentId   String           @db.Uuid
+  /// the assistant who prepares it for its owner (lot 4ي); set on its creation only
+  preparedByUserId        String?          @db.Uuid
   channel                 FilingChannel
   status                  FilingStatus     @default(DRAFT)
   courtId                 String?          @db.Uuid
@@ -2023,26 +2100,28 @@ enum BriefKind {
 /// A brief being drafted, its author's alone: counsel for his party (ELECTRONIC), or the registration clerk for the
 /// party that filed it on paper (PAPER). Its text pasted or in Word kept as numbered paragraphs, or its PDF.
 model BriefDraft {
-  id             String          @id @default(uuid()) @db.Uuid
-  caseFileId     String          @db.Uuid
-  partyId        String          @db.Uuid
-  ownerUserId    String          @db.Uuid
-  owner          User            @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
-  channel        DocumentChannel
-  kind           BriefKind
-  paragraphs     Json?
+  id               String          @id @default(uuid()) @db.Uuid
+  caseFileId       String          @db.Uuid
+  partyId          String          @db.Uuid
+  ownerUserId      String          @db.Uuid
+  owner            User            @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  /// the assistant who prepares it for its owner (lot 4ي); set on its creation only
+  preparedByUserId String?         @db.Uuid
+  channel          DocumentChannel
+  kind             BriefKind
+  paragraphs       Json?
   /// the claims it states, as the core reads them (BriefClaimsSchema; lot 4ط)
-  claims         Json            @default("[]")
-  mainStorageKey String?         @unique
-  mainSha256     String?         @db.Char(64)
-  mainByteSize   Int?
-  mainMediaType  String?
+  claims           Json            @default("[]")
+  mainStorageKey   String?         @unique
+  mainSha256       String?         @db.Char(64)
+  mainByteSize     Int?
+  mainMediaType    String?
   /// what the draft ever stored, removed and replaced files included, reserved before the bytes (review R4B-4)
-  storedBytes    BigInt          @default(0)
-  storedExhibits Int             @default(0)
-  createdAt      DateTime        @db.Timestamptz(3)
-  updatedAt      DateTime        @db.Timestamptz(3)
-  filedAt        DateTime?       @db.Timestamptz(3)
+  storedBytes      BigInt          @default(0)
+  storedExhibits   Int             @default(0)
+  createdAt        DateTime        @db.Timestamptz(3)
+  updatedAt        DateTime        @db.Timestamptz(3)
+  filedAt          DateTime?       @db.Timestamptz(3)
 
   exhibits BriefDraftExhibit[]
   brief    Brief?

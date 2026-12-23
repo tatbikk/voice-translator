@@ -5,7 +5,6 @@
 //   - an assistant reads the files of the lawyers who delegated him and prepares their drafts; he never signs, pays, files nor acts;
 //   - «حساب المكتب»: a lawyer delegates the assistants of his own firm; a member of a firm opens no file of his colleague.
 import { randomUUID } from 'node:crypto';
-import { moroccoDay } from '@mahkama/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { clock } from '@/server/clock';
 import { appearanceOf } from '@/server/cases/deposit';
@@ -39,7 +38,7 @@ async function sure(user: TestUser): Promise<Client> {
   await reauthenticate(client, user.password ?? '');
   return client;
 }
-const expectIs = (res: ApiResponse, status: number, what = '') => expect(res.status, `${what} ${describeResponse(res)}`).toBe(status);
+const expectIs = (res: ApiResponse, status: number, what = '') => { expect(res.status, `${what} ${describeResponse(res)}`).toBe(status); };
 
 let scenario: CaseScenario;
 let plaintiff: TestUser;
@@ -169,11 +168,10 @@ describe('lot 4ي: «إشعار بتغيير العنوان» (art. 77)', () => 
 
   it('refuses a place that is not of the person, both a locality and a country, an unknown locality, an extra field, and no change', async () => {
     const file = await fileWith(plaintiff, { name: 'السيد موكل المفترض', idNumber: 'DEMO-4J-1', personKind: 'NATURAL' });
-    const refused = async (change: Record<string, unknown>, status = 422) => expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change }), status, JSON.stringify(change));
+    const refused = async (change: Record<string, unknown>, status = 422) => { expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change }), status, JSON.stringify(change)); };
     await refused(place('مقر', { locality: 'casablanca' }, 'REGISTERED_OFFICE'));
     await refused(place('هنا وهناك', { locality: 'casablanca', country: 'إسبانيا' }, 'DOMICILE'));
     await refused(place('مدينة مجهولة', { locality: 'atlantis' }, 'DOMICILE'));
-    await refused(place('بلا مكان', {}, 'DOMICILE'));
     await refused({ ...place('زيادة', { locality: 'rabat' }, 'DOMICILE'), source: 'COMMERCIAL_REGISTER' });
     await refused(place('   ', { locality: 'rabat' }, 'DOMICILE'));
     await refused({ kind: 'EMAIL', value: 'not-an-address' });
@@ -189,6 +187,10 @@ describe('lot 4ي: «إشعار بتغيير العنوان» (art. 77)', () => 
     expect(await current(file.partyId, 'RESIDENCE')).toEqual(['حي جديد']);
     const row = await one<{ within: boolean; source: string }>(`SELECT "withinCourtDistrict" AS within, source::text AS source FROM "PartyAddress" WHERE "partyId" = $1 AND kind = 'RESIDENCE'`, [file.partyId]);
     expect(row).toEqual({ within: false, source: 'DECLARED' });
+    // A city the districts table does not list, as on the case card: whether it lies within the district is unknown.
+    expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change: place('فاس، حي المثال', {}, 'DOMICILE') }), 200);
+    expect(await current(file.partyId, 'RESIDENCE')).toEqual([]);
+    expect((await one<{ within: boolean | null }>(`SELECT "withinCourtDistrict" AS within FROM "PartyAddress" WHERE "partyId" = $1 AND value = 'فاس، حي المثال'`, [file.partyId])).within).toBeNull();
   });
 
   it("never touches the e-mail of the client's own account, where he is served (art. 627)", async () => {
@@ -237,7 +239,8 @@ describe('lot 4ي: «إشعار بتغيير العنوان» (art. 77)', () => 
     );
     const before = new Date(clock.now().getTime() - 86_400_000);
     expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change: place('مدريد، شارع المثال', { country: 'إسبانيا' }) }), 200);
-    expect(await told(bailiff.id, file.id, 'notifications.bailiff.address-changed')).toBe(1);
+    // He is sent to his box, never to the file: his notice names none.
+    expect(await count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "templateKey" = 'notifications.bailiff.address-changed' AND "caseFileId" IS NULL AND "targetPath" = '/bailiff'`, [bailiff.id])).toBe(1);
     expect((await appearanceOf(getDb(), file.partyId, before)).code).toBe('APPEARANCE_IN_DISTRICT');
     expect((await appearanceOf(getDb(), file.partyId, clock.now())).code).toBe('APPEARANCE_ABROAD');
   });
@@ -450,6 +453,5 @@ describe('lot 4ي: «حساب المكتب» (art. 625; س120)', () => {
     expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change: place('عنوان القيد') }), 200);
     await expect(runtime().query(`UPDATE "AddressNotice" SET "filedAt" = now() + interval '1 day' WHERE "caseFileId" = $1`, [file.id])).rejects.toThrow();
     await expect(runtime().query(`DELETE FROM "AddressNotice" WHERE "caseFileId" = $1`, [file.id])).rejects.toThrow();
-    expect(moroccoDay(clock.now())).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });

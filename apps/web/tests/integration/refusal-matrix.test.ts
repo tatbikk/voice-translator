@@ -27,6 +27,7 @@ import {
   createCaseFile,
   createCourt,
   createHearing,
+  createOrganization,
   createUser,
   newEmail,
   newPassword,
@@ -46,6 +47,17 @@ import { storeDocument } from '@/server/documents/service';
 
 const ENDPOINTS: readonly EndpointEntry[] = await loadEndpoints();
 const keyOf = (e: EndpointEntry) => `${e.method} ${routePattern(e.module)}`;
+
+/** A lawyer of a firm, recently re-authenticated, and an assistant of the same firm (lot 4ي). */
+async function officeCast() {
+  const organizationId = await createOrganization('LAW_FIRM');
+  const lawyer = await createUser({ roles: [{ role: 'LAWYER', organizationId }] });
+  const assistant = await createUser({ roles: [{ role: 'LAWYER_ASSISTANT', organizationId }] });
+  const client = await login(lawyer);
+  await client.csrf();
+  await client.post('/api/v1/auth/reauth', { password: lawyer.password });
+  return { client, lawyer, assistant };
+}
 
 /** A far past hour of its own for each outage the probes record, so that two never overlap (lot «سجل الأعطال والشهادة الورقية»). */
 const pastHour = () => new Date(Date.now() - (200 + Math.floor(Math.random() * 20_000)) * 3_600_000 * 24 + Math.floor(Math.random() * 20) * 3_600_000);
@@ -148,6 +160,9 @@ const someoneElses = (holders: readonly RoleCode[]) => (s: Subject): Expectation
 // Decision 120: the litigant without a lawyer files from his own account; the register lookup stays
 // the lawyer's and the registry office's (phase-2 memo, row 40).
 const FILERS: readonly RoleCode[] = ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'];
+// Lot 4ي (decision 154): the assistant prepares a draft for a lawyer who delegated him; he never pays nor submits. Here nobody did.
+const PREPARERS: readonly RoleCode[] = [...FILERS, 'LAWYER_ASSISTANT'];
+const BRIEF_DRAFTERS: readonly RoleCode[] = ['LAWYER', 'LAWYER_ASSISTANT', 'CLERK_REGISTRATION'];
 // Phase 3, lot 7: the litigant's space, and the space of public-law persons (decision 144).
 const holds = (s: Subject, roles: readonly RoleCode[]) => s.is.kind === 'active' && s.is.roleCount === 1 && roles.includes(s.is.role);
 /** an act of these roles after a recent re-authentication (the matrix sessions have none) */
@@ -160,7 +175,7 @@ const allocation = (s: Subject): Expectation => (none(s) ? GATE : !active(s) ? S
 const REGISTER_READERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
 /** a brief's draft in the matrix file (lot 4ب): its registration clerk may draft on paper; a lawyer not counsel there meets no file */
 const briefDraftCreate = (s: Subject): Expectation =>
-  none(s) ? GATE : !active(s) ? SESSION : holds(s, ['CLERK_REGISTRATION']) ? USABLE : holds(s, ['LAWYER']) ? UNRELATED : FORBIDDEN;
+  none(s) ? GATE : !active(s) ? SESSION : holds(s, ['CLERK_REGISTRATION']) ? USABLE : holds(s, ['LAWYER', 'LAWYER_ASSISTANT']) ? UNRELATED : FORBIDDEN;
 
 const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'GET /healthz': () => HEALTHY,
@@ -189,6 +204,11 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/admin/accounts/:id/enable': adminWithReauth,
   'POST /api/v1/admin/roles/:id/revoke': adminWithReauth,
   'POST /api/v1/admin/roles/:id/standing': adminWithReauth,
+  // Phase 4, lot 4ي: «حساب المكتب». The assistant and the delegation are named at random; no lawyer delegated the matrix's assistant.
+  'POST /api/v1/admin/roles/:id/firm': adminWithReauth,
+  'POST /api/v1/office/delegations': unknownTo(['LAWYER']),
+  'POST /api/v1/office/delegations/:delegationId/end': unknownTo(['LAWYER']),
+  'POST /api/v1/filings/prepared': rolesOnly([]),
   // Lot «سجل الأعطال والشهادة الورقية»: the outage register (decision 111).
   'POST /api/v1/admin/outages': adminWithReauth,
   'POST /api/v1/admin/outages/:id/end': adminWithReauth,
@@ -231,21 +251,21 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   // exist); a draft named at random is unknown to the drafters, refused to the others; a brief named at random is unknown.
   'POST /api/v1/appearances': rolesOnly(['LAWYER']),
   'POST /api/v1/cases/:caseId/brief-drafts': briefDraftCreate,
-  'GET /api/v1/brief-drafts/:draftId': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
-  'POST /api/v1/brief-drafts/:draftId/text': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
-  'POST /api/v1/brief-drafts/:draftId/claims': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
-  'POST /api/v1/brief-drafts/:draftId/main': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
-  'POST /api/v1/brief-drafts/:draftId/exhibits': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
-  'POST /api/v1/brief-drafts/:draftId/exhibits/:exhibitId/remove': unknownTo(['LAWYER', 'CLERK_REGISTRATION']),
+  'GET /api/v1/brief-drafts/:draftId': unknownTo(BRIEF_DRAFTERS),
+  'POST /api/v1/brief-drafts/:draftId/text': unknownTo(BRIEF_DRAFTERS),
+  'POST /api/v1/brief-drafts/:draftId/claims': unknownTo(BRIEF_DRAFTERS),
+  'POST /api/v1/brief-drafts/:draftId/main': unknownTo(BRIEF_DRAFTERS),
+  'POST /api/v1/brief-drafts/:draftId/exhibits': unknownTo(BRIEF_DRAFTERS),
+  'POST /api/v1/brief-drafts/:draftId/exhibits/:exhibitId/remove': unknownTo(BRIEF_DRAFTERS),
   'GET /api/v1/cases/:caseId/briefs/:briefId': caseOpen,
   'POST /api/v1/filings': rolesOnly(['LAWYER', 'LITIGANT']),
   'POST /api/v1/filings/paper': rolesOnly(['CLERK_REGISTRATION']),
-  'GET /api/v1/filings/:draftId': someoneElses(FILERS),
-  'POST /api/v1/filings/:draftId': someoneElses(FILERS),
-  'POST /api/v1/filings/:draftId/application-text': someoneElses(FILERS),
-  'POST /api/v1/filings/:draftId/documents': someoneElses(FILERS),
-  'POST /api/v1/filings/:draftId/documents/:documentId': someoneElses(FILERS),
-  'GET /api/v1/filings/:draftId/documents/:documentId/file': someoneElses(FILERS),
+  'GET /api/v1/filings/:draftId': someoneElses(PREPARERS),
+  'POST /api/v1/filings/:draftId': someoneElses(PREPARERS),
+  'POST /api/v1/filings/:draftId/application-text': someoneElses(PREPARERS),
+  'POST /api/v1/filings/:draftId/documents': someoneElses(PREPARERS),
+  'POST /api/v1/filings/:draftId/documents/:documentId': someoneElses(PREPARERS),
+  'GET /api/v1/filings/:draftId/documents/:documentId/file': someoneElses(PREPARERS),
   'POST /api/v1/filings/:draftId/payment': someoneElses(FILERS),
   'POST /api/v1/filings/:draftId/submit': someoneElses(FILERS),
   'POST /api/v1/payments/:intentId/outcome': someoneElses(FILERS),
@@ -303,6 +323,10 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/admin/accounts/:id/enable': { kinds: ['action'], action: 'admin.accounts.enable' },
   'POST /api/v1/admin/roles/:id/revoke': { kinds: ['action'], action: 'admin.roles.revoke' },
   'POST /api/v1/admin/roles/:id/standing': { kinds: ['action'], action: 'admin.lawyers.standing' },
+  'POST /api/v1/admin/roles/:id/firm': { kinds: ['action'], action: 'admin.lawyers.firm' },
+  'POST /api/v1/office/delegations': { kinds: ['action'], action: 'office.assistant.delegate' },
+  'POST /api/v1/office/delegations/:delegationId/end': { kinds: ['action'], action: 'office.delegation.end' },
+  'POST /api/v1/filings/prepared': { kinds: ['action'], action: 'filing.draft.prepare' },
   'POST /api/v1/admin/outages': { kinds: ['action'], action: 'admin.outages.record' },
   'POST /api/v1/admin/outages/:id/end': { kinds: ['action'], action: 'admin.outages.end' },
   'POST /api/v1/admin/outages/:id/bulletin': { kinds: ['action'], action: 'admin.outages.bulletin' },
@@ -495,6 +519,11 @@ const PROBES: Readonly<Record<string, Probe>> = {
     client.post(`/api/v1/admin/accounts/${fixtures.disabledAccount.id}/enable`, { reason: 'ERROR_CORRECTION', requestReference: 'REQ-MATRIX-5B-2' }),
   'POST /api/v1/admin/roles/:id/revoke': ({ client }) =>
     client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-3' }),
+  'POST /api/v1/admin/roles/:id/firm': ({ client }) =>
+    client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/firm`, { firm: { name: 'مكتب المصفوفة', kind: 'OFFICE' }, manager: false, requestReference: 'REQ-MATRIX-4J-1' }),
+  'POST /api/v1/office/delegations': ({ client }) => client.post('/api/v1/office/delegations', { assistantAssignmentId: randomUUID() }),
+  'POST /api/v1/office/delegations/:delegationId/end': ({ client }) => client.post(`/api/v1/office/delegations/${randomUUID()}/end`, {}),
+  'POST /api/v1/filings/prepared': ({ client }) => client.post('/api/v1/filings/prepared', { lawyerUserId: randomUUID() }),
   'POST /api/v1/admin/roles/:id/standing': ({ client }) =>
     client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-MATRIX-5B-4' }),
   'POST /api/v1/admin/outages': ({ client }) => client.post('/api/v1/admin/outages', { startedAt: pastHour().toISOString() }),
@@ -1091,6 +1120,31 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
           run: () => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/revoke`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-MATRIX-5B-7' }),
           actions: ['admin.role.revoked'],
         };
+      },
+      'POST /api/v1/admin/roles/:id/firm': async () => {
+        const { client } = await adminSession();
+        const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+        await client.csrf();
+        return {
+          run: () => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/firm`, { firm: { name: 'مكتب مفترض', kind: 'OFFICE' }, manager: true, requestReference: 'REQ-MATRIX-4J-2' }),
+          actions: ['admin.lawyer.firm-set'],
+        };
+      },
+      'POST /api/v1/office/delegations': async () => {
+        const { client, assistant } = await officeCast();
+        return { run: () => client.post('/api/v1/office/delegations', { assistantAssignmentId: assistant.roleAssignmentId }), actions: ['office.assistant.delegated'] };
+      },
+      'POST /api/v1/office/delegations/:delegationId/end': async () => {
+        const { client, assistant } = await officeCast();
+        const granted = await client.post<{ delegationId: string }>('/api/v1/office/delegations', { assistantAssignmentId: assistant.roleAssignmentId });
+        return { run: () => client.post(`/api/v1/office/delegations/${granted.data?.delegationId ?? ''}/end`, {}), actions: ['office.delegation.ended'] };
+      },
+      'POST /api/v1/filings/prepared': async () => {
+        const { client, lawyer, assistant } = await officeCast();
+        await client.post('/api/v1/office/delegations', { assistantAssignmentId: assistant.roleAssignmentId });
+        const own = await login(assistant);
+        await own.csrf();
+        return { run: () => own.post('/api/v1/filings/prepared', { lawyerUserId: lawyer.id }), actions: ['filing.draft.created'] };
       },
       'POST /api/v1/admin/roles/:id/standing': async () => {
         const { client } = await adminSession();

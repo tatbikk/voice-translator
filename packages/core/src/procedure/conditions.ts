@@ -3,6 +3,7 @@
 // a pure predicate on the snapshot, the subject and the platform time.
 import { organisationReach, seesOrganizationParty } from '../institution';
 import type { RoleCode } from '../roles';
+import { assistsCounselOf, delegatingLawyers } from '../law-firm';
 import type { UserSubject } from '../subject';
 import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot, PartyFact, PartySide, PartySnapshot, RunningDeadline } from './snapshot';
 
@@ -10,6 +11,8 @@ import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapsh
 export type Relation =
   /** a lawyer representing a party of the file */
   | 'COUNSEL'
+  /** an assistant of a lawyer representing a party of the file, who delegated him: he reads and prepares, he never acts (lot 4ي) */
+  | 'COUNSEL_ASSISTANT'
   /** a lawyer not yet representing anyone, who presented the summons code */
   | 'SUMMONS_HOLDER'
   /** the judge or counsellor in charge of preparing the file */
@@ -148,6 +151,8 @@ export function subjectMayHold(subject: UserSubject, relation: Relation): boolea
     case 'COUNSEL':
     case 'SUMMONS_HOLDER':
       return subject.role === 'LAWYER';
+    case 'COUNSEL_ASSISTANT':
+      return delegatingLawyers(subject).length > 0;
     case 'RAPPORTEUR':
       return RAPPORTEUR_ROLES.includes(subject.role) && subject.courtId !== null;
     case 'PANEL':
@@ -183,6 +188,8 @@ export function holdsRelation(subject: UserSubject, snapshot: CaseSnapshot, rela
   switch (relation) {
     case 'COUNSEL':
       return subject.role === 'LAWYER' && snapshot.parties.some((p) => p.counselUserIds.includes(user));
+    case 'COUNSEL_ASSISTANT':
+      return snapshot.parties.some((p) => assistsCounselOf(subject, p));
     case 'SUMMONS_HOLDER':
       return (
         subject.role === 'LAWYER' &&

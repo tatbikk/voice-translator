@@ -2,6 +2,7 @@
 // the refusal reason the caller sees: ownership failures answer "not found" so
 // that a refusal never reveals that a resource exists.
 import { allocatesOrganisationFiles, organisationReach } from './institution';
+import { delegatingLawyers, isLawyerAssistantRole, preparesDraftOf } from './law-firm';
 import { holdsBarStanding } from './lifecycle';
 import { DEPUTY_ROLES } from './procedure/conditions';
 import type { AuthorizationContext, Resource, Subject } from './subject';
@@ -34,7 +35,11 @@ export type ConditionCode =
   | 'ORGANIZATION_OF_SUBJECT'
   | 'TARGET_IS_UNIT_STAFF'
   | 'ALLOCATES_ORGANISATION_FILES'
-  | 'REACHES_EVERY_ORGANISATION_FILE';
+  | 'REACHES_EVERY_ORGANISATION_FILE'
+  | 'ASSISTS_A_LAWYER'
+  | 'ASSISTANT_OF_OWN_FIRM'
+  | 'DELEGATION_OF_SUBJECT_OR_HIS_FIRM'
+  | 'ASSISTANT_DELEGATION_RUNNING';
 
 export type ConditionFailure = 'NOT_FOUND' | 'CONDITION_NOT_MET' | 'MODE_NOT_PERMITTED';
 
@@ -110,7 +115,10 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     // roles meets, under the other, a draft that does not exist, so that a litigant's draft is never
     // signed as a lawyer's, nor the reverse.
     test: (subject, resource) => {
-      if (subject.kind !== 'user' || resource?.kind !== 'filing-draft' || resource.ownerUserId !== subject.userId) return false;
+      if (subject.kind !== 'user' || resource?.kind !== 'filing-draft') return false;
+      // What an assistant prepares for the lawyer who delegated him (lot 4ي): his own preparations alone, electronic only.
+      if (subject.role === 'LAWYER_ASSISTANT') return resource.channel === 'ELECTRONIC' && preparesDraftOf(subject, resource);
+      if (resource.ownerUserId !== subject.userId) return false;
       if (resource.ownerRoleAssignmentId !== subject.roleAssignmentId) return false;
       if (resource.channel === 'ELECTRONIC') return subject.role === 'LAWYER' || subject.role === 'LITIGANT';
       return subject.role === 'CLERK_REGISTRATION' && subject.courtId !== null && subject.courtId === resource.courtId;
@@ -123,13 +131,19 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
     test: (subject, resource) =>
       subject.kind === 'user' &&
       resource?.kind === 'brief-draft' &&
-      resource.ownerUserId === subject.userId &&
       !resource.filed &&
-      (resource.channel === 'ELECTRONIC' ? subject.role === 'LAWYER' : subject.role === 'CLERK_REGISTRATION'),
+      // Or prepared by the assistant for the lawyer who delegated him (lot 4ي).
+      (subject.role === 'LAWYER_ASSISTANT'
+        ? resource.channel === 'ELECTRONIC' && preparesDraftOf(subject, resource)
+        : resource.ownerUserId === subject.userId && (resource.channel === 'ELECTRONIC' ? subject.role === 'LAWYER' : subject.role === 'CLERK_REGISTRATION')),
   },
   DRAFT_OPEN: {
     onFail: 'CONDITION_NOT_MET',
-    test: (_subject, resource) => resource?.kind === 'filing-draft' && resource.status === 'DRAFT',
+    // What the lawyer signed or paid is not his assistant's to change (lot 4ي): the change would void the signature.
+    test: (subject, resource) =>
+      resource?.kind === 'filing-draft' &&
+      resource.status === 'DRAFT' &&
+      !(subject.kind === 'user' && subject.role === 'LAWYER_ASSISTANT' && (resource.signed || resource.paid)),
   },
   PAPER_DRAFT_PAID: {
     // «لا يتم الإيداع بلا أداء» (prompt, «الأداء»; Phase 2 memo, row 3). On paper the clerk's
@@ -212,5 +226,33 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
   REACHES_EVERY_ORGANISATION_FILE: {
     onFail: 'CONDITION_NOT_MET',
     test: (subject) => subject.kind === 'user' && organisationReach(subject).kind === 'ALL',
+  },
+  // Phase 4, lot 4ي: «حساب المكتب». An assistant nobody delegated prepares nothing.
+  ASSISTS_A_LAWYER: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (subject) => subject.kind === 'user' && delegatingLawyers(subject).length > 0,
+  },
+  // An assistant of the lawyer's own firm, whose capacity stands: any other does not exist for him.
+  ASSISTANT_OF_OWN_FIRM: {
+    onFail: 'NOT_FOUND',
+    test: (subject, resource) =>
+      subject.kind === 'user' &&
+      resource?.kind === 'office-assistant' &&
+      subject.organizationId !== null &&
+      subject.organizationId === resource.organizationId &&
+      isLawyerAssistantRole(resource.role) &&
+      resource.usable,
+  },
+  // The lawyer who granted it, or the manager of the firm it was granted in.
+  DELEGATION_OF_SUBJECT_OR_HIS_FIRM: {
+    onFail: 'NOT_FOUND',
+    test: (subject, resource) =>
+      subject.kind === 'user' &&
+      resource?.kind === 'office-delegation' &&
+      (resource.lawyerUserId === subject.userId || (subject.firmManager === true && subject.organizationId !== null && subject.organizationId === resource.organizationId)),
+  },
+  ASSISTANT_DELEGATION_RUNNING: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource) => resource?.kind === 'office-delegation' && !resource.ended,
   },
 };

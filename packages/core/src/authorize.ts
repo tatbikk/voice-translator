@@ -10,6 +10,7 @@
 import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, PRESIDENT_DEPUTY_HOLDER, isActionCode, type ActionRule } from './actions';
 import { CONDITIONS } from './conditions';
 import { INSTITUTION_ROLES, seesOrganizationParty } from './institution';
+import { asDelegatingLawyer, assistsCounselOf, delegatingLawyers } from './law-firm';
 import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
 import { missionUnderWay } from './procedure/investigation';
 import { PRESENTATION_STATUSES, type PleaKnown, type PresentationScope } from './procedure/prosecution';
@@ -227,6 +228,8 @@ export function standsFor(subject: UserSubject, snapshot: CaseSnapshot, partyId:
   const party = snapshot.parties.find((p) => p.partyId === partyId);
   if (!party) return false;
   if (subject.role === 'LAWYER') return party.counselUserIds.includes(subject.userId);
+  // The assistant reads what the lawyer who delegated him reads as counsel (lot 4ي; س28).
+  if (subject.role === 'LAWYER_ASSISTANT') return assistsCounselOf(subject, party);
   if (subject.role === 'LITIGANT') return party.litigantUserId === subject.userId;
   // The staff of its organisation within their scope (Phase 3, lot 7): this party, not another of the organisation.
   return INSTITUTION_ROLES.includes(subject.role) && seesOrganizationParty(subject, party);
@@ -360,14 +363,36 @@ export function authorize(
 
   // A brief is drafted only by whoever may file it in the file now (lot 4ب): the filing act decides, on the file.
   if (subject.kind === 'user' && (resource?.kind === 'brief-draft' || action === 'brief.draft.create') && (resource?.kind === 'brief-draft' || resource?.kind === 'case')) {
-    const act = briefActOf(subject.role);
-    const filing = act ? ACTIONS[act] : undefined;
-    if (!filing) return deny('ROLE_NOT_PERMITTED');
-    const decided = decideCaseScoped(filing, subject, { kind: 'case', snapshot: resource.snapshot }, context);
+    const decided = briefPreparation(subject, resource, context);
     if (!decided.allowed) return decided;
   }
 
   return { allowed: true, rule };
+}
+
+/**
+ * Whether a brief may be drafted on the file by the subject: he may file it now; or he assists a lawyer who may (lot 4ي), the
+ * draft's owner once there is one. The filing itself is asked of the subject alone, and an assistant holds no such act.
+ */
+function briefPreparation(subject: UserSubject, resource: Extract<Resource, { kind: 'case' | 'brief-draft' }>, context: AuthorizationContext): Decision {
+  const file = { kind: 'case', snapshot: resource.snapshot } as const;
+  if (subject.role === 'LAWYER_ASSISTANT') {
+    const lawyers = resource.kind === 'brief-draft' ? [resource.ownerUserId] : delegatingLawyers(subject);
+    let last = deny('NOT_FOUND');
+    for (const id of lawyers) {
+      const lawyer = asDelegatingLawyer(subject, id);
+      if (!lawyer) continue;
+      const decided = decideCaseScoped(ACTIONS['case.brief.file'] as ActionRule, lawyer, file, context);
+      if (decided.allowed) return decided;
+      // A file one of them knows and may not file in now is told apart from a file none of them knows.
+      if (decided.reason !== 'NOT_FOUND') last = decided;
+    }
+    return last;
+  }
+  const act = briefActOf(subject.role);
+  const filing = act ? ACTIONS[act] : undefined;
+  if (!filing) return deny('ROLE_NOT_PERMITTED');
+  return decideCaseScoped(filing, subject, file, context);
 }
 
 /** The act by which the subject files a brief (lot 4ب): counsel electronically, the registration clerk on paper. */

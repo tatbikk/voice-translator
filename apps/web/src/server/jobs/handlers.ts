@@ -1,5 +1,6 @@
 import 'server-only';
 import { printSummons } from '../cases/dispatch';
+import { printAddressNotice } from '../cases/address-notice-print';
 import { printBailiffCertificate } from '../cases/certificate-print';
 import { printServiceMinutes } from '../cases/service-failure';
 import { printReceiptNotice, sendDepositMessage } from '../cases/deposit';
@@ -34,4 +35,6 @@ export const JOB_HANDLERS: JobHandlers = {
   'case.certificate.print': (payload, context) => printBailiffCertificate(payload.certificateId, context, payload.legalBasis ?? null),
   // Phase 3, lot 6ج (art. 86).
   'case.service-minutes.print': (payload, context) => printServiceMinutes(payload.caseFileId, payload.partyId, context, payload.legalBasis ?? null),
+  // Phase 4, lot 4ي (art. 77).
+  'case.address-notice.print': (payload, context) => printAddressNotice(payload.addressNoticeId, context, payload.legalBasis ?? null),
 };

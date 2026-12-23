@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { APPEARANCE_STATUSES, lawArticles, moroccoDay, normalizeSummonsCode, SECURITY_POLICY, stripInvisible, type UserSubject } from '@mahkama/core';
+import { APPEARANCE_STATUSES, lawArticles, moroccoDay, normalizeIdNumber, normalizeSummonsCode, SECURITY_POLICY, stripInvisible, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
@@ -39,11 +39,6 @@ export type AppearanceInput = z.infer<typeof AppearanceBody>;
 export type AppearanceOutcome =
   | { readonly ok: true; readonly caseFileId: string; readonly representationId: string; readonly filedAt: Date; readonly textSha256: string }
   | { readonly ok: false; readonly status: number; readonly code: ErrorCode };
-
-/** An identity number as the case card states it, compared without case, spaces or separators. */
-export function normalizeIdNumber(value: string): string {
-  return stripInvisible(value).toUpperCase().replace(/[\s\-./]/g, '');
-}
 
 const NO_MATCH = { ok: false, status: 404, code: 'APPEARANCE_NO_MATCH' } as const;
 

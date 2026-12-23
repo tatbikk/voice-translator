@@ -60,6 +60,9 @@ export const JOB_TYPES = {
   // Phase 3, lot 6ج (art. 86).
   /** the minutes of impossible service of a party, printed from the procedures recorded */
   'case.service-minutes.print': z.strictObject({ caseFileId: z.uuid(), partyId: z.uuid(), legalBasis: actBasis }),
+  // Phase 4, lot 4ي (art. 77).
+  /** the receipt of a change of address, in one of the files it reached */
+  'case.address-notice.print': z.strictObject({ addressNoticeId: z.uuid(), legalBasis: actBasis }),
 } as const;
 
 /** Technical values of the queue (real time), not legal rules. */
@@ -89,6 +92,7 @@ export const JOB_POLICY = {
     'case.cure-defects.copy': 90_000,
     'case.certificate.print': 90_000,
     'case.service-minutes.print': 90_000,
+    'case.address-notice.print': 90_000,
   },
 } as const;
 

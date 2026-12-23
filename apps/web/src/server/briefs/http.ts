@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { SECURITY_POLICY } from '@mahkama/core';
+import { preparesDraftOf, SECURITY_POLICY } from '@mahkama/core';
 import type { SessionContext } from '../auth/sessions';
 import { clock } from '../clock';
 import { fail, ok } from '../http/responses';
@@ -21,7 +21,8 @@ export const draftWrites = (session: SessionContext | null) => ({ key: `brief-dr
 
 export async function withBriefDraft(draftId: string, session: SessionContext | null, fn: (draft: BriefDraftRow, session: SessionContext, now: Date) => Promise<Response>): Promise<Response> {
   const draft = await loadBriefDraft(draftId);
-  if (!draft || !session?.subject || draft.ownerUserId !== session.subject.userId) return fail(404, 'NOT_FOUND');
+  // Its owner, or the assistant who prepares it for him (lot 4ي), as the core decided.
+  if (!draft || !session?.subject || (draft.ownerUserId !== session.subject.userId && !preparesDraftOf(session.subject, draft))) return fail(404, 'NOT_FOUND');
   return fn(draft, session, clock.now());
 }
 

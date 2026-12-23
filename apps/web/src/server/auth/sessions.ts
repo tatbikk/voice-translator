@@ -4,6 +4,7 @@ import type { Prisma, RoleAssignment, Session, User } from '@/generated/prisma/c
 import { getEnv } from '../config/env';
 import { clock } from '../clock';
 import { getDb } from '../db';
+import { delegatingLawyersOf } from '../office/service';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { COOKIES, clearCookie, readCookie, serializeCookie } from '../http/cookies';
 import { isBackgroundRefresh } from '../http/request-info';
@@ -175,6 +176,8 @@ export async function resolveSession(req: Request): Promise<SessionContext | nul
     await db.session.update({ where: { id: session.id }, data: { lastSeenAt: now } });
   }
 
+  // Phase 4, lot 4ي: the lawyers an assistant stands for, read again for each request, so that a delegation ended opens nothing.
+  const delegatingLawyerUserIds = session.state === 'ACTIVE' && roleAssignment ? await delegatingLawyersOf(roleAssignment, db) : [];
   const subject: UserSubject | null =
     session.state === 'ACTIVE' && roleAssignment
       ? {
@@ -188,6 +191,8 @@ export async function resolveSession(req: Request): Promise<SessionContext | nul
           // Phase 3, lot 7: the unit and the deputy for service of an organisation's staff (core institution.ts).
           organizationUnitId: roleAssignment.organizationUnitId,
           serviceDeputy: roleAssignment.serviceDeputy,
+          delegatingLawyerUserIds,
+          firmManager: roleAssignment.firmManager,
           isDemoAccount: user.isDemo,
           roleCount,
           verificationStatus: roleAssignment.verificationStatus,

@@ -121,9 +121,9 @@ export async function envelopeCopy(envelopeId: string): Promise<StoredDocument |
 }
 
 /** The last day to serve the summons of a party and still respect its time to appear (arts. 88 and 89). */
-async function lastDayFor(partyId: string, hearingStartsAt: Date, now: Date): Promise<{ day: string | null; uncertain: boolean }> {
+async function lastDayFor(partyId: string, preparedAt: Date, hearingStartsAt: Date, now: Date): Promise<{ day: string | null; uncertain: boolean }> {
   try {
-    const appearance = await appearanceOf(getDb(), partyId);
+    const appearance = await appearanceOf(getDb(), partyId, preparedAt);
     const rules = await timeLimitRules(now);
     const rule = rules.rules.find((r) => r.code === appearance.code);
     if (!rule) return { day: null, uncertain: false };
@@ -140,6 +140,7 @@ const SELECT = {
   id: true,
   purpose: true,
   status: true,
+  createdAt: true,
   acceptedAt: true,
   supersededAt: true,
   personal: true,
@@ -162,7 +163,7 @@ async function boxEnvelope(subject: UserSubject, row: Awaited<ReturnType<typeof 
   const snapshot = await envelopeSnapshot(row.id);
   const env = getEnv();
   if (!snapshot || !authorize(subject, 'envelope.view', { kind: 'envelope', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed) return null;
-  const last = row.purpose === SUMMONS && row.hearing ? await lastDayFor(row.partyId, row.hearing.startsAt, now) : { day: null, uncertain: false };
+  const last = row.purpose === SUMMONS && row.hearing ? await lastDayFor(row.partyId, row.createdAt, row.hearing.startsAt, now) : { day: null, uncertain: false };
   return {
     id: row.id,
     purpose: row.purpose,

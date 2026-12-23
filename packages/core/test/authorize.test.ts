@@ -110,6 +110,10 @@ const passingResource: Partial<Record<string, Resource>> = {
   'admin.accounts.disable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: false, role: 'LAWYER', lifecycleDemo: false },
   'admin.accounts.enable': { kind: 'account', userId: OTHER_ID, isDemo: false, activated: true, disabled: true, role: 'LAWYER', lifecycleDemo: false },
   'admin.roles.revoke': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'JUDGE_RAPPORTEUR', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false },
+  'admin.lawyers.firm': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'LAWYER', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false },
+  // Lot 4ي: an assistant of the subject's firm, and a delegation he granted.
+  'office.assistant.delegate': { kind: 'office-assistant', organizationId: ORGANIZATION_ID, role: 'LAWYER_ASSISTANT', usable: true },
+  'office.delegation.end': { kind: 'office-delegation', organizationId: ORGANIZATION_ID, lawyerUserId: USER_ID, ended: false },
   'admin.lawyers.standing': { kind: 'role-assignment', roleAssignmentId: OTHER_ID, userId: OTHER_ID, role: 'LAWYER', revoked: false, barStanding: 'PRACTISING', isDemo: false, lifecycleDemo: false },
   'case.view': counselledCase,
   'case.actions.list': counselledCase,
@@ -153,7 +157,9 @@ const passingResource: Partial<Record<string, Resource>> = {
 const matrixSubject = (action: string, role: RoleCode): Subject =>
   // A court's own actions, and the opening of a file by its rapporteur, are held in the subject's court; an
   // organisation's, by its staff, here the deputy for service (lot 7).
-  action.startsWith('organization.')
+  action.startsWith('office.') || action === 'filing.draft.prepare'
+    ? { ...(userSubject(role, 2) as UserSubject), organizationId: ORGANIZATION_ID, delegatingLawyerUserIds: [OTHER_ID] }
+    : action.startsWith('organization.')
     ? { ...(userSubject(role, 2) as UserSubject), organizationId: ORGANIZATION_ID, serviceDeputy: true }
     : action.startsWith('court.') || action === 'case.file.open' || action === 'envelope.view'
       ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID }
@@ -175,6 +181,13 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'admin.accounts.enable': ['SYSTEM_ADMIN'],
   'admin.roles.revoke': ['SYSTEM_ADMIN'],
   'admin.lawyers.standing': ['SYSTEM_ADMIN'],
+  // Lot 4ي (decision 154): «حساب المكتب» of a lawyer and his assistant; an assistant acts only for a lawyer who delegated him,
+  // on his files (test/law-firm.test.ts): not on the files and drafts of this matrix.
+  'admin.lawyers.firm': ['SYSTEM_ADMIN'],
+  'office.view': ['LAWYER', 'LAWYER_ASSISTANT'],
+  'office.assistant.delegate': ['LAWYER'],
+  'office.delegation.end': ['LAWYER'],
+  'filing.draft.prepare': ['LAWYER_ASSISTANT'],
   'case.view': ['LAWYER'],
   'case.actions.list': ['LAWYER'],
   'case.document.read': ['LAWYER'],
@@ -188,7 +201,7 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // lookup, and the list of files (whoever may open a file).
   // Decision 120: the litigant without a lawyer files from his own account; the register lookup stays
   // the lawyer's and the registry office's (memo row 40).
-  'filing.drafts.list': ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'],
+  'filing.drafts.list': ['LAWYER', 'LAWYER_ASSISTANT', 'LITIGANT', 'CLERK_REGISTRATION'],
   'filing.draft.read': ['LAWYER', 'LITIGANT'],
   'filing.draft.edit': ['LAWYER', 'LITIGANT'],
   'filing.draft.pay': ['LAWYER', 'LITIGANT'],
@@ -201,6 +214,7 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'prosecution.referrals.list': ['PUBLIC_PROSECUTOR'],
   'cases.list': [
     'LAWYER',
+    'LAWYER_ASSISTANT',
     'JUDGE_RAPPORTEUR',
     'JUDGE_IN_CHARGE',
     'COUNSELLOR_RAPPORTEUR',

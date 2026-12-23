@@ -107,11 +107,18 @@ export function opensOnServiceOf(purpose: string): readonly DeadlineCode[] {
 }
 
 /**
- * The time to appear of a party served with its summons (arts. 88 and 89), from its addresses kept at registration:
- * the one that applies, and the mark of an unknown place taken as the longest (open question 88).
+ * The time to appear of a party served with its summons (arts. 88 and 89), from its addresses in force when the envelope
+ * was prepared: the one that applies, and the mark of an unknown place taken as the longest (open question 88). A change of
+ * address notified since (art. 77; lot 4ي) counts for the envelopes prepared after it: the hearing was fixed by the others.
  */
-export async function appearanceOf(db: Pick<Tx, 'partyAddress'>, partyId: string): Promise<{ code: DeadlineCode; uncertainties: TimeLimitUncertainty[] }> {
-  const addresses = await db.partyAddress.findMany({ where: { partyId, supersededAt: null }, select: { kind: true, locality: true, country: true, withinCourtDistrict: true } });
+export async function appearanceOf(db: Pick<Tx, 'partyAddress'>, partyId: string, preparedAt: Date): Promise<{ code: DeadlineCode; uncertainties: TimeLimitUncertainty[] }> {
+  const rows = await db.partyAddress.findMany({
+    where: { partyId, OR: [{ supersededAt: null }, { supersededAt: { gt: preparedAt } }] },
+    select: { kind: true, locality: true, country: true, withinCourtDistrict: true, validFrom: true, supersededAt: true },
+  });
+  const then = rows.filter((a) => a.validFrom.getTime() <= preparedAt.getTime());
+  // None known then (a party whose address was recorded later): those in force now.
+  const addresses = then.length > 0 ? then : rows.filter((a) => a.supersededAt === null);
   const place = appearancePlaceOf(addresses);
   if (place.place === 'UNKNOWN') return { code: APPEARANCE_RULES.ABROAD, uncertainties: [{ kind: 'APPEARANCE_PLACE' }] };
   return { code: APPEARANCE_RULES[place.place], uncertainties: [] };
@@ -130,6 +137,8 @@ export async function serviceStatements(
     readonly documentId?: string | null;
     /** served on the party itself, not at its counsel's office (art. 78; lot 4د) */
     readonly personal?: boolean;
+    /** when it was prepared: its party's place is the one of that moment (lot 4ي) */
+    readonly createdAt: Date;
   },
   servedAt: Date,
   options: { readonly electronic: boolean; readonly uncertainties?: readonly TimeLimitUncertainty[] },
@@ -138,7 +147,7 @@ export async function serviceStatements(
   const base = { partyId: envelope.partyId, trigger: servedAt, electronic: options.electronic };
   const extra = options.uncertainties ?? [];
   if (envelope.purpose === SUMMONS_PURPOSE) {
-    const appearance = await appearanceOf(db, envelope.partyId);
+    const appearance = await appearanceOf(db, envelope.partyId, envelope.createdAt);
     if (!declared.includes(appearance.code)) return { codes: [], limits: {} };
     const uncertainties = [...appearance.uncertainties, ...extra];
     const statement: LimitStatement = { ...base, ...(uncertainties.length > 0 ? { uncertainties } : {}) };
@@ -251,6 +260,7 @@ export interface DepositedEnvelope {
   readonly documentId: string;
   readonly fixedDays: number | null;
   readonly personal?: boolean;
+  readonly createdAt: Date;
 }
 
 export type DepositOutcome =

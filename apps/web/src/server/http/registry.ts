@@ -437,6 +437,11 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
   { id: 'organization.contacts.add', method: 'POST', path: '/api/v1/organization/contacts', access: { kind: 'action', action: 'organization.contacts.manage' }, module: '@/app/api/v1/organization/contacts/route' },
   { id: 'organization.contacts.confirm', method: 'POST', path: '/api/v1/organization/contacts/:contactId/confirm', access: { kind: 'action', action: 'organization.contacts.manage' }, module: '@/app/api/v1/organization/contacts/[contactId]/confirm/route' },
   { id: 'organization.files.list', method: 'GET', path: '/api/v1/organization/files', access: { kind: 'action', action: 'organization.space.view' }, module: '@/app/api/v1/organization/files/route' },
+  // Phase 4, lot 4ي: «حساب المكتب», the assistants and the firm of a lawyer (art. 625).
+  { id: 'office.delegations.grant', method: 'POST', path: '/api/v1/office/delegations', access: { kind: 'action', action: 'office.assistant.delegate' }, module: '@/app/api/v1/office/delegations/route' },
+  { id: 'office.delegations.end', method: 'POST', path: '/api/v1/office/delegations/:delegationId/end', access: { kind: 'action', action: 'office.delegation.end' }, module: '@/app/api/v1/office/delegations/[delegationId]/end/route' },
+  { id: 'admin.lawyers.firm', method: 'POST', path: '/api/v1/admin/roles/:id/firm', access: { kind: 'action', action: 'admin.lawyers.firm' }, module: '@/app/api/v1/admin/roles/[id]/firm/route' },
+  { id: 'filings.prepare', method: 'POST', path: '/api/v1/filings/prepared', access: { kind: 'action', action: 'filing.draft.prepare' }, module: '@/app/api/v1/filings/prepared/route' },
   {
     id: 'demo.outbox',
     method: 'GET',

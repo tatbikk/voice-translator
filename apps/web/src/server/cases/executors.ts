@@ -214,6 +214,7 @@ import {
   type ThirdServiceValue,
 } from '../orders/acts';
 import { envelopeSnapshot } from '../envelopes/snapshot';
+import { CHANGE_ACT, changeAddress, ChangeBody, ELECT_ACT, electAddress, ElectBody, type ChangeValue, type ElectValue } from './address-notice';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
 import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
@@ -1567,6 +1568,9 @@ const EXECUTORS = actExecutors({
   'case.fee.complete': preparationAct<PayFeeValue>('case.fee.complete', PayFeeBody, payFee, 'notifications.case.fee-completed') as ActExecutor<never>,
   'case.fee.record-completion': preparationAct<RecordFeeValue>('case.fee.record-completion', RecordFeeBody, recordFee, 'notifications.case.fee-completed') as ActExecutor<never>,
   'case.investigation.serve-again': orderServedAgain as ActExecutor<never>,
+  // Lot 4ي: the act tells whoever serves the party itself, in every file it reaches.
+  [CHANGE_ACT]: preparationAct<ChangeValue>(CHANGE_ACT, ChangeBody, changeAddress, null) as ActExecutor<never>,
+  [ELECT_ACT]: preparationAct<ElectValue>(ELECT_ACT, ElectBody, electAddress, null) as ActExecutor<never>,
   'case.expert.service-exhausted': expertAct<{ partyId: string; reason: string }>('case.expert.service-exhausted', ExhaustedBody, establishMeasureExhausted, 'notifications.case.expert-service-exhausted') as ActExecutor<never>,
   'case.investigation.record-deposit': expertAct<RecordDeposit>('case.investigation.record-deposit', RecordDepositBody, recordDeposit, 'notifications.case.investigation-deposited', 'notifications.expert.deposited') as ActExecutor<never>,
   'case.expert.decide-fee-raise': expertAct<FeeRaiseDecision>('case.expert.decide-fee-raise', FeeRaiseDecisionBody, decideFeeRaise, 'notifications.expert.fee-raise-decided') as ActExecutor<never>,

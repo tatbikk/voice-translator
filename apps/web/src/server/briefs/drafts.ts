@@ -7,6 +7,8 @@ import {
   briefKindAllowed,
   claimsAdmitted,
   claimsRequired,
+  delegatingLawyers,
+  isLawyerAssistantRole,
   SECURITY_POLICY,
   stripInvisible,
   type BriefClaim,
@@ -21,6 +23,8 @@ import { documentStore } from '../documents/store';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
 import { caseSnapshot } from '../cases/snapshot';
+import { createNotification } from '../notifications/service';
+import { delegatingAssignment } from '../office/service';
 import { claimsAdmittedIn, claimsFee, claimsOf, setBriefClaims, type ClaimsFee } from './claims';
 import { docxParagraphs, inspectUpload, isArchiveRefusal, pastedParagraphs, uploadTitle } from '../uploads/inspect';
 
@@ -52,6 +56,7 @@ const draftSelect = {
   caseFileId: true,
   partyId: true,
   ownerUserId: true,
+  preparedByUserId: true,
   channel: true,
   kind: true,
   paragraphs: true,
@@ -72,10 +77,10 @@ export type BriefDraftRow = Prisma.BriefDraftGetPayload<{ select: typeof draftSe
 
 /** The draft as the core decides on it: its file as it is now, its author, its channel. Null for no such draft. */
 export async function briefDraftResource(draftId: string, now: Date): Promise<Resource | null> {
-  const draft = await getDb().briefDraft.findUnique({ where: { id: draftId }, select: { caseFileId: true, ownerUserId: true, channel: true, filedAt: true } });
+  const draft = await getDb().briefDraft.findUnique({ where: { id: draftId }, select: { caseFileId: true, ownerUserId: true, preparedByUserId: true, channel: true, filedAt: true } });
   if (!draft) return null;
   const snapshot = await caseSnapshot(draft.caseFileId, now);
-  return snapshot ? { kind: 'brief-draft', snapshot, ownerUserId: draft.ownerUserId, channel: draft.channel, filed: draft.filedAt !== null } : null;
+  return snapshot ? { kind: 'brief-draft', snapshot, ownerUserId: draft.ownerUserId, preparedByUserId: draft.preparedByUserId, channel: draft.channel, filed: draft.filedAt !== null } : null;
 }
 
 export async function loadBriefDraft(draftId: string): Promise<BriefDraftRow | null> {
@@ -92,6 +97,8 @@ export interface BriefDraftView {
   readonly partyId: string;
   readonly channel: 'ELECTRONIC' | 'PAPER';
   readonly kind: BriefKind;
+  /** prepared by an assistant for the lawyer who files it (lot 4ي) */
+  readonly prepared: boolean;
   readonly paragraphs: readonly string[];
   /** the claims it states (lot 4ط) */
   readonly claims: readonly BriefClaim[];
@@ -106,6 +113,7 @@ export function briefDraftView(draft: BriefDraftRow): BriefDraftView {
     partyId: draft.partyId,
     channel: draft.channel,
     kind: draft.kind,
+    prepared: draft.preparedByUserId !== null,
     paragraphs: paragraphsOf(draft.paragraphs),
     claims: claimsOf(draft.claims),
     main: draft.mainStorageKey && draft.mainSha256 && draft.mainMediaType && draft.mainByteSize !== null ? { mediaType: draft.mainMediaType, sha256: draft.mainSha256, byteSize: draft.mainByteSize } : null,
@@ -139,22 +147,28 @@ export async function createBriefDraft(
   now: Date,
 ): Promise<Outcome<{ draftId: string; channel: 'ELECTRONIC' | 'PAPER' }>> {
   const act = briefActOf(subject.role);
-  if (!act) return refuse(403, 'FORBIDDEN');
-  const channel = act === 'case.brief.file' ? 'ELECTRONIC' : 'PAPER';
+  // An assistant drafts for the lawyer who delegated him (lot 4ي): the draft is that lawyer's, who alone files it.
+  const assistant = isLawyerAssistantRole(subject.role);
+  if (!act && !assistant) return refuse(403, 'FORBIDDEN');
+  const channel = act === 'case.brief.file-paper' ? 'PAPER' : 'ELECTRONIC';
   const snapshot = await caseSnapshot(caseFileId, now);
   const party = snapshot?.parties.find((p) => p.partyId === input.partyId);
   if (!party) return refuse(422, 'INVALID_INPUT');
   // Counsel drafts for the party he represents, never for another of the file (art. 103; memo, lot 4ب).
-  if (channel === 'ELECTRONIC' && !party.counselUserIds.includes(subject.userId)) return refuse(403, 'FORBIDDEN');
+  const ownerUserId = assistant ? delegatingLawyers(subject).find((id) => party.counselUserIds.includes(id)) : subject.userId;
+  if (ownerUserId === undefined || (channel === 'ELECTRONIC' && !party.counselUserIds.includes(ownerUserId))) return refuse(403, 'FORBIDDEN');
   // A counter claim is the defence's, the additional and corrective applications the claimant's (lot 4ط).
   if (!briefKindAllowed(input.kind, party.side)) return refuse(422, 'BRIEF_KIND_NOT_OF_PARTY');
   if (snapshot && claimsRequired(input.kind) && !claimsAdmitted(snapshot.kind, snapshot.status)) return refuse(409, 'CLAIMS_NOT_ADMITTED');
   return eventTransaction(async (tx) => {
-    const open = await tx.briefDraft.count({ where: { ownerUserId: subject.userId, caseFileId, filedAt: null } });
+    if (assistant && (await delegatingAssignment(tx, subject, ownerUserId)) === null) return refuse(404, 'NOT_FOUND');
+    // What an assistant prepares counts against him, never against the lawyer's own drafts.
+    const open = await tx.briefDraft.count({ where: { ...(assistant ? { preparedByUserId: subject.userId } : { ownerUserId, preparedByUserId: null }), caseFileId, filedAt: null } });
     if (open >= SECURITY_POLICY.briefs.maxOpenDraftsPerCase) return refuse(409, 'DRAFT_LIMIT');
     const draftId = randomUUID();
-    await tx.briefDraft.create({ data: { id: draftId, caseFileId, partyId: input.partyId, ownerUserId: subject.userId, channel, kind: input.kind, createdAt: now, updatedAt: now } });
-    await appendEvent(tx, { action: 'brief.draft.created', details: { caseFileId, draftId, channel }, caseFileId, actor });
+    await tx.briefDraft.create({ data: { id: draftId, caseFileId, partyId: input.partyId, ownerUserId, preparedByUserId: assistant ? subject.userId : null, channel, kind: input.kind, createdAt: now, updatedAt: now } });
+    await appendEvent(tx, { action: 'brief.draft.created', details: { caseFileId, draftId, channel, ...(assistant ? { preparedForUserId: ownerUserId } : {}) }, caseFileId, actor });
+    if (assistant) await createNotification(tx, { userId: ownerUserId, kind: 'INFORMATION', templateKey: 'notifications.office.brief-prepared', params: {}, targetPath: `/cases/${caseFileId}/briefs/new`, caseFileId });
     return { ok: true, value: { draftId, channel } } as const;
   });
 }
@@ -290,8 +304,8 @@ export async function removeBriefExhibit(draft: BriefDraftRow, actor: EventActor
   return fresh ? { ok: true, value: briefDraftView(fresh) } : refuse(404, 'NOT_FOUND');
 }
 
-/** The open drafts of the subject in the file, for the page that lists them. */
+/** The open drafts of the subject in the file, his own and those prepared for him, or those he prepares (lot 4ي), for the page that lists them. */
 export async function openBriefDrafts(subject: UserSubject, caseFileId: string): Promise<readonly BriefDraftView[]> {
-  const drafts = await getDb().briefDraft.findMany({ where: { ownerUserId: subject.userId, caseFileId, filedAt: null }, orderBy: { createdAt: 'asc' }, select: draftSelect });
+  const drafts = await getDb().briefDraft.findMany({ where: { ...(isLawyerAssistantRole(subject.role) ? { preparedByUserId: subject.userId, ownerUserId: { in: [...delegatingLawyers(subject)] } } : { ownerUserId: subject.userId }), caseFileId, filedAt: null }, orderBy: { createdAt: 'asc' }, select: draftSelect });
   return drafts.map(briefDraftView);
 }

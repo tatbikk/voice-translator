@@ -59,6 +59,8 @@ export const CASE_PAGE: Readonly<Partial<Record<RoleCode, CasePageRow>>> = {
   ROYAL_COMMISSIONER: COURT,
   // Counsel of a party of the file.
   LAWYER: COURT,
+  // The assistant of a counsel (lot 4ي; س28): what the file shows, never a party's identity number nor its private contacts.
+  LAWYER_ASSISTANT: PARTY,
   // The parties themselves: a litigant by its account, a public administration by its organization.
   LITIGANT: PARTY,
   PUBLIC_ADMIN_SUPERVISOR: PARTY,

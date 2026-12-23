@@ -205,6 +205,7 @@ export async function assessCertificate(
       partyId: true,
       purpose: true,
       status: true,
+      createdAt: true,
       dispatchedAt: true,
       acceptedAt: true,
       fixedDays: true,

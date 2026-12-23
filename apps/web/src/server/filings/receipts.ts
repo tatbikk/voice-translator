@@ -7,12 +7,12 @@ import { emptyPage, PAGE_SIZE, readPage, type Page } from '../lists/paging';
 
 // «سجل الوصولات» (conception, line 191: «ويقترح أن تجمع هذه الوصولات في حيز واحد بالواجهة، مرتبة بحسب الملف وتاريخها»;
 // arts. 628 and 629; Phase 3, lot 8). The receipts the platform issued in the files the user may open: the receipt of
-// deposit, the receipt of payment and the receipt notice. They are selected in the query by the relations through
+// deposit, the receipt of payment, the receipt notice and the receipt of a change of address (lot 4ي). They are selected in the query by the relations through
 // which the core lets the user open a file (as «لائحة الملفات»), a page at a time, by file (the latest first) then by
 // date; and each row is confirmed by the core as a read of that document (case.document.read), so that the register
 // never shows a receipt the file's page would not.
 
-export const RECEIPT_TYPES = ['FILING_RECEIPT', 'PAYMENT_RECEIPT', 'RECEIPT_NOTICE'] as const;
+export const RECEIPT_TYPES = ['FILING_RECEIPT', 'PAYMENT_RECEIPT', 'RECEIPT_NOTICE', 'ADDRESS_NOTICE'] as const;
 export type ReceiptType = (typeof RECEIPT_TYPES)[number];
 
 export interface ReceiptRow {

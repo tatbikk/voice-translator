@@ -474,6 +474,8 @@ const OFF_TIMELINE: ReadonlySet<string> = new Set([
   'brief.draft.updated',
   // A payment that failed or was given up filed nothing (lot 4ط): its author's alone, told on his screen.
   'case.claims.fee-failed',
+  // The receipt of a change of address printed (lot 4ي): the change itself shows by its own event.
+  'case.address.notice-printed',
   // Nor that a report is (review of lot 4هـ, R4E-6).
   'expert.report-draft.created',
   'expert.report-draft.updated',

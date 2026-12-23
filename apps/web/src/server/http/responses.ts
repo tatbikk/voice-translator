@@ -77,6 +77,8 @@ export type ErrorCode =
   // with a brief not served states why (س74).
   | 'BRIEF_FILED_AFTER_READY'
   | 'UNSERVED_REASON_REQUIRED'
+  // Lot 4ي: «محل المخابرة» lies within the district of the file's court (art. 78).
+  | 'ADDRESS_OUTSIDE_DISTRICT'
   // Lot 4د: the payment of an investigation's sum did not complete at the gateway; nothing was deposited.
   | 'PAYMENT_NOT_COMPLETED'
   // Lot 4هـ: the expert's account or role no longer stands; a date that leaves no five whole days (art. 127); minutes before

@@ -28,6 +28,8 @@ import { basisOf } from '../events/basis';
 import type { ErrorCode } from '../http/responses';
 import { enqueue } from '../jobs/queue';
 import { asJson } from '../json';
+import { createNotification } from '../notifications/service';
+import { delegatingAssignment } from '../office/service';
 import { commercialRegister } from '../registers/commercial';
 import { caseTypeRules, districtRules } from '../rules/store';
 import { appendRefusalEvent, type BudgetOwner } from '../security/refusals';
@@ -105,7 +107,7 @@ export async function createDraft(subject: UserSubject, channel: 'ELECTRONIC' | 
     // An account holds a bounded number of open drafts (review P2-S-07); the event log's lock serializes the count.
     // A draft left untouched for the window no longer counts: an abandoned draft never locks the account out (fix review M3).
     const since = new Date(clock.now().getTime() - SECURITY_POLICY.filing.openDraftWindowMs);
-    const open = await tx.filingDraft.count({ where: { ownerUserId: subject.userId, status: 'DRAFT', updatedAt: { gte: since } } });
+    const open = await tx.filingDraft.count({ where: { ownerUserId: subject.userId, preparedByUserId: null, status: 'DRAFT', updatedAt: { gte: since } } });
     if (open >= SECURITY_POLICY.filing.maxOpenDrafts) return false;
     // A litigant files for himself (decision 120): fewer drafts under his litigant role, each opening
     // with him as the plaintiff, from what his account says of him (memo row 35).
@@ -123,6 +125,27 @@ export async function createDraft(subject: UserSubject, channel: 'ELECTRONIC' | 
   });
   if (!created) return refused(null, actor, 409, 'DRAFT_LIMIT');
   return done(id);
+}
+
+/**
+ * A draft an assistant opens for the lawyer who delegated him (lot 4ي; س28): the lawyer's, who alone signs, pays and files it.
+ * It counts against the assistant, never against the lawyer's own drafts.
+ */
+export async function prepareDraftFor(subject: UserSubject, lawyerUserId: string, actor: EventActor): Promise<Outcome<string>> {
+  const id = randomUUID();
+  const created = await eventTransaction(async (tx) => {
+    const roleAssignmentId = await delegatingAssignment(tx, subject, lawyerUserId);
+    if (roleAssignmentId === null) return 'NOT_FOUND' as const;
+    const since = new Date(clock.now().getTime() - SECURITY_POLICY.filing.openDraftWindowMs);
+    const open = await tx.filingDraft.count({ where: { preparedByUserId: subject.userId, status: 'DRAFT', updatedAt: { gte: since } } });
+    if (open >= SECURITY_POLICY.filing.maxOpenDrafts) return 'DRAFT_LIMIT' as const;
+    await tx.filingDraft.create({ data: { id, ...newDraftData(subject, 'ELECTRONIC', { userId: lawyerUserId, roleAssignmentId }) } });
+    await appendEvent(tx, { action: 'filing.draft.created', details: { draftId: id, channel: 'ELECTRONIC', preparedForUserId: lawyerUserId }, actor, legalBasis: basisOf('filing.new', clock.now()) });
+    await createNotification(tx, { userId: lawyerUserId, kind: 'INFORMATION', templateKey: 'notifications.office.filing-prepared', params: {}, targetPath: `/filings/${id}` });
+    return 'CREATED' as const;
+  });
+  if (created === 'CREATED') return done(id);
+  return refused(null, actor, created === 'NOT_FOUND' ? 404 : 409, created);
 }
 
 // ---------------------------------------------------------------------------

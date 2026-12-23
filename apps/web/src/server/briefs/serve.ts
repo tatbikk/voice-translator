@@ -111,7 +111,7 @@ export async function serveToParties(
       // An account is served at once: «تلقائيا وفوريا» (conception, line 266); no «تنفيذ» stands between.
       await tx.envelope.update({ where: { id: envelopeId }, data: { status: 'DISPATCHED', dispatchedAt: now } });
       await appendEvent(tx, { action: 'case.envelope.dispatched', details: { caseFileId, envelopeId, partyId, purpose, channel, documentId }, caseFileId, actor, legalBasis });
-      electronic.push({ id: envelopeId, partyId, purpose, documentId, fixedDays, personal });
+      electronic.push({ id: envelopeId, partyId, purpose, documentId, fixedDays, personal, createdAt: now });
     }
     envelopes.push({ envelopeId, partyId, channel, served: channel === 'ELECTRONIC' });
   }

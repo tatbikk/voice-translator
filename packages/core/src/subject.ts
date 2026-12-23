@@ -20,6 +20,10 @@ export type Subject =
       readonly organizationUnitId?: string | null;
       /** the staff member the supervisor named to receive service for the organisation (Phase 3, lot 7) */
       readonly serviceDeputy?: boolean;
+      /** the lawyers who delegated this assistant of their firm, whose capacity stands (art. 625; Phase 4, lot 4ي): the server reads them for each request */
+      readonly delegatingLawyerUserIds?: readonly string[];
+      /** the lawyer who manages his firm («مسير الشركة المدنية المهنية»; lot 4ي) */
+      readonly firmManager?: boolean;
       readonly isDemoAccount: boolean;
       readonly roleCount: number;
       readonly verificationStatus: VerificationStatus;
@@ -104,6 +108,8 @@ export type Resource =
       readonly status: 'DRAFT' | 'FILED';
       readonly paid: boolean;
       readonly signed: boolean;
+      /** the assistant who prepares it for its owner, the lawyer who delegated him (lot 4ي); null for the owner's own */
+      readonly preparedByUserId?: string | null;
     }
   /**
    * A brief being drafted (Phase 4, lot 4ب), its author's alone: counsel's for his party (ELECTRONIC), the registration
@@ -115,6 +121,8 @@ export type Resource =
       readonly ownerUserId: string;
       readonly channel: 'ELECTRONIC' | 'PAPER';
       readonly filed: boolean;
+      /** the assistant who prepares it for its owner (lot 4ي) */
+      readonly preparedByUserId?: string | null;
     }
   /** a payment opened on the simulated gateway (Phase 2), by its owner, under the role assignment that owns its draft */
   | {
@@ -135,7 +143,11 @@ export type Resource =
   /** an organisation, for what its supervisor and its deputy do in its space (art. 626; Phase 3, lot 7) */
   | { readonly kind: 'organization'; readonly organizationId: string }
   /** a role assignment of an organisation's staff, which its supervisor attaches to a unit (Phase 3, lot 7) */
-  | { readonly kind: 'organization-staff'; readonly organizationId: string | null; readonly role: RoleCode; readonly revoked: boolean };
+  | { readonly kind: 'organization-staff'; readonly organizationId: string | null; readonly role: RoleCode; readonly revoked: boolean }
+  /** a role assignment a lawyer would delegate (lot 4ي): usable when its account is enabled and its capacity stands */
+  | { readonly kind: 'office-assistant'; readonly organizationId: string | null; readonly role: RoleCode; readonly usable: boolean }
+  /** the delegation of an assistant by a lawyer of the firm (lot 4ي) */
+  | { readonly kind: 'office-delegation'; readonly organizationId: string; readonly lawyerUserId: string; readonly ended: boolean };
 
 export type ResourceKind = Resource['kind'];
 

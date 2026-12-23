@@ -52,6 +52,7 @@ function handlers(overrides: Partial<JobHandlers> = {}): JobHandlers & { readonl
     'case.cure-defects.copy': record('case.cure-defects.copy'),
     'case.certificate.print': record('case.certificate.print'),
     'case.service-minutes.print': record('case.service-minutes.print'),
+    'case.address-notice.print': record('case.address-notice.print'),
     ...overrides,
   };
 }

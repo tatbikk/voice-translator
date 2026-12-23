@@ -13,6 +13,7 @@ import {
   feeAssessmentUncertain,
   filesForHimself,
   feeClaims,
+  isLawyerAssistantRole,
   moroccoDay,
   preSignatureChecks,
   principalValueCents,
@@ -215,6 +216,7 @@ export function draftResourceOf(draft: DraftWithParts): Extract<Resource, { kind
     kind: 'filing-draft',
     ownerUserId: draft.ownerUserId,
     ownerRoleAssignmentId: draft.ownerRoleAssignmentId,
+    preparedByUserId: draft.preparedByUserId,
     channel: draft.channel,
     courtId: draft.courtId,
     status: draft.status,
@@ -485,6 +487,10 @@ export interface DraftView {
         readonly lastInstanceCaseTypes: readonly string[];
       };
   readonly localities: readonly string[];
+  /** the viewer is the assistant who prepares it: the lawyer signs, pays and files (lot 4ي) */
+  readonly preparing: boolean;
+  /** the assistant who prepared it, for its owner */
+  readonly preparedBy: string | null;
   readonly lawyers: readonly { readonly userId: string; readonly name: string }[];
 }
 
@@ -586,6 +592,8 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
           }
         : { kind: draft.channel === 'PAPER' ? 'CLERK' : 'LAWYER' },
     localities: districts.localities,
+    preparing: isLawyerAssistantRole(subject.role),
+    preparedBy: draft.preparedByUserId ? ((await getDb().user.findUnique({ where: { id: draft.preparedByUserId }, select: { fullName: true } }))?.fullName ?? null) : null,
     lawyers,
   };
 }
@@ -599,14 +607,22 @@ export function documentLimitReached(draft: DraftWithParts, addingBytes: number)
   return uploaded.length >= SECURITY_POLICY.uploads.draftMaxDocuments || total + addingBytes > SECURITY_POLICY.uploads.draftMaxTotalBytes;
 }
 
+/** The lawyer an assistant prepares a draft for, by the role assignment that owns it. */
+export interface DraftOwner {
+  readonly userId: string;
+  readonly roleAssignmentId: string;
+}
+
 /** The storage key of a draft's object: generated, never chosen by the depositor. */
 export const draftStorageKey = (draftId: string) => `drafts/${draftId}/${randomUUID()}`;
 
-export function newDraftData(subject: UserSubject, channel: 'ELECTRONIC' | 'PAPER'): Prisma.FilingDraftUncheckedCreateInput {
+/** A new draft of the subject's own; or, prepared by an assistant, of the lawyer who delegated him (lot 4ي). */
+export function newDraftData(subject: UserSubject, channel: 'ELECTRONIC' | 'PAPER', preparedFor: DraftOwner | null = null): Prisma.FilingDraftUncheckedCreateInput {
   const now = clock.now();
   return {
-    ownerUserId: subject.userId,
-    ownerRoleAssignmentId: subject.roleAssignmentId,
+    ownerUserId: preparedFor?.userId ?? subject.userId,
+    ownerRoleAssignmentId: preparedFor?.roleAssignmentId ?? subject.roleAssignmentId,
+    preparedByUserId: preparedFor ? subject.userId : null,
     channel,
     courtId: channel === 'PAPER' ? subject.courtId : null,
     card: asJson(EMPTY_CARD),

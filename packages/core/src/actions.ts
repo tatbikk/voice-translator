@@ -93,6 +93,12 @@ export const ACTION_CODES = [
   'case.mission.document.read',
   'case.mission.report-draft.create',
   'case.mission.report-draft.edit',
+  // Phase 4, lot 4ي: «حساب المكتب» (art. 625): the lawyer's assistants and his firm.
+  'office.view',
+  'office.assistant.delegate',
+  'office.delegation.end',
+  'filing.draft.prepare',
+  'admin.lawyers.firm',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -186,6 +192,8 @@ export const PRESIDENT_DEPUTY_HOLDER: Holder = { roles: DEPUTY_ROLES, relations:
 /** Who may open a case file (interface book): each role in its relation with the file. */
 export const CASE_VIEW_HOLDERS: readonly Holder[] = [
   { roles: ['LAWYER'], relations: ['COUNSEL'] },
+  // The assistant he delegated reads what he reads (art. 625; س28; lot 4ي).
+  { roles: ['LAWYER_ASSISTANT'], relations: ['COUNSEL_ASSISTANT'] },
   ...COURT_SIDE_HOLDERS,
   { roles: ['PUBLIC_PROSECUTOR'], relations: ['PROSECUTION'] },
   { roles: ['ROYAL_COMMISSIONER'], relations: ['COMMISSIONER'] },
@@ -199,6 +207,8 @@ export const CASE_VIEW_HOLDERS: readonly Holder[] = [
  * the registry office on paper.
  */
 const FILERS: readonly RoleCode[] = ['LAWYER', 'LITIGANT', 'CLERK_REGISTRATION'];
+/** Who prepares a filing: whoever files, and the assistant for the lawyer who delegated him, who neither signs nor pays (lot 4ي). */
+const PREPARERS: readonly RoleCode[] = [...FILERS, 'LAWYER_ASSISTANT'];
 /** The commercial register is looked up by the lawyer and the registry office only: no harvesting with a litigant's account (memo rows 22 and 40). */
 const REGISTER_READERS: readonly RoleCode[] = ['LAWYER', 'CLERK_REGISTRATION'];
 
@@ -405,7 +415,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: lawArticles(76, 628),
     confirm: false,
     button: false,
-    holders: FILERS,
+    holders: PREPARERS,
     requires: [],
     resourceKind: null,
   }),
@@ -414,7 +424,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: lawArticles(76, 77, 628),
     confirm: false,
     button: false,
-    holders: FILERS,
+    holders: PREPARERS,
     requires: ['DRAFT_OWNED_BY_SUBJECT'],
     resourceKind: 'filing-draft',
   }),
@@ -423,7 +433,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: lawArticles(76, 77, 631),
     confirm: false,
     button: false,
-    holders: FILERS,
+    holders: PREPARERS,
     requires: ['DRAFT_OWNED_BY_SUBJECT', 'DRAFT_OPEN'],
     resourceKind: 'filing-draft',
   }),
@@ -808,7 +818,7 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: lawArticles(103, 631),
     confirm: false,
     button: false,
-    holders: ['LAWYER', 'CLERK_REGISTRATION'],
+    holders: ['LAWYER', 'LAWYER_ASSISTANT', 'CLERK_REGISTRATION'],
     requires: [],
     resourceKind: 'case',
   }),
@@ -817,9 +827,58 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     legalBasis: lawArticles(103, 631),
     confirm: false,
     button: false,
-    holders: ['LAWYER', 'CLERK_REGISTRATION'],
+    holders: ['LAWYER', 'LAWYER_ASSISTANT', 'CLERK_REGISTRATION'],
     requires: ['BRIEF_DRAFT_OWNED'],
     resourceKind: 'brief-draft',
+  }),
+  // «حساب المكتب» (art. 625; conception, line 173; study: «ويدبر المحامي من حساب مكتبه مساعديه»; lot 4ي): the firm, its members
+  // and its assistants, read by its lawyers and by the assistant himself; never a file.
+  'office.view': rule('office.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(625),
+    confirm: false,
+    button: false,
+    holders: ['LAWYER', 'LAWYER_ASSISTANT'],
+    requires: [],
+    resourceKind: null,
+  }),
+  // «تفويض مساعد»: opens to an assistant of the lawyer's firm the files he represents in, to read and to prepare (س28).
+  'office.assistant.delegate': rule('office.assistant.delegate', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(625),
+    confirm: true,
+    button: false,
+    holders: ['LAWYER'],
+    requires: ['ASSISTANT_OF_OWN_FIRM'],
+    resourceKind: 'office-assistant',
+  }),
+  'office.delegation.end': rule('office.delegation.end', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(625),
+    confirm: true,
+    button: false,
+    holders: ['LAWYER'],
+    requires: ['DELEGATION_OF_SUBJECT_OR_HIS_FIRM', 'ASSISTANT_DELEGATION_RUNNING'],
+    resourceKind: 'office-delegation',
+  }),
+  // The assistant opens a draft for a lawyer who delegated him: the lawyer's draft, which the lawyer alone signs and pays.
+  'filing.draft.prepare': rule('filing.draft.prepare', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(76, 625),
+    confirm: false,
+    button: false,
+    holders: ['LAWYER_ASSISTANT'],
+    requires: ['ASSISTS_A_LAWYER'],
+    resourceKind: null,
+  }),
+  // «إلحاق المحامي بمكتب أو شركة» (س120): the administrator's, on a documented request, as the rest of the account's lifecycle.
+  'admin.lawyers.firm': rule('admin.lawyers.firm', {
+    level: 'HUMAN_DECISION',
+    legalBasis: accountCreationBasis,
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: ['TARGET_NOT_SELF', 'DEMO_TARGET_OPEN_TO_LIFECYCLE', 'ROLE_NOT_REVOKED', 'ROLE_HOLDS_BAR_STANDING'],
+    resourceKind: 'role-assignment',
   }),
   'court.delegation.end': rule('court.delegation.end', {
     level: 'HUMAN_DECISION',

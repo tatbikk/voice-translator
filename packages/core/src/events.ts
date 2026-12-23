@@ -249,7 +249,7 @@ export const EVENT_TYPES = {
 
   // Phase 2: the filing path. Details never hold the card's content: names,
   // numbers and addresses stay in the draft and the file (memo row 25).
-  'filing.draft.created': { outcome: 'DONE', details: detailsOf({ draftId: id, channel }) },
+  'filing.draft.created': { outcome: 'DONE', details: detailsOf({ draftId: id, channel, preparedForUserId: id.exactOptional() }) },
   /** fields: the names of the parts changed, joined by «:» (CASE_TYPE, COURT, LOCALITY, CARD, ATTESTATION, BAILIFF, DEPOSITOR, LAWYER, APPLICATION_MODE) */
   'filing.draft.updated': {
     outcome: 'DONE',
@@ -752,8 +752,15 @@ export const EVENT_TYPES = {
   },
   /** an appearance refused for what it named: the same answer whatever did not match; the reason is the court's to read */
   'case.counsel.appearance-refused': { outcome: 'DENIED', details: detailsOf({ reason: z.enum(['NO_MATCH', 'ALREADY_COUNSEL', 'OPPOSING_COUNSEL', 'REPRESENTATION_ENDED']) }) },
+  // Phase 4, lot 4ي (arts. 77, 78 and 625): what changed and where, never the address nor the name of a firm.
+  'case.address.changed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, noticeId: id, change: z.enum(['PLACE', 'EMAIL', 'ELECTED']), files: count }) },
+  'case.address.notice-printed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, noticeId: id, documentId: id }) },
+  'office.assistant.delegated': { outcome: 'DONE', details: detailsOf({ organizationId: id, delegationId: id, assistantUserId: id }) },
+  'office.delegation.ended': { outcome: 'DONE', details: detailsOf({ organizationId: id, delegationId: id, lawyerUserId: id, assistantUserId: id, reason: z.enum(['LAWYER', 'FIRM_MANAGER', 'CAPACITY_LOST', 'FIRM_CHANGED']) }) },
+  'admin.lawyer.firm-set': { outcome: 'DONE', details: detailsOf({ userId: id, roleAssignmentId: id, organizationId: id.nullable(), manager: z.boolean(), requestReferenceHash: hash }) },
   'case.counsel.ended': { outcome: 'DONE', details: detailsOf({ caseFileId: id, partyId: id, representationId: id }) },
-  'brief.draft.created': { outcome: 'DONE', details: detailsOf({ caseFileId: id, draftId: id, channel }) },
+  /** preparedForUserId: the lawyer an assistant prepares it for (lot 4ي) */
+  'brief.draft.created': { outcome: 'DONE', details: detailsOf({ caseFileId: id, draftId: id, channel, preparedForUserId: id.exactOptional() }) },
   'brief.draft.updated': {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, draftId: id, part: z.enum(['TEXT', 'MAIN', 'CLAIMS', 'EXHIBIT_ADDED', 'EXHIBIT_REMOVED']), paragraphs: count, sha256: hash.exactOptional() }),

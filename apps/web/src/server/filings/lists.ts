@@ -1,5 +1,5 @@
 import 'server-only';
-import { authorize, onCourtSide, type AuthorizationContext, type IndicativeDeadline, type UserSubject } from '@mahkama/core';
+import { authorize, delegatingLawyers, isLawyerAssistantRole, onCourtSide, type AuthorizationContext, type IndicativeDeadline, type UserSubject } from '@mahkama/core';
 import { getDb } from '../db';
 import { caseSnapshot } from '../cases/snapshot';
 import { indicativeOf } from '../cases/indicative';
@@ -21,13 +21,18 @@ export interface DraftRow {
   readonly courtName: string | null;
   readonly updatedAt: Date;
   readonly caseFileId: string | null;
+  /** prepared by an assistant for its lawyer (lot 4ي) */
+  readonly prepared: boolean;
 }
 
 export async function draftsOf(subject: UserSubject, context: AuthorizationContext, page = 1): Promise<Page<DraftRow>> {
   if (!authorize(subject, 'filing.drafts.list', undefined, context).allowed) return emptyPage(PAGE_SIZE.drafts);
   const db = getDb();
   // The drafts of the role the user acts in: those he opened under another role are not his here (decision 120; memo row 36).
-  const where = { ownerUserId: subject.userId, ownerRoleAssignmentId: subject.roleAssignmentId };
+  // An assistant's: those he prepares for a lawyer who still delegates him (lot 4ي).
+  const where = isLawyerAssistantRole(subject.role)
+    ? { preparedByUserId: subject.userId, ownerUserId: { in: [...delegatingLawyers(subject)] } }
+    : { ownerUserId: subject.userId, ownerRoleAssignmentId: subject.roleAssignmentId };
   const read = await readPage(
     PAGE_SIZE.drafts,
     page,
@@ -37,12 +42,12 @@ export async function draftsOf(subject: UserSubject, context: AuthorizationConte
         where,
         orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
         ...window,
-        select: { id: true, channel: true, status: true, caseType: true, updatedAt: true, caseFileId: true, court: { select: { name: true } } },
+        select: { id: true, channel: true, status: true, caseType: true, updatedAt: true, caseFileId: true, preparedByUserId: true, court: { select: { name: true } } },
       }),
   );
   return withRows(
     read,
-    read.rows.map((r) => ({ id: r.id, channel: r.channel, status: r.status, caseType: r.caseType, courtName: r.court?.name ?? null, updatedAt: r.updatedAt, caseFileId: r.caseFileId })),
+    read.rows.map((r) => ({ id: r.id, channel: r.channel, status: r.status, caseType: r.caseType, courtName: r.court?.name ?? null, updatedAt: r.updatedAt, caseFileId: r.caseFileId, prepared: r.preparedByUserId !== null })),
   );
 }
 

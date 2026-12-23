@@ -423,7 +423,12 @@ at(5, 'case.brief.serve', {
 at(5, 'case.exhibit.file', { statuses: preparation, holders: [counsel], articles: [631], signature: true, level: 'HUMAN_DECISION', });
 at(5, 'case.extension.request', { statuses: preparation, holders: [counsel], articles: [6, 104], level: 'HUMAN_DECISION', });
 at(5, 'case.address.change-notice', {
-  kinds: ['FIRST_INSTANCE', 'APPEAL', 'ENFORCEMENT'], statuses: between('REGISTERED', 'IN_ENFORCEMENT'), holders: [counsel], articles: [77], level: 'HUMAN_DECISION',
+  kinds: ['FIRST_INSTANCE', 'APPEAL', 'ENFORCEMENT'], statuses: between('REGISTERED', 'IN_ENFORCEMENT'), holders: [counsel], articles: [77, 627], level: 'HUMAN_DECISION',
+  // Told by the act itself in every file it reaches (lot 4ي), the party and the bailiff who holds its envelope included.
+});
+// «تعيين محل المخابرة» (arts. 78 and 353; ت-113; lot 4ي): in the file alone, within the district of its court.
+at(5, 'case.address.elect', {
+  kinds: ['FIRST_INSTANCE', 'APPEAL', 'ENFORCEMENT'], statuses: between('REGISTERED', 'IN_ENFORCEMENT'), holders: [counsel], articles: [78], articlesFor: { APPEAL: [353] }, level: 'HUMAN_DECISION',
 });
 // «منح أجل للتعقيب» (art. 6; lot 4ج): the rapporteur fixes the days, signed; the limit runs from the order against each
 // party he names, and a brief of that party meets it.

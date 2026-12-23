@@ -1,5 +1,5 @@
 import 'server-only';
-import { limitSideOf, organisationReach, type UserSubject } from '@mahkama/core';
+import { delegatingLawyers, limitSideOf, organisationReach, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 
 // The limits a list may show a subject, beside the files he may open (Phase 4, lot 4ز; reviews R4C-1 and R4F-8): the list's
@@ -19,7 +19,7 @@ function ownParty(subject: UserSubject): Prisma.CasePartyWhereInput {
   const reach = organisationReach(subject);
   return {
     OR: [
-      { representations: { some: { lawyerUserId: subject.userId, endedAt: null } } },
+      { representations: { some: { lawyerUserId: { in: [subject.userId, ...delegatingLawyers(subject)] }, endedAt: null } } },
       { litigantUserId: subject.userId },
       ...(reach.kind === 'NONE' ? [] : [{ organizationId: reach.organizationId }]),
     ],

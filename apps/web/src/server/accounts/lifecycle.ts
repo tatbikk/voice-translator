@@ -17,6 +17,7 @@ import { getDb } from '../db';
 import { appendEvent, eventTransaction, type EventActor } from '../events/append';
 import { releaseUnavailableBailiff } from '../envelopes/designation';
 import { createNotification } from '../notifications/service';
+import { endDelegations } from '../office/service';
 import { roleInUse, USABLE_ROLE, withServiceableAccounts } from './usable';
 
 // The account's lifecycle (Phase 3, شطر 5ب; decisions 130 and 131): «تعطيل الحساب», «إعادة تفعيل الحساب», «سحب الصفة»
@@ -194,6 +195,8 @@ export async function disableAccount(userId: string, input: LifecycleInput<'disa
     });
     await tellPresidents(tx, userId);
     await tellRapporteurs(tx, userId);
+    // The delegations of a lawyer or of an assistant end with the account (lot 4ي): enabled again, he is delegated again.
+    await endDelegations(tx, { OR: [{ lawyerUserId: userId }, { assistantUserId: userId }] }, 'CAPACITY_LOST', admin.actor, now);
     // A bailiff loses the envelopes he has not accepted (F3-25; lot 6ب).
     await releaseUnavailableBailiff(tx, { userId, courtId: null, reason: 'ACCOUNT_DISABLED', actor: admin.actor, now });
     return { ok: true, sessionsEnded };
@@ -229,6 +232,7 @@ export async function revokeRole(roleAssignmentId: string, input: LifecycleInput
       actor: admin.actor,
       clientIdHash: admin.clientIdHash,
     });
+    await endDelegations(tx, { OR: [{ lawyerAssignmentId: roleAssignmentId }, { assistantAssignmentId: roleAssignmentId }] }, 'CAPACITY_LOST', admin.actor, clock.now());
     await tellPresidents(tx, row.userId);
     await tellRapporteurs(tx, row.userId);
     // A bailiff withdrawn from a court loses there the envelopes he has not accepted (F3-25; lot 6ب): whoever holds no

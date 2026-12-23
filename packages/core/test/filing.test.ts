@@ -537,8 +537,14 @@ describe('a draft belongs to its author (memo row 2)', () => {
     }
   });
 
-  it('refuses the role to the office assistant, the judges, the administrator and the other clerks', () => {
-    for (const role of ['LAWYER_ASSISTANT', 'JUDGE_RAPPORTEUR', 'COURT_PRESIDENT', 'SYSTEM_ADMIN', 'CLERK_CASHIER', 'PUBLIC_PROSECUTOR', 'BAILIFF'] as const) {
+  // Lot 4ي (decision 154): the assistant prepares drafts for a lawyer who delegated him; this one he did not prepare.
+  it('answers the office assistant as for a draft that does not exist, and never lets him sign nor pay', () => {
+    for (const action of ['filing.draft.read', 'filing.draft.edit'] as const) expect(authorize(subject('LAWYER_ASSISTANT'), action, draft(), context), action).toEqual({ allowed: false, reason: 'NOT_FOUND' });
+    for (const action of ['filing.draft.pay', 'filing.draft.submit'] as const) expect(authorize(subject('LAWYER_ASSISTANT'), action, draft(), context), action).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
+  });
+
+  it('refuses the role to the judges, the administrator and the other clerks', () => {
+    for (const role of ['JUDGE_RAPPORTEUR', 'COURT_PRESIDENT', 'SYSTEM_ADMIN', 'CLERK_CASHIER', 'PUBLIC_PROSECUTOR', 'BAILIFF'] as const) {
       for (const action of reading) {
         expect(authorize(subject(role), action, draft(), context), `${role} ${action}`).toEqual({ allowed: false, reason: 'ROLE_NOT_PERMITTED' });
       }
@@ -621,7 +627,7 @@ describe('the lists of the registry office, the cashier and the prosecution', ()
     ['cashier.ledger.view', ['CLERK_CASHIER']],
     ['prosecution.referrals.list', ['PUBLIC_PROSECUTOR']],
     ['registers.commercial.lookup', ['LAWYER', 'CLERK_REGISTRATION']],
-    ['filing.drafts.list', ['LAWYER', 'CLERK_REGISTRATION']],
+    ['filing.drafts.list', ['LAWYER', 'LAWYER_ASSISTANT', 'CLERK_REGISTRATION']],
   ];
   for (const [action, roles] of cases) {
     it(`${action}: ${roles.join(', ')} only`, () => {
@@ -634,7 +640,7 @@ describe('the lists of the registry office, the cashier and the prosecution', ()
   it('lists files to whoever may open some, never to the administration of the platform', () => {
     expect(authorize(subject('LAWYER'), 'cases.list', undefined, context).allowed).toBe(true);
     expect(authorize(subject('CLERK_REGISTRATION'), 'cases.list', undefined, context).allowed).toBe(true);
-    for (const role of ['SYSTEM_ADMIN', 'RULES_LEGAL_VALIDATOR', 'BAILIFF', 'EXPERT', 'GARNISHEE_BANK', 'LAWYER_ASSISTANT'] as const) {
+    for (const role of ['SYSTEM_ADMIN', 'RULES_LEGAL_VALIDATOR', 'BAILIFF', 'EXPERT', 'GARNISHEE_BANK'] as const) {
       expect(authorize(subject(role), 'cases.list', undefined, context).allowed, role).toBe(false);
     }
   });

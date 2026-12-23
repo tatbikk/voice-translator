@@ -76,6 +76,8 @@ export interface CreateAccountInput {
   readonly role: string;
   readonly courtId?: string | undefined;
   readonly organizationName?: string | undefined;
+  /** an organisation the platform knows already, of the role's kind, instead of a new one (lot 4ي) */
+  readonly organizationId?: string | undefined;
   /** the national identity number of a litigant's account (decision 120); refused for any other role */
   readonly nationalIdNumber?: string | undefined;
   readonly requestReference: string;
@@ -106,7 +108,11 @@ export async function createAccount(
   }
   const roleKey = roleLabelKey(role, courtDegree);
   const organizationKind = ORGANIZATION_KIND[role];
-  if (definition.requiresOrganization && !input.organizationName?.trim()) {
+  if (input.organizationId !== undefined) {
+    // One of the two, and one the role belongs to: an assistant joins the firm of the lawyers who will delegate him.
+    const known = organizationKind && !input.organizationName?.trim() ? await db.organization.findFirst({ where: { id: input.organizationId, kind: organizationKind }, select: { id: true } }) : null;
+    if (!known) return { kind: 'invalid', fields: { organizationId: 'errors.field.invalid' } };
+  } else if (definition.requiresOrganization && !input.organizationName?.trim()) {
     return { kind: 'invalid', fields: { organizationName: 'errors.field.required' } };
   }
 
@@ -161,7 +167,7 @@ export async function createAccount(
         await tx.user.update({ where: { id: existing.id }, data: { nationalIdNumber } });
       }
       const organization =
-        organizationKind && input.organizationName
+        organizationKind && input.organizationName?.trim()
           ? await tx.organization.create({ data: { kind: organizationKind, name: input.organizationName.trim(), createdAt: clock.now() } })
           : null;
       await tx.roleAssignment.create({
@@ -169,7 +175,7 @@ export async function createAccount(
           userId: user.id,
           role,
           courtId,
-          organizationId: organization?.id ?? null,
+          organizationId: organization?.id ?? input.organizationId ?? null,
           verificationStatus: verification.status,
           verificationSource: verification.source,
           createdAt: clock.now(),

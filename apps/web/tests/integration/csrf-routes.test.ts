@@ -14,7 +14,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { moroccoDay } from '@mahkama/core';
 import { accountDraft, adminSession, createAccount } from '../helpers/admin';
-import { accessCode, login, startLogin, visitor } from '../helpers/auth';
+import { accessCode, login, startLogin, visitor, reauthenticate } from '../helpers/auth';
 import { caseScenario, openExpertMission } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
@@ -158,6 +158,16 @@ async function litigantSession(reauthenticated = false): Promise<Client> {
   if (reauthenticated) await c.post('/api/v1/auth/reauth', { password: user.password });
   return c;
 }
+/** A lawyer of a firm, recently re-authenticated, and an assistant of the same firm (lot 4ي). */
+async function officeSession() {
+  const organizationId = await createOrganization('LAW_FIRM');
+  const lawyer = await createUser({ roles: [{ role: 'LAWYER', organizationId }], label: 'csrf-office-lawyer' });
+  const assistant = await createUser({ roles: [{ role: 'LAWYER_ASSISTANT', organizationId }], label: 'csrf-office-assistant' });
+  const client = await login(lawyer);
+  await reauthenticate(client, lawyer.password ?? '');
+  return { client, lawyer, assistant };
+}
+
 /** A supervisor of an organisation's account, re-authenticated when asked, with a staff member of it (lot 7). */
 async function supervisorSession(reauthenticated = false): Promise<{ client: Client; staff: TestUser }> {
   const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
@@ -305,6 +315,27 @@ const PROBES: Readonly<Record<string, Probe>> = {
       witness: 'changes',
       send: (o) => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-CSRF-5B-0004' }, o),
     };
+  },
+  // Phase 4, lot 4ي: «حساب المكتب».
+  'admin.lawyers.firm': async () => {
+    const { client } = await adminSession();
+    const target = await createUser({ roles: ['LAWYER'], isDemo: false });
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/roles/${target.roleAssignmentId}/firm`, { firm: { name: 'مكتب المسبار', kind: 'OFFICE' }, manager: false, requestReference: 'REQ-CSRF-4J-0001' }, o) };
+  },
+  'office.delegations.grant': async () => {
+    const { client, assistant } = await officeSession();
+    return { witness: 'changes', send: (o) => client.post('/api/v1/office/delegations', { assistantAssignmentId: assistant.roleAssignmentId }, o) };
+  },
+  'office.delegations.end': async () => {
+    const { client, assistant } = await officeSession();
+    const granted = await client.post<{ delegationId: string }>('/api/v1/office/delegations', { assistantAssignmentId: assistant.roleAssignmentId });
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/office/delegations/${granted.data?.delegationId ?? ''}/end`, {}, o) };
+  },
+  'filings.prepare': async () => {
+    const { client, assistant, lawyer } = await officeSession();
+    await client.post('/api/v1/office/delegations', { assistantAssignmentId: assistant.roleAssignmentId });
+    const c = await login(assistant);
+    return { witness: 'changes', send: (o) => c.post('/api/v1/filings/prepared', { lawyerUserId: lawyer.id }, o) };
   },
   'demo.switch-account': async () => {
     const target = await createUser({ roles: ['LITIGANT'], isDemo: true });

@@ -1,6 +1,7 @@
 import 'server-only';
 import {
   CONCLUSION_KINDS,
+  delegatingLawyers,
   moroccoDay,
   organisationReach,
   startOfMoroccoDay,
@@ -237,6 +238,8 @@ function nextSignerCircle(userId: string): Prisma.SignatureCircleWhereInput {
 /** The files in which the subject holds each relation, from what the snapshot reads; the record names every relation of the core. */
 const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) => Where>> = {
   COUNSEL: ({ userId }) => ({ parties: { some: { representations: { some: { lawyerUserId: userId, endedAt: null } } } } }),
+  // The files of the lawyers who delegated the assistant (core, law-firm.ts; lot 4ي).
+  COUNSEL_ASSISTANT: (subject) => ({ parties: { some: { representations: { some: { lawyerUserId: { in: [...delegatingLawyers(subject)] }, endedAt: null } } } } }),
   RAPPORTEUR: ({ userId, courtId }) => (courtId ? { AND: [{ rapporteurUserId: { not: null } }, { rapporteurUserId: userId }, { courtId }] } : NOTHING),
   PANEL: ({ courtId, panelId }) => (courtId && panelId ? { AND: [{ panelId: { not: null } }, { panelId }, { courtId }] } : NOTHING),
   COURT_STAFF: ({ courtId }) => (courtId ? { courtId } : NOTHING),

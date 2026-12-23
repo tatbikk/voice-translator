@@ -39,7 +39,7 @@ describe('the case file and its available actions', () => {
     const res = await (await as('plaintiffLawyer')).get(`${casePath()}/available-actions`);
     expect(res.status).toBe(200);
     const codes = (res.data as { actions: { code: string }[] }).actions.map((a) => a.code).sort();
-    expect(codes).toEqual(['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request', 'case.production.request'].sort());
+    expect(codes).toEqual(['case.address.change-notice', 'case.address.elect', 'case.brief.file', 'case.exhibit.file', 'case.extension.request', 'case.production.request'].sort());
   });
 
   it('gives every listed action its three confirmation lines and its legal basis', async () => {

@@ -61,15 +61,15 @@ type Member = (typeof RELATED)[number] | (typeof UNRELATED)[number];
 const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], readonly string[]>>>> = {
   REGISTERED: {
     // «إشعار بتغيير العنوان» (art. 627): counsel's, in every state.
-    plaintiffLawyer: ['case.address.change-notice'],
-    defenseLawyer: ['case.address.change-notice'],
+    plaintiffLawyer: ['case.address.change-notice', 'case.address.elect'],
+    defenseLawyer: ['case.address.change-notice', 'case.address.elect'],
     // The registry office, before the file leaves it: «تأشير», «ملاحظة إلى القاضي» («تصحيح التصنيف» removed by decision 120).
     registrationClerk: ['case.registration.note-to-judge', 'case.registration.stamp'],
     litigant: ['case.litigant.documents'],
   },
   RAPPORTEUR_ASSIGNED: {
-    plaintiffLawyer: ['case.address.change-notice'],
-    defenseLawyer: ['case.address.change-notice'],
+    plaintiffLawyer: ['case.address.change-notice', 'case.address.elect'],
+    defenseLawyer: ['case.address.change-notice', 'case.address.elect'],
     // Station 4: the rapporteur sets the hearing, orders defects cured (art. 77, 628), or refers the file
     // to the prosecution (art. 19, IR-13; lot 4ز).
     // «إنهاء النيابة» (decision 100; lot 4ب): from the assignment to the deliberation.
@@ -82,8 +82,8 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
   },
   IN_NOTIFICATION: {
     // Counsel briefs, exhibits and asks for time once the file is in notification.
-    plaintiffLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
-    defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
+    plaintiffLawyer: ['case.address.change-notice', 'case.address.elect', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
+    defenseLawyer: ['case.address.change-notice', 'case.address.elect', 'case.brief.file', 'case.exhibit.file', 'case.extension.request'],
     // A new hearing may be set once in notification (IR-46); the seeded file has none yet, so neither
     // new summons nor another channel (both ask a hearing set). The referral to the prosecution stays his (lot 4ز).
     // «منح أجل للتعقيب» once briefs may be filed (lot 4ج); «تبليغ المذكرة» only while one waits for its service.
@@ -96,8 +96,8 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
   IN_PREPARATION: {
     // «طلب الإدلاء بمستند» (art. 122; lot 4ح), the lawyers' and the litigant's; the rapporteur's «الإنذار باستكمال الرسم» (art. 619)
     // since his assignment. What answers or records an order is there only while one waits for it.
-    plaintiffLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request', 'case.production.request'],
-    defenseLawyer: ['case.address.change-notice', 'case.brief.file', 'case.exhibit.file', 'case.extension.request', 'case.production.request'],
+    plaintiffLawyer: ['case.address.change-notice', 'case.address.elect', 'case.brief.file', 'case.exhibit.file', 'case.extension.request', 'case.production.request'],
+    defenseLawyer: ['case.address.change-notice', 'case.address.elect', 'case.brief.file', 'case.exhibit.file', 'case.extension.request', 'case.production.request'],
     // The rapporteur prepares the file: orders, an inquiry. «اعتبار القضية جاهزة» only once the replies' limits ran out
     // or the case was investigated (art. 106; lot 4ج), which the seeded file is not.
     rapporteur: [
@@ -117,8 +117,8 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
     litigant: ['case.litigant.documents', 'case.production.request'],
   },
   IN_DELIBERATION: {
-    plaintiffLawyer: ['case.address.change-notice'],
-    defenseLawyer: ['case.address.change-notice'],
+    plaintiffLawyer: ['case.address.change-notice', 'case.address.elect'],
+    defenseLawyer: ['case.address.change-notice', 'case.address.elect'],
     // The panel deliberates; the rapporteur drafts; the panel's president may reopen the hearing.
     rapporteur: ['case.counsel.end', 'case.deliberation.open', 'case.judgment.draft'],
     panelPresident: ['case.deliberation.open', 'case.hearing.reopen'],
