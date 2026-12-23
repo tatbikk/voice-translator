@@ -1,9 +1,10 @@
 // Phase 5, lot 5أ, written before the code: the composition of the panel fixed for each hearing and how it is held, the roll of
 // a hearing with its indicators, «ورقة الجلسة», and the findings it carries, F4-02, F4-22 and IR-22 (docs/phases/phase-5.md,
 // «الشطر 5أ»; arts. 20, 21, 81, 85 to 91, 108 to 110, 119, 602 and 630; س62, س69, س141).
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { actionScope, addDays, moroccoDay, type RoleCode, type UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { calculate, calculatorData } from '@/server/calculator/service';
 import { certificatesOfFormerHearing } from '@/server/cases/certificates-to-assess';
 import { scopesWhere } from '@/server/cases/scope';
 import { caseSnapshot } from '@/server/cases/snapshot';
@@ -24,6 +25,7 @@ import { renderPage } from '../helpers/page-request';
 import { forgetAppClockCache, useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
+import { readZip } from '../helpers/zip';
 
 vi.mock('next/headers', async () => (await import('../helpers/page-request')).NEXT_HEADERS);
 const HEARING_PAGE = () => import('@/app/(app)/court/hearings/[hearingId]/page');
@@ -271,6 +273,12 @@ describe('lot 5أ: «تثبيت تشكيلة الهيئة» (arts. 108 to 110; �
       ]);
     const two = [s.users.panelMember.id, s.users.rapporteur.id];
     await expect(insert(await hearing({ held: true }), 1, two)).rejects.toThrow(/_guard/);
+    // Nor once its day is past, nor with who is not a standing judge of the panel, or a hearing clerk of the court (review R5A-3).
+    await expect(insert(await hearing({ days: -2 }), 1, two)).rejects.toThrow(/_guard/);
+    const revoked = await judge('revoked-by-database', { revoked: true });
+    const disabled = await judge('disabled-by-database', { disabled: true });
+    for (const stranger of [otherPresident, revoked, disabled, s.users.plaintiffLawyer, litigant]) await expect(insert(id, 2, [s.users.panelMember.id, stranger.id]), stranger.email).rejects.toThrow(/_guard/);
+    for (const stranger of [foreignClerk, s.users.registrationClerk, s.users.admin]) await expect(insert(id, 2, two, stranger.id), stranger.email).rejects.toThrow(/_guard/);
     await expect(insert(id, 3, two)).rejects.toThrow(/_guard/);
     await expect(insert(id, 2, [s.users.panelMember.id, s.users.panelMember.id])).rejects.toThrow(/_guard|_check/);
     await expect(insert(id, 2, [s.users.panelPresident.id, s.users.rapporteur.id])).rejects.toThrow(/_guard|_check/);
@@ -305,6 +313,9 @@ describe('lot 5أ: «نمط انعقاد الجلسة» (art. 630; ت-168)', () 
   });
 
   it('is decided no more once the hearing began, and a judgment is always pronounced in person', async () => {
+    const begun = await hearing({ days: 0, hours: -1 });
+    expect((await decideMode(s.users.panelPresident, begun, 'ELECTRONIC')).status).toBe(409);
+    expect(await modes(begun)).toBe(0);
     const pronouncement = await hearing({ kind: 'PRONOUNCEMENT' });
     expect((await decideMode(s.users.panelPresident, pronouncement, 'ELECTRONIC')).status).toBe(409);
     expect(await modes(pronouncement)).toBe(0);
@@ -410,6 +421,28 @@ describe('lot 5أ: «ورقة الجلسة» (ت-048, ت-268; art. 21)', () => {
     expect(await page(s.users.rapporteur, s.caseFileId)).toBe('not-found');
   });
 
+  it('keeps the reason of a change of the composition to the judges of the hearing’s own panel (review R5A-2)', async () => {
+    const id = await hearing();
+    const outsider = await judge('outside-rapporteur', { role: 'JUDGE_RAPPORTEUR', panelId: await createPanel(s.courtId) });
+    const f = await listedFile(id, { rapporteurId: outsider.id });
+    expect((await fix(s.users.panelPresident, id)).status).toBe(200);
+    expect((await fix(s.users.panelPresident, id, { expectedVersion: 1, memberUserIds: [s.users.panelMember.id, thirdJudge.id], reason: 'سبب يخص الهيئة' })).status).toBe(200);
+    expect((await sheetOf(s.users.panelMember, f.id))?.hearing.composition?.reason).toBe('سبب يخص الهيئة');
+    const read = await sheetOf(outsider, f.id);
+    expect(read?.hearing.composition?.version).toBe(2);
+    expect(JSON.stringify(read)).not.toContain('سبب يخص الهيئة');
+  });
+
+  it('marks a brief filed once the case was declared ready, as the roll does (art. 106; review R5A-5)', async () => {
+    const id = await hearing();
+    const f = await listedFile(id);
+    await brief(f.id, f.defendant, s.users.defenseLawyer);
+    const sheet = await sheetOf(s.users.panelPresident, f.id);
+    expect(sheet?.done.find((d) => d.code === 'BRIEF_FILED')?.afterReady).toBe(true);
+    expect(sheet?.deposits.map((d) => d.afterReady)).toEqual([true]);
+    expect((await rollOf(s.users.panelPresident, id)).files[0]?.deposits.map((d) => d.afterReady)).toEqual([true]);
+  });
+
   it('never takes the presence of the prosecution from her conclusions, nor the reverse', async () => {
     const f = await listedFile(await hearing());
     expect((await sheetOf(s.users.panelPresident, f.id))?.prosecution).toBeNull();
@@ -428,7 +461,8 @@ describe('lot 5أ: «ورقة الجلسة» (ت-048, ت-268; art. 21)', () => {
     const registry = await as(s.users.registrationClerk);
     expect((await registry.post(`/api/v1/cases/${f.id}/actions/case.registration.note-to-judge`, { reason: 'OTHER', text: marks.note })).status).toBe(200);
     const notes = await as(s.users.rapporteur);
-    await notes.post(`/api/v1/cases/${f.id}/judge-notes`, { text: 'ملاحظة خاصة سرية', revision: 0 });
+    const noted = await notes.post(`/api/v1/cases/${f.id}/judge-notes`, { text: 'ملاحظة خاصة سرية', revision: 0 });
+    expect(noted.status, describeResponse(noted)).toBe(200);
     const sheet = await sheetOf(s.users.panelPresident, f.id);
     const text = JSON.stringify(sheet);
     for (const mark of [marks.brief, marks.note, 'ملاحظة خاصة سرية']) expect(text).not.toContain(mark);
@@ -465,9 +499,24 @@ describe('F4-02: a certificate of a summons to a hearing no longer the file’s'
     expect(shown.map((c) => c.envelopeId)).toEqual([envelopeId]);
     for (const user of [s.users.panelPresident, s.users.hearingClerk, s.users.plaintiffLawyer, s.users.defenseLawyer]) expect(await certificatesOfFormerHearing(f.id, await subjectOf(user), snapshot), user.email).toEqual([]);
 
+    // Left before its day: not one whose hearing passed.
+    expect(shown.map((c) => c.passed)).toEqual([false]);
+
     // Moved back to the hearing it calls to, the certificate awaits its effect again.
     expect((await (await as(s.users.rapporteur)).post(`/api/v1/cases/${f.id}/actions/case.hearing.set`, { hearingId: former })).status).toBe(200);
     expect(await awaiting()).toEqual([true, true]);
+  });
+});
+
+describe('F4-02: a certificate of a summons to a hearing whose day passed before the file was listed again (art. 88, para. 3; review R5A-4)', () => {
+  it('is shown to the rapporteur as such: nothing tells him that the service was not lawful', async () => {
+    const past = await hearing({ days: -1 });
+    const f = await listedFile(past, { status: 'IN_NOTIFICATION' });
+    const envelopeId = await summons(f.id, f.defendant, past, 'CERTIFICATE_FILED');
+    await sql(`INSERT INTO "DeliveryCertificate" (id, "envelopeId", source, "recordedByUserId", "recordedAt") VALUES ($1, $2, 'PAPER', $3, now())`, [randomUUID(), envelopeId, notificationClerk.id]);
+    expect((await (await as(s.users.rapporteur)).post(`/api/v1/cases/${f.id}/actions/case.hearing.set`, { hearingId: await hearing({ days: 40 }) })).status).toBe(200);
+    const shown = await certificatesOfFormerHearing(f.id, await subjectOf(s.users.rapporteur), (await caseSnapshot(f.id, clock.now()))!);
+    expect(shown.map((c) => [c.envelopeId, c.passed])).toEqual([[envelopeId, true]]);
   });
 });
 
@@ -509,6 +558,38 @@ describe('F4-22: conclusions of the prosecution that mention a brief not served 
     expect(served.status, describeResponse(served)).toBe(200);
     expect(await reads(plaintiffLawyer, f.id, documentId)).toBe(200);
     expect(await told(plaintiffLawyer, f.id)).toBe(1);
+  });
+
+  it('stay kept once the plea made in the brief is judged, as long as the brief is not served; and so do those filed after (review R5A-1)', async () => {
+    const f = await presented();
+    const briefId = await brief(f.id, f.defendant, s.users.defenseLawyer);
+    const act = async (code: string, body: Record<string, unknown>) => {
+      const res = await (await as(s.users.rapporteur)).post(`/api/v1/cases/${f.id}/actions/${code}`, { ...body, secret: SECRET });
+      expect(res.status, `${code}: ${describeResponse(res)}`).toBe(200);
+    };
+    await act('case.incompetence.confirm', { briefId });
+    const before = (await conclude(f.id, [briefId])).data?.documentId ?? '';
+    await act('case.incompetence.record-judgment', { judgmentDate: moroccoDay(clock.now()), competent: true, operative: 'باختصاص المحكمة', unservedReason: 'لم يبلغ بعد' });
+    const after = (await conclude(f.id, [briefId])).data?.documentId ?? '';
+    for (const documentId of [before, after]) expect(await reads(s.users.plaintiffLawyer, f.id, documentId)).toBe(404);
+    expect(await told(s.users.plaintiffLawyer, f.id)).toBe(0);
+    expect((await serveBrief(f.id, briefId, f.plaintiff)).status).toBe(200);
+    for (const documentId of [before, after]) expect(await reads(s.users.plaintiffLawyer, f.id, documentId)).toBe(200);
+  });
+
+  it('are in no copy of the file the opponent downloads, until the brief is served (review R5A-8)', async () => {
+    const f = await presented();
+    const briefId = await brief(f.id, f.defendant, s.users.defenseLawyer);
+    await present(f.id);
+    const documentId = (await conclude(f.id, [briefId])).data?.documentId ?? '';
+    const [{ sha256 }] = (await sql<{ sha256: string }>(`SELECT sha256 FROM "Document" WHERE id = $1`, [documentId])) as [{ sha256: string }];
+    const archive = async (user: TestUser) => {
+      const res = await (await as(user)).get(`/api/v1/cases/${f.id}/archive`);
+      expect(res.status, describeResponse(res)).toBe(200);
+      return readZip(res.bytes).map((e) => createHash('sha256').update(e.bytes).digest('hex'));
+    };
+    expect(await archive(s.users.plaintiffLawyer)).not.toContain(sha256);
+    expect(await archive(s.users.defenseLawyer)).toContain(sha256);
   });
 
   it('of two briefs of two parties are kept from both until each is served', async () => {
@@ -564,6 +645,13 @@ describe('IR-22: the days of the deposit, fixed by the order under the ceiling o
     visit = { kind: 'SITE_VISIT', source: 'ORDER', requestedByPartyId: s.plaintiffPartyId, points: ['معاينة المحل'], amountCents: 100_000, depositPartyId: s.plaintiffPartyId, secret: SECRET };
   });
   const order = async (extra: Record<string, unknown>) => (await as(s.users.rapporteur)).post(`/api/v1/cases/${s.caseFileId}/actions/case.investigation.order`, { ...visit, ...extra });
+
+  it('is a limit the calculator no longer offers: the order states it, the table its ceiling alone (review R5A-7)', async () => {
+    const { rules } = await calculatorData((await caseView(s.caseFileId, await subjectOf(s.users.rapporteur), (await caseSnapshot(s.caseFileId, clock.now()))!))!, clock.now());
+    expect(rules.length).toBeGreaterThan(0);
+    expect(rules.map((r) => r.code)).not.toContain('INVESTIGATION_DEPOSIT');
+    expect((await calculate({ tool: 'limit', rule: 'INVESTIGATION_DEPOSIT', from: '2026-12-26' }, clock.now())).result).toBeNull();
+  });
 
   it('refuses none, more than the ceiling, and days for a party that owes no sum', async () => {
     for (const depositDays of [0, -1, 16, 1.5, '8']) expect((await order({ depositDays })).status, String(depositDays)).toBe(422);

@@ -109,6 +109,22 @@ async function openMission(options: { defendantAccount?: boolean } = {}): Promis
   return s;
 }
 
+/** Conclusions of the prosecution declared to mention a brief of the defendant not served. */
+async function declaredConclusions(s: Setup): Promise<string> {
+  const client = await as(s.scenario.users.defenseLawyer);
+  const draft = await client.post<{ draftId: string }>(`/api/v1/cases/${s.scenario.caseFileId}/brief-drafts`, { partyId: s.scenario.defendantPartyId, kind: 'REPLY' });
+  const draftId = draft.data?.draftId ?? '';
+  await client.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: نؤكد ما سبق.' });
+  const { briefId } = await must(s.scenario.users.defenseLawyer, s.scenario.caseFileId, 'case.brief.file', { draftId, secret: SECRET });
+  const documentId = randomUUID();
+  await sql(
+    `INSERT INTO "Document" (id, "caseFileId", "docType", "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt", "depositedByUserId") VALUES ($1::uuid, $2, 'PROSECUTION_CONCLUSIONS', 'application/pdf', 2, repeat('b', 64), ($1::uuid)::text, 'CASE', 'ELECTRONIC', false, now(), $3)`,
+    [documentId, s.scenario.caseFileId, s.scenario.users.prosecutor.id],
+  );
+  await sql(`INSERT INTO "ConclusionsMention" ("documentId", "briefId") VALUES ($1, $2)`, [documentId, briefId]);
+  return documentId;
+}
+
 const read = async (user: TestUser, s: Setup, documentId: string) => (await as(user)).get(`/api/v1/expert/missions/${s.scenario.caseFileId}/documents/${documentId}`);
 const missionOf = async (user: TestUser, s: Setup) => expertMission(await subjectOf(user), s.scenario.caseFileId, clock.now());
 const inDays = (days: number) => addDays(moroccoDay(clock.now()), days);
@@ -253,10 +269,13 @@ describe('lot 4هـ: «تبليغ المأمورية إلى الخبير» (arts
     for (const user of [s.scenario.users.plaintiffLawyer, s.scenario.users.otherRapporteur, expert]) {
       expect([403, 404]).toContain((await act(user, file, 'case.expert.transmit-mission', mission(s))).status);
     }
+    const declared = await declaredConclusions(s);
     for (const extra of [
       { documentIds: [foreign.applicationDocumentId] },
       { documentIds: [s.scenario.draftDocumentId] },
       { documentIds: [randomUUID()] },
+      // conclusions declared to mention a brief not served (lot 5أ, F4-22; review R5A-8)
+      { documentIds: [declared] },
       { documentIds: [s.scenario.applicationDocumentId, s.scenario.applicationDocumentId] },
       { briefIds: [randomUUID()] },
       { reportDays: 0 },
