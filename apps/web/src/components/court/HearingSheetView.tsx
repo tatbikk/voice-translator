@@ -150,7 +150,7 @@ export function HearingSheetView({ sheet, t }: { sheet: HearingSheet; t: Transla
       {prosecution ? (
         <div className="grid gap-6 sm:grid-cols-2">
           <Section id="sheet-attendance" title={t('hearingSheet.prosecution.attendance')}>
-            <p className="mt-3 text-text-muted">{t('hearingSheet.prosecution.notRecorded')}</p>
+            <p className="mt-3 text-text-muted">{t(prosecution.attendance ? `attendance.prosecution.${prosecution.attendance}` : 'hearingSheet.prosecution.notRecorded')}</p>
           </Section>
           <Section id="sheet-conclusions" title={t('hearingSheet.prosecution.conclusions')}>
             {prosecution.conclusions.length === 0 ? (

@@ -193,8 +193,14 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
   ...Object.fromEntries(Object.entries(INVESTIGATION_FACT_COLUMNS).map(([fact, column]) => [fact, investigationFact(column)])),
   HEARING_SET: () => ({ holds: { nextHearingId: { not: null } }, not: { nextHearingId: null } }),
   HEARING_HELD: hearingFact(() => ({ heldAt: { not: null } })),
-  HEARING_UPCOMING: hearingFact((t) => ({ heldAt: null, startsAt: { gt: t.now } })),
-  HEARING_IN_SESSION: hearingFact((t) => ({ heldAt: null, startsAt: { lte: t.now, gte: t.dayStart } })),
+  HEARING_UPCOMING: hearingFact((t) => ({ heldAt: null, openedAt: null, startsAt: { gt: t.now } })),
+  HEARING_IN_SESSION: hearingFact(() => ({ heldAt: null, openedAt: { not: null } })),
+  // Lot 5ب.
+  HEARING_MISSED: hearingFact((t) => ({ heldAt: null, openedAt: null, startsAt: { lt: t.dayStart } })),
+  ATTENDANCE_RECORDED: () => {
+    const where: Where = { listings: { some: { outcome: null, attendances: { some: {} } } } };
+    return { holds: where, not: { NOT: where } };
+  },
   PRONOUNCEMENT_DAY: (t) => ({
     holds: { AND: [{ pronouncementDate: { not: null } }, { pronouncementDate: t.day }] },
     not: { OR: [{ pronouncementDate: null }, { AND: [{ pronouncementDate: { not: null } }, { NOT: { pronouncementDate: t.day } }] }] },
@@ -240,6 +246,9 @@ function nextSignerCircle(userId: string): Prisma.SignatureCircleWhereInput {
   return { status: 'OPEN', OR: [...Array.from({ length: SIGNERS_READ }, (_, position) => at(position)), beyond] };
 }
 
+/** Of the bench of a file: of the composition that reserved it, or of its next hearing's (lot 5ب). */
+const onBench = (next: Where, reserved: Where): Where => ({ OR: [{ AND: [{ NOT: { status: 'IN_DELIBERATION' } }, next] }, { AND: [{ status: 'IN_DELIBERATION' }, reserved] }] });
+
 /** The files in which the subject holds each relation, from what the snapshot reads; the record names every relation of the core. */
 const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) => Where>> = {
   COUNSEL: ({ userId }) => ({ parties: { some: { representations: { some: { lawyerUserId: userId, endedAt: null } } } } }),
@@ -247,6 +256,20 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
   COUNSEL_ASSISTANT: (subject) => ({ parties: { some: { representations: { some: { lawyerUserId: { in: [...delegatingLawyers(subject)] }, endedAt: null } } } } }),
   RAPPORTEUR: ({ userId, courtId }) => (courtId ? { AND: [{ rapporteurUserId: { not: null } }, { rapporteurUserId: userId }, { courtId }] } : NOTHING),
   PANEL: ({ courtId, panelId }) => (courtId && panelId ? { AND: [{ panelId: { not: null } }, { panelId }, { courtId }] } : NOTHING),
+  // Who presides over the composition that sits on the file, and its clerk (lot 5ب): the one that reserved it once it is in deliberation,
+  // that of its next hearing before, as the snapshot reads its bench.
+  PRESIDES: ({ userId, courtId, panelId }) =>
+    courtId && panelId
+      ? {
+          AND: [
+            { panelId: { not: null } },
+            { panelId },
+            { courtId },
+            onBench({ nextHearing: { is: { benchPresidentUserId: userId } } }, { reservation: { is: { composition: { is: { presidentUserId: userId } } } } }),
+          ],
+        }
+      : NOTHING,
+  HEARING_CLERK: ({ userId, courtId }) => (courtId ? { AND: [{ courtId }, onBench({ nextHearing: { is: { benchClerkUserId: userId } } }, { reservation: { is: { composition: { is: { clerkUserId: userId } } } } })] } : NOTHING),
   COURT_STAFF: ({ courtId }) => (courtId ? { courtId } : NOTHING),
   PROSECUTION: ({ courtId }) => (courtId ? { courtId, referredToProsecutionAt: { not: null } } : NOTHING),
   COMMISSIONER: ({ courtId }) => (courtId ? { courtId, referredToCommissionerAt: { not: null }, court: { specialty: 'ADMINISTRATIVE' } } : NOTHING),
@@ -405,6 +428,7 @@ function conditionWhere(condition: Condition, subject: UserSubject, t: At): Wher
     const concerned: PartyWhere = sides ? { side: { in: [...sides] } } : {};
     return { AND: [{ parties: { some: concerned } }, { parties: { none: { AND: [concerned, { NOT: partyWhere(rest, t) }] } } }] };
   }
+  if ('inStatus' in condition) return { status: { in: [...condition.inStatus] } };
   if ('rapporteur' in condition) return { rapporteurUserId: condition.rapporteur === 'NONE' ? null : { not: null } };
   // Lot 4ك: an order in the judge's own words waits for the subject's own office.
   if ('orderForOffice' in condition) return { writtenOrders: { some: { executedAt: null, office: subject.role } } };

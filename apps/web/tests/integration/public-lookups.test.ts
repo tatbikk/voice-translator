@@ -53,11 +53,12 @@ describe('public lookups (memo row 23)', () => {
   });
 
   describe('«تتبع الملف»', () => {
-    it('row 23: the answer holds the status and the next hearing, nothing else', async () => {
+    it('row 23: the answer holds the status, the next hearing and the outcome of the last one, nothing else', async () => {
       const res = await lookup(await visitor(), scheduled);
       expect(res.status, describeResponse(res)).toBe(200);
       const data = res.data as Record<string, unknown>;
-      expect(Object.keys(data).sort()).toEqual(['nextHearingAt', 'status']);
+      expect(Object.keys(data).sort()).toEqual(['lastHearing', 'nextHearingAt', 'status']);
+      expect(data.lastHearing, 'no hearing decided it yet').toBeNull();
       expect(data.status).toBe('IN_PREPARATION');
       expect(new Date(String(data.nextHearingAt)).getTime()).toBe(hearingAt.getTime());
       expect(res.text).not.toContain(scheduled.id);
@@ -66,7 +67,7 @@ describe('public lookups (memo row 23)', () => {
     it('row 23: a case without a next hearing answers a null date', async () => {
       const res = await lookup(await visitor(), unscheduled);
       expect(res.status, describeResponse(res)).toBe(200);
-      expect(res.data).toEqual({ status: 'JUDGMENT_ISSUED', nextHearingAt: null });
+      expect(res.data).toEqual({ status: 'JUDGMENT_ISSUED', nextHearingAt: null, lastHearing: null });
     });
 
     it('row 23: an unknown case answers CASE_NOT_FOUND', async () => {

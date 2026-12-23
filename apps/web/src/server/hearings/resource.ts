@@ -1,5 +1,5 @@
 import 'server-only';
-import { authorize, DEFAULT_HEARING_MODE, HEARING_MODES, type HearingMode, type HearingSnapshot, type Resource, type UserSubject } from '@mahkama/core';
+import { authorize, DEFAULT_HEARING_MODE, HEARING_MODES, LISTING_ENDS_UNDECIDED, type HearingMode, type HearingSnapshot, type Resource, type UserSubject } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
@@ -9,16 +9,20 @@ import { getDb } from '../db';
 
 type Db = Pick<Prisma.TransactionClient, 'hearing' | 'hearingListing' | 'hearingModeDecision'>;
 
+/** The listings a decision was taken on in their hearing: not one the file was moved or removed from. */
+export const DECIDED_LISTING = { AND: [{ outcome: { not: null } }, { outcome: { notIn: [...LISTING_ENDS_UNDECIDED] } }] } satisfies Prisma.HearingListingWhereInput;
+
 const HEARING = {
   id: true,
   courtId: true,
   panelId: true,
   kind: true,
   startsAt: true,
+  openedAt: true,
   heldAt: true,
   panel: { select: { kind: true } },
-  // A file moved to another hearing before this one was no decision taken in it.
-  listings: { where: { AND: [{ outcome: { not: null } }, { outcome: { not: 'MOVED' } }] }, take: 1, select: { id: true } },
+  // The listings decided on, and those of a file reserved, whose judgment it is to pronounce.
+  listings: { where: { OR: [DECIDED_LISTING, { outcome: null, caseFile: { is: { reservationId: { not: null } } } }] }, distinct: ['outcome'], select: { outcome: true } },
   compositions: { orderBy: { version: 'desc' }, take: 1, select: { version: true, presidentUserId: true, memberUserIds: true, clerkUserId: true } },
 } as const satisfies Prisma.HearingSelect;
 
@@ -29,8 +33,10 @@ const snapshotOf = (row: Prisma.HearingGetPayload<{ select: typeof HEARING }>): 
   panelKind: row.panel.kind,
   kind: row.kind,
   startsAt: row.startsAt,
+  openedAt: row.openedAt,
   heldAt: row.heldAt,
-  decided: row.listings.length > 0,
+  decided: row.listings.some((l) => l.outcome !== null),
+  pronounces: row.listings.some((l) => l.outcome === null),
   composition: row.compositions[0] ?? null,
 });
 

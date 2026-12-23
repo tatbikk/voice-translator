@@ -9,6 +9,7 @@ import { NOTE_REASONS } from './procedure/notes';
 import { ORIGINAL_ANSWER_MODES, PREPARATION_ORDER_KINDS } from './procedure/preparation-orders';
 import { WRITTEN_ORDER_OFFICES, WRITTEN_ORDER_OUTCOMES, WRITTEN_ORDER_TEMPLATES } from './procedure/written-orders';
 import { HEARING_MODES } from './procedure/hearing-day';
+import { ADJOURNMENT_REASONS, PROSECUTION_ATTENDANCES, REOPENING_GROUNDS } from './procedure/hearing-decisions';
 import { ORDERED_CHANNELS } from './procedure/summons';
 import { BAILIFF_DECLINE_REASONS, SERVICE_ENVELOPE_PURPOSES } from './procedure/bailiff';
 import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
@@ -697,6 +698,25 @@ export const EVENT_TYPES = {
     details: detailsOf({ hearingId: id, version: count, presidentUserId: id, firstMemberUserId: id.nullable(), secondMemberUserId: id.nullable(), clerkUserId: id }),
   },
   'hearing.mode.decided': { outcome: 'DONE', details: detailsOf({ hearingId: id, mode: z.enum(HEARING_MODES) }) },
+  /**
+   * The hearing opened and closed by its president, the presences its clerk marked, counted, and its decision on each file (lot 5ب;
+   * arts. 88, 90, 91, 100, 104, 106 and 108): codes and identifiers, never a name, a written reason nor a warning.
+   */
+  'hearing.session.opened': { outcome: 'DONE', details: detailsOf({ hearingId: id, compositionVersion: count }) },
+  'hearing.session.raised': { outcome: 'DONE', details: detailsOf({ hearingId: id, decided: count }) },
+  'case.hearing.attendance-marked': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, hearingId: id, listingId: id, version: count, present: count, absent: count, prosecution: z.enum(PROSECUTION_ATTENDANCES).nullable() }),
+  },
+  'case.hearing.adjourned': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, hearingId: id, decisionId: id, toHearingId: id, reason: z.enum(ADJOURNMENT_REASONS), informed: count, summoned: count, earlierThanProposal: z.boolean() }),
+  },
+  'case.hearing.returned': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, decisionId: id }) },
+  /** the parties not warned as arts. 100 and 104 want when several are sued, counted: the president was told of them (س142) */
+  'case.hearing.reserved': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, decisionId: id, compositionId: id, toHearingId: id, pronouncementDay: z.iso.date(), unwarned: count }) },
+  /** in the hearing, or once reserved, out of any */
+  'case.hearing.reopened': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id.nullable(), decisionId: id, ground: z.enum(REOPENING_GROUNDS) }) },
   /** the open listing of a file named in a hearing before listings existed, restored by the release or the seed (review of lot 4هـ, C-2); no actor */
   'case.hearing.listing.restored': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, listingId: id }) },
   /** the rapporteur opened a file assigned to him, from «ملفات جديدة» (Phase 3, lot 4a): once per assignment */

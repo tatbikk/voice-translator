@@ -353,6 +353,8 @@ model User {
   expertRollEntry         ExpertRollEntry?
   compositionsPresided    HearingComposition[]    @relation("CompositionPresident")
   compositionsRecorded    HearingComposition[]    @relation("CompositionClerk")
+  attendancesMarked       HearingAttendance[]     @relation("AttendanceRecorder")
+  hearingDecisions        HearingDecision[]       @relation("HearingDecider")
   hearingModesDecided     HearingModeDecision[]
 }
 
@@ -392,6 +394,7 @@ model RoleAssignment {
   delegationsAsAssistant AssistantDelegation[] @relation("DelegationAssistant")
 
   compositionsFixed HearingComposition[]
+  hearingDecisions  HearingDecision[]
 
   delegationsGranted CourtDelegation[]      @relation("DelegationGrantor")
   assignmentsActed   RapporteurAssignment[] @relation("AssignmentActor")
@@ -763,6 +766,10 @@ model CaseFile {
   judgeNotes              JudgeNote[]
   writtenOrders           WrittenOrder[]
   feeOrders               ExpertFeeOrder[]
+  // lot 5ب: the decisions taken on it, and the one that reserved it while it is in deliberation (trigger CaseFile_reservation_guard)
+  hearingDecisions        HearingDecision[]
+  reservationId           String?           @unique @db.Uuid
+  reservation             HearingDecision?  @relation("CaseReservation", fields: [reservationId], references: [id], onDelete: Restrict)
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -781,7 +788,12 @@ model Hearing {
   startsAt DateTime    @db.Timestamptz(3)
   isDemo   Boolean     @default(false)
   kind     HearingKind @default(ORDINARY)
+  /// «عقد الجلسة»: its president opened it (lot 5ب); then heldAt, «رفع الجلسة», each once (trigger Hearing_session_guard)
+  openedAt DateTime?   @db.Timestamptz(3)
   heldAt   DateTime?   @db.Timestamptz(3)
+  /// who the last version of its composition names, kept by the database (trigger HearingComposition_bench)
+  benchPresidentUserId String? @db.Uuid
+  benchClerkUserId     String? @db.Uuid
 
   caseFiles CaseFile[]
   listings  HearingListing[]
@@ -792,8 +804,12 @@ model Hearing {
   // Phase 5, lot 5أ: the last version of each governs
   compositions  HearingComposition[]
   modeDecisions HearingModeDecision[]
+  /// the decisions that sent a file to it (lot 5ب)
+  decisionsTo   HearingDecision[]
 
   @@index([courtId, startsAt])
+  @@index([benchPresidentUserId])
+  @@index([benchClerkUserId])
 }
 
 /// «تشكيلة الهيئة» fixed for a hearing by its president (arts. 108 to 110; decision 159, س141): versions, each written once,
@@ -814,8 +830,68 @@ model HearingComposition {
   fixedByRoleAssignmentId String         @db.Uuid
   fixedByRoleAssignment   RoleAssignment @relation(fields: [fixedByRoleAssignmentId], references: [id], onDelete: Restrict)
   fixedAt                 DateTime       @db.Timestamptz(3)
+  decisions               HearingDecision[]
 
   @@unique([hearingId, version])
+}
+
+/// The presences of the parties of a file in a hearing (lot 5ب; arts. 90 and 91), marked by the clerk of its composition, version after
+/// version until the decision: written once, never changed (trigger HearingAttendance_guard).
+model HearingAttendance {
+  id               String         @id @db.Uuid
+  listingId        String         @db.Uuid
+  listing          HearingListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  version          Int
+  /// core, AttendanceEntry[]: each party of the file once
+  parties          Json
+  /// of a file referred to the prosecution alone (core, PROSECUTION_ATTENDANCES)
+  prosecution      String?
+  recordedByUserId String         @db.Uuid
+  recordedBy       User           @relation("AttendanceRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  recordedAt       DateTime       @db.Timestamptz(3)
+  decisions        HearingDecision[]
+
+  @@unique([listingId, version])
+}
+
+/// What the president of a hearing decided of a file (lot 5ب; arts. 90, 100, 104, 106 and 108; decision 163): one for each listing, or the
+/// reopening of a case reserved. Written once, never changed (trigger HearingDecision_guard).
+model HearingDecision {
+  id                        String              @id @db.Uuid
+  caseFileId                String              @db.Uuid
+  caseFile                  CaseFile            @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  /// the listing it was taken on; none for a case reopened once reserved
+  listingId                 String?             @unique @db.Uuid
+  listing                   HearingListing?     @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  /// the reservation it undoes
+  reservationId             String?             @unique @db.Uuid
+  reservation               HearingDecision?    @relation("DecisionUndoes", fields: [reservationId], references: [id], onDelete: Restrict)
+  undoneBy                  HearingDecision?    @relation("DecisionUndoes")
+  /// core, HEARING_OUTCOMES
+  kind                      String
+  /// who sat: the composition of a case reserved is the one that deliberates (art. 108)
+  compositionId             String              @db.Uuid
+  composition               HearingComposition  @relation(fields: [compositionId], references: [id], onDelete: Restrict)
+  attendanceId              String?             @db.Uuid
+  attendance                HearingAttendance?  @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  /// core, ADJOURNMENT_REASONS or REOPENING_GROUNDS
+  reasonCode                String?
+  /// what the president wrote, read by the parties; never in the event log
+  reason                    String?
+  /// the hearing it is adjourned to, or that is to pronounce its judgment
+  toHearingId               String?             @db.Uuid
+  toHearing                 Hearing?            @relation(fields: [toHearingId], references: [id], onDelete: Restrict)
+  /// core, AdjournmentCall[], each with the envelope of its new summons; empty for another decision
+  parties                   Json
+  decidedByUserId           String              @db.Uuid
+  decidedBy                 User                @relation("HearingDecider", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+  decidedByRoleAssignmentId String              @db.Uuid
+  decidedByRoleAssignment   RoleAssignment      @relation(fields: [decidedByRoleAssignmentId], references: [id], onDelete: Restrict)
+  decidedAt                 DateTime            @db.Timestamptz(3)
+  reserves                  CaseFile?           @relation("CaseReservation")
+
+  @@index([caseFileId])
+  @@index([toHearingId])
 }
 
 /// «نمط انعقاد الجلسة» decided by its president before it begins (art. 630; lot 5أ): written once each, the last governs; a
@@ -1279,7 +1355,7 @@ model Envelope {
   startedAt          DateTime?           @db.Timestamptz(3)
   /// a summons on its way superseded by «إعادة الاستدعاء» of its party (lot 4أ, F3-47), or an expert's summons to a meeting replaced or given up (lot 4هـ): its status kept, no effect drawn from it; set once (trigger Envelope_superseded_guard)
   supersededAt       DateTime?           @db.Timestamptz(3)
-  /// the file left the hearing this summons calls to (F4-02; lot 5أ): its certificate awaits no effect. Kept by the database from
+  /// the file left the hearing this summons calls to before its time (F4-02, F5-01; lots 5أ and 5ب): its certificate awaits no effect. Kept by the database from
   /// CaseFile.nextHearingId (triggers CaseFile_hearing_left and Envelope_hearing_left)
   hearingLeft        Boolean             @default(false)
   /// served on the party itself, never at its counsel's office (art. 78; س106; lot 4د)
@@ -1428,6 +1504,10 @@ model HearingListing {
   outcomeAt        DateTime? @db.Timestamptz(3)
   movedToHearingId String?   @db.Uuid
   movedToHearing   Hearing?  @relation("HearingListingMovedTo", fields: [movedToHearingId], references: [id])
+
+  // Phase 5, lot 5ب
+  attendances HearingAttendance[]
+  decision    HearingDecision?
 
   @@index([hearingId])
   @@index([caseFileId])

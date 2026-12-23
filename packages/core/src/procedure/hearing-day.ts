@@ -28,9 +28,14 @@ export interface HearingSnapshot {
   readonly panelKind: HearingPanelKind;
   readonly kind: 'ORDINARY' | 'PRONOUNCEMENT';
   readonly startsAt: Date;
+  /** «عقد الجلسة»: its president opened it (lot 5ب) */
+  readonly openedAt: Date | null;
+  /** «رفع الجلسة» */
   readonly heldAt: Date | null;
   /** a decision was taken in it on one of its files (a file moved to another hearing before it is none) */
   readonly decided: boolean;
+  /** a judgment is to be pronounced in it: a file reserved is listed in it */
+  readonly pronounces: boolean;
   /** the last version of its composition */
   readonly composition: HearingComposition | null;
 }
@@ -64,7 +69,20 @@ export function compositionOpen(hearing: HearingSnapshot, now: Date): boolean {
 
 /** Whether how it is held may still be decided: until it begins; a judgment is always pronounced in person (art. 109; س62). */
 export function modeOpen(hearing: HearingSnapshot, now: Date): boolean {
-  return compositionOpen(hearing, now) && hearing.kind === 'ORDINARY' && hearing.startsAt.getTime() > now.getTime();
+  return compositionOpen(hearing, now) && hearing.kind === 'ORDINARY' && !hearing.pronounces && hearing.startsAt.getTime() > now.getTime();
+}
+
+/**
+ * Whether the subject may open the hearing (lot 5ب): he fixed the composition that sits, its day and hour have come, and neither its
+ * day is past nor was it opened. A hearing nobody opened on its day never sat (س142).
+ */
+export function sessionOpenable(subject: UserSubject, hearing: HearingSnapshot, now: Date): boolean {
+  return hearing.composition?.presidentUserId === subject.userId && hearing.openedAt === null && hearing.heldAt === null && hearing.startsAt.getTime() <= now.getTime() && moroccoDay(hearing.startsAt) === moroccoDay(now);
+}
+
+/** Whether the subject may close it: opened under him, and not closed; past midnight too. */
+export function sessionClosable(subject: UserSubject, hearing: HearingSnapshot): boolean {
+  return hearing.composition?.presidentUserId === subject.userId && hearing.openedAt !== null && hearing.heldAt === null;
 }
 
 /**
@@ -99,7 +117,7 @@ export function benchHoldsRapporteur(composition: HearingComposition | null, rap
 }
 
 /** The state of a party's service for one hearing, as its roll shows it. */
-export const HEARING_SERVICE_STATES = ['SERVED', 'DEEMED_SERVED', 'EXHAUSTED', 'CERTIFICATE_FILED', 'REFUSED', 'ON_ITS_WAY', 'FAILED', 'NOT_CALLED'] as const;
+export const HEARING_SERVICE_STATES = ['SERVED', 'DEEMED_SERVED', 'INFORMED', 'SERVED_EARLIER', 'EXHAUSTED', 'CERTIFICATE_FILED', 'REFUSED', 'ON_ITS_WAY', 'FAILED', 'NOT_CALLED'] as const;
 export type HearingServiceState = (typeof HEARING_SERVICE_STATES)[number];
 
 /** The states in which nobody can say the party was lawfully called (art. 6). */
@@ -118,17 +136,20 @@ const IN_COURT_OR_ON_ITS_WAY: readonly string[] = ['READY', 'DISPATCHED', 'IN_PR
 /**
  * The service of a party for a hearing, from the envelopes that call it to that very hearing. A service done counts, whatever
  * was attempted after it; else the last envelope speaks, and a service established exhausted (art. 86, para. 4) stands only
- * when no call is under way. An envelope superseded calls nobody.
+ * when no call is under way. An envelope superseded calls nobody. Told orally at the hearing before, a party needs no summons (art.
+ * 90, para. 3); served in time for one before that came, it is lawfully called (art. 88, para. 3), unless a new call is under way.
  */
-export function hearingService(calls: readonly HearingCall[], exhausted: boolean): { readonly state: HearingServiceState; readonly at: Date | null } {
+export function hearingService(calls: readonly HearingCall[], exhausted: boolean, before: { readonly informedAt: Date | null; readonly servedAt: Date | null } = { informedAt: null, servedAt: null }): { readonly state: HearingServiceState; readonly at: Date | null } {
   const standing = calls.filter((c) => c.supersededAt === null && c.status !== 'SUPERSEDED').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   const served = standing.find((c) => c.status === 'SERVED' && c.servedAt !== null);
   if (served) return { state: 'SERVED', at: served.servedAt };
   const deemed = standing.find((c) => c.deemedServedAt !== null);
   if (deemed) return { state: 'DEEMED_SERVED', at: deemed.deemedServedAt };
+  if (before.informedAt) return { state: 'INFORMED', at: before.informedAt };
   const last = standing.at(-1);
   if (last && IN_COURT_OR_ON_ITS_WAY.includes(last.status)) return { state: 'ON_ITS_WAY', at: null };
   if (last?.status === 'CERTIFICATE_FILED') return { state: 'CERTIFICATE_FILED', at: null };
+  if (before.servedAt) return { state: 'SERVED_EARLIER', at: before.servedAt };
   if (exhausted) return { state: 'EXHAUSTED', at: null };
   if (last?.status === 'REFUSED') return { state: 'REFUSED', at: null };
   return { state: last ? 'FAILED' : 'NOT_CALLED', at: null };

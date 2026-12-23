@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AUTOMATIC_TRANSITIONS, PROCEDURE_ACTIONS, type AutomaticTransition, type ProcedureAction } from '@mahkama/core';
+import { AUTOMATIC_TRANSITIONS, PROCEDURE_ACTIONS, type AutomaticTransition, type Condition, type ProcedureAction } from '@mahkama/core';
 import { MESSAGES } from '@/i18n/messages';
 
 const DOC = fileURLToPath(new URL('../../../../docs/state-machine.md', import.meta.url));
@@ -18,6 +18,8 @@ const RELATIONS: Readonly<Record<string, string>> = {
   SUMMONS_HOLDER: 'يحمل رمز الاستدعاء',
   RAPPORTEUR: 'المقرر في الملف',
   PANEL: 'من هيئته',
+  PRESIDES: 'رئيس التشكيلة التي تنظر في الملف',
+  HEARING_CLERK: 'كاتب تلك التشكيلة',
   COURT_STAFF: 'من محكمته',
   PROSECUTION: 'أحيل عليها',
   COMMISSIONER: 'أحيل عليه أمام المحكمة الإدارية',
@@ -64,7 +66,8 @@ const ENVELOPE_STATES: Readonly<Record<string, string>> = {
 /** When an awaited act awaits its holder, under its further conditions (review R3). */
 function awaitedCell(action: ProcedureAction): string {
   if (!action.awaited) return '';
-  const conditions = action.awaitedWhen.map((c) => ('notFact' in c ? `ما لم يثبت \`${c.notFact}\`` : 'fact' in c ? `ما دام \`${c.fact}\`` : JSON.stringify(c)));
+  const one = (c: Condition): string => ('notFact' in c ? `ما لم يثبت \`${c.notFact}\`` : 'fact' in c ? `ما دام \`${c.fact}\`` : 'anyOf' in c ? c.anyOf.map(one).join(' أو ') : JSON.stringify(c));
+  const conditions = action.awaitedWhen.map(one);
   return conditions.length ? `نعم، ${conditions.join(' و')}` : 'نعم';
 }
 

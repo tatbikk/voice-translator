@@ -5,7 +5,7 @@ import { defineEndpoint } from '@/server/http/endpoint';
 import { fail, ok } from '@/server/http/responses';
 import { uuidSchema } from '@/server/http/schemas';
 
-// «تتبع الملف»: state and next hearing only — no document, no party name.
+// «تتبع الملف»: state, next hearing and what the last one decided — no document, no party name, no reason.
 export const GET = defineEndpoint({
   id: 'public.case-status',
   method: 'GET',
@@ -23,6 +23,6 @@ export const GET = defineEndpoint({
     const result = await caseStatus(clientIdHash, params.courtId, number);
     if (result.kind === 'throttled') return fail(429, 'TOO_MANY_REQUESTS', { retryAfterSeconds: result.retryAfterSeconds });
     if (result.kind === 'not-found') return fail(404, 'CASE_NOT_FOUND');
-    return ok({ status: result.value.status, nextHearingAt: result.value.nextHearingAt?.toISOString() ?? null });
+    return ok({ status: result.value.status, nextHearingAt: result.value.nextHearingAt?.toISOString() ?? null, lastHearing: result.value.lastHearing ? { outcome: result.value.lastHearing.outcome, at: result.value.lastHearing.at.toISOString() } : null });
   },
 });

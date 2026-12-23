@@ -1,16 +1,17 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { SERVICE_ENVELOPE_PURPOSES, stripInvisible, type ServiceEnvelopePurpose, type DeadlineCode, type LegalBasis } from '@mahkama/core';
+import { deemedServiceDate, SERVICE_ENVELOPE_PURPOSES, stripInvisible, type ServiceEnvelopePurpose, type DeadlineCode, type LegalBasis } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { createCaseDocument, sha256Hex } from '../documents/service';
 import { documentStore } from '../documents/store';
 import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
+import { timeLimitRules } from '../rules/store';
 import { inspectUpload, uploadTitle, type UploadType } from '../uploads/inspect';
 import { serviceStatements, serviceVisibility } from './deposit';
 import type { LimitStatements } from './effects';
-import { summonsEffectBarred } from './summons';
+import { reachOf, SUMMONS_REACH } from './summons';
 
 /** The start of the minute of a moment: the form of the certificate's effect reads dates to the minute (F3-46). */
 const floorToMinute = (at: Date): Date => new Date(Math.floor(at.getTime() / 60_000) * 60_000);
@@ -176,6 +177,12 @@ export function prepareAssessment(outcome: CertificateOutcome, body: z.infer<typ
   return { ok: true, value: { envelopeId: body.envelopeId, occurredAt: new Date(body.occurredAt), ground: outcome === 'failed' ? (body.ground ?? null) : null } };
 }
 
+/** The tenth day after a refusal (art. 85), by the rule in force on it; null when none is. */
+export async function deemedServiceAt(refusedAt: Date): Promise<Date | null> {
+  const rule = (await timeLimitRules(refusedAt)).rules.find((r) => r.code === 'DEEMED_SERVICE_AFTER_REFUSAL');
+  return rule ? deemedServiceDate(refusedAt, rule).at : null;
+}
+
 const ENVELOPE_STATUS = { served: 'SERVED', refused: 'REFUSED' } as const;
 
 export type AssessOutcome =
@@ -204,7 +211,6 @@ export async function assessCertificate(
     select: {
       id: true,
       partyId: true,
-      purpose: true,
       status: true,
       createdAt: true,
       dispatchedAt: true,
@@ -212,17 +218,16 @@ export async function assessCertificate(
       fixedDays: true,
       documentId: true,
       personal: true,
-      hearingId: true,
-      supersededAt: true,
+      ...SUMMONS_REACH,
       certificate: { select: { id: true, outcome: true, recordedAt: true } },
     },
   });
   const notAwaiting = refused('NOT_FILED', 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
   if (!envelope || envelope.status !== 'CERTIFICATE_FILED' || !envelope.certificate || envelope.certificate.outcome !== null || !envelope.dispatchedAt) return notAwaiting;
-  // No effect from a summons superseded, or calling to a hearing that is no longer the file's (F3-47, PH3-R-1): its
+  // No effect from a summons superseded, or calling to a hearing the file left before its time (F3-47, PH3-R-1): its
   // certificate stays in the file, read under the file's lock.
-  const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { nextHearingId: true } });
-  if (summonsEffectBarred(envelope, file.nextHearingId)) return refused(envelope.supersededAt ? 'SUPERSEDED' : 'HEARING_CHANGED', 409, 'SUMMONS_SUPERSEDED');
+  const reach = reachOf(envelope, now);
+  if (reach === 'BARRED') return refused(envelope.supersededAt ? 'SUPERSEDED' : 'HEARING_CHANGED', 409, 'SUMMONS_SUPERSEDED');
   // What the certificate records happened after the dispatch (after the bailiff accepted the envelope) and before the
   // certificate was filed (review of lot 6ب-2, 6B2-R-1). The form reads the date to the minute: the earliest is the
   // minute of the acceptance (F3-46).
@@ -230,6 +235,12 @@ export async function assessCertificate(
   const latest = envelope.certificate.recordedAt ?? now;
   if (value.occurredAt.getTime() > Math.min(latest.getTime(), now.getTime()) || value.occurredAt.getTime() < earliest.getTime()) {
     return refused('OCCURRED_AT', 422, 'CERTIFICATE_DATE_OUT_OF_RANGE');
+  }
+  // Its hearing came already (F4-03; art. 88, para. 3; س128): a service done before it, or deemed done before it, is lawful however late its
+  // certificate; one after it has no effect on it, and the party is summoned to the next. A failed one is what it is.
+  if (reach === 'PAST' && envelope.hearing && outcome !== 'failed') {
+    const effectiveAt = outcome === 'served' ? value.occurredAt : await deemedServiceAt(value.occurredAt);
+    if (effectiveAt === null || effectiveAt.getTime() >= envelope.hearing.startsAt.getTime()) return refused('SERVED_AFTER_HEARING', 409, 'SERVED_AFTER_HEARING');
   }
 
   const recorded = outcome === 'failed' ? (value.ground === 'MOVED' ? 'FAILED_MOVED' : 'FAILED_UNKNOWN') : ENVELOPE_STATUS[outcome];
@@ -250,8 +261,11 @@ export async function assessCertificate(
     // (art. 77), the time to appear of a summons by the place of its party (arts. 88 and 89; lot 5د).
     const statements = await serviceStatements(tx, envelope, value.occurredAt, { electronic: false });
     if (!statements) return refused('NO_FIXED_DAYS', 409, 'ENVELOPE_NOT_AWAITING_CERTIFICATE');
-    onService = statements.codes;
-    Object.assign(limits, statements.limits);
+    // No time to appear at a hearing that came (F4-03).
+    if (reach !== 'PAST') {
+      onService = statements.codes;
+      Object.assign(limits, statements.limits);
+    }
   }
   return { ok: true, partyId: envelope.partyId, factsParty, onService, limits };
 }

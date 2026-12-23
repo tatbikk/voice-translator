@@ -864,6 +864,55 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
+  {
+    number: 1254,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريد معدات',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة قاف راء للتوريد', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 61', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة شين تاء للمقاولات', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 62', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.defendants' },
+      { key: 'd2', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد ثاء خاء', quality: 'مدعى عليه', address: 'الدار البيضاء، زنقة المثال، رقم 63', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 96_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1255,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء واجبات خدمات',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ذال ضاد للخدمات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 64', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة ظاء غين للتجارة', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 65', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.defendants' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 54_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1256,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن بضاعة',
+    rapporteur: 'judge.rapporteur',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ألف كاف للتوزيع', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 66', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.plaintiff' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة باء لام للبيع', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 67', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.opposing' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 38_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
 ];
 
 /**

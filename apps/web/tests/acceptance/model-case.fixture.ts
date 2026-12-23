@@ -141,7 +141,11 @@ interface SnapshotOptions extends PartyOptions {
   readonly summonsCodeHolder?: boolean;
   /** the president's delegation to «نائب رئيس المحكمة» is in force (decision 87) */
   readonly deputy?: boolean;
+  /** the composition of the hearing is fixed (art. 105; lot 5ب): its president decides, its clerk marks the presences */
+  readonly bench?: boolean;
 }
+
+const BENCH = { presidentUserId: id('رئيس الهيئة'), memberUserIds: [id('القاضي المقرر'), id('عضو الهيئة')], clerkUserId: id('كاتب الجلسة') };
 
 function snapshot(options: SnapshotOptions): CaseSnapshot {
   const kind = options.kind ?? 'FIRST_INSTANCE';
@@ -168,6 +172,7 @@ function snapshot(options: SnapshotOptions): CaseSnapshot {
     cassationAccreditedUserIds: [id('محامي المدعى عليهما')],
     procedure: 'WRITTEN',
     presidentDeputyUserIds: options.deputy ? [id('نائب رئيس المحكمة')] : [],
+    ...(options.bench ? { bench: BENCH } : {}),
   };
 }
 
@@ -306,40 +311,47 @@ export const SITUATIONS: Readonly<Record<string, CaseSnapshot>> = {
     status: 'READY',
     facts: ['ELECTRONIC_DOCUMENT', 'REPORT_DEPOSITED', 'FEES_PAID', 'HEARING_SET', 'HEARING_UPCOMING'],
     ...defenseServed,
+    bench: true,
   }),
   S18: snapshot({
     status: 'READY',
-    facts: ['ELECTRONIC_DOCUMENT', 'REPORT_DEPOSITED', 'FEES_PAID', 'HEARING_SET', 'HEARING_IN_SESSION'],
+    facts: ['ELECTRONIC_DOCUMENT', 'REPORT_DEPOSITED', 'FEES_PAID', 'HEARING_SET', 'HEARING_IN_SESSION', 'ATTENDANCE_RECORDED'],
     ...defenseServed,
+    bench: true,
   }),
   S19: snapshot({
     status: 'IN_DELIBERATION',
     facts: ['REPORT_DEPOSITED', 'FEES_PAID', 'MINUTES_RECORDED'],
     ...defenseServed,
+    bench: true,
     minutesNextSigner: 'كاتب الجلسة',
   }),
   S20: snapshot({
     status: 'IN_DELIBERATION',
     facts: ['REPORT_DEPOSITED', 'FEES_PAID', 'MINUTES_SIGNED', 'JUDGMENT_DRAFTED', 'SIGNATURE_CIRCLE_OPEN'],
     ...defenseServed,
+    bench: true,
     nextSigner: 'رئيس الهيئة',
   }),
   S21: snapshot({
     status: 'IN_DELIBERATION',
     facts: ['REPORT_DEPOSITED', 'FEES_PAID', 'MINUTES_SIGNED', 'JUDGMENT_DRAFTED', 'SIGNATURE_CIRCLE_OPEN'],
     ...defenseServed,
+    bench: true,
     nextSigner: 'القاضي المقرر',
   }),
   S22: snapshot({
     status: 'IN_DELIBERATION',
     facts: ['REPORT_DEPOSITED', 'FEES_PAID', 'MINUTES_SIGNED', 'JUDGMENT_DRAFTED', 'SIGNATURE_CIRCLE_OPEN'],
     ...defenseServed,
+    bench: true,
     nextSigner: 'كاتب الجلسة',
   }),
   S23: snapshot({
     status: 'IN_DELIBERATION',
     facts: ['REPORT_DEPOSITED', 'FEES_PAID', 'MINUTES_SIGNED', 'JUDGMENT_DRAFTED', 'SIGNATURES_COMPLETE', 'PRONOUNCEMENT_DAY'],
     ...defenseServed,
+    bench: true,
   }),
   S24: snapshot({
     status: 'JUDGMENT_ISSUED',

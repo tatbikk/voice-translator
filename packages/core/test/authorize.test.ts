@@ -12,6 +12,7 @@ import {
   resolveLegalBasis,
   type AuthorizationContext,
   type CaseSnapshot,
+  type HearingSnapshot,
   type Resource,
   type RoleCode,
   type Subject,
@@ -91,10 +92,11 @@ const missionCase = {
   },
 };
 
+const SITTING = { version: 1, presidentUserId: USER_ID, memberUserIds: [], clerkUserId: OTHER_ID };
 // A hearing to come of the panel OTHER_ID (lot 5أ).
-const hearing = (panelKind: 'COLLEGIAL' | 'SINGLE'): Resource => ({
+const hearing = (panelKind: 'COLLEGIAL' | 'SINGLE', shape: Partial<HearingSnapshot> = {}): Resource => ({
   kind: 'hearing',
-  snapshot: { hearingId: OTHER_ID, courtId: COURT_ID, panelId: OTHER_ID, panelKind, kind: 'ORDINARY', startsAt: new Date('2027-03-20T09:30:00Z'), heldAt: null, decided: false, composition: null },
+  snapshot: { hearingId: OTHER_ID, courtId: COURT_ID, panelId: OTHER_ID, panelKind, kind: 'ORDINARY', startsAt: new Date('2027-03-20T09:30:00Z'), openedAt: null, heldAt: null, decided: false, pronounces: false, composition: null, ...shape },
 });
 
 const passingResource: Partial<Record<string, Resource>> = {
@@ -156,6 +158,9 @@ const passingResource: Partial<Record<string, Resource>> = {
   'hearing.roll.view': hearing('COLLEGIAL'),
   'hearing.composition.fix': hearing('COLLEGIAL'),
   'hearing.mode.decide': hearing('COLLEGIAL'),
+  // Its composition fixed by the subject, its hour come; then opened (lot 5ب).
+  'hearing.session.open': hearing('COLLEGIAL', { startsAt: NOW, composition: SITTING }),
+  'hearing.session.raise': hearing('COLLEGIAL', { startsAt: NOW, openedAt: NOW, composition: SITTING }),
   'case.hearing-sheet.view': counselledCase,
   // Phase 3, lot 7: the subject's own organisation, and a staff member of its litigation service.
   'organization.space.view': { kind: 'organization', organizationId: ORGANIZATION_ID },
@@ -264,6 +269,8 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'hearing.roll.view': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER', 'CLERK_HEARING'],
   'hearing.composition.fix': ['PANEL_PRESIDENT'],
   'hearing.mode.decide': ['PANEL_PRESIDENT'],
+  'hearing.session.open': ['PANEL_PRESIDENT'],
+  'hearing.session.raise': ['PANEL_PRESIDENT'],
   'case.hearing-sheet.view': [],
   'case.file.open': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
   // «جدول الجلسة» (art. 90; lot 4هـ, memo row 43): the court's side of the court and its prosecution, never

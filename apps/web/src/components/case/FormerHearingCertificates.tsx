@@ -19,7 +19,6 @@ export function FormerHearingCertificates({ rows, caseFileId, t }: { rows: reado
             <h3 className="text-lg font-semibold">{t('case.formerHearing.of', { party: c.party })}</h3>
             {c.filedAt ? <p className="mt-1 text-sm text-text-muted">{t('case.formerHearing.filedAt', { at: dateTime(t, c.filedAt) })}</p> : null}
             <p className="mt-1 text-sm">{t('case.formerHearing.hearing', { at: dateTime(t, c.hearingAt) })}</p>
-            {c.passed ? <p className="mt-1 max-w-3xl text-sm">{t('case.formerHearing.passed')}</p> : null}
             {c.documentId ? (
               <p className="mt-2">
                 <a href={`/api/v1/cases/${caseFileId}/documents/${c.documentId}/file`} target="_blank" rel="noopener noreferrer">

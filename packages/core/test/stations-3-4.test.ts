@@ -130,9 +130,10 @@ describe('station 3: the president or his deputy by a dated delegation (decision
 
 describe('station 4: hearing, summons and service', () => {
   it('sets a new hearing and summons again once in notification or preparation (IR-46)', () => {
-    expect(action('case.hearing.set').statuses).toEqual(['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION']);
+    // A ready file too, only when its hearing never sat (lot 5ب, س142; hearing-decisions.test.ts).
+    expect(action('case.hearing.set').statuses).toEqual(['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION', 'READY']);
     expect(action('case.hearing.set').sets).toEqual(['HEARING_SET']);
-    expect(action('case.summons.reissue')).toMatchObject({ statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], signature: true, sets: ['ENVELOPES_READY'] });
+    expect(action('case.summons.reissue')).toMatchObject({ statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'READY'], signature: true, sets: ['ENVELOPES_READY'] });
     expect(action('case.summons.order')).toMatchObject({ nextStatus: 'IN_NOTIFICATION', sets: ['ENVELOPES_READY'] });
   });
 
@@ -235,7 +236,7 @@ describe('the automatic transitions, declared in the table (IR-48, IR-51)', () =
     // The roll is the hearing's, not a document of one file (lot 4هـ, plan decision 4): it records a new
     // version of the roll of each hearing the act changed, and files nothing in the file.
     // «اعتبار القضية جاهزة» sets the hearing the case is listed in too (art. 106; lot 4ج).
-    expect(roll).toMatchObject({ after: ['case.hearing.set', 'case.declare-ready'], articles: [90], notifies: ['PROSECUTION_OF_COURT'], records: ['HEARING_ROLL'], files: null, nextStatus: null });
+    expect(roll).toMatchObject({ after: ['case.hearing.set', 'case.declare-ready', 'case.hearing.adjourn', 'case.hearing.reserve', 'case.hearing.reopen'], articles: [90], notifies: ['PROSECUTION_OF_COURT'], records: ['HEARING_ROLL'], files: null, nextStatus: null });
     expect(AUTOMATIC_TRANSITIONS.find((t) => t.code === 'auto.service.complete')?.records).toEqual([]);
     expect(automaticTransitionsAfter('case.hearing.set', snapshotWith({ status: 'IN_NOTIFICATION' }), NOW).map((t) => t.code)).toEqual(['auto.hearing.roll']);
   });
@@ -338,10 +339,10 @@ describe('«تعيين الجلسة» awaits the rapporteur only before the firs
     }
   });
 
-  it('selects in «ينتظر إجراء مني» only the files where no hearing is set', () => {
+  it('selects in «ينتظر إجراء مني» only the files where no hearing is set, or whose hearing never sat', () => {
     const scope = awaitedScope(rapporteurJudge);
     // The branch of «تعيين الجلسة» carries the condition; no branch awaits the rapporteur on every file in notification.
-    expect(scope.some((b) => b.statuses?.includes('RAPPORTEUR_ASSIGNED') && b.when.some((c) => 'notFact' in c && c.notFact === 'HEARING_SET'))).toBe(true);
+    expect(scope.some((b) => b.statuses?.includes('RAPPORTEUR_ASSIGNED') && b.when.some((c) => JSON.stringify(c) === JSON.stringify({ anyOf: [{ notFact: 'HEARING_SET' }, { fact: 'HEARING_MISSED' }] })))).toBe(true);
     expect(scope.filter((b) => b.statuses?.includes('IN_NOTIFICATION') && b.when.length === 0)).toEqual([]);
   });
 
@@ -446,7 +447,7 @@ describe('the limit of a warning to cure (art. 77), from its service (Phase 3, l
       for (const code of a.opensOnService) expect(a.opens, a.code).not.toContain(code);
     }
     // The summons too, from lot 5د: the time to appear runs from the service of each summons (arts. 88 and 89).
-    expect(PROCEDURE_ACTIONS.filter((a) => a.opensOnService.length > 0).map((a) => a.code)).toEqual(['case.order.cure-defects', 'case.summons.order', 'case.summons.reissue', 'case.order.reply-deadline', 'case.order.produce-document', 'case.order.produce-original', 'case.order.complete-fee', 'case.preparation-order.serve-again', 'case.investigation.order', 'case.expert.replace', 'case.investigation.serve-again', 'case.expert.fix-fees']);
+    expect(PROCEDURE_ACTIONS.filter((a) => a.opensOnService.length > 0).map((a) => a.code)).toEqual(['case.order.cure-defects', 'case.summons.order', 'case.summons.reissue', 'case.order.reply-deadline', 'case.order.produce-document', 'case.order.produce-original', 'case.order.complete-fee', 'case.preparation-order.serve-again', 'case.investigation.order', 'case.expert.replace', 'case.investigation.serve-again', 'case.expert.fix-fees', 'case.hearing.adjourn']);
     // Lot 4د: the order granting time to reply (F4-09) and the order of a measure (art. 119) are served by art. 83 too;
     // lot 4و: the order that replaces its expert, the same served again, and the one that fixes his fees (arts. 125, 86 and 196).
     for (const code of ['case.summons.order', 'case.summons.reissue']) {

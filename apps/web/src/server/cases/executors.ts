@@ -153,6 +153,7 @@ import {
   type Invalid,
   type TransitionExecutor,
 } from './effects';
+import { institutionStaff } from './deposit';
 import { designateBailiff, releaseOnDecline } from '../envelopes/designation';
 import { establishExhausted, lookUpAddress, partyMeets, PartyBody, SignedPartyBody, writeMinutes } from './service-failure';
 import {
@@ -220,6 +221,25 @@ import {
 import { giveWrittenOrder, recordExecution, RecordExecutionBody, WrittenOrderBody, type RecordExecutionValue, type WrittenOrderValue } from '../orders/written';
 import { envelopeSnapshot } from '../envelopes/snapshot';
 import { CHANGE_ACT, changeAddress, ChangeBody, ELECT_ACT, electAddress, ElectBody, type ChangeValue, type ElectValue } from './address-notice';
+import {
+  ADJOURN_ACT,
+  AdjournBody,
+  adjournCase,
+  ATTENDANCE_ACT,
+  AttendanceBody,
+  markAttendance,
+  REOPEN_ACT,
+  ReopenBody,
+  reopenCase,
+  RESERVE_ACT,
+  ReserveBody,
+  reserveCase,
+  RETURN_ACT,
+  ReturnBody as HearingReturnBody,
+  returnCase,
+  type HearingActInput,
+  type HearingOutcomeOf,
+} from '../hearings/decisions';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
 import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
@@ -286,6 +306,13 @@ interface InformFacts {
   readonly office?: RoleCode;
 }
 
+/** The staff told of what the administrations among the parties are told: one rule for every notice (deposit.ts, institutionStaff; F4-29). */
+async function staffOf(tx: Tx, snapshot: CaseSnapshot, parties: CaseSnapshot['parties']): Promise<string[]> {
+  const out: string[] = [];
+  for (const organizationId of new Set(parties.flatMap((p) => (p.organizationId ? [p.organizationId] : [])))) out.push(...(await institutionStaff(tx, organizationId, snapshot.caseFileId)));
+  return out;
+}
+
 // Every target is resolved by its own resolver; one without a resolver is refused, never sent to the
 // lawyers by default (notify-targets.ts; the executors are checked when this module loads, below).
 type Resolver = (tx: Tx, snapshot: CaseSnapshot, facts: InformFacts) => Promise<string[]>;
@@ -295,9 +322,11 @@ const RESOLVERS: Readonly<Partial<Record<NotifyTarget, Resolver>>> = {
     const userId = snapshot.rapporteurUserId ?? (await courtPresidentOf(tx, snapshot.courtId));
     return userId ? [userId] : [];
   },
-  COUNSEL: (_tx, snapshot) => Promise.resolve([...new Set(snapshot.parties.flatMap((p) => p.counselUserIds))]),
+  // The lawyers of the parties; for an administration that acts without one, its staff within their scope (art. 626; F4-29).
+  COUNSEL: async (tx, snapshot) => [...new Set([...snapshot.parties.flatMap((p) => p.counselUserIds), ...(await staffOf(tx, snapshot, snapshot.parties.filter((p) => p.counselUserIds.length === 0)))])],
   // Whoever acts for a party: its lawyers, and its own account, which may act without one (arts. 126 and 197; review R4F-7).
-  PARTIES: (_tx, snapshot) => Promise.resolve([...new Set(snapshot.parties.flatMap((p) => [...p.counselUserIds, ...(p.litigantUserId ? [p.litigantUserId] : [])]))]),
+  // The account of an administration is its staff's, within their scope (F4-29).
+  PARTIES: async (tx, snapshot) => [...new Set([...snapshot.parties.flatMap((p) => [...p.counselUserIds, ...(p.litigantUserId ? [p.litigantUserId] : [])]), ...(await staffOf(tx, snapshot, snapshot.parties))])],
   // The registry office of the file's court: its clerks whose role stands and whose account is active (IR-42).
   REGISTRY: async (tx, snapshot) => {
     const clerks = await tx.roleAssignment.findMany({
@@ -430,7 +459,8 @@ async function inform(
 const partiesReading = (snapshot: CaseSnapshot, documentId: string) => {
   const kept = withheldFrom(snapshot, documentId);
   const readers = (p: CaseSnapshot['parties'][number]) => p.counselUserIds.filter((u) => kept.every((id) => snapshot.parties.find((x) => x.partyId === id)?.counselUserIds.includes(u)));
-  return snapshot.parties.map((p) => ({ ...p, counselUserIds: readers(p) }));
+  // The staff of an administration without counsel reads it when it stands for every party whose brief it tells of (F4-29).
+  return snapshot.parties.map((p) => ({ ...p, counselUserIds: readers(p), organizationId: p.counselUserIds.length === 0 && kept.every((id) => id === p.partyId) ? p.organizationId : null }));
 };
 
 /**
@@ -445,7 +475,7 @@ async function tellOfOpenedConclusions(context: ActContext<unknown>): Promise<vo
   if (!after) return;
   const users = new Set<string>();
   for (const id of documentIds) {
-    const knew = new Set(partiesReading(snapshot, id).flatMap((p) => p.counselUserIds));
+    const knew = new Set([...(await recipientsOf(tx, { ...snapshot, parties: partiesReading(snapshot, id) }, ['COUNSEL'], {})).values()].flat());
     const reading = await recipientsOf(tx, { ...after, parties: partiesReading(after, id) }, ['COUNSEL'], {});
     for (const userId of [...reading.values()].flat()) if (!knew.has(userId) && userId !== subject.userId) users.add(userId);
   }
@@ -1474,6 +1504,30 @@ function preparationAct<T extends object>(
   };
 }
 
+/**
+ * What is done on a file in its hearing (lot 5ب): the presences, unsigned, and the president's decisions, each signed with his code (س131);
+ * what they write is hearings/decisions.ts's. The rapporteur and the parties are told of a decision at once (art. 630).
+ */
+function hearingAct<T extends object>(code: string, body: z.ZodType<T & { secret?: string | undefined }>, run: (tx: Tx, input: HearingActInput<T>) => Promise<HearingOutcomeOf>): ActExecutor<T> {
+  return {
+    input: 'json',
+    async prepare(input, _caseFileId, _now, subject) {
+      const parsed = body.safeParse(input.body ?? {});
+      if (!parsed.success) return invalid('BODY');
+      const { secret, ...value } = parsed.data;
+      const refusedSigning = ACTIONS[code]?.procedure?.signature === true ? await signingRefusal(subject.userId, secret) : null;
+      return refusedSigning ?? { ok: true, value: value as unknown as T };
+    },
+    async run(context) {
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+      const done = await run(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(code, context) });
+      if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
+      if (done.told) await inform(tx, context, code, done.told.templateKey, done.told.params);
+      return { data: { ...done.value }, ...(done.limits ? { limits: done.limits } : {}), ...(done.endsLimitsOf ? { endsLimitsOf: done.endsLimitsOf } : {}) };
+    },
+  };
+}
+
 /** «إشعار بتغيير العنوان» (lot 4ي): the secret is checked when it is given, and asked by the act once it reaches several files (F4-28). */
 const addressChange: ActExecutor<ChangeValue> = {
   input: 'json',
@@ -1673,6 +1727,11 @@ const EXECUTORS = actExecutors({
   // Lot 4ي: the act tells whoever serves the party itself, in every file it reaches.
   [CHANGE_ACT]: addressChange as ActExecutor<never>,
   [ELECT_ACT]: preparationAct<ElectValue>(ELECT_ACT, ElectBody, electAddress, null) as ActExecutor<never>,
+  [ATTENDANCE_ACT]: hearingAct(ATTENDANCE_ACT, AttendanceBody, markAttendance) as ActExecutor<never>,
+  [ADJOURN_ACT]: hearingAct(ADJOURN_ACT, AdjournBody, adjournCase) as ActExecutor<never>,
+  [RETURN_ACT]: hearingAct(RETURN_ACT, HearingReturnBody, returnCase) as ActExecutor<never>,
+  [RESERVE_ACT]: hearingAct(RESERVE_ACT, ReserveBody, reserveCase) as ActExecutor<never>,
+  [REOPEN_ACT]: hearingAct(REOPEN_ACT, ReopenBody, reopenCase) as ActExecutor<never>,
   'case.expert.service-exhausted': expertAct<{ partyId: string; reason: string }>('case.expert.service-exhausted', ExhaustedBody, establishMeasureExhausted, 'notifications.case.expert-service-exhausted') as ActExecutor<never>,
   'case.investigation.record-deposit': expertAct<RecordDeposit>('case.investigation.record-deposit', RecordDepositBody, recordDeposit, 'notifications.case.investigation-deposited', 'notifications.expert.deposited') as ActExecutor<never>,
   'case.expert.decide-fee-raise': expertAct<FeeRaiseDecision>('case.expert.decide-fee-raise', FeeRaiseDecisionBody, decideFeeRaise, 'notifications.expert.fee-raise-decided') as ActExecutor<never>,

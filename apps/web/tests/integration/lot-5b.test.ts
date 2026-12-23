@@ -3,7 +3,7 @@
 // (docs/phases/phase-5.md, «الشطر 5ب»; arts. 6, 27, 85, 86, 88, 90, 100, 104, 106, 108 and 630; س128, س131, س141, س142).
 import { randomUUID } from 'node:crypto';
 import { actionScope, addDays, moroccoDay, startOfMoroccoDay, type RoleCode, type UserSubject } from '@mahkama/core';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runDeemedServices } from '@/server/cases/deemed';
 import { scopesWhere } from '@/server/cases/scope';
 import { caseSnapshot } from '@/server/cases/snapshot';
@@ -14,6 +14,7 @@ import { runDeadlineReminders } from '@/server/deadlines/reminders';
 import { decisionPreview } from '@/server/hearings/decisions';
 import { hearingResource } from '@/server/hearings/resource';
 import { hearingRollOf } from '@/server/hearings/roll';
+import { hearingsOn } from '@/server/public/service';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { count, one, runtime, sql } from '../helpers/db';
@@ -91,7 +92,7 @@ async function listed(hearingId: string, options: { status?: string; two?: boole
   await party(defendant, 'DEFENDANT', 'شركة باء', 2, options.organizationId ?? null);
   if (options.two) await party(second, 'DEFENDANT', 'السيد جيم', 3);
   for (const id of [plaintiff, defendant, ...(options.two ? [second] : [])]) {
-    await sql(`INSERT INTO "PartyAddress" (id, "partyId", kind, value, source, "validFrom", "withinCourtDistrict") VALUES ($1, $2, 'DOMICILE', 'زنقة الاختبار رقم 9', 'DECLARED', $3, true)`, [randomUUID(), id, inDays(-60)]);
+    await sql(`INSERT INTO "PartyAddress" (id, "partyId", kind, value, source, "validFrom", locality, "withinCourtDistrict") VALUES ($1, $2, 'DOMICILE', 'زنقة الاختبار رقم 9', 'DECLARED', $3, 'الدار البيضاء', true)`, [randomUUID(), id, inDays(-60)]);
   }
   const represent = (partyId: string, lawyer: TestUser) => sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), partyId, lawyer.id]);
   await represent(plaintiff, s.users.plaintiffLawyer);
@@ -132,7 +133,9 @@ const giveBack = (f: Listed, extra: Record<string, unknown> = {}, user = s.users
 const reopen = (f: Listed, extra: Record<string, unknown> = {}, user = s.users.panelPresident) => act(user, f.id, 'case.hearing.reopen', { attendanceVersion: 1, ground: 'NEW_FACT', reason: 'طرأ أداء جزئي بعد اعتبار القضية جاهزة', secret: SECRET, ...extra });
 const decisions = (fileId: string) => count(`SELECT count(*) FROM "HearingDecision" WHERE "caseFileId" = $1`, [fileId]);
 const statusOf = async (fileId: string) => (await one<{ status: string }>(`SELECT status::text AS status FROM "CaseFile" WHERE id = $1`, [fileId])).status;
-const codeOf = (res: ApiResponse<unknown>) => res.code;
+/** How a case act is refused by the state of the file or the relation of who asks (endpoint.ts): as a role that may not do it. */
+const NOT_NOW = 403;
+const codeOf = (res: ApiResponse) => res.code;
 
 beforeAll(async () => {
   loadRuleTables();
@@ -145,6 +148,11 @@ beforeAll(async () => {
   litigant = await createUser({ roles: ['LITIGANT'], label: 'litigant' });
   for (const user of [s.users.panelPresident, otherPresident, s.users.panelMember, s.users.rapporteur, s.users.registrationClerk]) await giveSigningSecret(user.id, SECRET);
 }, 120_000);
+
+// The acts of one session are limited, and one session of the president does those of every test: each begins with its full count.
+beforeEach(async () => {
+  await sql(`DELETE FROM "RateLimitHit" WHERE key LIKE 'actions:session:%'`);
+});
 
 describe('lot 5ب: «عقد الجلسة» and «رفع الجلسة»', () => {
   it('are refused to everyone but the president of the hearing’s panel, and nothing is written', async () => {
@@ -188,12 +196,13 @@ describe('lot 5ب: «تأشير الحضور»', () => {
     const waiting = await hearing(today());
     expect((await compose(waiting)).status).toBe(200);
     const early = await listed(waiting);
-    expect((await mark(early, presences(early))).status).toBe(409);
+    expect((await mark(early, presences(early))).status).toBe(NOT_NOW);
     const id = await sitting();
     const f = await listed(id);
-    for (const user of [s.users.panelPresident, s.users.panelMember, s.users.rapporteur, s.users.plaintiffLawyer, s.users.prosecutor, courtPresident]) expect((await mark(f, presences(f), {}, user)).status, user.email).toBe(403);
-    expect((await mark(f, presences(f), {}, secondClerk)).status).toBe(409);
-    expect(await count(`SELECT count(*) FROM "HearingAttendance"`)).toBe(0);
+    for (const user of [s.users.panelPresident, s.users.panelMember, s.users.rapporteur, s.users.plaintiffLawyer, courtPresident]) expect((await mark(f, presences(f), {}, user)).status, user.email).toBe(403);
+    expect((await mark(f, presences(f), {}, s.users.prosecutor)).status).toBe(404);
+    expect((await mark(f, presences(f), {}, secondClerk)).status).toBe(NOT_NOW);
+    expect(await count(`SELECT count(*) FROM "HearingAttendance" a JOIN "HearingListing" l ON l.id = a."listingId" WHERE l."caseFileId" = ANY($1::uuid[])`, [[early.id, f.id]])).toBe(0);
     await marked(f);
   });
 
@@ -214,7 +223,7 @@ describe('lot 5ب: «تأشير الحضور»', () => {
     const stale = await adjourn(f, next);
     expect([stale.status, codeOf(stale)]).toEqual([409, 'ATTENDANCE_CHANGED']);
     expect((await adjourn(f, next, { attendanceVersion: 2 })).status).toBe(200);
-    expect((await mark(f, presences(f), { expectedVersion: 2 })).status).toBe(409);
+    expect((await mark(f, presences(f), { expectedVersion: 2 })).status).toBe(NOT_NOW);
     expect(await count(`SELECT count(*) FROM "HearingAttendance" a JOIN "HearingListing" l ON l.id = a."listingId" WHERE l."caseFileId" = $1`, [f.id])).toBe(2);
   });
 });
@@ -225,17 +234,17 @@ describe('lot 5ب: the decisions of the president', () => {
     const id = await sitting();
     const f = await listed(id);
     const all = [(u?: TestUser) => adjourn(f, next, {}, u), (u?: TestUser) => reserve(f, next, {}, u), (u?: TestUser) => giveBack(f, {}, u), (u?: TestUser) => reopen(f, {}, u)];
-    for (const decide of all) expect((await decide()).status).toBe(409);
+    for (const decide of all) expect((await decide()).status).toBe(NOT_NOW);
     await marked(f);
     for (const decide of all) {
-      for (const user of [s.users.panelMember, s.users.rapporteur, s.users.hearingClerk, s.users.plaintiffLawyer, s.users.prosecutor, courtPresident]) expect((await decide(user)).status, user.email).toBe(403);
-      expect((await decide(otherPresident)).status).toBe(404);
+      for (const user of [s.users.panelMember, s.users.rapporteur, s.users.hearingClerk, s.users.plaintiffLawyer, courtPresident]) expect((await decide(user)).status, user.email).toBe(403);
+      for (const user of [otherPresident, s.users.prosecutor]) expect((await decide(user)).status, user.email).toBe(404);
     }
     expect((await adjourn(f, next, { secret: 'wrong-secret-value' })).status).toBe(422);
     const waiting = await hearing(today());
     expect((await compose(waiting)).status).toBe(200);
     const early = await listed(waiting);
-    expect((await adjourn(early, next)).status).toBe(409);
+    expect((await adjourn(early, next)).status).toBe(NOT_NOW);
     expect([await decisions(f.id), await decisions(early.id), await statusOf(f.id)]).toEqual([0, 0, 'READY']);
   });
 
@@ -245,9 +254,10 @@ describe('lot 5ب: the decisions of the president', () => {
     await marked(f);
     const [a, b] = [await hearing(inDays(30)), await hearing(inDays(37))];
     const answers = await Promise.all([adjourn(f, a), reserve(f, b)]);
-    expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+    // The second is refused under the lock, or already by the route when the first had ended.
+    expect(answers.filter((r) => r.status === 200)).toHaveLength(1);
     expect(await decisions(f.id)).toBe(1);
-    expect([(await adjourn(f, a)).status, (await giveBack(f)).status]).toEqual([409, 409]);
+    expect([(await adjourn(f, a)).status, (await giveBack(f)).status]).toEqual([NOT_NOW, NOT_NOW]);
   });
 
   it('a decision and a change of the composition at once: the composition of a hearing decided never changes', async () => {
@@ -270,7 +280,8 @@ describe('lot 5ب: the decisions of the president', () => {
     const f = await listed(id);
     await marked(f);
     await sql(`UPDATE "Hearing" SET "heldAt" = $2 WHERE id = $1`, [id, clock.now()]);
-    expect([(await adjourn(f, await hearing(inDays(30)))).status, (await giveBack(f)).status, (await reopen(f)).status]).toEqual([409, 409, 409]);
+    expect([(await adjourn(f, await hearing(inDays(30)))).status, (await giveBack(f)).status, (await reopen(f)).status]).toEqual([NOT_NOW, NOT_NOW, NOT_NOW]);
+    expect(await decisions(f.id)).toBe(0);
   });
 });
 
@@ -316,7 +327,7 @@ describe('lot 5ب: «تأخير» (arts. 88, 90, 100 and 104)', () => {
     const id = await sitting();
     const f = await listed(id, { status: 'IN_NOTIFICATION', called: false });
     await marked(f, 'ABSENT');
-    expect((await reserve(f, await hearing(inDays(30)))).status).toBe(409);
+    expect((await reserve(f, await hearing(inDays(30)))).status).toBe(NOT_NOW);
     expect((await adjourn(f, await hearing(inDays(31)), { reason: 'SERVICE_AWAITED' })).status).toBe(200);
     expect(await statusOf(f.id)).toBe('IN_NOTIFICATION');
   });
@@ -416,7 +427,7 @@ describe('lot 5ب: «إعادة إلى المناقشة» (art. 106)', () => {
     expect((await reserve(f, await hearing(inDays(21)))).status).toBe(200);
     const successor = await createUser({ roles: [{ role: 'PANEL_PRESIDENT', courtId: s.courtId, panelId: s.panelId }], label: 'successor' });
     await giveSigningSecret(successor.id, SECRET);
-    expect((await reopen(f, {}, successor)).status).toBe(409);
+    expect((await reopen(f, {}, successor)).status).toBe(NOT_NOW);
     expect((await reopen(f, {}, otherPresident)).status).toBe(404);
   });
 });
@@ -535,7 +546,7 @@ describe('س142: a ready file whose hearing never sat', () => {
     const f = await listed(await hearing(inDays(-2)));
     const toCome = await listed(await hearing(inDays(12)));
     const next = await hearing(inDays(40));
-    expect((await act(s.users.rapporteur, toCome.id, 'case.hearing.set', { hearingId: next })).status).toBe(409);
+    expect((await act(s.users.rapporteur, toCome.id, 'case.hearing.set', { hearingId: next })).status).toBe(NOT_NOW);
     expect((await act(s.users.panelPresident, f.id, 'case.hearing.set', { hearingId: next })).status).toBe(403);
     expect((await act(s.users.rapporteur, f.id, 'case.hearing.set', { hearingId: next })).status).toBe(200);
     expect(await statusOf(f.id)).toBe('READY');
@@ -561,6 +572,27 @@ describe('F4-29: the staff of an administration that acts without counsel', () =
     const told = (user: TestUser) => sql<{ key: string }>(`SELECT "templateKey" AS key FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 ORDER BY "templateKey"`, [user.id, f.id]).then((rows) => rows.map((r) => r.key));
     expect(await told(supervisor)).toEqual(['notifications.case.deadline-near', 'notifications.case.hearing-adjourned']);
     expect(await told(staff)).toEqual([]);
+  });
+});
+
+describe('lot 5ب: a file listed in a hearing that sits', () => {
+  it('is taken out of it by nobody but its president: neither by «تعيين الجلسة» nor by «اعتبار القضية جاهزة»', async () => {
+    const id = await sitting();
+    const f = await listed(id, { status: 'IN_PREPARATION' });
+    expect((await act(s.users.rapporteur, f.id, 'case.hearing.set', { hearingId: await hearing(inDays(30)) })).status).toBe(NOT_NOW);
+    await sql(`INSERT INTO "TimeLimit" (id, "caseFileId", "partyId", "ruleCode", "ruleSetId", "startsAt", "endsAt", "lastDay", status, computation) SELECT $1, $2, $3, 'REPLY', id, $4, $5, $6, 'ELAPSED', '{}'::jsonb FROM "RuleSet" WHERE kind = 'TIME_LIMITS' ORDER BY version DESC LIMIT 1`, [randomUUID(), f.id, f.defendant, inDays(-20), inDays(-10), addDays(moroccoDay(clock.now()), -11)]);
+    const ready = await act(s.users.rapporteur, f.id, 'case.declare-ready', { hearingId: await hearing(inDays(31)), unservedBriefIds: [], secret: SECRET });
+    expect([ready.status, codeOf(ready)], describeResponse(ready)).toEqual([422, 'HEARING_NOT_AVAILABLE']);
+    expect(await one(`SELECT "nextHearingId" AS id FROM "CaseFile" WHERE id = $1`, [f.id])).toEqual({ id });
+  });
+
+  it('is published where it sat, whatever hearing it goes to (art. 90)', async () => {
+    const id = await sitting();
+    const f = await listed(id);
+    await marked(f);
+    expect((await adjourn(f, await hearing(inDays(30)))).status).toBe(200);
+    const day = await hearingsOn(randomUUID(), s.courtId, moroccoDay(clock.now()));
+    expect(day.kind === 'ok' && day.value.some((h) => h.caseNumbers.some((n) => n.startsWith(`${String(f.number)}/`)))).toBe(true);
   });
 });
 

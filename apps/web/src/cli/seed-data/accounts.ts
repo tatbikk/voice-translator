@@ -303,4 +303,8 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // (seed-data/model-case.ts).
   { court: 'firstInstance', number: 1252, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 41, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1253, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 42, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 5, lot 5ب: the files of the hearing sitting on the day of the demo (seed-hearing-decisions.ts).
+  { court: 'firstInstance', number: 1254, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: -14, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1255, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: -14, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1256, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: -14, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

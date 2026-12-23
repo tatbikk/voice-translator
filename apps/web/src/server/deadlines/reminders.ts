@@ -1,6 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { addDays, DEADLINE_CODES, lawArticles, moroccoDay, SECURITY_POLICY, type DeadlineCode } from '@mahkama/core';
+import { addDays, DEADLINE_CODES, INSTITUTION_ROLES, isUnitStaffRole, lawArticles, moroccoDay, SECURITY_POLICY, WHOLE_ORGANISATION_ROLES, type DeadlineCode } from '@mahkama/core';
 import { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction } from '../events/append';
@@ -57,8 +57,9 @@ const BATCH = 200;
 export async function runDeadlineReminders(now: Date): Promise<number> {
   const until = addDays(moroccoDay(now), SECURITY_POLICY.deadlineReminder.days);
   // The accounts that stand for the party now, as the core reads them (standsFor; the relation LITIGANT): its lawyers whose
-  // representation runs and who practise, and its own account once it accepted electronic service. One already told is not selected,
-  // so that a batch is never filled by what was sent.
+  // representation runs and who practise, its own account once it accepted electronic service, and the staff of the administration it is,
+  // within their scope (receivesInstitutionService; F4-29). One already told is not selected, so that a batch is never filled by what
+  // was sent.
   const due = await getDb().$queryRaw<{ timeLimitId: string; lastDay: string; ruleCode: string; userId: string; caseFileId: string; number: number; code: number; year: number }[]>`
     SELECT t."id" AS "timeLimitId", t."lastDay", t."ruleCode", w."userId", f."id" AS "caseFileId", f."number", f."code", f."year"
       FROM "TimeLimit" t
@@ -72,6 +73,12 @@ export async function runDeadlineReminders(now: Date): Promise<number> {
         SELECT p."litigantUserId" AS "userId"
          WHERE p."litigantUserId" IS NOT NULL AND (p."eServiceAcceptedAt" IS NOT NULL OR 'E_SERVICE_ACCEPTED' = ANY (p."facts"))
            AND EXISTS (SELECT 1 FROM "RoleAssignment" a WHERE a."userId" = p."litigantUserId" AND a."role" = 'LITIGANT' AND a."revokedAt" IS NULL)
+        UNION
+        SELECT a."userId" FROM "RoleAssignment" a
+          LEFT JOIN "OrganizationCaseAllocation" o ON o."organizationId" = p."organizationId" AND o."caseFileId" = f."id"
+         WHERE p."organizationId" IS NOT NULL AND a."organizationId" = p."organizationId" AND a."revokedAt" IS NULL
+           AND (a."role"::text = ANY(${[...WHOLE_ORGANISATION_ROLES]}::text[])
+                OR (a."role"::text = ANY(${INSTITUTION_ROLES.filter(isUnitStaffRole)}::text[]) AND (a."serviceDeputy" OR a."organizationUnitId" = o."unitId")))
       ) w ON true
       JOIN "User" u ON u."id" = w."userId" AND u."disabledAt" IS NULL
      WHERE t."status" = 'RUNNING' AND t."endsAt" > ${now} AND t."lastDay" <= ${until} AND f."status"::text <> 'CLOSED'

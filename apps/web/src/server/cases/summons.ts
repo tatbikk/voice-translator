@@ -17,6 +17,8 @@ import {
   summonsChannel,
   summonsGroup,
   SUMMONS_CODE_BYTES,
+  summonsReach,
+  type AdjournmentWarning,
   type CaseSnapshot,
   type EnvelopeChannel,
   type LegalBasis,
@@ -227,6 +229,8 @@ export interface SummonsRecord {
   /** «الطرف الآخر» of art. 101: the copy of the application and the notice to file its briefs */
   readonly answering: boolean;
   readonly application: { readonly documentId: string; readonly sha256: string } | null;
+  /** the warnings of arts. 100 and 104, when several are sued (lot 5ب); absent without one */
+  readonly warnings?: readonly AdjournmentWarning[];
   readonly channel: EnvelopeChannel;
   /** the summons code (memo row 18): here, and as its keyed hash on the envelope; nowhere else */
   readonly code: string;
@@ -250,6 +254,8 @@ export interface SummonsInput {
   readonly legalBasis: LegalBasis;
   /** the parties of «إعادة الاستدعاء»; every party summoned by the first summons when null */
   readonly partyIds: readonly string[] | null;
+  /** what each party is warned of when the hearing it did not attend was adjourned (arts. 100 and 104; lot 5ب), printed in its summons */
+  readonly warnings?: ReadonlyMap<string, readonly AdjournmentWarning[]>;
 }
 
 export type SummonsOutcome =
@@ -391,7 +397,7 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
   // Their summonses that left and whose effect is not drawn: marked superseded, their status kept, for the bailiff may
   // be on his way; no effect is drawn from them (F3-47, PH3-R-1). Locked, as every act on an envelope locks it.
   const onTheirWay = reissue
-    ? await tx.envelope.findMany({ where: { caseFileId, partyId: { in: items.map((i) => i.row.id) }, ...SUMMONS_ON_ITS_WAY }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, partyId: true } })
+    ? await tx.envelope.findMany({ where: { caseFileId, partyId: { in: items.map((i) => i.row.id) }, ...SUMMONS_ON_ITS_WAY, ...NOT_TO_A_PAST_HEARING(now) }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, partyId: true } })
     : [];
   if (onTheirWay.length > 0) await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ANY(${onTheirWay.map((e) => e.id)}::uuid[]) ORDER BY id FOR UPDATE`;
 
@@ -437,6 +443,7 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
       guarantors: inGroup('GUARANTORS'),
       answering,
       application: answering && application ? { documentId: application.id, sha256: application.sha256 } : null,
+      ...((input.warnings?.get(item.row.id) ?? []).length > 0 ? { warnings: [...(input.warnings?.get(item.row.id) ?? [])] } : {}),
       channel: item.channel,
       code,
       issuedByUserId: subject.userId,
@@ -519,15 +526,15 @@ export const SUMMONS_ON_ITS_WAY = {
 } satisfies Prisma.EnvelopeWhereInput;
 
 /**
- * Whether the service of an envelope may have an effect now (F3-47): never a summons superseded, nor a summons whose
- * hearing is no longer the file's (moved without a new summons: the rapporteur summons again first), nor an expert's summons
- * to a meeting replaced or given up (lot 4هـ; the database marks no other purpose superseded). Another envelope,
- * or a summons that names no hearing (none is issued without one since lot 4و), is not concerned.
+ * Not a summons to a hearing that came: a service done before it is lawful, whenever its certificate comes (art. 88, para. 3; lot 5ب), and
+ * opens no time to appear beside the one of the new summons.
  */
-export function summonsEffectBarred(envelope: { readonly purpose: string; readonly supersededAt: Date | null; readonly hearingId: string | null }, fileHearingId: string | null): boolean {
-  if (envelope.supersededAt !== null) return true;
-  if (envelope.purpose !== SUMMONS_PURPOSE) return false;
-  return envelope.hearingId !== null && envelope.hearingId !== fileHearingId;
+const NOT_TO_A_PAST_HEARING = (now: Date): Prisma.EnvelopeWhereInput => ({ OR: [{ hearingId: null }, { hearingLeft: true }, { hearing: { is: { startsAt: { gt: now } } } }] });
+
+/** What says whether the service of an envelope may have an effect now, as the core asks it (summonsReach; F3-47, F4-02, F5-01). */
+export const SUMMONS_REACH = { purpose: true, supersededAt: true, hearingId: true, hearingLeft: true, hearing: { select: { startsAt: true } } } as const satisfies Prisma.EnvelopeSelect;
+export function reachOf(envelope: Prisma.EnvelopeGetPayload<{ select: typeof SUMMONS_REACH }>, now: Date): ReturnType<typeof summonsReach> {
+  return summonsReach({ ...envelope, hearingStartsAt: envelope.hearing?.startsAt ?? null }, now);
 }
 
 // ---------------------------------------------------------------------------
@@ -650,6 +657,7 @@ export function summonsPrintInput(record: SummonsRecord, clerk: ClerkSignatureBo
             },
           ]
         : [],
+      warnings: (record.warnings ?? []).map((w) => ({ text: t(`documents.summons.warning.${w}`) })),
       channelLabel: t('documents.summons.channel'),
       channel: t(`case.services.channel.${record.channel}`),
       codeLabel: t('documents.summons.code'),

@@ -24,6 +24,7 @@ import { enforceBuild } from '@/server/boot/build-info';
 import { migrationsMayDeploy } from './migration-guard';
 import { seedCaseContent } from './seed-cases';
 import { seedHearingCompositions } from './seed-hearing-day';
+import { seedHearingDecisions } from './seed-hearing-decisions';
 import { seedReferredFiling } from './seed-filings';
 import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './seed-lot4';
 import { resummonLegacyEnvelopes, seedClerkServedFiles, seedSummonedFiles } from './seed-lot5';
@@ -402,10 +403,14 @@ async function main(): Promise<void> {
   // (seed-hearing-day.ts).
   const compositions = await seedHearingCompositions(panelIds);
 
+  // Phase 5, lot 5ب: the hearing that sits today, its composition fixed, three files ready in it; the owner opens it
+  // (seed-hearing-decisions.ts).
+  const sittingFiles = await seedHearingDecisions(courtIds, panelIds);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles, claimFiles, delegations, spaceTools, compositions }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles, claimFiles, delegations, spaceTools, compositions, sittingFiles }));
   await closeDb();
 }
 

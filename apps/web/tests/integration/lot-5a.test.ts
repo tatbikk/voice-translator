@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { actionScope, addDays, moroccoDay, type RoleCode, type UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { calculate, calculatorData } from '@/server/calculator/service';
-import { certificatesOfFormerHearing } from '@/server/cases/certificates-to-assess';
+import { certificatesOfFormerHearing, certificatesToAssess } from '@/server/cases/certificates-to-assess';
 import { scopesWhere } from '@/server/cases/scope';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
@@ -499,9 +499,6 @@ describe('F4-02: a certificate of a summons to a hearing no longer the file’s'
     expect(shown.map((c) => c.envelopeId)).toEqual([envelopeId]);
     for (const user of [s.users.panelPresident, s.users.hearingClerk, s.users.plaintiffLawyer, s.users.defenseLawyer]) expect(await certificatesOfFormerHearing(f.id, await subjectOf(user), snapshot), user.email).toEqual([]);
 
-    // Left before its day: not one whose hearing passed.
-    expect(shown.map((c) => c.passed)).toEqual([false]);
-
     // Moved back to the hearing it calls to, the certificate awaits its effect again.
     expect((await (await as(s.users.rapporteur)).post(`/api/v1/cases/${f.id}/actions/case.hearing.set`, { hearingId: former })).status).toBe(200);
     expect(await awaiting()).toEqual([true, true]);
@@ -509,14 +506,16 @@ describe('F4-02: a certificate of a summons to a hearing no longer the file’s'
 });
 
 describe('F4-02: a certificate of a summons to a hearing whose day passed before the file was listed again (art. 88, para. 3; review R5A-4)', () => {
-  it('is shown to the rapporteur as such: nothing tells him that the service was not lawful', async () => {
+  it('awaits its effect as any other: a service made before that hearing may be lawful (F5-01; lot 5ب)', async () => {
     const past = await hearing({ days: -1 });
     const f = await listedFile(past, { status: 'IN_NOTIFICATION' });
     const envelopeId = await summons(f.id, f.defendant, past, 'CERTIFICATE_FILED');
     await sql(`INSERT INTO "DeliveryCertificate" (id, "envelopeId", source, "recordedByUserId", "recordedAt") VALUES ($1, $2, 'PAPER', $3, now())`, [randomUUID(), envelopeId, notificationClerk.id]);
     expect((await (await as(s.users.rapporteur)).post(`/api/v1/cases/${f.id}/actions/case.hearing.set`, { hearingId: await hearing({ days: 40 }) })).status).toBe(200);
-    const shown = await certificatesOfFormerHearing(f.id, await subjectOf(s.users.rapporteur), (await caseSnapshot(f.id, clock.now()))!);
-    expect(shown.map((c) => [c.envelopeId, c.passed])).toEqual([[envelopeId, true]]);
+    const snapshot = (await caseSnapshot(f.id, clock.now()))!;
+    expect(await certificatesOfFormerHearing(f.id, await subjectOf(s.users.rapporteur), snapshot)).toEqual([]);
+    expect(snapshot.facts).toContain('CERTIFICATE_TO_ASSESS');
+    expect((await certificatesToAssess(f.id, await subjectOf(s.users.rapporteur), snapshot, clock.now())).map((c) => c.envelopeId)).toEqual([envelopeId]);
   });
 });
 

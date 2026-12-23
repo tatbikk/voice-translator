@@ -5,7 +5,7 @@ import { allocatesOrganisationFiles, organisationReach } from './institution';
 import { delegatingLawyers, isLawyerAssistantRole, preparesDraftOf } from './law-firm';
 import { holdsBarStanding } from './lifecycle';
 import { DEPUTY_ROLES } from './procedure/conditions';
-import { compositionOpen, followsHearing, modeOpen, presidesHearing } from './procedure/hearing-day';
+import { compositionOpen, followsHearing, modeOpen, presidesHearing, sessionClosable, sessionOpenable } from './procedure/hearing-day';
 import type { AuthorizationContext, Resource, Subject } from './subject';
 
 export type ConditionCode =
@@ -44,6 +44,8 @@ export type ConditionCode =
   | 'FOLLOWS_HEARING'
   | 'PRESIDES_HEARING'
   | 'COMPOSITION_OPEN'
+  | 'SESSION_OPENABLE'
+  | 'SESSION_CLOSABLE'
   | 'HEARING_MODE_OPEN';
 
 export type ConditionFailure = 'NOT_FOUND' | 'CONDITION_NOT_MET' | 'MODE_NOT_PERMITTED';
@@ -278,6 +280,15 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
   COMPOSITION_OPEN: {
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource, context) => resource?.kind === 'hearing' && compositionOpen(resource.snapshot, platformTime(context)),
+  },
+  // Lot 5ب: «عقد الجلسة» and «رفع الجلسة», by who fixed the composition that sits.
+  SESSION_OPENABLE: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (subject, resource, context) => subject.kind === 'user' && resource?.kind === 'hearing' && sessionOpenable(subject, resource.snapshot, platformTime(context)),
+  },
+  SESSION_CLOSABLE: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (subject, resource) => subject.kind === 'user' && resource?.kind === 'hearing' && sessionClosable(subject, resource.snapshot),
   },
   HEARING_MODE_OPEN: {
     onFail: 'CONDITION_NOT_MET',

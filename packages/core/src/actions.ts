@@ -6,7 +6,7 @@
 import type { ConditionCode } from './conditions';
 import type { Holder } from './procedure/conditions';
 import { PROCEDURE_ACTIONS, type ProcedureAction } from './procedure/transitions';
-import { DEPUTY_ROLES, PANEL_ROLES } from './procedure/conditions';
+import { DEPUTY_ROLES, HEARING_PRESIDENTS, PANEL_ROLES } from './procedure/conditions';
 import { ruleInForce } from './rules/in-force';
 import { lawArticles, PLATFORM_ADMINISTRATION, type LegalBasis } from './legal-basis';
 import { ROLES, type RoleCode } from './roles';
@@ -109,6 +109,9 @@ export const ACTION_CODES = [
   'hearing.roll.view',
   'hearing.composition.fix',
   'hearing.mode.decide',
+  // lot 5ب
+  'hearing.session.open',
+  'hearing.session.raise',
   'case.hearing-sheet.view',
 ] as const;
 
@@ -177,8 +180,6 @@ export function accountCreationBasis(resource: Resource | undefined, onDay?: str
 }
 
 const JUDGES = ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'] as const;
-/** Who may preside over a hearing: the president of its panel, or the judge in charge alone on his (core, presidesHearing). */
-const HEARING_PRESIDENTS = ['PANEL_PRESIDENT', 'JUDGE_IN_CHARGE'] as const;
 const CLERKS = [
   'CLERK_REGISTRATION',
   'CLERK_CASHIER',
@@ -983,6 +984,26 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     button: false,
     holders: HEARING_PRESIDENTS,
     requires: ['PRESIDES_HEARING', 'HEARING_MODE_OPEN'],
+    resourceKind: 'hearing',
+  }),
+  // «عقد الجلسة» and «رفع الجلسة» (arts. 90 and 91; lot 5ب; decision 163): nothing is decided in a hearing before the one nor after
+  // the other. The server refuses to close one over a file left without a decision.
+  'hearing.session.open': rule('hearing.session.open', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(90, 91),
+    confirm: true,
+    button: false,
+    holders: HEARING_PRESIDENTS,
+    requires: ['PRESIDES_HEARING', 'SESSION_OPENABLE'],
+    resourceKind: 'hearing',
+  }),
+  'hearing.session.raise': rule('hearing.session.raise', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(91),
+    confirm: true,
+    button: false,
+    holders: HEARING_PRESIDENTS,
+    requires: ['PRESIDES_HEARING', 'SESSION_CLOSABLE'],
     resourceKind: 'hearing',
   }),
   // «ورقة الجلسة» (conception, lines 73 and 369; art. 21; lot 5أ): the judges' of the file alone, once a hearing is set.

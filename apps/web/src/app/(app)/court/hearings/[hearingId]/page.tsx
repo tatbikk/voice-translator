@@ -6,7 +6,7 @@ import { HearingDay } from '@/components/court/HearingDay';
 import { Frame } from '@/components/shell/Frames';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { clock } from '@/server/clock';
-import { compositionChoices, modeChoice } from '@/server/hearings/acts';
+import { compositionChoices, modeChoice, sessionAct } from '@/server/hearings/acts';
 import { hearingResource } from '@/server/hearings/resource';
 import { hearingRollOf } from '@/server/hearings/roll';
 import { screenMetadata } from '@/server/page-metadata';
@@ -29,12 +29,13 @@ export default async function HearingDayPage({ params }: { params: Promise<{ hea
   const [day, choices] = await Promise.all([hearingRollOf(context.subject, snapshot, now), compositionChoices(context.subject, snapshot, now)]);
   const t = translator(context.locale);
   const dict = dictionary(context.locale, ['errors.', 'common.', 'hearingDay.']);
+  const session = sessionAct(context.subject, snapshot, now);
   return (
     <Frame context={context}>
       <PageHeader title={t('screens.court-hearings-:hearingId')}>
         <p className="mt-2 max-w-3xl text-text-muted">{t('hearingDay.intro', { date: formatMoroccoDate(day.startsAt) })}</p>
       </PageHeader>
-      <HearingDay day={day} choices={choices} modes={modeChoice(context.subject, snapshot, now)} members={MEMBERS_OF_PANEL[snapshot.panelKind]} readsSheet={judgesHearing(context.subject, snapshot)} t={t} dict={dict} />
+      <HearingDay day={day} choices={choices} modes={modeChoice(context.subject, snapshot, now)} members={MEMBERS_OF_PANEL[snapshot.panelKind]} readsSheet={judgesHearing(context.subject, snapshot)} session={session} viewerId={context.subject.userId} t={t} dict={dict} />
     </Frame>
   );
 }

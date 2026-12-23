@@ -9,6 +9,7 @@ import {
   HEARING_MODES,
   PANEL_ROLES,
   sameComposition,
+  statusesBetween,
   stripInvisible,
   type ActionCode,
   type HearingMode,
@@ -131,6 +132,47 @@ export async function decideMode(input: { hearingId: string; subject: UserSubjec
     await appendEvent(tx, { action: 'hearing.mode.decided', details: { hearingId, mode }, actor, legalBasis: basisOf(MODE_ACT, now, { kind: 'hearing', snapshot: hearing }) });
     return { ok: true as const, mode };
   });
+}
+
+export const OPEN_ACT = 'hearing.session.open';
+export const RAISE_ACT = 'hearing.session.raise';
+/** The states of a file something is decided on in its hearing (core, case.hearing.adjourn): one of them left open keeps the hearing open. */
+const DECIDED_IN_HEARING = statusesBetween('RAPPORTEUR_ASSIGNED', 'READY');
+
+/** «عقد الجلسة»: from now on, and until it is closed, the presences are marked and the files decided on (decision 163). */
+export async function openSession(input: { hearingId: string; subject: UserSubject; actor: EventActor }): Promise<HearingActOutcome<{ readonly openedAt: string }>> {
+  const { hearingId, subject, actor } = input;
+  const now = clock.now();
+  return eventTransaction(async (tx) => {
+    const hearing = await lockedHearing(tx, hearingId, subject, OPEN_ACT, now);
+    if ('code' in hearing) return refuse(hearing.status, hearing.status === 409 ? 'HEARING_NOT_OPENABLE' : hearing.code);
+    await tx.hearing.update({ where: { id: hearingId }, data: { openedAt: now } });
+    await appendEvent(tx, { action: 'hearing.session.opened', details: { hearingId, compositionVersion: hearing.composition?.version ?? 0 }, actor, legalBasis: basisOf(OPEN_ACT, now, { kind: 'hearing', snapshot: hearing }) });
+    return { ok: true as const, openedAt: now.toISOString() };
+  });
+}
+
+/** «رفع الجلسة»: once every file of its roll was decided on; those reserved for a judgment are not its to decide (lot 5و). */
+export async function raiseSession(input: { hearingId: string; subject: UserSubject; actor: EventActor }): Promise<HearingActOutcome<{ readonly heldAt: string }>> {
+  const { hearingId, subject, actor } = input;
+  const now = clock.now();
+  return eventTransaction(async (tx) => {
+    const hearing = await lockedHearing(tx, hearingId, subject, RAISE_ACT, now);
+    if ('code' in hearing) return refuse(hearing.status, hearing.code);
+    const undecided = await tx.hearingListing.count({ where: { hearingId, outcome: null, caseFile: { is: { status: { in: [...DECIDED_IN_HEARING] } } } } });
+    if (undecided > 0) return refuse(409, 'HEARING_FILES_UNDECIDED');
+    const decided = await tx.hearingDecision.count({ where: { listing: { is: { hearingId } } } });
+    await tx.hearing.update({ where: { id: hearingId }, data: { heldAt: now } });
+    await appendEvent(tx, { action: 'hearing.session.raised', details: { hearingId, decided }, actor, legalBasis: basisOf(RAISE_ACT, now, { kind: 'hearing', snapshot: hearing }) });
+    return { ok: true as const, heldAt: now.toISOString() };
+  });
+}
+
+/** Which of the two the subject may do now on the hearing: the button its page shows him. */
+export function sessionAct(subject: UserSubject, hearing: HearingSnapshot, now: Date): typeof OPEN_ACT | typeof RAISE_ACT | null {
+  const env = getEnv();
+  const may = (code: ActionCode) => authorize(subject, code, { kind: 'hearing', snapshot: hearing }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed;
+  return may(OPEN_ACT) ? OPEN_ACT : may(RAISE_ACT) ? RAISE_ACT : null;
 }
 
 /** How the hearing may be held otherwise than it is now, for whoever may decide it; none for anyone else, and once it is closed. */

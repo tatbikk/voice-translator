@@ -1,5 +1,5 @@
 import 'server-only';
-import { authorize, benchHoldsRapporteur, briefVisible, formatCaseNumber, SERVICE_NOT_DONE, withheldFrom, type CaseFact, type CaseSnapshot, type HearingMode, type UserSubject } from '@mahkama/core';
+import { authorize, benchHoldsRapporteur, briefVisible, formatCaseNumber, LISTING_ENDS_UNDECIDED, SERVICE_NOT_DONE, withheldFrom, type CaseFact, type CaseSnapshot, type HearingMode, type ProsecutionAttendance, type UserSubject } from '@mahkama/core';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { presentationOf } from '../prosecution/view';
@@ -83,8 +83,8 @@ export interface HearingSheet {
   readonly limits: readonly { readonly ruleCode: string; readonly partyName: string | null; readonly lastDay: string }[];
   /** null when the file was not referred to the prosecution (arts. 18 to 20) */
   readonly prosecution: {
-    /** her presence, recorded by the hearing clerk in the minutes (lots 5ب and 5ج); null: nothing recorded, and nothing presumed */
-    readonly attendance: null;
+    /** her presence, as the clerk marked it in this hearing (lot 5ب); null: nothing marked, and nothing presumed */
+    readonly attendance: ProsecutionAttendance | null;
     /** her written conclusions; `withheld`: they tell of a brief not served, and the parties who may not read it do not read them */
     readonly conclusions: readonly { readonly documentId: string; readonly filedAt: Date; readonly late: boolean; readonly withheld: boolean }[];
   } | null;
@@ -109,7 +109,7 @@ export async function hearingSheetOf(subject: UserSubject, snapshot: CaseSnapsho
       rapporteur: { select: { fullName: true } },
       nextHearing: { select: { id: true, courtId: true, panelId: true, startsAt: true, room: true, panel: { select: { name: true } }, modeDecisions: LAST_MODE } },
       parties: { orderBy: { position: 'asc' }, select: { id: true, displayName: true, side: true, representations: { where: { endedAt: null }, select: { lawyer: { select: { fullName: true } } } } } },
-      listings: { select: { outcome: true, listedAt: true, hearingId: true, hearing: { select: { startsAt: true } } } },
+      listings: { select: { attendances: { orderBy: { version: 'desc' }, take: 1, select: { prosecution: true } }, outcome: true, listedAt: true, hearingId: true, hearing: { select: { startsAt: true } } } },
       assignments: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
       briefs: { orderBy: { filedAt: 'asc' }, select: { kind: true, filedAt: true, servedAt: true, partyId: true, filedAfterReady: true } },
       investigations: { orderBy: { createdAt: 'asc' }, select: { kind: true, createdAt: true, depositedAt: true, reportDepositedAt: true, heldAt: true } },
@@ -125,7 +125,9 @@ export async function hearingSheetOf(subject: UserSubject, snapshot: CaseSnapsho
     presentationOf(subject, snapshot, now),
   ]);
   const on = { hearingId: hearing.id, startsAt: hearing.startsAt };
-  const listedAt = file.listings.find((l) => l.hearingId === hearing.id && l.outcome === null)?.listedAt ?? null;
+  const listing = file.listings.find((l) => l.hearingId === hearing.id && l.outcome === null);
+  const listedAt = listing?.listedAt ?? null;
+  const marked = (listing?.attendances[0]?.prosecution ?? null) as ProsecutionAttendance | null;
   const services = new Map((await servicesFor(snapshot, on, listedAt, now)).map((s) => [s.partyId, s]));
   const nameOf = (id: string | null) => file.parties.find((p) => p.id === id)?.displayName ?? null;
   const parties = file.parties.flatMap((p) => {
@@ -152,7 +154,7 @@ export async function hearingSheetOf(subject: UserSubject, snapshot: CaseSnapsho
     step('INVESTIGATION_HELD', i.heldAt, { detail: i.kind });
   }
   step('DECLARED_READY', ready?.occurredAt);
-  for (const l of file.listings) if (l.outcome !== null && l.outcome !== 'MOVED') step('HEARING_DECIDED', l.hearing.startsAt, { detail: l.outcome });
+  for (const l of file.listings) if (l.outcome !== null && !(LISTING_ENDS_UNDECIDED as readonly string[]).includes(l.outcome)) step('HEARING_DECIDED', l.hearing.startsAt, { detail: l.outcome });
   done.sort((a, b) => a.at.getTime() - b.at.getTime());
 
   const left: LeftStep[] = [];
@@ -186,7 +188,7 @@ export async function hearingSheetOf(subject: UserSubject, snapshot: CaseSnapsho
     deposits: await depositsSince(subject, snapshot, previousHearingAt),
     limits: file.timeLimits.map((l) => ({ ruleCode: l.ruleCode, partyName: nameOf(l.partyId), lastDay: l.lastDay })),
     prosecution: snapshot.facts.includes('REFERRED_TO_PROSECUTION')
-      ? { attendance: null, conclusions: conclusions.map((c) => ({ ...c, withheld: withheldFrom(snapshot, c.documentId).length > 0 })) }
+      ? { attendance: marked, conclusions: conclusions.map((c) => ({ ...c, withheld: withheldFrom(snapshot, c.documentId).length > 0 })) }
       : null,
   };
 }

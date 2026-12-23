@@ -5,7 +5,10 @@ import {
   followsHearing,
   formatCaseNumber,
   judgesHearing,
+  type AttendanceEntry,
   type HearingMode,
+  type HearingOutcome,
+  type ProsecutionAttendance,
   type HearingSnapshot,
   type UserSubject,
 } from '@mahkama/core';
@@ -13,7 +16,7 @@ import { caseSnapshot } from '../cases/snapshot';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { depositsSince, previousHearingOf, type Deposit } from './deposits';
-import { LAST_MODE, modeOf } from './resource';
+import { DECIDED_LISTING, LAST_MODE, modeOf } from './resource';
 import { servicesFor, type PartyService } from './service-state';
 
 // «جدول الجلسة» of one hearing with its indicators (study, lines 291, 453 and 489; art. 90; Phase 5, lot 5أ), for the judges of
@@ -48,6 +51,10 @@ export interface HearingRollFile {
   readonly parties: readonly (PartyService & { readonly name: string; readonly side: string; readonly service: Pick<PartyService, 'state' | 'at'> })[];
   readonly previousHearingAt: Date | null;
   readonly deposits: readonly Deposit[];
+  /** the presences as last marked by its clerk (lot 5ب); null before */
+  readonly attendance: { readonly parties: readonly Pick<AttendanceEntry, 'partyId' | 'state'>[]; readonly prosecution: ProsecutionAttendance | null } | null;
+  /** what was decided on it in this hearing, and the hearing it goes to; null before */
+  readonly result: { readonly outcome: HearingOutcome; readonly nextAt: Date | null } | null;
 }
 
 export interface HearingDayView {
@@ -57,6 +64,8 @@ export interface HearingDayView {
   readonly courtName: string;
   readonly panelName: string;
   readonly kind: 'ORDINARY' | 'PRONOUNCEMENT';
+  readonly openedAt: Date | null;
+  readonly heldAt: Date | null;
   readonly held: boolean;
   readonly mode: HearingMode;
   readonly composition: CompositionView | null;
@@ -78,8 +87,8 @@ export async function compositionOf(subject: UserSubject, hearing: Pick<HearingS
   return { version: row.version, president: person(row.presidentUserId), members: row.memberUserIds.map(person), clerk: person(row.clerkUserId), fixedAt: row.fixedAt, reason: judgesHearing(subject, hearing) ? row.reason : null };
 }
 
-/** The listings that make the roll of a hearing: those open in it, and those a decision was taken on; never one moved away. */
-export const ON_ROLL = { OR: [{ outcome: null }, { outcome: { not: 'MOVED' } }] };
+/** The listings that make the roll of a hearing: those open in it, and those a decision was taken on; never one moved or taken away. */
+export const ON_ROLL = { OR: [{ outcome: null }, DECIDED_LISTING] };
 
 export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapshot, now: Date): Promise<HearingDayView> {
   // The page asked the core already; whoever does not follow the hearing reads nothing here either.
@@ -101,6 +110,9 @@ export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapsh
         select: {
           caseFileId: true,
           listedAt: true,
+          outcome: true,
+          attendances: { orderBy: { version: 'desc' }, take: 1, select: { parties: true, prosecution: true } },
+          decision: { select: { kind: true, toHearing: { select: { startsAt: true } } } },
           caseFile: { select: { number: true, code: true, year: true, rapporteur: { select: { fullName: true } }, parties: { orderBy: { position: 'asc' }, select: { id: true, displayName: true, side: true } } } },
         },
       },
@@ -117,6 +129,7 @@ export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapsh
     const snapshot = await caseSnapshot(listing.caseFileId, now);
     if (!snapshot || !authorize(subject, 'case.view', { kind: 'case', snapshot }, context).allowed) continue;
     const file = listing.caseFile;
+    const [marked] = listing.attendances;
     const services = new Map((await servicesFor(snapshot, hearing, listing.listedAt, now)).map((x) => [x.partyId, x]));
     const previousHearingAt = await previousHearingOf(listing.caseFileId, hearing);
     files.push({
@@ -131,6 +144,8 @@ export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapsh
       }),
       previousHearingAt,
       deposits: await depositsSince(subject, snapshot, previousHearingAt),
+      attendance: marked ? { parties: (marked.parties as unknown as AttendanceEntry[]).map(({ partyId, state }) => ({ partyId, state })), prosecution: marked.prosecution as ProsecutionAttendance | null } : null,
+      result: listing.decision ? { outcome: listing.decision.kind as HearingOutcome, nextAt: listing.decision.toHearing?.startsAt ?? null } : null,
     });
   }
   return {
@@ -140,6 +155,8 @@ export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapsh
     courtName: row.court.name,
     panelName: row.panel.name,
     kind: hearing.kind,
+    openedAt: hearing.openedAt,
+    heldAt: hearing.heldAt,
     held: hearing.heldAt !== null,
     mode: modeOf(row.modeDecisions),
     composition,

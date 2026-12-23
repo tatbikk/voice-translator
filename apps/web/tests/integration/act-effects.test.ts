@@ -51,6 +51,7 @@ import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { fileCase, giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
+import { HEARING_SECRET, sittingFile, type SittingFile } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 import { pdfBytes } from '../helpers/samples';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -175,6 +176,24 @@ const proposedFor = async (caseFileId: string): Promise<string> => {
 
 /** The hearing of its panel each file of «تعيين الجلسة» is set to (lot 4هـ). */
 const hearingOf = new Map<string, string>();
+
+/** The file of the act running, listed in a hearing that sits (lot 5ب). */
+let inSession: SittingFile | null = null;
+const sittingNow = (): SittingFile => {
+  if (!inSession) throw new Error('no file in session');
+  return inSession;
+};
+async function inHearing(marked: boolean): Promise<string> {
+  inSession = await sittingFile({ marked });
+  return inSession.caseFileId;
+}
+function hearingDecision(code: string, body: () => Record<string, unknown>): ActRun {
+  return {
+    file: () => inHearing(true),
+    as: () => login(sittingNow().president),
+    run: (client: Client, caseFileId: string) => json(code, { attendanceVersion: 1, secret: HEARING_SECRET, ...body() })(client, caseFileId),
+  };
+}
 
 const RUNS: Readonly<Record<string, ActRun>> = {
   'case.registration.stamp': { file: registeredCase, as: () => login(registryUser), run: json('case.registration.stamp') },
@@ -576,6 +595,16 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     as: () => judgeClient(),
     run: async (client: Client, caseFileId: string) => json('case.incompetence.raise', { raisedOn: moroccoDay(clock.now()), reason: 'النزاع إداري', secret: await judgeSecret() })(client, caseFileId),
   },
+  // Lot 5ب: the presences and the four decisions, each on a file of its own listed in a hearing that sits.
+  'case.hearing.attendance': {
+    file: () => inHearing(false),
+    as: async () => login(sittingNow().clerk),
+    run: (client: Client, caseFileId: string) => json('case.hearing.attendance', { expectedVersion: 0, parties: sittingNow().partyIds.map((partyId) => ({ partyId, state: 'IN_PERSON' })) })(client, caseFileId),
+  },
+  'case.hearing.adjourn': hearingDecision('case.hearing.adjourn', () => ({ hearingId: sittingNow().nextHearingId, reason: 'DEFENCE_TIME' })),
+  'case.hearing.return-to-rapporteur': hearingDecision('case.hearing.return-to-rapporteur', () => ({ reason: 'تعليل للاختبار' })),
+  'case.hearing.reserve': hearingDecision('case.hearing.reserve', () => ({ hearingId: sittingNow().nextHearingId })),
+  'case.hearing.reopen': hearingDecision('case.hearing.reopen', () => ({ ground: 'NEW_FACT', reason: 'تعليل للاختبار' })),
   'case.incompetence.record-judgment': {
     file: async () => step(await exchangeFile({ brief: false }), 'case.incompetence.raise'),
     as: () => judgeClient(),

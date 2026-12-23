@@ -5,9 +5,10 @@
 // head of the old chain into the first event of the new one. The seeded data
 // are those of the fixture apps/web/src/cli/seed-data/accounts.ts.
 import { describe, expect, it } from 'vitest';
-import { ACTIONS, ROLE_CODES, type CaseFact } from '@mahkama/core';
+import { ACTIONS, ROLE_CODES, moroccoCalendarDate, type CaseFact } from '@mahkama/core';
 import { DEMO_ACCOUNTS, DEMO_COURTS, DEMO_PANELS, demoEmail } from '@/cli/seed-data/accounts';
 import { DEMO_BAILIFF_FILES, DEMO_CLERK_SERVED_FILES, DEMO_FAILED_SERVICE_FILES, DEMO_NEW_FILES, DEMO_SUMMONED_FILES } from '@/cli/seed-data/cases';
+import { DEMO_HEARING_DECISION_FILES } from '@/cli/seed-data/hearing-decisions';
 import { judicialMapInForce } from '@/server/courts/judicial-map';
 import { DERIVED_CASE_FACTS } from '@/server/cases/snapshot';
 import { runBundled, type ProcessResult } from '../helpers/cli';
@@ -30,6 +31,9 @@ async function seed(args: readonly string[] = [], overrides: Record<string, stri
   expect(findLeaks(result.output), 'the seed output holds no secret, password or e-mail').toEqual([]);
   return result;
 }
+
+/** The three files of the hearing that sits on the day of the demo (lot 5ب). */
+const SITTING_TODAY = [DEMO_HEARING_DECISION_FILES.adjourn, DEMO_HEARING_DECISION_FILES.reserve, DEMO_HEARING_DECISION_FILES.return];
 
 const users = () => count('SELECT count(*)::text AS n FROM "User"');
 /** What the demo data of lot 4ز write: a second run adds none of it (row 21). */
@@ -214,9 +218,14 @@ describe('seed (memo row 21)', () => {
       `SELECT h.id, h."panelId", h.room, h."startsAt",
               to_char(h."startsAt" AT TIME ZONE 'Africa/Casablanca', 'YYYY-MM-DD') AS day,
               extract(isodow FROM h."startsAt" AT TIME ZONE 'Africa/Casablanca')::int AS dow
-         FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id AND NOT f.number = ANY($1::int[]))`,
+         FROM "Hearing" h WHERE h."isDemo" AND NOT EXISTS (SELECT 1 FROM "CaseFile" f WHERE f."nextHearingId" = h.id AND NOT f.number = ANY($1::int[]))
+          AND NOT EXISTS (SELECT 1 FROM "HearingListing" l JOIN "CaseFile" f ON f.id = l."caseFileId" WHERE l."hearingId" = h.id AND l.outcome = 'MOVED' AND f.number = ANY($2::int[]))`,
       // The files summoned by the seed (شطر 5أ, and the clerk-served file) take a hearing of the schedule, the proposed one.
-      [[...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers, DEMO_BAILIFF_FILES.undesignated, DEMO_BAILIFF_FILES.designatedAtFiling.number, DEMO_BAILIFF_FILES.localAuthority.number, ...DEMO_FAILED_SERVICE_FILES.files.map((f) => f.number)]],
+      [
+        [...DEMO_SUMMONED_FILES.numbers, ...DEMO_CLERK_SERVED_FILES.numbers, DEMO_BAILIFF_FILES.undesignated, DEMO_BAILIFF_FILES.designatedAtFiling.number, DEMO_BAILIFF_FILES.localAuthority.number, ...DEMO_FAILED_SERVICE_FILES.files.map((f) => f.number), ...SITTING_TODAY],
+        // Those of the sitting of today left the hearing their own file was seeded with.
+        SITTING_TODAY,
+      ],
     );
     const now = Date.now();
     for (const panel of panels) {
@@ -227,7 +236,8 @@ describe('seed (memo row 21)', () => {
       expect(new Set(own.map((h) => h.day)).size, `${panel.name}: one hearing a day at most`).toBe(own.length);
     }
     expect(scheduled.filter((h) => h.room.trim() === ''), 'a room for every hearing').toEqual([]);
-    expect(scheduled.filter((h) => h.dow > 5).map((h) => h.day), 'no hearing on a Saturday or a Sunday').toEqual([]);
+    // The hearing of the day of the demo sits whatever the day (lot 5ب): the owner opens it when he tries it.
+    expect(scheduled.filter((h) => h.dow > 5 && h.day !== moroccoCalendarDate(new Date())).map((h) => h.day), 'no hearing on a Saturday or a Sunday').toEqual([]);
     const written = await events('demo.hearing.scheduled');
     expect(written.map((e) => e.details.hearingId).sort(), 'one event for each hearing scheduled').toEqual(scheduled.map((h) => h.id).sort());
   });
@@ -436,6 +446,34 @@ describe('seed (memo row 21)', () => {
       courts: await sql('SELECT id, code, name, degree::text, specialty::text, "appealCourtId" FROM "Court" ORDER BY code'),
       courtEvents: await count(`SELECT count(*)::text AS n FROM "Event" WHERE action IN ('court.created', 'court.updated')`),
     }).toEqual(before);
+  }, 300_000);
+
+  // Lot 5ب of Phase 5: the owner tries the sitting on the day he likes; its hearing cannot be opened on another day.
+  it('lot 5ب: three ready files in a hearing of today, its composition fixed and unopened; missed, they are listed in the one of the next run', async () => {
+    const sitting = () =>
+      sql<{ number: number; status: string; hearingId: string; day: string; opened: boolean; compositions: number; served: number; defendants: number; open: number }>(
+        `SELECT f.number, f.status::text AS status, h.id AS "hearingId", to_char(h."startsAt" AT TIME ZONE 'Africa/Casablanca', 'YYYY-MM-DD') AS day, h."openedAt" IS NOT NULL AS opened,
+                (SELECT count(*)::int FROM "HearingComposition" c WHERE c."hearingId" = h.id) AS compositions,
+                (SELECT count(*)::int FROM "Envelope" e WHERE e."caseFileId" = f.id AND e."hearingId" = h.id AND e.purpose = 'SUMMONS' AND e.status = 'SERVED') AS served,
+                (SELECT count(*)::int FROM "CaseParty" p WHERE p."caseFileId" = f.id AND p.side = 'DEFENDANT') AS defendants,
+                (SELECT count(*)::int FROM "HearingListing" l WHERE l."caseFileId" = f.id AND l."hearingId" = h.id AND l.outcome IS NULL) AS open
+           FROM "CaseFile" f JOIN "Hearing" h ON h.id = f."nextHearingId" WHERE f."isDemo" AND f.number = ANY($1::int[]) ORDER BY f.number`,
+        [SITTING_TODAY],
+      );
+    const ready = (rows: Awaited<ReturnType<typeof sitting>>) => {
+      expect(rows.map((r) => r.number)).toEqual(SITTING_TODAY);
+      expect(new Set(rows.map((r) => r.hearingId)).size, 'one hearing').toBe(1);
+      for (const r of rows) expect(r).toMatchObject({ status: 'READY', day: moroccoCalendarDate(new Date()), opened: false, compositions: 1, served: r.defendants, open: 1 });
+    };
+    const first = await sitting();
+    ready(first);
+    await sql(`UPDATE "Hearing" SET "startsAt" = "startsAt" - interval '3 days' WHERE id = $1`, [first[0]!.hearingId]);
+    const again = await seed();
+    expect(again.status, again.output.slice(-3000)).toBe(0);
+    const second = await sitting();
+    ready(second);
+    expect(second[0]!.hearingId, 'another hearing').not.toBe(first[0]!.hearingId);
+    expect(await count(`SELECT count(*)::text AS n FROM "HearingListing" WHERE "hearingId" = $1 AND outcome = 'MOVED'`, [first[0]!.hearingId]), 'the hearing left keeps the trace').toBe(3);
   }, 300_000);
 
   // Review of شطر 5ب, F3-R-07: a demo account the seed owns, disabled, its capacity withdrawn or its lawyer

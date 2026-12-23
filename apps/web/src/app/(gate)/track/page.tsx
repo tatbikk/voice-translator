@@ -27,7 +27,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
   const query = { courtId: one(params.courtId), number: one(params.number), code: one(params.code), year: one(params.year) };
   const submitted = query.courtId !== '' || query.number !== '';
 
-  let outcome: { kind: 'none' } | { kind: 'error'; text: string } | { kind: 'found'; status: string; next: Date | null } = { kind: 'none' };
+  let outcome: { kind: 'none' } | { kind: 'error'; text: string } | { kind: 'found'; status: string; next: Date | null; last: { outcome: string; at: Date } | null } = { kind: 'none' };
   if (submitted) {
     const number = parseCaseNumberParts(query.number, query.code, query.year);
     const court = courts.find((c) => c.id === query.courtId);
@@ -37,7 +37,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
       const result = await caseStatus(context.clientIdHash, court.id, number);
       if (result.kind === 'throttled') outcome = { kind: 'error', text: t('errors.TOO_MANY_REQUESTS') };
       else if (result.kind === 'not-found') outcome = { kind: 'error', text: t('errors.CASE_NOT_FOUND') };
-      else outcome = { kind: 'found', status: t(`states.${result.value.status}`), next: result.value.nextHearingAt };
+      else outcome = { kind: 'found', status: t(`states.${result.value.status}`), next: result.value.nextHearingAt, last: result.value.lastHearing };
     }
   }
 
@@ -90,6 +90,12 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
                   ? t('common.dateTime', { date: formatMoroccoDate(outcome.next), time: formatMoroccoTime(outcome.next) })
                   : t('track.result.noHearing')}
               </dd>
+              {outcome.last ? (
+                <>
+                  <dt className="text-sm font-semibold text-text-muted">{t('track.result.lastHearing')}</dt>
+                  <dd data-testid="track-last-hearing">{t('track.result.lastHearingValue', { outcome: t(`hearingResults.outcome.${outcome.last.outcome}`), date: formatMoroccoDate(outcome.last.at) })}</dd>
+                </>
+              ) : null}
             </dl>
           </section>
         ) : null}

@@ -121,9 +121,10 @@ const MAY: Readonly<Record<Status, Partial<Record<(typeof RELATED)[number], read
   IN_DELIBERATION: {
     plaintiffLawyer: ['case.address.change-notice', 'case.address.elect'],
     defenseLawyer: ['case.address.change-notice', 'case.address.elect'],
-    // The panel deliberates; the rapporteur drafts; the panel's president may reopen the hearing.
+    // The panel deliberates; the rapporteur drafts. The case is reopened by the president of the composition that reserved it (art.
+    // 108; lot 5ب), and none did reserve the seeded file (lot-5b.test.ts reopens one).
     rapporteur: ['case.counsel.end', 'case.deliberation.open', 'case.judgment.draft'],
-    panelPresident: ['case.deliberation.open', 'case.hearing.reopen'],
+    panelPresident: ['case.deliberation.open'],
     panelMember: ['case.deliberation.open'],
     litigant: ['case.litigant.documents'],
   },

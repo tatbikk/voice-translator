@@ -20,6 +20,7 @@ import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createCaseFile, createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { Client, describeResponse, loadEndpoints, type ApiResponse, type EndpointEntry, type RequestOptions } from '../helpers/http';
+import { sittingFile } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
@@ -578,6 +579,19 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const { users, hearingId } = await hearingToPreside();
     const c = await login(users.panelPresident);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/mode`, { mode: 'ELECTRONIC' }, o) };
+  },
+  // Lot 5ب: the hearing opened, and closed.
+  'court.hearings.open': async () => {
+    const { president, hearingId } = await sittingFile({ open: false });
+    const c = await login(president);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/open`, {}, o) };
+  },
+  'court.hearings.raise': async () => {
+    const { president, hearingId, caseFileId } = await sittingFile();
+    // No file left to decide on.
+    await sql(`UPDATE "HearingListing" SET outcome = 'REMOVED', "outcomeAt" = now() WHERE "caseFileId" = $1`, [caseFileId]);
+    const c = await login(president);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/raise`, {}, o) };
   },
 };
 

@@ -102,7 +102,7 @@ async function seedNow(stage: Stage, serveMission: boolean, secret: string): Pro
   return true;
 }
 
-interface PastInput {
+export interface PastInput {
   readonly tx: Tx;
   readonly caseFileId: string;
   readonly snapshot: CaseSnapshot;
@@ -113,7 +113,7 @@ interface PastInput {
 }
 
 /** One act as it would have been taken at `now`: its domain function, then what the table declares for it. */
-async function past(
+export async function past(
   code: string,
   caseFileId: string,
   who: Acting,

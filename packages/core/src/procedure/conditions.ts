@@ -6,6 +6,7 @@ import type { RoleCode } from '../roles';
 import { assistsCounselOf, delegatingLawyers } from '../law-firm';
 import type { UserSubject } from '../subject';
 import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot, PartyFact, PartySide, PartySnapshot, RunningDeadline } from './snapshot';
+import type { CaseStatus } from './states';
 
 /** The relation a subject must have with the file. */
 export type Relation =
@@ -19,6 +20,10 @@ export type Relation =
   | 'RAPPORTEUR'
   /** a member of the file's panel (president, member) */
   | 'PANEL'
+  /** who presides over the composition that sits on the file, still president of its panel or its judge in charge (lot 5ب) */
+  | 'PRESIDES'
+  /** the clerk of that composition, still a hearing clerk of the court (lot 5ب) */
+  | 'HEARING_CLERK'
   /** an official of the court before which the file is pending */
   | 'COURT_STAFF'
   /** the prosecution, once the file was referred to it */
@@ -88,6 +93,8 @@ export type Condition =
    */
   | { readonly everyParty: PartyCondition }
   | { readonly rapporteur: 'ASSIGNED' | 'NONE' }
+  /** the file is in one of these states: a condition of an act that stands otherwise in the others (lot 5ب) */
+  | { readonly inStatus: readonly CaseStatus[] }
   /** an order in the judge's own words waits for the subject's own office (lot 4ك) */
   | { readonly orderForOffice: true }
   | { readonly administrativeCourt: true };
@@ -107,6 +114,10 @@ const RAPPORTEUR_ROLES: readonly RoleCode[] = ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHA
  * role assignment may carry (review P1-S-12).
  */
 export const PANEL_ROLES: readonly RoleCode[] = ['PANEL_PRESIDENT', 'PANEL_MEMBER', ...RAPPORTEUR_ROLES];
+
+/** Who may preside over a hearing: the president of its panel, or the judge in charge alone on his (hearing-day.ts, presidesHearing). */
+export const HEARING_PRESIDENTS = ['PANEL_PRESIDENT', 'JUDGE_IN_CHARGE'] as const satisfies readonly RoleCode[];
+const presidesPanels = (role: RoleCode) => (HEARING_PRESIDENTS as readonly RoleCode[]).includes(role);
 
 /** The judges of a court the president may delegate to assign the rapporteur (decision 87). */
 export const DEPUTY_ROLES: readonly RoleCode[] = [...RAPPORTEUR_ROLES, 'PANEL_PRESIDENT', 'PANEL_MEMBER'];
@@ -159,6 +170,10 @@ export function subjectMayHold(subject: UserSubject, relation: Relation): boolea
       return RAPPORTEUR_ROLES.includes(subject.role) && subject.courtId !== null;
     case 'PANEL':
       return PANEL_ROLES.includes(subject.role) && subject.panelId !== null && subject.courtId !== null;
+    case 'PRESIDES':
+      return presidesPanels(subject.role) && subject.panelId !== null && subject.courtId !== null;
+    case 'HEARING_CLERK':
+      return subject.role === 'CLERK_HEARING' && subject.courtId !== null;
     case 'COURT_STAFF':
     case 'PROSECUTION':
       return subject.courtId !== null;
@@ -207,6 +222,10 @@ export function holdsRelation(subject: UserSubject, snapshot: CaseSnapshot, rela
         subject.panelId === snapshot.panelId &&
         subject.courtId === snapshot.courtId
       );
+    case 'PRESIDES':
+      return subject.courtId === snapshot.courtId && snapshot.panelId !== null && subject.panelId === snapshot.panelId && snapshot.bench?.presidentUserId === user;
+    case 'HEARING_CLERK':
+      return subject.courtId === snapshot.courtId && snapshot.bench?.clerkUserId === user;
     case 'COURT_STAFF':
       return subject.courtId !== null && subject.courtId === snapshot.courtId;
     case 'PROSECUTION':
@@ -273,6 +292,7 @@ export function conditionHolds(condition: Condition, subject: UserSubject, snaps
   if ('clientParty' in condition) return clientParties(subject, snapshot).some((p) => partyMatches(p, condition.clientParty, snapshot, now));
   if ('anyParty' in condition) return snapshot.parties.some((p) => partyMatches(p, condition.anyParty, snapshot, now));
   if ('everyParty' in condition) return everyPartyMatches(condition.everyParty, snapshot, now);
+  if ('inStatus' in condition) return condition.inStatus.includes(snapshot.status);
   if ('rapporteur' in condition) return (snapshot.rapporteurUserId !== null) === (condition.rapporteur === 'ASSIGNED');
   if ('orderForOffice' in condition) return (snapshot.writtenOrderOffices ?? []).includes(subject.role);
   return snapshot.administrativeCourt;
@@ -296,6 +316,7 @@ export function caseConditionHolds(condition: Condition, snapshot: CaseSnapshot,
   if ('deadline' in condition) return deadlineMatches(deadlineState(snapshot.deadlines, condition.deadline, null, now), condition.state);
   if ('anyParty' in condition) return snapshot.parties.some((p) => partyMatches(p, condition.anyParty, snapshot, now));
   if ('everyParty' in condition) return everyPartyMatches(condition.everyParty, snapshot, now);
+  if ('inStatus' in condition) return condition.inStatus.includes(snapshot.status);
   if ('rapporteur' in condition) return (snapshot.rapporteurUserId !== null) === (condition.rapporteur === 'ASSIGNED');
   return snapshot.administrativeCourt;
 }

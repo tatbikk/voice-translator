@@ -207,6 +207,10 @@
     {
       "name": "20261223235900_hearing_day",
       "sha256": "788d49b63ad946a7300661f404951dfdb41d0b646d75cc60c9edd10b3fcb3c2b"
+    },
+    {
+      "name": "20261224010000_hearing_decisions",
+      "sha256": "45292ff7c95ce110932a8afcaf1324ea06f535a33e3355c5b806623bdb7f1107"
     }
   ]
 }

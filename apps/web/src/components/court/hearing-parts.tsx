@@ -15,6 +15,8 @@ const TONE: Readonly<Record<HearingServiceState, string>> = {
   ON_ITS_WAY: 'border-approaching text-approaching',
   REFUSED: 'border-elapsed text-elapsed',
   FAILED: 'border-elapsed text-elapsed',
+  INFORMED: 'border-success text-success',
+  SERVED_EARLIER: 'border-success text-success',
   NOT_CALLED: 'border-elapsed text-elapsed',
 };
 

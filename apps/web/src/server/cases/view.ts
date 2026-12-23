@@ -25,6 +25,7 @@ import {
 const OPENED_ON_SERVICE: ReadonlySet<string> = new Set(PROCEDURE_ACTIONS.flatMap((a) => a.opensOnService));
 import { clock } from '../clock';
 import { getDb } from '../db';
+import { hearingResultsOf, type HearingResult } from '../hearings/results';
 import { explanationOf, type LimitExplanation } from '../deadlines/explain';
 import { indicativeOf } from './indicative';
 import { PREPARATION_PURPOSES } from './deposit';
@@ -109,6 +110,8 @@ export interface CaseHeader {
 
 export interface CaseView {
   readonly header: CaseHeader;
+  /** «نتائج الجلسات»: what each hearing decided, whatever the tabs of the reader (art. 630; lot 5ب) */
+  readonly hearings: readonly HearingResult[];
   /** the tabs the subject sees, from the table of the core (decision 93); the others are left empty */
   readonly tabs: readonly CaseTab[];
   /** the first page of the viewer's own notifications about this file, the newest first, with their number (the conception, line 164) */
@@ -284,6 +287,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   // The service of such an order is as the order (F4-24): its events name its envelope alone.
   const hiddenEnvelopeIds = new Set(file.envelopes.filter((e) => PREPARATION_PURPOSES.has(e.purpose) && !ofParty(e.partyId)).map((e) => e.id));
   return onlyTabs(tabs, {
+    hearings: await hearingResultsOf(subject, snapshot),
     notifications,
     header: {
       id: file.id,
@@ -607,6 +611,8 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.hearing.set',
   'case.transition.automatic',
   'case.hearing.roll.recorded',
+  // Lot 5ب: the presences are the court's until the minutes tell them (lot 5ج); what was decided is everyone's, at once (art. 630).
+  'case.hearing.attendance-marked',
   'case.prosecution.referred',
   // «تنفيذ» and the summons it prints (شطر 5أ): the clerk's signature and the print are the court's until delivery.
   'case.envelope.dispatched',

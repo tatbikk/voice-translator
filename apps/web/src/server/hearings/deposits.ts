@@ -1,6 +1,7 @@
 import 'server-only';
 import { briefVisible, documentVisible, type CaseSnapshot, type UserSubject } from '@mahkama/core';
 import { getDb } from '../db';
+import { DECIDED_LISTING } from './resource';
 
 // «ما أودع منذ الجلسة السابقة» (study, line 489; Phase 5, lot 5أ): the briefs and the documents deposited in a file since its last
 // hearing, else since it was registered, each as the core lets the reader see it. Kinds, names of parties and dates: no text.
@@ -20,7 +21,7 @@ export interface Deposit {
 /** The last hearing of the file a decision was taken in, before the one given: a file only moved had none there. */
 export async function previousHearingOf(caseFileId: string, before: { readonly hearingId: string; readonly startsAt: Date }): Promise<Date | null> {
   const last = await getDb().hearingListing.findFirst({
-    where: { caseFileId, hearingId: { not: before.hearingId }, AND: [{ outcome: { not: null } }, { outcome: { not: 'MOVED' } }], hearing: { startsAt: { lt: before.startsAt } } },
+    where: { caseFileId, hearingId: { not: before.hearingId }, ...DECIDED_LISTING, hearing: { startsAt: { lt: before.startsAt } } },
     orderBy: { hearing: { startsAt: 'desc' } },
     select: { hearing: { select: { startsAt: true } } },
   });

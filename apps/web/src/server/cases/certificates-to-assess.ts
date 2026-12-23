@@ -81,18 +81,12 @@ export interface CertificateOfFormerHearing {
   readonly filedAt: Date | null;
   /** the hearing it calls to, which the file left */
   readonly hearingAt: Date;
-  /** the file left it once its time had come: a service made before it may be lawful (art. 88, para. 3; س128), and its effect is not drawn here yet */
-  readonly passed: boolean;
   readonly documentId: string | null;
 }
 
-const leftAfter = (hearing: { readonly startsAt: Date; readonly listings: readonly { readonly outcomeAt: Date | null }[] }): boolean => {
-  const left = hearing.listings[0]?.outcomeAt;
-  return left !== undefined && left !== null && left.getTime() >= hearing.startsAt.getTime();
-};
-
 /**
- * The certificates of the summonses to a hearing the file left (F4-02; lot 5أ): no effect is drawn from them while the file's
+ * The certificates of the summonses to a hearing the file left before its time (F4-02; lot 5أ; one left once it came awaits its effect as
+ * any other: F5-01): no effect is drawn from them while the file's
  * hearing is another, and the rapporteur, who alone summons again, reads why. Nobody else; none once summoned again.
  */
 export async function certificatesOfFormerHearing(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot): Promise<CertificateOfFormerHearing[]> {
@@ -101,9 +95,9 @@ export async function certificatesOfFormerHearing(caseFileId: string, subject: U
     where: { caseFileId, purpose: 'SUMMONS', status: 'CERTIFICATE_FILED', supersededAt: null, hearingLeft: true },
     orderBy: { dispatchedAt: 'asc' },
     take: 100,
-    select: { id: true, party: { select: { displayName: true } }, hearing: { select: { startsAt: true, listings: { where: { caseFileId, outcome: 'MOVED' }, orderBy: { outcomeAt: 'desc' }, take: 1, select: { outcomeAt: true } } } }, certificate: { select: { recordedAt: true, documentId: true } } },
+    select: { id: true, party: { select: { displayName: true } }, hearing: { select: { startsAt: true } }, certificate: { select: { recordedAt: true, documentId: true } } },
   });
-  return rows.flatMap((r) => (r.hearing ? [{ envelopeId: r.id, party: r.party.displayName, filedAt: r.certificate?.recordedAt ?? null, hearingAt: r.hearing.startsAt, passed: leftAfter(r.hearing), documentId: r.certificate?.documentId ?? null }] : []));
+  return rows.flatMap((r) => (r.hearing ? [{ envelopeId: r.id, party: r.party.displayName, filedAt: r.certificate?.recordedAt ?? null, hearingAt: r.hearing.startsAt, documentId: r.certificate?.documentId ?? null }] : []));
 }
 
 export interface AssessedCertificateNote {

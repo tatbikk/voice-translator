@@ -77,8 +77,26 @@ export class NoAppearanceRuleError extends Error {
  * on, never among the first ones shown (review of lot 4هـ, C-1).
  */
 async function proposalOf(db: Db, caseFileId: string, courtId: string, panelId: string, now: Date): Promise<{ proposal: HearingProposal; proposed: ScheduledHearing | null }> {
+  const input = await appearanceInput(db, caseFileId, null, now);
+  // The earliest day first, then the first hearing on or after it, whatever its rank in the schedule.
+  const { earliestDay } = proposeHearing({ ...input, hearings: [] });
+  const proposed = await db.hearing.findFirst({
+    where: { courtId, panelId, heldAt: null, AND: [{ startsAt: { gt: now } }, { startsAt: { gte: startOfMoroccoDay(earliestDay) } }] },
+    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    select: SCHEDULED,
+  });
+  return { proposal: proposeHearing({ ...input, hearings: proposed ? [proposed] : [] }), proposed };
+}
+
+/** The first day the time to appear of the parties named has elapsed, as if served today: of those summoned to the hearing a case is adjourned to (lot 5ب). */
+export async function earliestAppearance(db: Db, caseFileId: string, partyIds: readonly string[], now: Date): Promise<string> {
+  return proposeHearing({ ...(await appearanceInput(db, caseFileId, partyIds, now)), hearings: [] }).earliestDay;
+}
+
+/** The places of the parties called, every one of the file when null, with the time-limit table and the holidays in force today. */
+async function appearanceInput(db: Db, caseFileId: string, partyIds: readonly string[] | null, now: Date) {
   const parties = await db.caseParty.findMany({
-    where: { caseFileId },
+    where: { caseFileId, ...(partyIds === null ? {} : { id: { in: [...partyIds] } }) },
     orderBy: [{ position: 'asc' }, { id: 'asc' }],
     select: { id: true, addresses: { where: { supersededAt: null }, select: { kind: true, locality: true, country: true, withinCourtDistrict: true } } },
   });
@@ -92,21 +110,13 @@ async function proposalOf(db: Db, caseFileId: string, courtId: string, panelId: 
   const missing = Object.values(APPEARANCE_RULES).filter((code) => !rules.rules.some((r) => r.code === code));
   if (missing.length > 0) throw new NoAppearanceRuleError(missing.join(','));
   const [calendar, districts] = await Promise.all([holidayCalendar(now), districtRules(now)]);
-  const input = {
+  return {
     parties: parties.map((p) => ({ partyId: p.id, place: appearancePlaceOf(p.addresses) })),
     rules,
     calendar,
     today: moroccoDay(now),
     districtTableUncertain: districts.uncertain === true,
   };
-  // The earliest day first, then the first hearing on or after it, whatever its rank in the schedule.
-  const { earliestDay } = proposeHearing({ ...input, hearings: [] });
-  const proposed = await db.hearing.findFirst({
-    where: { courtId, panelId, heldAt: null, AND: [{ startsAt: { gt: now } }, { startsAt: { gte: startOfMoroccoDay(earliestDay) } }] },
-    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-    select: SCHEDULED,
-  });
-  return { proposal: proposeHearing({ ...input, hearings: proposed ? [proposed] : [] }), proposed };
 }
 
 export type HearingRefusal = 'HEARING_NOT_AVAILABLE' | 'SAME_HEARING' | 'NO_TIME_LIMIT_RULE_IN_FORCE';
@@ -135,6 +145,12 @@ export async function setHearing(
     return { ok: false, refusal: 'HEARING_NOT_AVAILABLE' };
   }
   let open = await tx.hearingListing.findFirst({ where: { caseFileId, outcome: null }, select: { id: true, hearingId: true } });
+  // Out of a hearing that sits a file goes by its president's decision alone (lot 5ب): asked under that hearing's lock. (The log's lock,
+  // taken first by every act, orders the locks of the hearings after it.)
+  if (open) {
+    await tx.$queryRaw`SELECT id FROM "Hearing" WHERE id = ${open.hearingId}::uuid FOR UPDATE`;
+    if (await tx.hearing.findFirst({ where: { id: open.hearingId, openedAt: { not: null }, heldAt: null }, select: { id: true } })) return { ok: false, refusal: 'HEARING_NOT_AVAILABLE' };
+  }
   if (file.nextHearingId === hearing.id || open?.hearingId === hearing.id) return { ok: false, refusal: 'SAME_HEARING' };
 
   let proposal: HearingProposal;

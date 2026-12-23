@@ -125,6 +125,9 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'HEARING_HELD',
   'HEARING_UPCOMING',
   'HEARING_IN_SESSION',
+  // lot 5ب
+  'HEARING_MISSED',
+  'ATTENDANCE_RECORDED',
   'PRONOUNCEMENT_DAY',
   'JUDGMENT_PRONOUNCED',
   'DECISION_FINAL',
@@ -503,6 +506,9 @@ async function filingExpertsOf(db: Pick<Prisma.TransactionClient, 'document' | '
   return users.map((userId) => ({ userId, documentIds: rows.filter((r) => (r.depositedByUserId ?? r.attests?.depositedByUserId) === userId).map((r) => r.id) }));
 }
 
+/** Who sits, as a composition names them (core, CaseSnapshot.bench). */
+const BENCH = { presidentUserId: true, memberUserIds: true, clerkUserId: true } as const;
+
 export async function caseSnapshot(
   caseFileId: string,
   now: Date,
@@ -514,7 +520,10 @@ export async function caseSnapshot(
     where: { id: caseFileId },
     include: {
       court: { select: { specialty: true } },
-      nextHearing: { select: { startsAt: true, heldAt: true } },
+      nextHearing: { select: { startsAt: true, openedAt: true, heldAt: true, compositions: { orderBy: { version: 'desc' }, take: 1, select: BENCH } } },
+      // Lot 5ب: the presences marked in the hearing the file is listed in, and who sat when it was reserved (art. 108).
+      listings: { where: { outcome: null }, take: 1, select: { _count: { select: { attendances: true } } } },
+      reservation: { select: { composition: { select: BENCH } } },
       parties: {
         orderBy: { position: 'asc' },
         include: {
@@ -668,10 +677,14 @@ export async function caseSnapshot(
   const hearing = file.nextHearing;
   if (hearing) {
     facts.add('HEARING_SET');
+    // Lot 5ب: in session from its opening to its closing, past midnight too; missed when its day passed and nobody opened it.
     if (hearing.heldAt) facts.add('HEARING_HELD');
+    else if (hearing.openedAt) facts.add('HEARING_IN_SESSION');
     else if (hearing.startsAt.getTime() > now.getTime()) facts.add('HEARING_UPCOMING');
-    else if (moroccoDay(hearing.startsAt) === moroccoDay(now)) facts.add('HEARING_IN_SESSION');
+    else if (moroccoDay(hearing.startsAt) < moroccoDay(now)) facts.add('HEARING_MISSED');
   }
+  if (file.listings.some((l) => l._count.attendances > 0)) facts.add('ATTENDANCE_RECORDED');
+  const bench = file.status === 'IN_DELIBERATION' ? file.reservation?.composition : hearing?.compositions[0];
   if (file.pronouncementDate && file.pronouncementDate === moroccoDay(now)) facts.add('PRONOUNCEMENT_DAY');
 
   // The judgment and its signature circle.
@@ -711,6 +724,7 @@ export async function caseSnapshot(
     // From the court's specialty (review P1-A-04, in part).
     administrativeCourt: file.court.specialty === 'ADMINISTRATIVE',
     rapporteurUserId: file.rapporteurUserId,
+    bench: bench ?? null,
     // The expert reaches the file only once his mission is open (lots 4د and 4هـ; arts. 119 and 625), and then what it opens.
     expertUserId: missionExpertOf(measure),
     appointedExpertUserId: appointedExpert,

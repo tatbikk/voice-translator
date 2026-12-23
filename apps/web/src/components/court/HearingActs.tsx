@@ -7,8 +7,8 @@ import { errorText, tr, type Dict } from '@/components/client/messages';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, type ConfirmLines } from '@/components/ui/ConfirmDialog';
 
-// The two acts of the president of a hearing (lot 5أ): «تثبيت تشكيلة الهيئة» and «نمط انعقاد الجلسة», each shown only when the
-// server gave what it offers. The server asks the core again on the hearing as it stands then.
+// The acts of the president of a hearing (lots 5أ and 5ب): «تثبيت تشكيلة الهيئة», «نمط انعقاد الجلسة», «عقد الجلسة» and «رفع
+// الجلسة», each shown only when the server gave what it offers. The server asks the core again on the hearing as it stands then.
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 const REASON_MAX = 2000;
@@ -221,6 +221,41 @@ export function ModeButton({
           <p className="text-sm text-text-muted">{t('hearingDay.mode.consent')}</p>
         </div>
       </ConfirmDialog>
+    </>
+  );
+}
+
+export function SessionButton({ hearingId, act, label, lines, dict }: { hearingId: string; act: 'open' | 'raise'; label: string; lines: Lines; dict: Dict }) {
+  const t = (key: string) => tr(dict, key);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    const res = await apiPost(`/api/v1/court/hearings/${hearingId}/${act}`, {});
+    setBusy(false);
+    if (!res.ok) {
+      setError(errorText(dict, res.error.messageKey));
+      return;
+    }
+    setOpen(false);
+    navigate(window.location.pathname);
+  };
+
+  return (
+    <>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setError(null);
+          setOpen(true);
+        }}
+      >
+        {label}
+      </Button>
+      <ConfirmDialog open={open} onOpenChange={setOpen} busy={busy} error={error} onConfirm={() => void run()} lines={{ ...lines, title: label, confirm: t('common.confirm'), cancel: t('common.cancel') }} />
     </>
   );
 }

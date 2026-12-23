@@ -12,7 +12,7 @@ import {
 import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { filesWithStaleSummons, readyEnvelopesOf, DISPATCH_ACT, type ReadyEnvelope } from '../cases/dispatch';
-import { summonsEffectBarred } from '../cases/summons';
+import { reachOf, SUMMONS_REACH } from '../cases/summons';
 import { caseSnapshot } from '../cases/snapshot';
 import { OLDEST_FIRST, scopesWhere } from '../cases/scope';
 import { emptyPage, PAGE_SIZE, readPage, withRows, type Page } from '../lists/paging';
@@ -100,14 +100,11 @@ export async function trackedEnvelopes(subject: UserSubject, courtId: string, co
       ...window,
       select: {
         id: true,
-        purpose: true,
         channel: true,
         status: true,
         agentUserId: true,
         dispatchedAt: true,
-        hearingId: true,
-        supersededAt: true,
-        hearing: { select: { startsAt: true } },
+        ...SUMMONS_REACH,
         party: { select: { displayName: true } },
         caseFile: { select: { id: true, number: true, code: true, year: true, nextHearingId: true } },
       },
@@ -133,7 +130,7 @@ export async function trackedEnvelopes(subject: UserSubject, courtId: string, co
         // The days elapsed: those strictly between, and the day of today itself.
         days: Math.max(0, daysBetween(moroccoDay(dispatchedAt), today) + 1),
         hearingAt: r.hearing?.startsAt ?? null,
-        superseded: summonsEffectBarred(r, r.caseFile.nextHearingId),
+        superseded: reachOf(r, now) === 'BARRED',
       };
     }),
   );

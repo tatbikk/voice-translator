@@ -11,7 +11,7 @@
 import type { ActionLevel } from '../actions';
 import type { RoleCode } from '../roles';
 import type { Resource } from '../subject';
-import { DEPUTY_ROLES, caseConditionHolds, type Condition, type EnvelopeCondition, type Holder, type Relation } from './conditions';
+import { DEPUTY_ROLES, HEARING_PRESIDENTS, caseConditionHolds, type Condition, type EnvelopeCondition, type Holder, type Relation } from './conditions';
 import type { CaseFact, CaseSnapshot, DeadlineCode, EnvelopeFact, EnvelopeSnapshot, PartyFact } from './snapshot';
 import { PRESENTATION_STATUSES } from './prosecution';
 import { WRITTEN_ORDER_OFFICES } from './written-orders';
@@ -155,6 +155,9 @@ const counsel = h(['LAWYER'], 'COUNSEL');
 const rapporteur = h(JUDGES, 'RAPPORTEUR');
 const president = h(['COURT_PRESIDENT'], 'COURT_STAFF');
 const panelPresident = h(['PANEL_PRESIDENT'], 'PANEL');
+/** who presides over the composition that sits on the file, and its clerk (lot 5ب; arts. 91 and 108) */
+const presiding = h(HEARING_PRESIDENTS, 'PRESIDES');
+const hearingClerk = h(['CLERK_HEARING'], 'HEARING_CLERK');
 const staff = (role: RoleCode) => h([role], 'COURT_STAFF');
 const expert = h(['EXPERT'], 'EXPERT');
 const appointedExpert = h(['EXPERT'], 'APPOINTED_EXPERT');
@@ -243,8 +246,11 @@ at(4, 'case.order.cure-defects', {
 // the roll is updated and told to the prosecution by the automatic transition below (IR-51).
 // It awaits the rapporteur only while no hearing is set (review R3).
 at(4, 'case.hearing.set', {
-  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], articles: [81, 88, 89],
-  awaited: true, awaitedWhen: [{ notFact: 'HEARING_SET' }], sets: ['HEARING_SET'], level: 'HUMAN_DECISION',
+  statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION', 'READY'], holders: [rapporteur], articles: [81, 88, 89],
+  // A ready file has the hearing it was declared ready for: it is listed again only when that one never sat (lot 5ب; س142). Nor is
+  // any file taken out of a hearing that sits: its president decides on it.
+  when: [{ notFact: 'HEARING_IN_SESSION' }, { anyOf: [{ inStatus: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'] }, { fact: 'HEARING_MISSED' }] }],
+  awaited: true, awaitedWhen: [{ anyOf: [{ notFact: 'HEARING_SET' }, { fact: 'HEARING_MISSED' }] }], sets: ['HEARING_SET'], level: 'HUMAN_DECISION',
 });
 // The time to appear (arts. 88 and 89) runs from the service of each summons, by the place of its party: the
 // service of its envelope opens the one of the three that applies (lot 5د; open question 88).
@@ -260,12 +266,12 @@ at(4, 'case.summons.order', {
 // It ends the time to appear still running of the parties it names, opened by a summons it supersedes: one time
 // to appear runs for a party at most, the one its new summons opens (lot 4أ, F3-47).
 at(4, 'case.summons.reissue', {
-  kinds: ['FIRST_INSTANCE'], statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
+  kinds: ['FIRST_INSTANCE'], statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'READY'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], closes: APPEARANCE, opensOnService: APPEARANCE, level: 'HUMAN_DECISION',
 });
 // The bailiff is the rule (art. 83); the rapporteur alone orders another channel, signed and reasoned (decision 86).
 at(4, 'case.service.order-channel', {
-  kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
+  kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION', 'READY'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
   articles: [83], signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
 });
 // «إحالة على النيابة العامة» (IR-13; plan of lot 4, decision 12; lot 4ز): the rapporteur refers the file
@@ -839,21 +845,38 @@ at(7, 'case.hearing.request-remote', {
   statuses: ['READY'], holders: [counsel], when: [{ fact: 'HEARING_UPCOMING' }, { clientParty: { notFacts: ['REMOTE_REQUESTED'] } }],
   articles: [90], signature: true, level: 'HUMAN_DECISION',
 });
-at(7, 'case.hearing.adjourn', {
-  statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }], articles: [104], awaited: true, level: 'HUMAN_DECISION',
+// What is decided in a hearing (lot 5ب; decision 163): the clerk of its composition marks who attended (arts. 90 and 91), version
+// after version until the decision; then its president takes one decision on each file, signed with his code in the name of the
+// court (س131), never before the hearing was opened nor after it was closed. What the parties must have had before a case is
+// reserved (arts. 6, 20 and 88) and that its rapporteur sits (art. 110) is hearing-decisions.ts's, asked by the executor.
+const sitting: readonly CaseStatus[] = between('RAPPORTEUR_ASSIGNED', 'READY');
+const decidable: readonly Condition[] = [{ fact: 'HEARING_IN_SESSION' }, { fact: 'ATTENDANCE_RECORDED' }];
+at(7, 'case.hearing.attendance', {
+  statuses: sitting, holders: [hearingClerk], when: [{ fact: 'HEARING_IN_SESSION' }], articles: [90, 91],
+  awaited: true, awaitedWhen: [{ notFact: 'ATTENDANCE_RECORDED' }], sets: ['ATTENDANCE_RECORDED'], level: 'HUMAN_DECISION',
 });
+// «تأخير» (arts. 88, 90, 100 and 104): a file whose hearing came before it was ready is adjourned as it is (س142). Who attended is told
+// orally; who did not is summoned by the act itself, and the time to appear still running of who is summoned again ends.
+at(7, 'case.hearing.adjourn', {
+  statuses: sitting, holders: [presiding], when: decidable, articles: [90, 100, 104], signature: true, awaited: true,
+  closes: APPEARANCE, opensOnService: APPEARANCE, notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
+});
+// «إرجاع إلى القاضي المقرر» (art. 104, paras. 2 and 3; ت-182): the month runs anew from the return.
 at(7, 'case.hearing.return-to-rapporteur', {
-  statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }], articles: [104], awaited: true,
-  nextStatus: 'IN_PREPARATION', opens: ['RETURN_TO_HEARING'], level: 'HUMAN_DECISION',
+  statuses: ['IN_PREPARATION', 'READY'], holders: [presiding], when: decidable, articles: [104], signature: true, reasonRequired: true, awaited: true,
+  nextStatus: 'IN_PREPARATION', closes: ['RETURN_TO_HEARING'], opens: ['RETURN_TO_HEARING'], notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
 });
 at(7, 'case.hearing.reserve', {
   // Never with a plea of incompetence undecided, nor once the court held it has no jurisdiction (art. 27; review R4G-6).
-  statuses: ['READY'], holders: [panelPresident], when: [{ fact: 'HEARING_IN_SESSION' }, { notFact: 'INCOMPETENCE_PENDING' }, { notFact: 'COURT_INCOMPETENT' }], articles: [108], awaited: true,
-  nextStatus: 'IN_DELIBERATION', level: 'HUMAN_DECISION',
+  statuses: ['READY'], holders: [presiding], when: [...decidable, { notFact: 'INCOMPETENCE_PENDING' }, { notFact: 'COURT_INCOMPETENT' }], articles: [108], signature: true, awaited: true,
+  nextStatus: 'IN_DELIBERATION', notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
 });
+// «إعادة إلى المناقشة» (art. 106, para. 4): by a reasoned decision, on one of its two grounds; in the hearing, or once reserved, by the
+// president of the composition that reserved it, until the judgment is pronounced.
 at(7, 'case.hearing.reopen', {
-  statuses: ['READY', 'IN_DELIBERATION'], holders: [panelPresident], when: [{ notFact: 'JUDGMENT_PRONOUNCED' }], articles: [106],
-  nextStatus: 'IN_PREPARATION', level: 'HUMAN_DECISION',
+  statuses: ['READY', 'IN_DELIBERATION'], holders: [presiding],
+  when: [{ notFact: 'JUDGMENT_PRONOUNCED' }, ...decidable.map((c): Condition => ({ anyOf: [{ inStatus: ['IN_DELIBERATION'] }, c] }))],
+  articles: [106], signature: true, reasonRequired: true, nextStatus: 'IN_PREPARATION', notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
 });
 at(7, 'case.minutes.record', {
   statuses: between('READY', 'JUDGMENT_ISSUED'), holders: [staff('CLERK_HEARING')],
@@ -1235,8 +1258,8 @@ export const AUTOMATIC_TRANSITIONS: readonly AutomaticTransition[] = [
   // of the roll of each hearing the act changed, told to the prosecution of the court (decision 61:
   // information, not legal service). The roll is the hearing's, not a document of the file (lot 4هـ).
   automatic('auto.hearing.roll', 4, {
-    statuses: ['RAPPORTEUR_ASSIGNED', 'IN_NOTIFICATION', 'IN_PREPARATION', 'READY'],
-    after: ['case.hearing.set', 'case.declare-ready'],
+    statuses: between('RAPPORTEUR_ASSIGNED', 'IN_DELIBERATION'),
+    after: ['case.hearing.set', 'case.declare-ready', 'case.hearing.adjourn', 'case.hearing.reserve', 'case.hearing.reopen'],
     articles: [90],
     notifies: ['PROSECUTION_OF_COURT'],
     records: ['HEARING_ROLL'],

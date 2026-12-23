@@ -36,6 +36,7 @@ import { dashboardFor, type WaitingItem } from '@/server/dashboard/service';
 import { PAGE_SIZE, type Page } from '@/server/lists/paging';
 import { one, runtime, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, type CourtFixture, type TestUser } from '../helpers/factories';
+import { composeAndOpen, markEveryonePresent } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 
 useFreshDatabase();
@@ -109,7 +110,7 @@ async function file(court: CourtFixture, options: FileOptions): Promise<string> 
   return created.id;
 }
 
-async function hearing(caseFileId: string, court: CourtFixture, panelId: string, startsAt: Date, heldAt: Date | null = null): Promise<void> {
+async function hearing(caseFileId: string, court: CourtFixture, panelId: string, startsAt: Date, heldAt: Date | null = null): Promise<string> {
   const id = randomUUID();
   await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt", "isDemo", "heldAt") VALUES ($1, $2, $3, 'القاعة 1', $4, true, $5)`, [
     id,
@@ -119,6 +120,7 @@ async function hearing(caseFileId: string, court: CourtFixture, panelId: string,
     heldAt,
   ]);
   await sql(`UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $1`, [caseFileId, id]);
+  return id;
 }
 
 async function party(caseFileId: string, options: { side?: string; facts?: readonly string[]; lawyer?: TestUser } = {}): Promise<string> {
@@ -297,7 +299,13 @@ beforeAll(async () => {
   const pronounceLater = await file(courtA, { at: daysAgo(225), status: 'IN_DELIBERATION', panel: panelA, pronouncementDate: addDays(TODAY, 1) });
   await judgment(pronounceLater, [presidentA, clerkA], 2, 'COMPLETED');
   const inSession = await file(courtA, { at: daysAgo(20), status: 'READY', panel: panelA });
-  await hearing(inSession, courtA, panelA, new Date(Math.max(DAY_START.getTime(), NOW.getTime() - 60_000)));
+  // In session: opened by the president of its composition, its presences marked by its clerk (lot 5ب).
+  const sitting = await hearing(inSession, courtA, panelA, new Date(Math.max(DAY_START.getTime(), NOW.getTime() - 60_000)));
+  const member = () => createUser({ roles: [{ role: 'PANEL_MEMBER', courtId: courtA.id, panelId: panelA }], label: 'sitting-member' });
+  await sql(`INSERT INTO "HearingListing" (id, "hearingId", "caseFileId", "listedAt") VALUES ($1, $2, $3, $4)`, [randomUUID(), sitting, inSession, daysAgo(10)]);
+  await party(inSession);
+  await composeAndOpen(sitting, { president: users.presidentA, members: [await member(), await member()], clerk: users.clerkA });
+  await markEveryonePresent(inSession, users.clerkA);
   awaited.presidentA.push([inSession, label('case.hearing.adjourn')]);
 
   // The hearing clerk: the minutes of a hearing held, a judgment served in the hearing.

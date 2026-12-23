@@ -444,6 +444,8 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
   // Phase 5, lot 5أ: what the president of a hearing decides of it.
   { id: 'court.hearings.composition', method: 'POST', path: '/api/v1/court/hearings/:hearingId/composition', access: { kind: 'action', action: 'hearing.composition.fix' }, module: '@/app/api/v1/court/hearings/[hearingId]/composition/route' },
   { id: 'court.hearings.mode', method: 'POST', path: '/api/v1/court/hearings/:hearingId/mode', access: { kind: 'action', action: 'hearing.mode.decide' }, module: '@/app/api/v1/court/hearings/[hearingId]/mode/route' },
+  { id: 'court.hearings.open', method: 'POST', path: '/api/v1/court/hearings/:hearingId/open', access: { kind: 'action', action: 'hearing.session.open' }, module: '@/app/api/v1/court/hearings/[hearingId]/open/route' },
+  { id: 'court.hearings.raise', method: 'POST', path: '/api/v1/court/hearings/:hearingId/raise', access: { kind: 'action', action: 'hearing.session.raise' }, module: '@/app/api/v1/court/hearings/[hearingId]/raise/route' },
   { id: 'office.delegations.grant', method: 'POST', path: '/api/v1/office/delegations', access: { kind: 'action', action: 'office.assistant.delegate' }, module: '@/app/api/v1/office/delegations/route' },
   { id: 'office.delegations.end', method: 'POST', path: '/api/v1/office/delegations/:delegationId/end', access: { kind: 'action', action: 'office.delegation.end' }, module: '@/app/api/v1/office/delegations/[delegationId]/end/route' },
   { id: 'admin.lawyers.firm', method: 'POST', path: '/api/v1/admin/roles/:id/firm', access: { kind: 'action', action: 'admin.lawyers.firm' }, module: '@/app/api/v1/admin/roles/[id]/firm/route' },

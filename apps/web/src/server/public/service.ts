@@ -1,8 +1,8 @@
 import 'server-only';
-import { SECURITY_POLICY, groupCourtsByCategory, moroccoCalendarDate, type CaseNumber, type CourtGroup, type HearingMode, type Specialty, formatCaseNumber } from '@mahkama/core';
+import { SECURITY_POLICY, groupCourtsByCategory, moroccoCalendarDate, type CaseNumber, type CourtGroup, type HearingMode, type HearingOutcome, type Specialty, formatCaseNumber } from '@mahkama/core';
 import { clock } from '../clock';
 import { getDb } from '../db';
-import { LAST_MODE, modeOf } from '../hearings/resource';
+import { DECIDED_LISTING, LAST_MODE, modeOf } from '../hearings/resource';
 import { consume } from '../security/rate-limit';
 
 // The two public pages litigants and lawyers already know (prompt, «الأدوار
@@ -37,7 +37,7 @@ export async function caseStatus(
   clientIdHash: string,
   courtId: string,
   number: CaseNumber,
-): Promise<LookupResult<{ status: CaseStatusCode; nextHearingAt: Date | null }>> {
+): Promise<LookupResult<{ status: CaseStatusCode; nextHearingAt: Date | null; lastHearing: { outcome: HearingOutcome; at: Date } | null }>> {
   const perClient = await consume(`lookup:client:${clientIdHash}`, SECURITY_POLICY.caseLookup.perClient);
   if (perClient.limited) return { kind: 'throttled', retryAfterSeconds: perClient.retryAfterSeconds };
   const global = await consume('lookup:global', SECURITY_POLICY.caseLookup.global);
@@ -45,10 +45,16 @@ export async function caseStatus(
 
   const file = await getDb().caseFile.findUnique({
     where: { courtId_number_code_year: { courtId, number: number.number, code: number.code, year: number.year } },
-    select: { status: true, nextHearing: { select: { startsAt: true } } },
+    select: {
+      status: true,
+      nextHearing: { select: { startsAt: true } },
+      // «نتيجة الجلسة» (art. 630; study, line 297; lot 5ب): what was decided last and when, never why nor of whom.
+      hearingDecisions: { orderBy: { decidedAt: 'desc' }, take: 1, select: { kind: true, decidedAt: true } },
+    },
   });
   if (!file) return { kind: 'not-found' };
-  return { kind: 'ok', value: { status: file.status, nextHearingAt: file.nextHearing?.startsAt ?? null } };
+  const [last] = file.hearingDecisions;
+  return { kind: 'ok', value: { status: file.status, nextHearingAt: file.nextHearing?.startsAt ?? null, lastHearing: last ? { outcome: last.kind as HearingOutcome, at: last.decidedAt } : null } };
 }
 
 export interface HearingRow {
@@ -81,6 +87,8 @@ export async function hearingsOn(clientIdHash: string, courtId: string, date: st
     include: {
       panel: { select: { name: true } },
       caseFiles: { select: { id: true, number: true, code: true, year: true }, orderBy: [{ year: 'asc' }, { code: 'asc' }, { number: 'asc' }] },
+      // A file decided on in the hearing stays on the roll it sat with, wherever it is listed since (art. 90; lot 5ب).
+      listings: { where: DECIDED_LISTING, select: { caseFile: { select: { id: true, number: true, code: true, year: true } } } },
       rolls: { orderBy: { version: 'desc' }, take: 1, select: { caseFileIds: true } },
       modeDecisions: LAST_MODE,
     },
@@ -103,7 +111,7 @@ export async function hearingsOn(clientIdHash: string, courtId: string, date: st
         room: h.room,
         panelName: h.panel.name,
         mode: modeOf(h.modeDecisions),
-        caseNumbers: inRollOrder(h.caseFiles, h.rolls[0]?.caseFileIds ?? []).map((c) => formatCaseNumber({ number: c.number, code: c.code, year: c.year })),
+        caseNumbers: inRollOrder([...new Map([...h.listings.map((l) => l.caseFile), ...h.caseFiles].map((f) => [f.id, f])).values()], h.rolls[0]?.caseFileIds ?? []).map((c) => formatCaseNumber({ number: c.number, code: c.code, year: c.year })),
       })),
   };
 }

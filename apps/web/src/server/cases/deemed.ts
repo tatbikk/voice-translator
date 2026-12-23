@@ -8,7 +8,7 @@ import { NoRuleInForceError, timeLimitRules } from '../rules/store';
 import { serviceStatements } from './deposit';
 import { applyDeclaredEffects, DeclaredEffectError, type LimitStatements } from './effects';
 import { caseSnapshot } from './snapshot';
-import { summonsEffectBarred } from './summons';
+import { reachOf, SUMMONS_REACH } from './summons';
 
 // The tenth day after a refusal (art. 85: «يعتبر الاستدعاء مسلما تسليما صحيحا ومنتجا لآثاره القانونية، في اليوم العاشر
 // الموالي لتاريخ الرفض»; Phase 3, lot 6ج). The worker, every minute, looks at the envelopes whose refusal the rapporteur
@@ -31,7 +31,8 @@ export async function runDeemedServices(now: Date): Promise<number> {
   // for a party whose service was exhausted (R6C-3), nor one served by an envelope of the same purpose AFTER this
   // refusal (lot 7, F3-36; a service before it holds nothing back: review of lot 7, R7-1), nor in a file whose status
   // the transition does not take (R7-4): the core would refuse them each minute, and they would hold back the others.
-  // Never a summons superseded by «إعادة الاستدعاء», nor one whose hearing is no longer the file's (lot 4أ, F3-47).
+  // Never a summons superseded by «إعادة الاستدعاء», nor one whose hearing the file left before its time (lot 4أ, F3-47); nor, once its
+  // hearing came, one whose tenth day did not come before it (F4-03): the nine days leave out what the core would refuse each minute.
   const transition = AUTOMATIC_TRANSITIONS.find((t) => t.code === DEEMED);
   if (!transition) throw new Error(`${DEEMED} is not a transition of the core`);
   const statuses = [...transition.statuses];
@@ -47,7 +48,8 @@ export async function runDeemedServices(now: Date): Promise<number> {
        AND c."occurredAt" IS NOT NULL
        AND NOT ('SERVICE_EXHAUSTED' = ANY(p."facts"))
        AND e."supersededAt" IS NULL
-       AND (e."purpose" <> 'SUMMONS' OR e."hearingId" IS NULL OR e."hearingId" = f."nextHearingId")
+       AND NOT e."hearingLeft"
+       AND NOT EXISTS (SELECT 1 FROM "Hearing" h WHERE h."id" = e."hearingId" AND h."startsAt" <= ${now} AND c."occurredAt" + interval '9 days' >= h."startsAt")
        AND f."status"::text = ANY(${statuses}::text[])
        AND NOT EXISTS (
          SELECT 1 FROM "Envelope" later
@@ -113,11 +115,12 @@ async function deem(envelopeId: string, caseFileId: string, refusedAt: Date, rul
     await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ${envelopeId}::uuid FOR UPDATE`;
     const envelope = await tx.envelope.findUnique({
       where: { id: envelopeId },
-      select: { partyId: true, purpose: true, status: true, createdAt: true, deemedServedAt: true, fixedDays: true, documentId: true, personal: true, hearingId: true, supersededAt: true, caseFile: { select: { nextHearingId: true } } },
+      select: { partyId: true, status: true, createdAt: true, deemedServedAt: true, fixedDays: true, documentId: true, personal: true, ...SUMMONS_REACH },
     });
     if (!envelope || envelope.status !== 'REFUSED' || envelope.deemedServedAt !== null) return false;
-    // Read again under the locks: no effect from a summons superseded or calling to another hearing (F3-47).
-    if (summonsEffectBarred(envelope, envelope.caseFile.nextHearingId)) return false;
+    // Read again under the locks: no effect from a summons superseded or whose hearing the file left before its time (F3-47).
+    const reach = reachOf(envelope, now);
+    if (reach === 'BARRED') return false;
     const snapshot = await caseSnapshot(caseFileId, now, { db: tx });
     if (!snapshot || !transition.statuses.includes(snapshot.status)) return false;
     // Never a party whose service the rapporteur established exhausted (review of lot 6ج, R6C-3), nor one served after
@@ -128,12 +131,14 @@ async function deem(envelopeId: string, caseFileId: string, refusedAt: Date, rul
     if (!due.due) return false;
     const tenth = due.tenth;
     const deemedAt = tenth.at;
+    // Its hearing came: the tenth day counts if it came first, and opens no time to appear at it (F4-03; art. 88; س128).
+    if (reach === 'PAST' && envelope.hearing && deemedAt.getTime() >= envelope.hearing.startsAt.getTime()) return false;
     await tx.envelope.update({ where: { id: envelopeId }, data: { deemedServedAt: deemedAt } });
     await appendEvent(tx, { action: 'case.service.deemed', details: { caseFileId, envelopeId, partyId: envelope.partyId }, caseFileId, actor: null, legalBasis });
     // The tenth day is a value the text does not settle (decision 78; open question 46): what it opens says so, by the
     // rule in force on the refusal.
     const uncertainties: TimeLimitUncertainty[] = [...tenth.uncertainties];
-    const opened = await serviceStatements(tx, envelope, deemedAt, { electronic: false, uncertainties });
+    const opened = reach === 'PAST' ? null : await serviceStatements(tx, envelope, deemedAt, { electronic: false, uncertainties });
     const limits: LimitStatements = opened?.limits ?? {};
     await applyDeclaredEffects(tx, {
       caseFileId,

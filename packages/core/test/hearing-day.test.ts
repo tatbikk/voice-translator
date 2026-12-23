@@ -60,8 +60,10 @@ const hearing = (shape: Partial<HearingSnapshot> = {}): HearingSnapshot => ({
   panelKind: 'COLLEGIAL',
   kind: 'ORDINARY',
   startsAt: new Date('2026-12-28T09:00:00Z'),
+  openedAt: null,
   heldAt: null,
   decided: false,
+  pronounces: false,
   composition: null,
   ...shape,
 });

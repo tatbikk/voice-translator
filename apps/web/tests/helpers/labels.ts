@@ -876,3 +876,32 @@ export const HEARING_DAY = {
   notRecorded: 'لم يدون بعد',
   conclusions: 'المستنتجات الكتابية',
 } as const;
+
+// Phase 5, lot 5ب: the sitting of a hearing, its acts and what it decided (hearing-decisions.json).
+export const HEARING_DECISION = {
+  openSession: 'عقد الجلسة',
+  raiseSession: 'رفع الجلسة',
+  openedAt: /انعقدت على الساعة \d\d:\d\d/,
+  raisedAt: /رفعت على الساعة \d\d:\d\d/,
+  attendance: 'تأشير الحضور',
+  state: 'الحضور',
+  inPerson: 'حضر شخصيا',
+  byCounsel: 'حضر محاميه',
+  absent: 'تخلف',
+  noResult: 'لم يتخذ قرار بعد',
+  decide: 'قرار الجلسة',
+  adjourn: 'تأخير',
+  adjournReason: 'سبب التأخير',
+  absentDefendant: /تخلف أحد المدعى عليهم رغم توصله/,
+  summoned: 'يستدعى من جديد',
+  reserve: 'حجز للمداولة',
+  returnToRapporteur: 'إرجاع إلى القاضي المقرر',
+  returnReason: 'تعليل الإرجاع',
+  secret: /رمز التوقيع|الرمز السري/,
+  confirm: 'تأكيد',
+  adjourned: 'أخرت القضية',
+  reserved: 'حجزت للمداولة',
+  returned: 'أرجعت إلى القاضي المقرر',
+  pronouncement: 'تاريخ النطق بالحكم',
+  lastHearing: 'نتيجة آخر جلسة',
+} as const;

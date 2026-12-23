@@ -16,6 +16,9 @@ export const CASE_FACTS = [
   'HEARING_UPCOMING',
   'HEARING_IN_SESSION',
   'HEARING_HELD',
+  // Lot 5ب (derived, never written): its day passed and nobody opened it; the presences of the file's listing in it are marked.
+  'HEARING_MISSED',
+  'ATTENDANCE_RECORDED',
   'ENVELOPES_READY',
   // an envelope signed by the clerk waits for the bailiff the plaintiff designates (art. 87, decision 101)
   'BAILIFF_TO_DESIGNATE',
@@ -280,6 +283,11 @@ export interface CaseSnapshot {
   readonly panelId: string | null;
   readonly administrativeCourt: boolean;
   readonly rapporteurUserId: string | null;
+  /**
+   * who sits on the file (lot 5ب; art. 108): the composition that reserved it once it is in deliberation, that of its next hearing
+   * before; absent or null when none is fixed
+   */
+  readonly bench?: { readonly presidentUserId: string; readonly memberUserIds: readonly string[]; readonly clerkUserId: string } | null;
   /** the expert whose mission is open (investigation.ts, missionExpertOf) */
   readonly expertUserId: string | null;
   /** the expert the measure under way names, his mission open or not (appointedExpertOf; lot 4هـ) */
