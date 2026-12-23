@@ -30,6 +30,7 @@ import { seedLot7 } from './seed-lot7';
 import { seedBriefs } from './seed-briefs';
 import { seedExpertRoll, seedLegalAid } from './seed-investigations';
 import { seedExpertFiles } from './seed-expert';
+import { seedPreparationFiles } from './seed-preparation';
 import { seedProsecutionFiles } from './seed-prosecution';
 import { seedBailiffFiles, seedFailedServiceFiles, seedNationalIdEntries } from './seed-lot6';
 import { setSigningSecret } from '@/server/signature/service';
@@ -320,7 +321,7 @@ async function main(): Promise<void> {
   }
   // The demo lawyers sign with the demo password (decision 48), and so does the litigant who files for himself (decision 120)
   // and the demo experts (lot 4هـ), and the cashier who records and pays (lot 4و).
-  for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self', 'lawyer.service', 'lawyer.appearing', 'lawyer.opposing', 'clerk.cashier', 'expert.accounting', 'expert.accounting.second']) {
+  for (const key of ['lawyer.plaintiff', 'lawyer.defendants', 'litigant.self', 'lawyer.service', 'lawyer.appearing', 'lawyer.opposing', 'clerk.cashier', 'expert.accounting', 'expert.accounting.second', 'lawyer.producing', 'lawyer.ordered', 'clerk.registration', 'clerk.registration.second']) {
     const lawyer = await db.user.findUniqueOrThrow({ where: { email: demoEmail(key) }, select: { id: true } });
     if (!(await db.signingCredential.findUnique({ where: { userId: lawyer.id }, select: { id: true } }))) await setSigningSecret(lawyer.id, env.SEED_DEMO_PASSWORD);
   }
@@ -374,10 +375,13 @@ async function main(): Promise<void> {
   // Phase 4, lot 4ز: the files presented to the prosecution and the plea of incompetence, by the acts themselves (seed-prosecution.ts).
   const prosecutionFiles = await seedProsecutionFiles(courtIds, env.SEED_DEMO_PASSWORD);
 
+  // Phase 4, lot 4ح: the orders of the preparation, by the acts themselves (seed-preparation.ts).
+  const preparationFiles = await seedPreparationFiles(courtIds, env.SEED_DEMO_PASSWORD);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles }));
   await closeDb();
 }
 

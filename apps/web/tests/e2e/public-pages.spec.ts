@@ -9,11 +9,9 @@ import { FORMS, PAGE_TITLES, STATUS_LABELS } from '../helpers/labels';
 
 const scheduled = DEMO_CASES.find((c) => c.hearingInDays !== null);
 
-/** The calendar date in Morocco, YYYY-MM-DD, `days` from now. */
-function moroccoDate(days: number): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-    new Date(Date.now() + days * 24 * 3600_000),
-  );
+/** The calendar date in Morocco, YYYY-MM-DD, of an instant. */
+function moroccoDate(at: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
 }
 
 test.describe('public pages', () => {
@@ -65,8 +63,14 @@ test.describe('public pages', () => {
     await useOwnAddress(context);
     await passGateUi(page, '/hearings');
     await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.hearings);
-    await page.getByLabel(FORMS.hearings.court).selectOption({ label: DEMO_COURTS[scheduled.court].name });
-    await page.getByLabel(FORMS.hearings.date).fill(moroccoDate(scheduled.hearingInDays));
+    const court = page.getByLabel(FORMS.hearings.court);
+    await court.selectOption({ label: DEMO_COURTS[scheduled.court].name });
+    // The day of its hearing as it was seeded, never counted from now: a run that crosses midnight would ask for the next one.
+    const { number, code, year } = scheduled;
+    const answer = await page.request.get('/api/v1/public/case-status', { params: { courtId: await court.inputValue(), number, code, year } });
+    const found = (await answer.json()) as { data?: { nextHearingAt?: string | null } };
+    if (!found.data?.nextHearingAt) throw new Error(`no hearing of the seeded case: ${String(answer.status())}`);
+    await page.getByLabel(FORMS.hearings.date).fill(moroccoDate(found.data.nextHearingAt));
     await page.getByRole('button', { name: FORMS.hearings.submit }).click();
     await expect(page.getByText(`${String(scheduled.number)}/${String(scheduled.code)}/${String(scheduled.year)}`).first()).toBeVisible();
     await expect(page.getByText(scheduled.room).first()).toBeVisible();

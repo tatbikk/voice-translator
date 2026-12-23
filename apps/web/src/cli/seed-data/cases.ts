@@ -21,7 +21,7 @@ export interface DemoParty {
   readonly addressSource: 'DECLARED' | 'COMMERCIAL_REGISTER';
   /** the number of the party's national identity card, which the simulated database of the card answers (lot 6ج) */
   readonly idNumber?: string;
-  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service';
+  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered';
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
   /** the party is linked to this demo litigant's account, which accepted electronic service (lot 4هـ) */
@@ -631,6 +631,70 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     ],
     claims: [
       { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 29_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1241,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريد مواد بناء',
+    rapporteur: 'judge.rapporteur.seventh',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد كاف شين', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 68', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.producing' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد باء ضاد', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 70', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.ordered' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 33_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1242,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن خدمات صيانة',
+    rapporteur: 'judge.rapporteur.seventh',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد سين عين', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 72', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.producing' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد تاء غين', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 74', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.ordered' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 47_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1243,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أشغال صباغة',
+    rapporteur: 'judge.rapporteur.seventh',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد ياء حاء', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 76', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.producing' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد جيم ظاء', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 78', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.ordered' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 26_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1244,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريد تجهيزات مكتبية',
+    rapporteur: 'judge.rapporteur.seventh',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد هاء ذال', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 80', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.producing' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد واو صاد', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 82', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.ordered' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 54_000 },
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },

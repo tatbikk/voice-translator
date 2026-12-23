@@ -41,9 +41,14 @@ jobs:
         run: npm audit --audit-level=high
 
   integration:
-    name: Integration tests (PostgreSQL 18)
+    # Two halves of the same suite, each on a database of its own: whole, it came within minutes of its time limit.
+    name: Integration tests (PostgreSQL 18, ${{ matrix.half }} of 2)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     services:
       postgres:
         image: postgres:18
@@ -68,7 +73,7 @@ jobs:
       - run: npm run generate
       # The headless browser that prints the generated documents (Phase 1).
       - run: node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
-      - run: npm run test:int
+      - run: npm run test:int -w @mahkama/web -- --shard=${{ matrix.half }}/2
 
   e2e:
     name: End-to-end tests (Playwright, desktop and phone)

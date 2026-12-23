@@ -73,7 +73,7 @@ function Ledger({ t, rows, empty, label, match }: { t: Translator; rows: readonl
               <td className={TABLE.td}>{t(`cashier.status.${r.status}`)}</td>
               {match ? (
                 <td className={TABLE.td}>
-                  {r.status !== 'SUCCEEDED' ? '—' : r.assessedCents === null ? t('cashier.match.unknown') : r.assessedCents === r.amountCents ? t('cashier.match.yes') : t('cashier.match.no', { amount: dirhams(t, r.assessedCents) })}
+                  {r.status !== 'SUCCEEDED' ? '—' : r.purpose === 'COURT_FEE_COMPLETION' ? t('cashier.match.completion') : r.assessedCents === null ? t('cashier.match.unknown') : r.assessedCents === r.amountCents ? t('cashier.match.yes') : t('cashier.match.no', { amount: dirhams(t, r.assessedCents) })}
                   {r.status === 'SUCCEEDED' && r.assessedCents !== null && r.assessedCents !== r.amountCents && r.assessedUncertain ? <ProvisionalMark block text={provisional} /> : null}
                 </td>
               ) : null}

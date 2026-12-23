@@ -2,7 +2,7 @@
 
 import { SECURITY_POLICY } from '@mahkama/core';
 import { useId, useRef, useState } from 'react';
-import { apiPost, navigate } from '@/components/client/api';
+import { apiPost, apiPostBytes, navigate } from '@/components/client/api';
 import { errorText, tr, type Dict } from '@/components/client/messages';
 import { clearRequestKey, requestKeyFor } from '@/components/client/request-key';
 import { Button } from '@/components/ui/Button';
@@ -34,19 +34,23 @@ interface FieldBase {
   readonly missing: string;
   /** asked only while another field holds this value, or one of these */
   readonly showWhen?: { readonly name: string; readonly value: string | readonly string[] };
+  /** left empty, the value is not sent: always, or only while another field holds one of these */
+  readonly optional?: boolean | { readonly name: string; readonly value: readonly string[] };
 }
 
 export type Field = FieldBase &
   (
     | { readonly kind: 'textarea'; readonly max: number }
-    | { readonly kind: 'text'; readonly max: number }
+    | { readonly kind: 'text'; readonly max: number; /** written in Arabic, not a reference read left to right */ readonly arabic?: boolean }
     | { readonly kind: 'date' }
     | { readonly kind: 'days'; readonly min: number; readonly max: number }
     /** typed in dirhams, sent in cents */
     | { readonly kind: 'amount' }
     | { readonly kind: 'select'; readonly choices: readonly Choice[]; readonly placeholder: string; /** chooses among the choices of this field alone, never sent */ readonly local?: boolean }
     | { readonly kind: 'radio'; readonly choices: readonly Choice[]; /** the choices of the group that field holds */ readonly groupBy?: string; readonly empty?: string; readonly local?: boolean; /** the choices are 'true' and 'false', sent as a boolean */ readonly boolean?: boolean }
-    | { readonly kind: 'ticks'; readonly choices: readonly Choice[] }
+    | { readonly kind: 'ticks'; readonly choices: readonly Choice[]; /** the choices of the group that field holds */ readonly groupBy?: string }
+    /** a PDF sent as the body of the upload, the other values and the secret in its header (never in the address) */
+    | { readonly kind: 'file' }
   );
 
 /** Dirhams as typed («1500,50») to cents, or null. */
@@ -55,6 +59,13 @@ function centsOf(text: string): number | null {
   if (!match) return null;
   const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
   return cents >= 1 ? cents : null;
+}
+
+/** Base64url of the UTF-8 bytes of a JSON text, without padding (the header «X-Certificate»). */
+function base64Url(text: string): string {
+  let binary = '';
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 /** What is said of the choice held, when the field has something to say of any: mounted empty first, so that it is announced. */
@@ -103,6 +114,7 @@ export function SignedActWindow({
   const [secret, setSecret] = useState('');
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const [ticks, setTicks] = useState<Readonly<Record<string, readonly string[]>>>({});
+  const [file, setFile] = useState<File | null>(null);
   const requestKey = useRef('');
 
   const shown = (field: Field) => {
@@ -114,8 +126,11 @@ export function SignedActWindow({
   const set = (name: string, value: string) => { setValues((v) => ({ ...v, [name]: value })); };
 
   const read = (field: Field): unknown => {
+    if (field.kind === 'file') return file;
     if (field.kind === 'ticks') {
-      const picked = ticks[field.name] ?? [];
+      // Only what is offered now: a tick of a group left is not sent.
+      const offered = new Set(choicesOf(field).map((c) => c.value));
+      const picked = (ticks[field.name] ?? []).filter((v) => offered.has(v));
       return picked.length > 0 ? picked : null;
     }
     const raw = (values[field.name] ?? '').trim();
@@ -129,16 +144,24 @@ export function SignedActWindow({
     return raw;
   };
 
+  const mayBeEmpty = (field: Field) => {
+    const { optional } = field;
+    return typeof optional === 'object' ? optional.value.includes(values[optional.name] ?? '') : optional === true;
+  };
+
   const act = async () => {
+    let upload: File | null = null;
     const body: Record<string, unknown> = { ...fixed };
     for (const field of fields) {
       if (!shown(field)) continue;
       const value = read(field);
       if (value === null) {
+        if (mayBeEmpty(field)) continue;
         setError(field.missing);
         return;
       }
-      if (!((field.kind === 'select' || field.kind === 'radio') && field.local)) body[field.name] = value;
+      if (field.kind === 'file') upload = value as File;
+      else if (!((field.kind === 'select' || field.kind === 'radio') && field.local)) body[field.name] = value;
     }
     if (signed && secret === '') {
       setError(t('case.act.secretMissing'));
@@ -146,9 +169,11 @@ export function SignedActWindow({
     }
     setBusy(true);
     setError(null);
-    const res = await apiPost(`/api/v1/cases/${caseFileId}/actions/${code}`, signed ? { ...body, secret } : body, {
-      'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, keyName),
-    });
+    const sent = signed ? { ...body, secret } : body;
+    const key = { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, keyName) };
+    const res = upload
+      ? await apiPostBytes(`/api/v1/cases/${caseFileId}/uploads/${code}`, { name: upload.name }, upload, { ...key, 'X-Certificate': base64Url(JSON.stringify(sent)) })
+      : await apiPost(`/api/v1/cases/${caseFileId}/actions/${code}`, sent, key);
     setBusy(false);
     setSecret('');
     if (!res.ok) {
@@ -161,13 +186,18 @@ export function SignedActWindow({
     navigate(window.location.pathname);
   };
 
+  /** The choices offered now: of the group held, when the field is grouped by another. */
+  function choicesOf(field: Field & { readonly kind: 'radio' | 'ticks' }): readonly Choice[] {
+    const { groupBy, choices } = field;
+    return groupBy ? choices.filter((c) => c.group === values[groupBy]) : choices;
+  }
+
   const control = (field: Field) => {
     const fieldId = `${id}-${field.name}`;
     const hint = field.hint ? <p id={`${fieldId}-hint`} className="mb-2 text-sm text-text-muted">{field.hint}</p> : null;
     const described = field.hint ? { 'aria-describedby': `${fieldId}-hint` } : {};
     if (field.kind === 'ticks' || field.kind === 'radio') {
-      const groupBy = field.kind === 'radio' ? field.groupBy : undefined;
-      const choices = groupBy ? field.choices.filter((c) => c.group === values[groupBy]) : field.choices;
+      const choices = choicesOf(field);
       return (
         <fieldset key={field.name}>
           <legend className="mb-1.5 block font-medium">{field.label}</legend>
@@ -209,7 +239,8 @@ export function SignedActWindow({
         <label htmlFor={fieldId} className="mb-1.5 block font-medium">{field.label}</label>
         {hint}
         {field.kind === 'textarea' ? <textarea rows={4} maxLength={field.max} {...common} /> : null}
-        {field.kind === 'text' ? <input type="text" dir="ltr" maxLength={field.max} {...common} /> : null}
+        {field.kind === 'text' ? <input type="text" {...(field.arabic ? {} : { dir: 'ltr' })} maxLength={field.max} {...common} /> : null}
+        {field.kind === 'file' ? <input id={fieldId} type="file" accept=".pdf" {...described} onChange={(e) => { setFile(e.target.files?.[0] ?? null); }} /> : null}
         {field.kind === 'date' ? <input type="date" {...common} /> : null}
         {field.kind === 'days' ? <input type="number" min={field.min} max={field.max} dir="ltr" {...common} /> : null}
         {field.kind === 'amount' ? <input type="text" inputMode="decimal" dir="ltr" {...common} /> : null}
@@ -236,6 +267,7 @@ export function SignedActWindow({
           setSecret('');
           setValues({});
           setTicks({});
+          setFile(null);
           requestKey.current = requestKeyFor(caseFileId, keyName);
           setOpen(true);
         }}

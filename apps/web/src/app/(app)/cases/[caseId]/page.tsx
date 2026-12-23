@@ -1,4 +1,4 @@
-import { formatMoroccoDate, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, SECURITY_POLICY, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
+import { clientParties, formatMoroccoDate, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, SECURITY_POLICY, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
 import { NotificationList } from '@/components/shell/NotificationList';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
@@ -22,6 +22,9 @@ import { expertIncidentActs } from '@/components/case/expert-incident-acts';
 import { prosecutionActs } from '@/components/case/prosecution-acts';
 import { IncompetencePanel, PresentationPanel } from '@/components/case/ProsecutionPanels';
 import { incompetenceTrackOf, presentationOf } from '@/server/prosecution/view';
+import { PREPARATION_ACTS, preparationActs } from '@/components/case/preparation-acts';
+import { PreparationOrdersPanel } from '@/components/case/PreparationOrdersPanel';
+import { originalChoicesOf, preparationOrdersOf } from '@/server/orders/view';
 import { expertRoll, investigationRegister, missionChoice } from '@/server/investigations/view';
 import { exchangePartiesOf, type BriefView } from '@/server/briefs/view';
 import { readyHearingsOf } from '@/server/briefs/ready-hearings';
@@ -254,7 +257,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     }
   }
   // «إنهاء النيابة» is taken beside each counsel of a party (lot 4ب), not in the bar.
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !PANEL_ACTS.includes(a.code) && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.'));
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !PANEL_ACTS.includes(a.code) && !PREPARATION_ACTS.includes(a.code) && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.'));
   const endCounselAct = actions.find((a) => a.code === 'case.counsel.end');
   const courtSide = onCourtSide(context.subject, resource.snapshot);
   // The three acts of the exchange of briefs (lot 4ج), each only when the core listed it for this subject.
@@ -399,6 +402,20 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const track = await incompetenceTrackOf(context.subject, resource.snapshot, clock.now());
   const prosecution = prosecutionActs({ t, dict: actDict, caseFileId, actions, linesOf, presentation, track, briefs: view.briefs });
 
+  // Lot 4ح: the orders of the preparation as the server gives them, and the documents an original may be asked of.
+  const preparation = await preparationOrdersOf(context.subject, resource.snapshot, clock.now());
+  const preparationButtons = preparationActs({
+    t,
+    dict: actDict,
+    caseFileId,
+    actions,
+    linesOf,
+    parties: view.parties.map((p) => ({ id: p.id, name: p.displayName })),
+    clientPartyIds: clientParties(context.subject, resource.snapshot).map((p) => p.partyId),
+    briefs: view.briefs,
+    originals: has('case.order.produce-original') ? await originalChoicesOf(context.subject, resource.snapshot) : [],
+  });
+
   // The tabs of the subject's row in the table of the core (decision 93).
   const all: (TabItem & { id: CaseTab })[] = [
     { id: 'timeline', label: t('case.tabs.timeline'), content: <Timeline t={t} view={view} courtDegree={h.courtDegree} /> },
@@ -510,16 +527,29 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
         <div className="min-w-0">
           <IncompetencePanel t={t} caseFileId={caseFileId} track={track} now={clock.now()} buttons={prosecution.incompetenceButtons} />
           <PresentationPanel t={t} caseFileId={caseFileId} presentation={presentation} now={clock.now()} buttons={prosecution.presentationButtons} />
+          <PreparationOrdersPanel
+            t={t}
+            caseFileId={caseFileId}
+            requests={preparation.requests}
+            orders={preparation.orders}
+            courtSide={courtSide}
+            now={clock.now()}
+            requestButtons={preparationButtons.ofRequest}
+            orderButtons={preparationButtons.ofOrder}
+          />
           {investigationSection}
           <Tabs items={tabs} label={t('case.tabs.label')} />
         </div>
         <aside aria-labelledby="actions-title" className="card h-fit px-5 py-5">
           <h2 id="actions-title" className="text-xl">{t('case.actions.title')}</h2>
           <p className="mt-2 text-sm text-text-muted">{t('case.actions.intro')}</p>
-          {barActions.length === 0 ? (
+          {barActions.length === 0 && preparationButtons.bar.length === 0 ? (
             <p className="mt-4">{t('case.actions.empty')}</p>
           ) : (
             <ul className="mt-4 space-y-4">
+              {preparationButtons.bar.map((button, index) => (
+                <li key={index} className="border-t border-line pt-3">{button}</li>
+              ))}
               {barActions.map((a) => (
                 <li key={a.code} className="border-t border-line pt-3">
                   {ACT_PAGES[a.code] ? (

@@ -113,3 +113,20 @@ export async function preparationOrdersOf(subject: UserSubject, snapshot: CaseSn
     }),
   };
 }
+
+/**
+ * The documents «طلب الإدلاء بالأصل» may be asked of, to the court's side alone: those a party filed electronically and the
+ * whole file reads, as the act itself checks them again (acts.ts, orderOriginals).
+ */
+export async function originalChoicesOf(
+  subject: UserSubject,
+  snapshot: CaseSnapshot,
+): Promise<{ id: string; partyId: string; docType: string; title: string | null; depositedAt: Date }[]> {
+  if (!onCourtSide(subject, snapshot)) return [];
+  const rows = await getDb().document.findMany({
+    where: { caseFileId: snapshot.caseFileId, generated: false, channel: 'ELECTRONIC', withdrawnAt: null, visibility: 'CASE', depositedByPartyId: { not: null } },
+    orderBy: [{ depositedAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, docType: true, title: true, depositedAt: true, depositedByPartyId: true },
+  });
+  return rows.flatMap(({ depositedByPartyId, ...d }) => (depositedByPartyId ? [{ ...d, partyId: depositedByPartyId }] : []));
+}

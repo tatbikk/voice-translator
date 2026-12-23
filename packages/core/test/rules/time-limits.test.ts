@@ -353,7 +353,8 @@ describe('time limits in plain language', () => {
 
   it('runs an event by a rule written after it only when that rule states it applies from an earlier day (lot 4ز, R4G-7)', () => {
     const [today] = sets.filter((set) => set.validTo === null);
-    const before = sets.find((set) => set.validTo === today?.validFrom);
+    // The version in force before the two rules of lot 4ز were written.
+    const before = sets.filter((set) => !set.rules.some((r) => r.code === 'INCOMPETENCE_RULING')).at(-1);
     if (!today || !before) throw new Error('two versions of the table');
     expect(limitRuleFor('INCOMPETENCE_RULING', '2026-12-10', before, today)).toMatchObject({ set: { version: today.version } });
     expect(limitRuleFor('INCOMPETENCE_RULING', '2026-08-22', before, today)).toBeNull();

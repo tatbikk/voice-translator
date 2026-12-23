@@ -634,5 +634,6 @@
   "prosecution.row.received": "توصلتم بالملف، ولم تحدد مهلة الاطلاع.",
   "prosecution.row.lastDay": "آخر يوم في مهلة الاطلاع: {day}",
   "prosecution.row.concluded": "أودعت المستنتجات الكتابية.",
-  "prosecution.row.concludedLate": "أودعت المستنتجات الكتابية بعد المهلة."
+  "prosecution.row.concludedLate": "أودعت المستنتجات الكتابية بعد المهلة.",
+  "cashier.match.completion": "استكمال للرسم بناء على إنذار (المادة 619)"
 }
