@@ -282,4 +282,7 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // Phase 4, lot 4ي: two files of the same company client (seed-data/lawyer-office.ts).
   { court: 'firstInstance', number: 1248, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 37, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1249, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 38, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4ك: the tools of the spaces (seed-data/space-tools.ts).
+  { court: 'firstInstance', number: 1250, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 39, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1251, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 40, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

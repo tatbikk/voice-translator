@@ -30,6 +30,7 @@ import { seedLot7 } from './seed-lot7';
 import { seedBriefs } from './seed-briefs';
 import { seedClaimFiles } from './seed-claims';
 import { seedDemoAssistant } from './seed-lawyer-office';
+import { seedSpaceTools } from './seed-space-tools';
 import { seedExpertRoll, seedLegalAid } from './seed-investigations';
 import { seedExpertFiles } from './seed-expert';
 import { seedPreparationFiles } from './seed-preparation';
@@ -393,10 +394,13 @@ async function main(): Promise<void> {
   // Phase 4, lot 4ي: the one running delegation of the demo data (seed-lawyer-office.ts).
   const delegations = await seedDemoAssistant();
 
+  // Phase 4, lot 4ك: the running limits and the legal aid of files 1250 and 1251 (seed-space-tools.ts).
+  const spaceTools = await seedSpaceTools(env.MIGRATION_DATABASE_URL, courtIds);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles, claimFiles, delegations }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles, claimFiles, delegations, spaceTools }));
   await closeDb();
 }
 

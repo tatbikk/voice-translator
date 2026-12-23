@@ -25,6 +25,8 @@ export const PAGE_TITLES = {
   activate: 'تفعيل الحساب', // contract §7
   dashboard: 'لوحة البداية', // contract §7, study
   office: 'حساب المكتب', // screens.office; study, «من حساب مكتبه»
+  calculator: 'الآلة الحاسبة', // screens.cases-:caseId-calculator; conception, line 355
+  deadlines: 'تقويم الآجال', // screens.deadlines; conception, line 177
   notifications: 'الإشعارات', // contract §7
   account: 'الحساب الشخصي', // contract §7, study (fifth element of the top bar)
   reauth: 'إعادة التحقق من الهوية', // contract §7
@@ -787,4 +789,35 @@ export const OFFICE = {
   casablanca: 'الدار البيضاء', // localities.casablanca
   noChange: /لم يتغير شيء/, // errors.NO_CHANGE
   partiesTab: 'الأطراف', // case.tabs.parties
+} as const;
+
+/** Phase 4, lot 4ك: the tools of the spaces (i18n space-tools.json and space-tools-ui.json). */
+export const SPACE_TOOLS = {
+  notes: 'نص ملاحظاتي',
+  save: 'حفظ',
+  notesSaved: 'حفظت ملاحظاتكم.',
+  calculator: 'الآلة الحاسبة',
+  calculate: 'احتساب',
+  ruleField: 'القاعدة',
+  from: 'من تاريخ',
+  to: 'إلى تاريخ',
+  principal: 'أصل الدين بالدرهم',
+  rate: 'السعر السنوي بالمائة',
+  explanation: 'كيف احتسب هذا الأجل',
+  template: 'صيغة جاهزة',
+  orderText: 'نص الأمر',
+  office: 'المكتب المأمور بالتنفيذ',
+  replaceKeep: 'الاحتفاظ بنصي',
+  secret: 'الرمز السري للتوقيع',
+  confirm: 'تأكيد',
+  awaited: 'في انتظار التنفيذ',
+  executed: 'نفذ الأمر',
+  executedChoice: 'نفذ الأمر',
+  executionDay: 'تاريخ ما تم',
+  executionNote: 'بيان ما تم أو سبب التعذر',
+  download: 'تنزيل الملف',
+  nav: 'تقويم الآجال',
+  noticeExplanation: 'ما معنى هذا الإشعار؟',
+  stage: 'أين وصلت الدعوى؟',
+  stageNow: 'يتبادل الأطراف مذكراتهم ومستنداتهم تحت إشراف القاضي المقرر',
 } as const;

@@ -1,9 +1,19 @@
-import { authorize, clientParties, formatMoroccoDate, isLawyerAssistantRole, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, SECURITY_POLICY, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
+import { authorize, clientParties, formatMoroccoDate, moroccoDay, isLawyerAssistantRole, lawArticles, onCourtSide, orderableChannels, ORDERED_CHANNELS, roleLabelKey, SECURITY_POLICY, statusLabelKey, type CaseTab, type HearingProposal, type RoleCode } from '@mahkama/core';
 import { NotificationList } from '@/components/shell/NotificationList';
 import type { Metadata } from 'next';
 import { translator, type Translator } from '@/i18n/translate';
 import { CaseNumber } from '@/components/ui/CaseNumber';
-import { DeadlineCounter, type DeadlineState } from '@/components/ui/DeadlineCounter';
+import { DeadlineCounter } from '@/components/ui/DeadlineCounter';
+import { deadlineState } from '@/components/case/deadline-state';
+import { LimitExplanation } from '@/components/case/LimitExplanation';
+import { JudgeNotesPanel } from '@/components/case/JudgeNotesPanel';
+import { FileDownloadCard, LegalAidPanel, LitigantStagePanel } from '@/components/case/SpacePanels';
+import { SignedActWindow } from '@/components/case/SignedActWindow';
+import { WrittenOrdersPanel } from '@/components/case/WrittenOrdersPanel';
+import { WrittenOrderWindow } from '@/components/case/WrittenOrderWindow';
+import { judgeNotesOf } from '@/server/notes/judge-notes';
+import { legalAidOf } from '@/server/cases/legal-aid';
+import { writtenOrdersOf } from '@/server/orders/written';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { ProvisionalMark } from '@/components/ui/ProvisionalMark';
@@ -62,7 +72,6 @@ import { screenMetadata } from '@/server/page-metadata';
 export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens.case');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const APPROACHING_MS = 3 * 86_400_000;
 
 /** The acts executed from the action bar (Phase 2), by the fields their window asks for. */
 const ACT_KINDS: Readonly<Record<string, ActKind>> = {
@@ -106,6 +115,9 @@ const PANEL_ACTS: readonly string[] = [
   'case.incompetence.raise',
   'case.incompetence.record-judgment',
 ];
+
+/** «أمر بصيغة القاضي» and the record of its execution (lot 4ك), offered in their own section. */
+const WRITTEN_ORDER_ACTS: readonly string[] = ['case.order.written', 'case.order.record-execution'];
 
 /** The acts of lot 4و offered beside each party too, for that party alone (plan decision 7). */
 const PARTY_ACTS = ['case.summons.reissue', 'case.service.order-channel'] as const;
@@ -170,7 +182,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'case.amount', 'exchange.', 'investigations.', 'case.address.', 'case.parties.address.', 'localities.']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'case.amount', 'exchange.', 'investigations.', 'case.address.', 'case.parties.address.', 'localities.', 'roles.', 'writtenOrders.', 'judgeNotes.']);
   // «إشعار بتغيير العنوان» and «تعيين محل المخابرة» (lot 4ي): the clients and the files reached, read only for counsel who holds one.
   const addressOptions = actions.some((a) => a.code === 'case.address.change-notice' || a.code === 'case.address.elect')
     ? await addressChangeOptions(context.subject, resource.snapshot, clock.now())
@@ -266,7 +278,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     }
   }
   // «إنهاء النيابة» is taken beside each counsel of a party (lot 4ب), not in the bar.
-  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !PANEL_ACTS.includes(a.code) && !PREPARATION_ACTS.includes(a.code) && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.'));
+  const barActions = actions.filter((a) => !a.code.startsWith('case.certificate.assess.') && !(FAILURE_ACTS as readonly string[]).includes(a.code) && a.code !== 'case.counsel.end' && a.code !== 'case.brief.serve' && !PANEL_ACTS.includes(a.code) && !PREPARATION_ACTS.includes(a.code) && !WRITTEN_ORDER_ACTS.includes(a.code) && !a.code.startsWith('case.investigation.') && !a.code.startsWith('case.expert.'));
   const endCounselAct = actions.find((a) => a.code === 'case.counsel.end');
   const courtSide = onCourtSide(context.subject, resource.snapshot);
   // The three acts of the exchange of briefs (lot 4ج), each only when the core listed it for this subject.
@@ -425,6 +437,19 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
     originals: has('case.order.produce-original') ? await originalChoicesOf(context.subject, resource.snapshot) : [],
   });
 
+  // Lot 4ك: the tools of the spaces, each only as the server gives it to this subject.
+  const authContext = { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() };
+  const notes = await judgeNotesOf(context.subject, resource.snapshot, authContext);
+  const writtenOrders = await writtenOrdersOf(context.subject, resource.snapshot);
+  const giveAct = actions.find((a) => a.code === 'case.order.written');
+  const recordAct = actions.find((a) => a.code === 'case.order.record-execution');
+  const legalAid = await legalAidOf(context.subject, resource.snapshot);
+  // The litigant's own space, as «الحساب الشخصي» knows it: the core's action on his own contact.
+  const litigant = authorize(context.subject, 'litigant.verify-contact', { kind: 'own-contact', userId: context.subject.userId }, authContext).allowed;
+  const calculates = authorize(context.subject, 'case.calculator.use', resource, authContext).allowed;
+  const downloads = authorize(context.subject, 'case.file.download', resource, authContext).allowed;
+  const today = moroccoDay(clock.now());
+
   // The tabs of the subject's row in the table of the core (decision 93).
   const all: (TabItem & { id: CaseTab })[] = [
     { id: 'timeline', label: t('case.tabs.timeline'), content: <Timeline t={t} view={view} courtDegree={h.courtDegree} /> },
@@ -472,7 +497,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       label: t('case.tabs.notifications'),
       content: (
         <>
-          <NotificationList t={t} items={view.notifications.rows} emptyKey="case.notifications.empty" />
+          <NotificationList t={t} items={view.notifications.rows} emptyKey="case.notifications.empty" litigantHelp={litigant} />
           {view.notifications.total > view.notifications.rows.length ? (
             <p className="mt-4 text-sm">
               {t('case.notifications.more', { shown: view.notifications.rows.length, total: view.notifications.total })}{' '}
@@ -534,6 +559,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       <FailedServiceParties rows={failedParties} caseFileId={resource.snapshot.caseFileId} lines={failureLines} t={t} dict={actDict} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
+          {litigant ? <LitigantStagePanel t={t} status={h.status} /> : null}
+          <LegalAidPanel t={t} grants={legalAid} />
           <IncompetencePanel t={t} caseFileId={caseFileId} track={track} now={clock.now()} buttons={prosecution.incompetenceButtons} />
           <PresentationPanel t={t} caseFileId={caseFileId} presentation={presentation} now={clock.now()} buttons={prosecution.presentationButtons} />
           <PreparationOrdersPanel
@@ -546,8 +573,60 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
             requestButtons={preparationButtons.ofRequest}
             orderButtons={preparationButtons.ofOrder}
           />
+          <WrittenOrdersPanel
+            t={t}
+            caseFileId={caseFileId}
+            courtDegree={h.courtDegree}
+            orders={writtenOrders}
+            giveButton={
+              giveAct ? (
+                <WrittenOrderWindow
+                  caseFileId={caseFileId}
+                  label={giveAct.label}
+                  lines={linesOf(giveAct)}
+                  dict={actDict}
+                  data={{ number: `${String(h.number.number)}/${String(h.number.code)}/${String(h.number.year)}`, court: h.courtName, hearing: h.nextHearing ? dateTime(t, h.nextHearing) : null }}
+                  parties={view.parties.map((p) => ({ id: p.id, name: p.displayName }))}
+                />
+              ) : null
+            }
+            recordButton={(order) =>
+              recordAct ? (
+                <SignedActWindow
+                  caseFileId={caseFileId}
+                  code="case.order.record-execution"
+                  target={order.id}
+                  testId="case.order.record-execution"
+                  label={recordAct.label}
+                  lines={linesOf(recordAct)}
+                  dict={actDict}
+                  fixed={{ orderId: order.id }}
+                  fields={[
+                    { kind: 'radio', name: 'outcome', label: t('writtenOrders.record.outcome'), missing: t('writtenOrders.record.outcomeMissing'), choices: (['EXECUTED', 'IMPOSSIBLE'] as const).map((value) => ({ value, label: t(`writtenOrders.record.${value}`) })) },
+                    { kind: 'date', name: 'on', label: t('writtenOrders.record.on'), missing: t('writtenOrders.record.onMissing'), min: moroccoDay(order.orderedAt), max: today },
+                    { kind: 'textarea', name: 'note', label: t('writtenOrders.record.note'), missing: t('writtenOrders.record.noteMissing'), max: 2000 },
+                  ]}
+                />
+              ) : null
+            }
+          />
           {investigationSection}
           <Tabs items={tabs} label={t('case.tabs.label')} />
+          {notes ? (
+            <JudgeNotesPanel
+              caseFileId={caseFileId}
+              initialText={notes.text}
+              initialRevision={notes.revision}
+              savedLabel={notes.updatedAt ? t('judgeNotes.lastSaved', { date: dateTime(t, notes.updatedAt) }) : t('judgeNotes.never')}
+              dict={actDict}
+            />
+          ) : null}
+          {calculates ? (
+            <p className="mt-4">
+              <a href={`/cases/${caseFileId}/calculator`} className={buttonClass('secondary', 'no-underline')}>{t('calculator.link')}</a>
+            </p>
+          ) : null}
+          {downloads ? <FileDownloadCard t={t} caseFileId={caseFileId} /> : null}
         </div>
         <aside aria-labelledby="actions-title" className="card h-fit px-5 py-5">
           <h2 id="actions-title" className="text-xl">{t('case.actions.title')}</h2>
@@ -957,14 +1036,6 @@ function Services({ t, view }: { t: Translator; view: CaseView }) {
   );
 }
 
-function deadlineState(status: string, endsAt: Date, now: Date): { state: DeadlineState; key: string } {
-  if (status === 'MET') return { state: 'running', key: 'met' };
-  if (status === 'CLOSED') return { state: 'running', key: 'closed' };
-  if (status === 'ELAPSED' || endsAt.getTime() <= now.getTime()) return { state: 'elapsed', key: 'elapsed' };
-  if (endsAt.getTime() - now.getTime() <= APPROACHING_MS) return { state: 'approaching', key: 'approaching' };
-  return { state: 'running', key: 'running' };
-}
-
 function Deadlines({ t, view, now }: { t: Translator; view: CaseView; now: Date }) {
   if (view.deadlines.length === 0) return <Empty text={t('case.deadlines.empty')} />;
   return (
@@ -991,6 +1062,7 @@ function Deadlines({ t, view, now }: { t: Translator; view: CaseView; now: Date 
                   {d.effectOnExpiry ? <p className="mt-1 font-normal text-text-muted">{t('case.deadlines.onExpiry', { effect: t(`case.deadlines.effect.${d.effectOnExpiry}`) })}</p> : null}
                   {d.uncertain ? <p className="mt-1 font-normal text-approaching">{t('case.deadlines.uncertain')}</p> : null}
                   {d.courtDecides ? <p className="mt-1 font-normal text-approaching">{t('case.deadlines.courtDecides')}</p> : null}
+                  <LimitExplanation t={t} explanation={d.explanation} />
                 </th>
                 <td className={TABLE.td}>{d.party ?? t('case.deadlines.file')}</td>
                 <td className={TABLE.td}>{dateTime(t, d.startsAt)}</td>

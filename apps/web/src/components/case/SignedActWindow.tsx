@@ -42,7 +42,7 @@ export type Field = FieldBase &
   (
     | { readonly kind: 'textarea'; readonly max: number }
     | { readonly kind: 'text'; readonly max: number; /** written in Arabic, not a reference read left to right */ readonly arabic?: boolean }
-    | { readonly kind: 'date' }
+    | { readonly kind: 'date'; readonly min?: string; readonly max?: string }
     | { readonly kind: 'days'; readonly min: number; readonly max: number }
     /** typed in dirhams, sent in cents */
     | { readonly kind: 'amount' }
@@ -243,7 +243,7 @@ export function SignedActWindow({
         {field.kind === 'textarea' ? <textarea rows={4} maxLength={field.max} {...common} /> : null}
         {field.kind === 'text' ? <input type="text" {...(field.arabic ? {} : { dir: 'ltr' })} maxLength={field.max} {...common} /> : null}
         {field.kind === 'file' ? <input id={fieldId} type="file" accept=".pdf" {...described} onChange={(e) => { setFile(e.target.files?.[0] ?? null); }} /> : null}
-        {field.kind === 'date' ? <input type="date" {...common} /> : null}
+        {field.kind === 'date' ? <input type="date" {...(field.min ? { min: field.min } : {})} {...(field.max ? { max: field.max } : {})} {...common} /> : null}
         {field.kind === 'days' ? <input type="number" min={field.min} max={field.max} dir="ltr" {...common} /> : null}
         {field.kind === 'amount' ? <input type="text" inputMode="decimal" dir="ltr" {...common} /> : null}
         {field.kind === 'select' ? (

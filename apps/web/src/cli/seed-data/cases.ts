@@ -21,7 +21,7 @@ export interface DemoParty {
   readonly addressSource: 'DECLARED' | 'COMMERCIAL_REGISTER';
   /** the number of the party's national identity card, which the simulated database of the card answers (lot 6ج) */
   readonly idNumber?: string;
-  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered' | 'lawyer.claiming' | 'lawyer.countering' | 'lawyer.partner';
+  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered' | 'lawyer.claiming' | 'lawyer.countering' | 'lawyer.partner' | 'lawyer.manager';
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
   /** the party is linked to this demo litigant's account, which accepted electronic service (lot 4هـ) */
@@ -777,6 +777,39 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     ],
     claims: [
       { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 33_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  // Phase 4, lot 4ك: the tools of the spaces (seed-data/space-tools.ts).
+  {
+    number: 1250,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن أشغال صيانة',
+    rapporteur: 'judge.rapporteur.ninth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'NATURAL', name: 'السيد دال نون', quality: 'مدع', address: 'الدار البيضاء، حي النموذج، رقم 104', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.manager' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة واو هاء للأشغال', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 106', locality: 'casablanca', addressSource: 'DECLARED' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 86_400 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  {
+    number: 1251,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء أقساط تأمين',
+    rapporteur: 'judge.rapporteur.ninth',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ياء كاف للتأمين', quality: 'مدعية', legalForm: sa, address: 'الدار البيضاء، زنقة المثال، رقم 108', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.manager' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد جيم', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 110', locality: 'casablanca', addressSource: 'DECLARED', litigant: true },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 9_600 },
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },

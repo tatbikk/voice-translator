@@ -107,6 +107,9 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/institution', guards: ['page'], actions: ['organization.space.view'], title: PAGE_TITLES.institution, session: 'active' },
   // Phase 4, lot 4ي: «حساب المكتب», for the lawyer and his assistant (art. 625).
   { path: '/office', guards: ['page'], actions: ['office.view'], title: PAGE_TITLES.office, session: 'active' },
+  // Phase 4, lot 4ك: «الآلة الحاسبة» of a file, for its judges, and «تقويم الآجال» of the lawyer and his assistant.
+  { path: '/cases/:caseId/calculator', guards: ['page'], actions: ['case.calculator.use'], title: PAGE_TITLES.calculator, session: 'active' },
+  { path: '/deadlines', guards: ['page'], actions: ['deadlines.calendar.view'], title: PAGE_TITLES.deadlines, session: 'active' },
   {
     path: '/demo/outbox',
     guards: ['demo'],
