@@ -35,10 +35,11 @@ export interface HearingSnapshot {
   readonly composition: HearingComposition | null;
 }
 
-/** The judges beside the president: «رئيس الهيئة وعضواها» (study, line 291; س141). */
+/** The judges beside the president: three sit at the second degree (art. 367); at the first, «رئيس الهيئة وعضواها» (study, line 291; س141). */
 export const MEMBERS_OF_PANEL: Readonly<Record<HearingPanelKind, number>> = { COLLEGIAL: 2, SINGLE: 0 };
 
-const ofPanel = (subject: UserSubject, hearing: HearingSnapshot) => subject.courtId !== null && subject.courtId === hearing.courtId && subject.panelId === hearing.panelId;
+type OfPanel = Pick<HearingSnapshot, 'courtId' | 'panelId'>;
+const ofPanel = (subject: UserSubject, hearing: OfPanel) => subject.courtId !== null && subject.courtId === hearing.courtId && subject.panelId === hearing.panelId;
 
 /** Whether the subject presides over the hearing: the president of its panel, or the judge in charge of a single-judge panel. */
 export function presidesHearing(subject: UserSubject, hearing: HearingSnapshot): boolean {
@@ -46,7 +47,7 @@ export function presidesHearing(subject: UserSubject, hearing: HearingSnapshot):
 }
 
 /** Whether the subject is one of the judges of the hearing's panel: they alone read why its composition changed, and the sheets of its files. */
-export function judgesHearing(subject: UserSubject, hearing: HearingSnapshot): boolean {
+export function judgesHearing(subject: UserSubject, hearing: OfPanel): boolean {
   return PANEL_ROLES.includes(subject.role) && ofPanel(subject, hearing);
 }
 

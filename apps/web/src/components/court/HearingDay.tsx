@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { TABLE } from '@/components/ui/table-style';
 import { TableFrame } from '@/components/ui/TableFrame';
 import type { CompositionChoices } from '@/server/hearings/acts';
-import type { HearingDayView } from '@/server/hearings/roll';
+import { HEARING_FILES_SHOWN, type HearingDayView } from '@/server/hearings/roll';
 import { CompositionButton, ModeButton } from './HearingActs';
 import { CompositionFacts, depositLine, MARK, ServiceMark } from './hearing-parts';
 
@@ -158,7 +158,7 @@ export function HearingDay({
             </table>
           </TableFrame>
         )}
-        {day.more > 0 ? <p className="mt-3 text-sm text-text-muted">{t('hearingDay.files.more', { count: day.more })}</p> : null}
+        {day.cut ? <p className="mt-3 text-sm text-text-muted">{t('hearingDay.files.more', { count: HEARING_FILES_SHOWN })}</p> : null}
       </section>
     </div>
   );

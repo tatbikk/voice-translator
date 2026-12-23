@@ -61,21 +61,21 @@ export interface HearingDayView {
   readonly mode: HearingMode;
   readonly composition: CompositionView | null;
   readonly files: readonly HearingRollFile[];
-  /** files of the roll beyond those shown (HEARING_FILES_SHOWN) */
-  readonly more: number;
+  /** the roll holds more than the files looked at (HEARING_FILES_SHOWN): never how many, which were not asked of the core */
+  readonly cut: boolean;
 }
 
 /** How many files of a hearing the page shows at once. */
 export const HEARING_FILES_SHOWN = 60;
 
-/** The last composition of a hearing, by name. */
-export async function compositionOf(hearingId: string): Promise<CompositionView | null> {
+/** The last composition of a hearing, by name; why it changed, to the judges of its panel alone. */
+export async function compositionOf(subject: UserSubject, hearing: Pick<HearingSnapshot, 'hearingId' | 'courtId' | 'panelId'>): Promise<CompositionView | null> {
   const db = getDb();
-  const row = await db.hearingComposition.findFirst({ where: { hearingId }, orderBy: { version: 'desc' } });
+  const row = await db.hearingComposition.findFirst({ where: { hearingId: hearing.hearingId }, orderBy: { version: 'desc' } });
   if (!row) return null;
   const users = await db.user.findMany({ where: { id: { in: [row.presidentUserId, ...row.memberUserIds, row.clerkUserId] } }, select: { id: true, fullName: true } });
   const person = (userId: string): HearingPerson => ({ userId, fullName: users.find((u) => u.id === userId)?.fullName ?? '' });
-  return { version: row.version, president: person(row.presidentUserId), members: row.memberUserIds.map(person), clerk: person(row.clerkUserId), fixedAt: row.fixedAt, reason: row.reason };
+  return { version: row.version, president: person(row.presidentUserId), members: row.memberUserIds.map(person), clerk: person(row.clerkUserId), fixedAt: row.fixedAt, reason: judgesHearing(subject, hearing) ? row.reason : null };
 }
 
 /** The listings that make the roll of a hearing: those open in it, and those a decision was taken on; never one moved away. */
@@ -106,14 +106,13 @@ export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapsh
       },
     },
   });
-  const fixed = await compositionOf(hearingId);
-  const composition = fixed && !judgesHearing(subject, hearing) ? { ...fixed, reason: null } : fixed;
+  const composition = await compositionOf(subject, hearing);
   const files: HearingRollFile[] = [];
-  let more = 0;
+  let cut = false;
   for (const listing of row.listings) {
     if (files.length === HEARING_FILES_SHOWN) {
-      more += 1;
-      continue;
+      cut = true;
+      break;
     }
     const snapshot = await caseSnapshot(listing.caseFileId, now);
     if (!snapshot || !authorize(subject, 'case.view', { kind: 'case', snapshot }, context).allowed) continue;
@@ -145,6 +144,6 @@ export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapsh
     mode: modeOf(row.modeDecisions),
     composition,
     files,
-    more,
+    cut,
   };
 }

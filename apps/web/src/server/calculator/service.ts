@@ -123,8 +123,8 @@ async function limitOf(input: z.infer<typeof Limit>, now: Date): Promise<Calcula
   };
 }
 
-/** The rules the calculator offers: those of a length the law fixes, in days, months or years. */
-const offered = (rule: TimeLimitRule) => rule.fixedByJudge !== true && rule.unit !== 'HOURS';
+/** The rules the calculator offers: those of a length the law fixes, in days, months or years; never one a judge fixes, under a ceiling or not. */
+const offered = (rule: TimeLimitRule) => rule.fixedByJudge !== true && rule.ceiling !== true && rule.unit !== 'HOURS';
 
 /** What the page was asked, from its address: read field by field, anything else left aside. */
 export async function calculate(query: Readonly<Record<string, string | string[] | undefined>>, now: Date): Promise<CalculatorState> {

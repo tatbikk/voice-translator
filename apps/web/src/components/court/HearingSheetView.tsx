@@ -29,6 +29,7 @@ function doneLine(t: Translator, step: DoneStep): string {
     if (step.code === 'BRIEF_FILED') parts.push(t(step.flag ? 'hearingSheet.done.served' : 'hearingSheet.done.notServed'));
     if (step.code === 'INCOMPETENCE_JUDGED') parts.push(t(step.flag ? 'hearingSheet.done.competent' : 'hearingSheet.done.notCompetent'));
   }
+  if (step.afterReady) parts.push(t('hearingDay.afterReady'));
   return parts.join(' — ');
 }
 

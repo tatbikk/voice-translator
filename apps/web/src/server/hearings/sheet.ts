@@ -56,6 +56,8 @@ export interface DoneStep {
   readonly partyName: string | null;
   /** a brief served or not; whether the court has jurisdiction, once judged */
   readonly flag: boolean | null;
+  /** a brief filed once the case was declared ready: the court takes no account of it (art. 106) */
+  readonly afterReady: boolean;
 }
 
 export interface LeftStep {
@@ -105,11 +107,11 @@ export async function hearingSheetOf(subject: UserSubject, snapshot: CaseSnapsho
       registeredAt: true,
       referredToProsecutionAt: true,
       rapporteur: { select: { fullName: true } },
-      nextHearing: { select: { id: true, startsAt: true, room: true, panel: { select: { name: true } }, modeDecisions: LAST_MODE } },
+      nextHearing: { select: { id: true, courtId: true, panelId: true, startsAt: true, room: true, panel: { select: { name: true } }, modeDecisions: LAST_MODE } },
       parties: { orderBy: { position: 'asc' }, select: { id: true, displayName: true, side: true, representations: { where: { endedAt: null }, select: { lawyer: { select: { fullName: true } } } } } },
       listings: { select: { outcome: true, listedAt: true, hearingId: true, hearing: { select: { startsAt: true } } } },
       assignments: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
-      briefs: { orderBy: { filedAt: 'asc' }, select: { kind: true, filedAt: true, servedAt: true, partyId: true } },
+      briefs: { orderBy: { filedAt: 'asc' }, select: { kind: true, filedAt: true, servedAt: true, partyId: true, filedAfterReady: true } },
       investigations: { orderBy: { createdAt: 'asc' }, select: { kind: true, createdAt: true, depositedAt: true, reportDepositedAt: true, heldAt: true } },
       incompetencePlea: { select: { confirmedAt: true, judgedAt: true, competent: true } },
       timeLimits: { where: { status: 'RUNNING', endsAt: { gt: now } }, orderBy: { endsAt: 'asc' }, select: { ruleCode: true, partyId: true, lastDay: true } },
@@ -118,7 +120,7 @@ export async function hearingSheetOf(subject: UserSubject, snapshot: CaseSnapsho
   const hearing = file.nextHearing;
   if (!hearing) return null;
   const [composition, ready, presentation] = await Promise.all([
-    compositionOf(hearing.id),
+    compositionOf(subject, { hearingId: hearing.id, courtId: hearing.courtId, panelId: hearing.panelId }),
     db.event.findFirst({ where: { caseFileId, action: 'case.declared-ready' }, orderBy: { seq: 'desc' }, select: { occurredAt: true } }),
     presentationOf(subject, snapshot, now),
   ]);
@@ -134,7 +136,7 @@ export async function hearingSheetOf(subject: UserSubject, snapshot: CaseSnapsho
 
   const done: DoneStep[] = [];
   const step = (code: DoneCode, at: Date | null | undefined, extra: Partial<Omit<DoneStep, 'code' | 'at'>> = {}) => {
-    if (at) done.push({ code, at, detail: null, partyName: null, flag: null, ...extra });
+    if (at) done.push({ code, at, detail: null, partyName: null, flag: null, afterReady: false, ...extra });
   };
   step('REGISTERED', file.registeredAt);
   step('RAPPORTEUR_ASSIGNED', file.assignments[0]?.createdAt);
@@ -142,7 +144,7 @@ export async function hearingSheetOf(subject: UserSubject, snapshot: CaseSnapsho
   step('PRESENTED_TO_PROSECUTION', presentation?.presentedAt);
   step('INCOMPETENCE_RAISED', file.incompetencePlea?.confirmedAt);
   step('INCOMPETENCE_JUDGED', file.incompetencePlea?.judgedAt, { flag: file.incompetencePlea?.competent ?? null });
-  for (const b of file.briefs.filter((x) => briefVisible(subject, snapshot, x))) step('BRIEF_FILED', b.filedAt, { detail: b.kind, partyName: nameOf(b.partyId), flag: b.servedAt !== null });
+  for (const b of file.briefs.filter((x) => briefVisible(subject, snapshot, x))) step('BRIEF_FILED', b.filedAt, { detail: b.kind, partyName: nameOf(b.partyId), flag: b.servedAt !== null, afterReady: b.filedAfterReady });
   for (const i of file.investigations) {
     step('INVESTIGATION_ORDERED', i.createdAt, { detail: i.kind });
     step('DEPOSIT_MADE', i.depositedAt, { detail: i.kind });

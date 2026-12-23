@@ -37,7 +37,7 @@ export function depositLine(t: Translator, d: Deposit): string {
     d.kind === 'BRIEF'
       ? t('hearingDay.deposit.brief', { kind: t(`briefs.kind.${d.code}`), date, state: t(d.served ? 'hearingDay.served' : 'hearingDay.notServed') })
       : t('hearingDay.deposit.document', { kind: t(`case.docType.${d.code}`), date });
-  return d.partyName ? `${line} — ${t('hearingDay.deposit.from', { party: d.partyName })}` : line;
+  return [line, ...(d.partyName ? [t('hearingDay.deposit.from', { party: d.partyName })] : []), ...(d.afterReady ? [t('hearingDay.afterReady')] : [])].join(' — ');
 }
 
 export function CompositionFacts({ t, composition }: { t: Translator; composition: CompositionView | null }) {

@@ -13,6 +13,8 @@ export interface Deposit {
   readonly at: Date;
   /** a brief served (art. 6); null for a document */
   readonly served: boolean | null;
+  /** a brief filed once the case was declared ready: the court takes no account of it (art. 106) */
+  readonly afterReady: boolean;
 }
 
 /** The last hearing of the file a decision was taken in, before the one given: a file only moved had none there. */
@@ -31,7 +33,7 @@ export async function depositsSince(subject: UserSubject, snapshot: CaseSnapshot
   // Without a hearing before it: since the file was registered, the application itself left out.
   const from = since ?? (await db.caseFile.findUnique({ where: { id: caseFileId }, select: { registeredAt: true } }))?.registeredAt ?? new Date(0);
   const [briefs, documents, parties] = await Promise.all([
-    db.brief.findMany({ where: { caseFileId, filedAt: { gt: from } }, select: { id: true, partyId: true, kind: true, filedAt: true, servedAt: true } }),
+    db.brief.findMany({ where: { caseFileId, filedAt: { gt: from } }, select: { id: true, partyId: true, kind: true, filedAt: true, servedAt: true, filedAfterReady: true } }),
     db.document.findMany({
       // What a brief carries is told with it; a paper brief's scan is its document.
       where: { caseFileId, generated: false, withdrawnAt: null, depositedAt: { gt: from }, briefId: null, briefFiledAs: { is: null }, ...(since === null ? { docType: { not: 'APPLICATION' } } : {}) },
@@ -41,9 +43,9 @@ export async function depositsSince(subject: UserSubject, snapshot: CaseSnapshot
   ]);
   const name = new Map(parties.map((p) => [p.id, p.displayName]));
   return [
-    ...briefs.filter((b) => briefVisible(subject, snapshot, b)).map((b): Deposit => ({ kind: 'BRIEF', code: b.kind, partyName: name.get(b.partyId) ?? null, at: b.filedAt, served: b.servedAt !== null })),
+    ...briefs.filter((b) => briefVisible(subject, snapshot, b)).map((b): Deposit => ({ kind: 'BRIEF', code: b.kind, partyName: name.get(b.partyId) ?? null, at: b.filedAt, served: b.servedAt !== null, afterReady: b.filedAfterReady })),
     ...documents
       .filter((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId, d.addresseePartyId, d.depositedByPartyId))
-      .map((d): Deposit => ({ kind: 'DOCUMENT', code: d.docType, partyName: d.depositedByPartyId ? (name.get(d.depositedByPartyId) ?? null) : null, at: d.depositedAt, served: null })),
+      .map((d): Deposit => ({ kind: 'DOCUMENT', code: d.docType, partyName: d.depositedByPartyId ? (name.get(d.depositedByPartyId) ?? null) : null, at: d.depositedAt, served: null, afterReady: false })),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
 }

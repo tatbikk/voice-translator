@@ -65,11 +65,27 @@ BEGIN
   IF NEW."version" <> 1 + (SELECT count(*) FROM "HearingComposition" c WHERE c."hearingId" = NEW."hearingId") THEN
     RAISE EXCEPTION 'HearingComposition_guard: version % of hearing % is out of turn', NEW."version", NEW."hearingId" USING ERRCODE = 'check_violation';
   END IF;
+  -- Until its day is past, by the day of the act (the platform's clock, as the application writes it).
+  IF EXISTS (SELECT 1 FROM "Hearing" h WHERE h.id = NEW."hearingId" AND (h."startsAt" AT TIME ZONE 'Africa/Casablanca')::date < (NEW."fixedAt" AT TIME ZONE 'Africa/Casablanca')::date) THEN
+    RAISE EXCEPTION 'HearingComposition_guard: the day of hearing % is past', NEW."hearingId" USING ERRCODE = 'check_violation';
+  END IF;
   -- «رئيس الهيئة وعضواها», or the one judge of a single-judge panel; each of them once, and the clerk none of them.
   SELECT CASE WHEN p."kind"::text = 'SINGLE' THEN 0 ELSE 2 END INTO members FROM "Hearing" h JOIN "Panel" p ON p.id = h."panelId" WHERE h.id = NEW."hearingId";
   SELECT count(*) INTO sitting FROM "User" u WHERE u.id = ANY(NEW."memberUserIds" || NEW."presidentUserId" || NEW."clerkUserId");
   IF cardinality(NEW."memberUserIds") <> members OR sitting <> members + 2 THEN
     RAISE EXCEPTION 'HearingComposition_guard: the composition of hearing % names % members, each once', NEW."hearingId", members USING ERRCODE = 'check_violation';
+  END IF;
+  -- Each a judge of the panel, and the clerk a hearing clerk of the court, their role and account standing (core, compositionProblem).
+  IF EXISTS (
+    SELECT 1 FROM unnest(NEW."memberUserIds" || NEW."presidentUserId") AS judge(id)
+     WHERE NOT EXISTS (
+       SELECT 1 FROM "RoleAssignment" r JOIN "User" u ON u.id = r."userId" JOIN "Hearing" h ON h.id = NEW."hearingId"
+        WHERE r."userId" = judge.id AND r."courtId" = h."courtId" AND r."panelId" = h."panelId" AND r."revokedAt" IS NULL AND u."disabledAt" IS NULL
+          AND r."role"::text IN ('PANEL_PRESIDENT', 'PANEL_MEMBER', 'JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR')))
+     OR NOT EXISTS (
+       SELECT 1 FROM "RoleAssignment" r JOIN "User" u ON u.id = r."userId" JOIN "Hearing" h ON h.id = NEW."hearingId"
+        WHERE r."userId" = NEW."clerkUserId" AND r."courtId" = h."courtId" AND r."role"::text = 'CLERK_HEARING' AND r."revokedAt" IS NULL AND u."disabledAt" IS NULL) THEN
+    RAISE EXCEPTION 'HearingComposition_guard: the composition of hearing % names someone who may not sit in it', NEW."hearingId" USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END;

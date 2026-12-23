@@ -413,8 +413,8 @@ async function presentationScopeOf(db: Pick<Prisma.TransactionClient, 'document'
 
 /**
  * The prosecution's conclusions that tell of a brief not served (core, WithheldConclusions): those filed since a plea was
- * confirmed on it, until it is served or ruled on (R4G-2); and those declared to mention it, until it is served, or known by the
- * judgment on the plea made in it (F4-22; lot 5أ).
+ * confirmed on it, until it is served or ruled on (R4G-2); and those declared to mention it, until it is served,
+ * whatever was ruled on a plea made in it (F4-22; lot 5أ, R5A-1).
  */
 async function withheldConclusionsOf(
   db: Pick<Prisma.TransactionClient, 'document' | 'conclusionsMention'>,
@@ -427,7 +427,7 @@ async function withheldConclusionsOf(
     withheld.push({ documentIds: documents.map((d) => d.id), partyId: plea.brief.partyId });
   }
   const mentions = await db.conclusionsMention.findMany({
-    where: { document: { is: { caseFileId } }, brief: { is: { servedAt: null, pleas: { none: { judgedAt: { not: null } } } } } },
+    where: { document: { is: { caseFileId } }, brief: { is: { servedAt: null } } },
     select: { documentId: true, brief: { select: { partyId: true } } },
   });
   for (const m of mentions) withheld.push({ documentIds: [m.documentId], partyId: m.brief.partyId });
