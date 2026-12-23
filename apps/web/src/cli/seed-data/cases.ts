@@ -864,14 +864,14 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
     ],
   },
-  // Phase 8, lot 8ب: in preparation, held by the demo rapporteur; its application and two briefs carry their words, for
+  // Phase 8, lot 8ب: in preparation, held by a rapporteur of its own; its application and two briefs carry their words, for
   // «المذكرة التركيبية» (seed-data/ai-summary.ts).
   {
     number: 1800,
     kind: 'FIRST_INSTANCE',
     caseType: '8201',
     subject: 'أداء ثمن معدات مكتبية',
-    rapporteur: 'judge.rapporteur',
+    rapporteur: 'judge.rapporteur.tenth',
     panel: 'fiFirst',
     parties: [
       { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة سين راء للمعدات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، زنقة النموذج، رقم 180', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.opposing' },

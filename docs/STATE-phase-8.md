@@ -15,7 +15,7 @@
   - **الاقتراح** `server/ai/proposals.ts`: `keepProposal` و`proposalsOf` و`closeProposal`، لكل وظيفة قواعد تعديلها.
   - **المتصفح:** شكل القالب في وحدة لا zod فيها (كـ`summary-shape.ts`)، وإلا رفضتها سياسة المحتوى.
   - **الشاشات:** `components/ai/SummaryBlocks.tsx` (البند وإلى جانبه فقرته) و`ProposalCard.tsx`.
-  - **الاختبارات:** `tests/helpers/ai-transport.ts` و`ai-test-adapter.ts` و`ai-summary.ts` و`ai-fixtures.ts`.
+  - **الاختبارات:** `tests/helpers/ai-transport.ts` و`ai-test-adapter.ts` و`ai-summary.ts` و`ai-fixtures.ts`. ولكل مواصفة مسار حساب خاص بها: خمسة رموز دخول لكل حساب في ربع ساعة، وقد بلغها `system-admin.second`، فللمواصفة التالية في الإعدادات حساب آخر.
 - **الأرقام التالية:** القرار 304، والسؤال س311، والملاحظة F8-07، وملف العرض 1801.
 
 ## التالي

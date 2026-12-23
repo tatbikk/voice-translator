@@ -182,6 +182,9 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'litigant.model.alif', fullName: 'السيد ممثل شركة ألف', roles: [{ role: 'LITIGANT' }] },
   { key: 'litigant.model.baa', fullName: 'السيد ممثل شركة باء', roles: [{ role: 'LITIGANT' }] },
   { key: 'litigant.model.jim', fullName: 'السيد جيم الكفيل', roles: [{ role: 'LITIGANT' }] },
+  // Phase 8, lot 8ب: the rapporteur of file 1800 (seed-data/ai-summary.ts), an account of her own: the five codes per quarter hour of
+  // «judge.rapporteur» are spent by other paths.
+  { key: 'judge.rapporteur.tenth', fullName: 'القاضية واو حاء', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
 ];
 
 export function demoEmail(key: string): string {

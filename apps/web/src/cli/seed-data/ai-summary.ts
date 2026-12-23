@@ -1,10 +1,10 @@
 // The demo data of «المذكرة التركيبية» (Phase 8, lot 8ب; every name and number is fictitious). File 1800 is in DEMO_CASES and
-// DEMO_CASE_CONTENT: held by «judge.rapporteur», its application carries its words as numbered paragraphs, and the briefs below
+// DEMO_CASE_CONTENT: held by «judge.rapporteur.tenth», its application carries its words as numbered paragraphs, and the briefs below
 // are filed by the acts themselves (seed-ai-summary.ts). No proposal, key or measurement is seeded.
 
 export const DEMO_SUMMARY = {
   file: 1800,
-  rapporteur: 'judge.rapporteur',
+  rapporteur: 'judge.rapporteur.tenth',
   application: [
     'تعرض المدعية شركة سين راء للمعدات أنها زودت المدعى عليها شركة تاء ضاد للخدمات بمعدات مكتبية بناء على طلبية مؤرخة في 3 فبراير 2026.',
     'تم التسليم يوم 24 فبراير 2026، ووقع ممثل المدعى عليها وصل التسليم.',
