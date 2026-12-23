@@ -810,7 +810,7 @@ const summonsOrder: ActExecutor<null> = {
     const { tx, caseFileId, snapshot, subject, actor, now } = context;
     const outcome = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis: basisOfAct('case.summons.order', context), partyIds: null });
     if (!outcome.ok) return summonsRefused(outcome.refusal);
-    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds } };
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds }, renewedParties: outcome.renewedPartyIds };
   },
 };
 
@@ -828,7 +828,7 @@ const summonsReissue: ActExecutor<ReissueInput> = {
     const outcome = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis: basisOfAct('case.summons.reissue', context), partyIds: value.partyIds });
     if (!outcome.ok) return summonsRefused(outcome.refusal);
     // The time to appear still running of the parties summoned again ends: their new summons opens theirs (F3-47).
-    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds }, endsLimitsOf: outcome.partyIds };
+    return { data: { documentId: outcome.documentId, envelopeIds: outcome.envelopeIds }, endsLimitsOf: outcome.partyIds, renewedParties: outcome.renewedPartyIds };
   },
 };
 
@@ -984,8 +984,9 @@ function certificateAssessment(outcome: CertificateOutcome): ActExecutor<Assessm
       const assessed = await assessCertificate(tx, { caseFileId, outcome, value, userId: subject.userId, actor, now, legalBasis: basisOfAct(code, context) });
       if (!assessed.ok) throw new InputRefused(assessed.reason, assessed.status, assessed.code);
       return {
-        data: { envelopeId: value.envelopeId, outcome },
+        data: { envelopeId: value.envelopeId, outcome, effective: assessed.effective },
         party: assessed.factsParty,
+        ...(assessed.effective ? {} : { withoutEffect: true }),
         ...(Object.keys(assessed.limits).length > 0 ? { limits: assessed.limits } : {}),
         ...(assessed.onService.length > 0 ? { onService: assessed.onService } : {}),
       };
@@ -1523,7 +1524,7 @@ function hearingAct<T extends object>(code: string, body: z.ZodType<T & { secret
       const done = await run(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(code, context) });
       if (!done.ok) throw new InputRefused(done.reason, done.status, done.code);
       if (done.told) await inform(tx, context, code, done.told.templateKey, done.told.params);
-      return { data: { ...done.value }, ...(done.limits ? { limits: done.limits } : {}), ...(done.endsLimitsOf ? { endsLimitsOf: done.endsLimitsOf } : {}) };
+      return { data: { ...done.value }, ...(done.limits ? { limits: done.limits } : {}), ...(done.endsLimitsOf ? { endsLimitsOf: done.endsLimitsOf } : {}), ...(done.renewedParties ? { renewedParties: done.renewedParties } : {}) };
     },
   };
 }
@@ -1588,10 +1589,11 @@ const orderServedAgain: ActExecutor<{ partyId: string }> = {
   },
 };
 
-/** Tells a party's counsel and its own account of an order in the file (information, not service). */
+/** Tells a party's counsel, its own account, and the staff of an administration without counsel (F4-29), of an order in the file (information, not service). */
 async function informParty(tx: Tx, context: ActContext<unknown>, partyId: string, templateKey: string): Promise<void> {
   const party = context.snapshot.parties.find((p) => p.partyId === partyId);
-  const users = new Set([...(party?.counselUserIds ?? []), ...(party?.litigantUserId ? [party.litigantUserId] : [])]);
+  const staff = party && party.counselUserIds.length === 0 ? await staffOf(tx, context.snapshot, [party]) : [];
+  const users = new Set([...(party?.counselUserIds ?? []), ...(party?.litigantUserId ? [party.litigantUserId] : []), ...staff]);
   users.delete(context.subject.userId);
   if (users.size === 0) return;
   const file = await tx.caseFile.findUniqueOrThrow({ where: { id: context.caseFileId }, select: { number: true, code: true, year: true } });

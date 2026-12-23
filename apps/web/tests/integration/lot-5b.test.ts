@@ -660,7 +660,7 @@ describe('review of lot 5ب: the summonses of an adjournment (R5B-2, R5B-4 to R5
 
   it('a party whose new summons fails on a ready file goes through article 86 to its end, and the case is then reserved (R5B-4)', async () => {
     const id = await sitting();
-    const f = await listed(id);
+    const f = await listed(id, { called: false });
     await sql(`UPDATE "CaseParty" SET facts = ARRAY['SERVICE_FAILED', 'SERVED'] WHERE id = $1`, [f.defendant]);
     await marked(f, 'ABSENT');
     const next = await hearing(inDays(40));
@@ -671,15 +671,21 @@ describe('review of lot 5ب: the summonses of an adjournment (R5B-2, R5B-4 to R5
     const envelopeId = (await one<{ id: string }>(`SELECT id FROM "Envelope" WHERE "caseFileId" = $1 AND "partyId" = $2 AND "hearingId" = $3`, [f.id, f.defendant, next])).id;
     await sql(`UPDATE "Envelope" SET status = 'CERTIFICATE_FILED', "dispatchedAt" = $2, "createdAt" = $2 WHERE id = $1`, [envelopeId, inDays(-0.01)]);
     await certificate(envelopeId);
-    const failed = await act(s.users.rapporteur, f.id, 'case.certificate.assess.failed', { envelopeId, occurredAt: clock.now().toISOString(), ground: 'UNKNOWN', secret: SECRET });
+    const failed = await act(s.users.rapporteur, f.id, 'case.certificate.assess.failed', { envelopeId, occurredAt: inDays(-0.005).toISOString(), ground: 'UNKNOWN_AT_ADDRESS', secret: SECRET });
     expect(failed.status, describeResponse(failed)).toBe(200);
     for (const [user, code] of [[s.users.rapporteur, 'case.address.lookup'], [notificationClerk, 'case.service.failure-minutes'], [s.users.rapporteur, 'case.service.exhausted']] as const) {
       const res = await act(user, f.id, code, { partyId: f.defendant, ...(code === 'case.address.lookup' ? {} : { secret: SECRET }) });
       expect(res.status, `${code}: ${describeResponse(res)}`).toBe(200);
     }
     expect(await statusOf(f.id)).toBe('READY');
-    const preview = (await caseSnapshot(f.id, clock.now()))?.parties.find((p) => p.partyId === f.defendant)?.facts;
-    expect(preview).toContain('SERVICE_EXHAUSTED');
+    const reached = (await caseSnapshot(f.id, clock.now()))?.parties.find((p) => p.partyId === f.defendant)?.facts;
+    expect(reached).toContain('SERVICE_EXHAUSTED');
+    // The day of the next hearing comes, and the court rules (art. 86, para. 4).
+    await sql(`UPDATE "Hearing" SET "startsAt" = $2 WHERE id = $1`, [next, clock.now()]);
+    expect([(await compose(next)).status, (await open(next)).status]).toEqual([200, 200]);
+    await marked(f, 'ABSENT');
+    const reserved = await reserve(f, await hearing(inDays(21)));
+    expect(reserved.status, describeResponse(reserved)).toBe(200);
   });
 
   it('one summons stands for a party when the first summonses are ordered after an adjournment (R5B-5)', async () => {

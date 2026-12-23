@@ -7,7 +7,7 @@ import { holidayCalendar, timeLimitRules, timeLimitRulesById } from '../rules/st
 
 // The service of each party of a file for one hearing (Phase 5, lot 5أ; arts. 6, 81, 85, 86, 88 and 106): the summonses that name
 // that very hearing, and the notices that the case is ready sent since the file was listed in it. A service for an earlier
-// hearing is never read as one for this one: a party served in time for one before that came is lawfully called (art. 88, para. 3), and
+// hearing is never read as one for this one: a party served in time for the one that adjourned the case to it is lawfully called (art. 88, para. 3), and
 // one told orally there needs no summons (art. 90, para. 3), each said as such (lot 5ب). The roll of the hearing and the sheet of the file read it from here.
 
 export interface PartyService {
@@ -24,7 +24,7 @@ export async function servicesFor(snapshot: CaseSnapshot, hearing: { readonly he
   const [envelopes, limits, informed, earlier] = await Promise.all([
     db.envelope.findMany({
       where: { caseFileId, OR: [{ purpose: 'SUMMONS', hearingId: hearing.hearingId }, { purpose: 'READY_NOTICE', ...(listedAt ? { createdAt: { gte: listedAt } } : {}) }] },
-      select: { partyId: true, status: true, createdAt: true, servedAt: true, deemedServedAt: true, supersededAt: true },
+      select: { partyId: true, purpose: true, status: true, createdAt: true, servedAt: true, deemedServedAt: true, supersededAt: true },
     }),
     db.timeLimit.findMany({
       where: { caseFileId, ruleCode: { in: Object.values(APPEARANCE_RULES) }, status: { not: 'CLOSED' }, partyId: { not: null } },
@@ -32,14 +32,18 @@ export async function servicesFor(snapshot: CaseSnapshot, hearing: { readonly he
       select: { partyId: true, ruleCode: true, ruleSetId: true, startsAt: true, lastDay: true, outageIds: true },
     }),
     db.hearingDecision.findFirst({ where: { caseFileId, kind: 'ADJOURNED', toHearingId: hearing.hearingId }, orderBy: { decidedAt: 'desc' }, select: { decidedAt: true, parties: true } }),
-    servedBefore(db, caseFileId, hearing),
+    servedForTheOneBefore(db, caseFileId, hearing.hearingId),
   ]);
   const told = ((informed?.parties ?? []) as unknown as AdjournmentCall[]).filter((c) => c.how === 'ORAL').map((c) => c.partyId);
   const hearingDay = moroccoDay(hearing.startsAt);
   const calendar = limits.length > 0 ? await holidayCalendar(now) : null;
-  const short = async (partyId: string): Promise<boolean> => {
+  const short = async (partyId: string, at: Date): Promise<boolean> => {
     const limit = limits.find((l) => l.partyId === partyId);
-    if (!limit || !calendar) return false;
+    if (!limit || !calendar) {
+      // A summons whose certificate came once the hour of the hearing had come opened no time to appear (F4-03): counted from its service.
+      const summons = envelopes.find((e) => e.partyId === partyId && e.purpose === 'SUMMONS' && e.supersededAt === null && (e.servedAt ?? e.deemedServedAt)?.getTime() === at.getTime());
+      return summons !== undefined && !(await inTimeFor(db, { partyId, createdAt: summons.createdAt, at, hearingAt: hearing.startsAt }));
+    }
     // By the table the limit was opened with, and never before an outage that lengthened it ran out (art. 639).
     const table = await timeLimitRulesById(limit.ruleSetId);
     const rule = table?.rules.find((r) => r.code === limit.ruleCode);
@@ -54,18 +58,21 @@ export async function servicesFor(snapshot: CaseSnapshot, hearing: { readonly he
         servedAt: earlier.get(p.partyId) ?? null,
       });
       const served = service.state === 'SERVED' || service.state === 'DEEMED_SERVED';
-      return { partyId: p.partyId, ...service, appearanceShort: served && (await short(p.partyId)) };
+      return { partyId: p.partyId, ...service, appearanceShort: served && service.at !== null && (await short(p.partyId, service.at)) };
     }),
   );
 }
 
 /**
- * The parties lawfully called to a hearing of the file that came before this one, by a summons the file did not leave behind (hearingLeft)
- * and whose time to appear had elapsed by that hearing, whenever its certificate came (art. 88, para. 3; س128).
+ * The parties lawfully called to the hearing that sat and adjourned the case to this very one, by a summons that left them their time to
+ * appear, whenever its certificate came (art. 88, para. 3: «في الجلسة الموالية»; س128). Never from another hearing: one that did not sit, or
+ * that the file left otherwise, told nobody of this one, and the party is summoned to it (arts. 6 and 106; review R5B-1).
  */
-async function servedBefore(db: Pick<Prisma.TransactionClient, 'envelope' | 'partyAddress'>, caseFileId: string, hearing: { readonly hearingId: string; readonly startsAt: Date }): Promise<ReadonlyMap<string, Date>> {
+async function servedForTheOneBefore(db: Pick<Prisma.TransactionClient, 'envelope' | 'hearingDecision' | 'partyAddress'>, caseFileId: string, hearingId: string): Promise<ReadonlyMap<string, Date>> {
+  const adjourned = await db.hearingDecision.findFirst({ where: { caseFileId, kind: 'ADJOURNED', toHearingId: hearingId }, orderBy: { decidedAt: 'desc' }, select: { listing: { select: { hearingId: true } } } });
+  if (!adjourned?.listing) return new Map();
   const rows = await db.envelope.findMany({
-    where: { caseFileId, purpose: 'SUMMONS', hearingLeft: false, supersededAt: null, hearingId: { not: hearing.hearingId }, hearing: { is: { startsAt: { lt: hearing.startsAt } } }, OR: [{ servedAt: { not: null } }, { deemedServedAt: { not: null } }] },
+    where: { caseFileId, purpose: 'SUMMONS', supersededAt: null, hearingId: adjourned.listing.hearingId, OR: [{ servedAt: { not: null } }, { deemedServedAt: { not: null } }] },
     orderBy: { createdAt: 'asc' },
     select: { partyId: true, createdAt: true, servedAt: true, deemedServedAt: true, hearing: { select: { startsAt: true } } },
   });

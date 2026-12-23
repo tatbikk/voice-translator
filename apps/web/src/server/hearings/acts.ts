@@ -136,8 +136,11 @@ export async function decideMode(input: { hearingId: string; subject: UserSubjec
 
 export const OPEN_ACT = 'hearing.session.open';
 export const RAISE_ACT = 'hearing.session.raise';
-/** The states of a file something is decided on in its hearing (core, case.hearing.adjourn): one of them left open keeps the hearing open. */
-const DECIDED_IN_HEARING = statusesBetween('RAPPORTEUR_ASSIGNED', 'READY');
+/**
+ * The states of a file whose open listing keeps its hearing open: something is decided on it (core, case.hearing.adjourn), or its judgment
+ * is pronounced there (arts. 108 and 109; lot 5و): raised without it, the hearing could not be opened again (R5B-9).
+ */
+const DECIDED_IN_HEARING = statusesBetween('RAPPORTEUR_ASSIGNED', 'IN_DELIBERATION');
 
 /** «عقد الجلسة»: from now on, and until it is closed, the presences are marked and the files decided on (decision 163). */
 export async function openSession(input: { hearingId: string; subject: UserSubject; actor: EventActor }): Promise<HearingActOutcome<{ readonly openedAt: string }>> {
@@ -152,7 +155,7 @@ export async function openSession(input: { hearingId: string; subject: UserSubje
   });
 }
 
-/** «رفع الجلسة»: once every file of its roll was decided on; those reserved for a judgment are not its to decide (lot 5و). */
+/** «رفع الجلسة»: once every file of its roll was decided on, and every judgment due in it pronounced (lot 5و). */
 export async function raiseSession(input: { hearingId: string; subject: UserSubject; actor: EventActor }): Promise<HearingActOutcome<{ readonly heldAt: string }>> {
   const { hearingId, subject, actor } = input;
   const now = clock.now();

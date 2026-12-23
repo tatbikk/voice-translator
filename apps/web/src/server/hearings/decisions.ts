@@ -33,7 +33,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { earliestAppearance, NoAppearanceRuleError } from '../cases/hearing';
 import type { LimitStatements } from '../cases/effects';
 import { caseSnapshot } from '../cases/snapshot';
-import { issueSummons } from '../cases/summons';
+import { dropReadySummonses, issueSummons } from '../cases/summons';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
 import { appendEvent, type EventActor } from '../events/append';
@@ -104,6 +104,7 @@ export type HearingOutcomeOf =
       readonly told: { readonly templateKey: string; readonly params: Record<string, string> } | null;
       readonly limits?: LimitStatements;
       readonly endsLimitsOf?: readonly string[];
+      readonly renewedParties?: readonly string[];
     }
   | { readonly ok: false; readonly reason: string; readonly status: number; readonly code: ErrorCode };
 const refuse = (reasonOf: string, status: number, code: ErrorCode) => ({ ok: false, reason: reasonOf, status, code }) as const;
@@ -230,9 +231,10 @@ async function hearingToCome(tx: Tx, hearingId: string, from: Listing['hearing']
   return to;
 }
 
-/** The listing closed with its outcome, and the file listed in the hearing it goes to, if any. */
-async function moveOn(tx: Tx, input: HearingActInput<unknown>, listing: Pick<Listing, 'id'>, outcome: string, toHearingId: string | null): Promise<void> {
-  const { caseFileId, subject, now } = input;
+/** The listing closed with its outcome, the summonses to its hearing that never left dropped, and the file listed in the hearing it goes to, if any. */
+async function moveOn(tx: Tx, input: HearingActInput<unknown>, listing: Pick<Listing, 'id' | 'hearing'>, outcome: string, toHearingId: string | null): Promise<void> {
+  const { caseFileId, subject, actor, now, legalBasis } = input;
+  await dropReadySummonses(tx, { caseFileId, hearingId: listing.hearing.id, actor, legalBasis });
   await tx.hearingListing.update({ where: { id: listing.id }, data: { outcome, outcomeAt: now, movedToHearingId: toHearingId } });
   if (toHearingId !== null) await tx.hearingListing.create({ data: { id: randomUUID(), hearingId: toHearingId, caseFileId, listedAt: now, listedByUserId: subject.userId } });
 }
@@ -273,16 +275,19 @@ export async function adjournCase(tx: Tx, input: HearingActInput<AdjournValue>):
     legalBasis,
   });
   let envelopeIds: readonly string[] = [];
+  let renewedParties: readonly string[] = [];
   if (summoned.length > 0) {
-    const issued = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis, partyIds: summoned, warnings: new Map(calls.map((c) => [c.partyId, c.warnings])) });
+    const issued = await issueSummons(tx, { caseFileId, snapshot, subject, actor, now, legalBasis, partyIds: summoned });
     if (!issued.ok) return refuse(issued.refusal, 422, 'HEARING_NOT_AVAILABLE');
     envelopeIds = issued.envelopeIds;
+    renewedParties = issued.renewedPartyIds;
   }
   return {
     ok: true,
     value: { decisionId, hearingId: to.id, envelopeIds, earlierThanProposal: earlier },
     told: { templateKey: 'notifications.case.hearing-adjourned', params: { ...when(to.startsAt), reasonKey: `hearingResults.reason.${value.reason}` } },
     endsLimitsOf: summoned,
+    renewedParties,
   };
 }
 

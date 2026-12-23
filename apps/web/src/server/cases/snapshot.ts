@@ -30,14 +30,15 @@ import { getDb } from '../db';
 
 /**
  * A summons of the party pending, which SERVICE_PENDING reads (review of lot 6ج, R6C-3): ready or on its way, its
- * certificate filed and its effect not drawn, or refused and its tenth day not come.
+ * certificate filed and its effect not drawn, or refused and its tenth day not come, unless its hearing came first: that
+ * day has no effect then (art. 88; review of lot 5ب, R5B-3).
  */
-export const PENDING_SUMMONS = {
+export const pendingSummons = (now: Date) => ({
   purpose: 'SUMMONS',
   // A summons superseded by «إعادة الاستدعاء» holds nobody pending: its new summons does (F3-47).
   supersededAt: null,
-  OR: [{ status: { in: ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED'] } }, { status: 'REFUSED', deemedServedAt: null }],
-} satisfies Prisma.EnvelopeWhereInput;
+  OR: [{ status: { in: ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED'] } }, { status: 'REFUSED', deemedServedAt: null, OR: [{ hearingId: null }, { hearing: { is: { startsAt: { gt: now } } } }] }],
+}) satisfies Prisma.EnvelopeWhereInput;
 
 /** A certificate filed whose effect the rapporteur may draw: never of a summons without effect (F3-47; F4-02, lot 5أ). */
 export const CERTIFICATE_TO_ASSESS = { status: 'CERTIFICATE_FILED', supersededAt: null, hearingLeft: false } as const satisfies Prisma.EnvelopeWhereInput;
@@ -528,7 +529,7 @@ export async function caseSnapshot(
         orderBy: { position: 'asc' },
         include: {
           representations: { where: { endedAt: null }, select: { lawyerUserId: true } },
-          envelopes: { where: PENDING_SUMMONS, select: { id: true }, take: 1 },
+          envelopes: { where: pendingSummons(now), select: { id: true }, take: 1 },
         },
       },
       // Every limit with its stored status: one recorded ELAPSED must not read as absent (review P1-S-02).

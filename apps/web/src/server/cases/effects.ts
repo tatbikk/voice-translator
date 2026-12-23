@@ -151,6 +151,10 @@ export interface ApplyInput {
   readonly party?: string | null;
   /** the parties they are for, when the act serves several at once («تنفيذ» depositing summonses: lot 5د) */
   readonly parties?: readonly string[];
+  /** the parties whose service the act's summons begins anew (clearsParty; lot 5ب); none: no party fact is ended */
+  readonly renewedParties?: readonly string[];
+  /** the act records what has no effect: a service done after the hearing its summons called to (art. 88; lot 5ب); it opens no limit */
+  readonly withoutEffect?: boolean;
   /**
    * the limits the service of the envelope the act concerns opens, declared by the act that ordered it
    * (transitions.ts «opensOnService»: the warning's limit, art. 77): opened by this act as if it declared them
@@ -177,7 +181,11 @@ export interface AppliedEffects {
 export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<AppliedEffects> {
   const { caseFileId, before, actor, now } = input;
   // What the service of an envelope opens is the ordering act's declaration, carried by the act of service.
-  const action: Declaration = input.onService && input.onService.length > 0 ? { ...input.action, opens: [...new Set([...input.action.opens, ...input.onService])] } : input.action;
+  const action: Declaration = input.withoutEffect
+    ? { ...input.action, opens: [] }
+    : input.onService && input.onService.length > 0
+      ? { ...input.action, opens: [...new Set([...input.action.opens, ...input.onService])] }
+      : input.action;
   const code = action.code;
   const legalBasis = input.legalBasis ?? basisOf(code, now, { kind: 'case', snapshot: before });
   const statements = input.limits ?? {};
@@ -239,6 +247,17 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
       await tx.caseParty.update({ where: { id: partyId }, data: { facts: { set: [...party.facts, ...addedToParty] } } });
       await appendEvent(tx, { action: 'case.party-facts.set', details: { caseFileId, partyId, action: code, facts: addedToParty.join(':') }, caseFileId, actor, legalBasis });
     }
+  }
+
+  // 1c. The party facts it ends (clearsParty), for each party whose service begins anew.
+  const partyClears: readonly string[] = (action as Partial<ProcedureAction>).clearsParty ?? [];
+  for (const partyId of new Set(input.renewedParties ?? [])) {
+    if (!parties.has(partyId) || partyClears.length === 0) throw new DeclaredEffectError(code, 'NOT_A_PARTY:clearsParty');
+    const party = await tx.caseParty.findUniqueOrThrow({ where: { id: partyId }, select: { facts: true } });
+    const ended = party.facts.filter((f) => partyClears.includes(f));
+    if (ended.length === 0) continue;
+    await tx.caseParty.update({ where: { id: partyId }, data: { facts: { set: party.facts.filter((f) => !ended.includes(f)) } } });
+    await appendEvent(tx, { action: 'case.party-facts.cleared', details: { caseFileId, partyId, action: code, facts: ended.join(':') }, caseFileId, actor, legalBasis });
   }
 
   // 2. The limits it meets (the act they awaited, done within them: MET) and those it ends
@@ -436,6 +455,10 @@ export interface ActResult {
   readonly party?: string | null;
   /** the parties they are for, when the act serves several at once (lot 5د) */
   readonly parties?: readonly string[];
+  /** the parties whose service its summons begins anew (clearsParty; lot 5ب) */
+  readonly renewedParties?: readonly string[];
+  /** it recorded a service without effect, and opens nothing (lot 5ب) */
+  readonly withoutEffect?: boolean;
   /** the limits the service of the act's envelope opens, declared by the act that ordered it (opensOnService) */
   readonly onService?: readonly DeadlineCode[];
   /** the parties whose limits the act meets or closes, when it ends one party's and not another's (lot 4أ, F3-47) */
@@ -543,6 +566,8 @@ async function applyActResult(
     ...(result.parties !== undefined ? { parties: result.parties } : {}),
     ...(result.onService ? { onService: result.onService } : {}),
     ...(result.endsLimitsOf ? { endsLimitsOf: result.endsLimitsOf } : {}),
+    ...(result.renewedParties ? { renewedParties: result.renewedParties } : {}),
+    ...(result.withoutEffect ? { withoutEffect: true } : {}),
     ...(result.endsLimitsOfOrder ? { endsLimitsOfOrder: result.endsLimitsOfOrder } : {}),
   });
   if (afterEffects) await afterEffects();

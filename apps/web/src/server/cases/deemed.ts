@@ -32,7 +32,8 @@ export async function runDeemedServices(now: Date): Promise<number> {
   // refusal (lot 7, F3-36; a service before it holds nothing back: review of lot 7, R7-1), nor in a file whose status
   // the transition does not take (R7-4): the core would refuse them each minute, and they would hold back the others.
   // Never a summons superseded by «إعادة الاستدعاء», nor one whose hearing the file left before its time (lot 4أ, F3-47); nor, once its
-  // hearing came, one whose tenth day did not come before it (F4-03): the nine days leave out what the core would refuse each minute.
+  // hearing came, one whose tenth day did not come before it (F4-03): the nine days leave out all the core would refuse each minute, save a refusal
+  // whose tenth day falls less than a day after the hearing's hour.
   const transition = AUTOMATIC_TRANSITIONS.find((t) => t.code === DEEMED);
   if (!transition) throw new Error(`${DEEMED} is not a transition of the core`);
   const statuses = [...transition.statuses];

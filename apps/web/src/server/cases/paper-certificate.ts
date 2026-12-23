@@ -193,6 +193,8 @@ export type AssessOutcome =
       readonly factsParty: string | null;
       readonly onService: readonly DeadlineCode[];
       readonly limits: LimitStatements;
+      /** false for a service done after the hearing its summons called to: recorded, and without effect (art. 88; lot 5ب) */
+      readonly effective: boolean;
     }
   | Refused;
 
@@ -240,7 +242,15 @@ export async function assessCertificate(
   // certificate; one after it has no effect on it, and the party is summoned to the next. A failed one is what it is.
   if (reach === 'PAST' && envelope.hearing && outcome !== 'failed') {
     const effectiveAt = outcome === 'served' ? value.occurredAt : await deemedServiceAt(value.occurredAt);
-    if (effectiveAt === null || effectiveAt.getTime() >= envelope.hearing.startsAt.getTime()) return refused('SERVED_AFTER_HEARING', 409, 'SERVED_AFTER_HEARING');
+    if (effectiveAt === null || effectiveAt.getTime() >= envelope.hearing.startsAt.getTime()) {
+      // Recorded as it happened, and the summons spent: it serves nobody, waits for nobody and holds nothing pending (review R5B-3).
+      const late = ENVELOPE_STATUS[outcome];
+      await tx.deliveryCertificate.update({ where: { id: envelope.certificate.id }, data: { outcome: late, occurredAt: value.occurredAt, assessedByUserId: input.userId, assessedAt: now } });
+      const spent = await tx.envelope.updateMany({ where: { id: envelope.id, status: 'CERTIFICATE_FILED', supersededAt: null }, data: { supersededAt: now } });
+      if (spent.count !== 1) return notAwaiting;
+      await appendEvent(tx, { action: 'case.certificate.assessed', details: { caseFileId, envelopeId: envelope.id, partyId: envelope.partyId, outcome: late, afterHearing: true }, caseFileId, actor, legalBasis });
+      return { ok: true, partyId: envelope.partyId, factsParty: null, onService: [], limits: {}, effective: false };
+    }
   }
 
   const recorded = outcome === 'failed' ? (value.ground === 'MOVED' ? 'FAILED_MOVED' : 'FAILED_UNKNOWN') : ENVELOPE_STATUS[outcome];
@@ -267,5 +277,5 @@ export async function assessCertificate(
       Object.assign(limits, statements.limits);
     }
   }
-  return { ok: true, partyId: envelope.partyId, factsParty, onService, limits };
+  return { ok: true, partyId: envelope.partyId, factsParty, onService, limits, effective: true };
 }

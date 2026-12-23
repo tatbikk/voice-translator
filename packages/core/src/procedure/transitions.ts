@@ -124,6 +124,8 @@ export interface ProcedureAction {
   readonly sets: readonly CaseFact[];
   /** the facts the act establishes for the party its executor names (IR-10, decision 73) */
   readonly setsParty: readonly PartyFact[];
+  /** the facts the act ends for each party whose service its summons begins anew, to another hearing than the one it was served for (lot 5ب) */
+  readonly clearsParty: readonly PartyFact[];
   /**
    * the facts the act ends (review of the IR-10 fix, decision 73): a stored fact
    * stops being true only so; a derived one by the data the act's executor changes
@@ -255,10 +257,13 @@ at(4, 'case.hearing.set', {
 // The time to appear (arts. 88 and 89) runs from the service of each summons, by the place of its party: the
 // service of its envelope opens the one of the three that applies (lot 5د; open question 88).
 const APPEARANCE: readonly DeadlineCode[] = ['APPEARANCE_IN_DISTRICT', 'APPEARANCE_IN_KINGDOM', 'APPEARANCE_ABROAD'];
+// A party served for a hearing, then summoned to another: what became of its first service says nothing of the second, which may fail in
+// its turn and go through article 86 (review of lot 5ب, R5B-4).
+const SERVICE_ANEW: readonly PartyFact[] = ['SERVED', 'DEEMED_SERVED', 'SERVICE_FAILED', 'ADDRESS_LOOKED_UP', 'SERVICE_MINUTED'];
 // Every party is summoned by the same order, the plaintiff in his lawyer's account (decision 85).
 at(4, 'case.summons.order', {
   kinds: ['FIRST_INSTANCE'], statuses: ['RAPPORTEUR_ASSIGNED'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
-  articles: [81, 101, 629], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION', sets: ['ENVELOPES_READY'], opensOnService: APPEARANCE,
+  articles: [81, 101, 629], signature: true, awaited: true, nextStatus: 'IN_NOTIFICATION', sets: ['ENVELOPES_READY'], clearsParty: SERVICE_ANEW, opensOnService: APPEARANCE,
   level: 'HUMAN_DECISION',
 });
 // New summons to the hearing set, for the parties the rapporteur chooses (IR-46); in first instance, as
@@ -267,7 +272,7 @@ at(4, 'case.summons.order', {
 // to appear runs for a party at most, the one its new summons opens (lot 4أ, F3-47).
 at(4, 'case.summons.reissue', {
   kinds: ['FIRST_INSTANCE'], statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'READY'], holders: [rapporteur], when: [{ fact: 'HEARING_SET' }],
-  articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], closes: APPEARANCE, opensOnService: APPEARANCE, level: 'HUMAN_DECISION',
+  articles: [81, 88, 101], signature: true, sets: ['ENVELOPES_READY'], clearsParty: SERVICE_ANEW, closes: APPEARANCE, opensOnService: APPEARANCE, level: 'HUMAN_DECISION',
 });
 // The bailiff is the rule (art. 83); the rapporteur alone orders another channel, signed and reasoned (decision 86).
 at(4, 'case.service.order-channel', {
@@ -286,8 +291,9 @@ at(4, 'case.prosecution.refer', {
 // A party the bailiff could not serve, unknown at the address or moved from it (art. 86): the ground
 // is the party's, set by the failed certificate (review R1).
 // A service of a measure of investigation that failed is looked up too (art. 127 refers to «المادة 83 أعلاه وما بعدها»; F4-16, lot 4و).
+// A ready file too (review of lot 5ب, R5B-4): a case adjourned summons again who did not attend.
 at(4, 'case.address.lookup', {
-  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur],
+  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'IN_EXPERTISE', 'READY'], holders: [rapporteur],
   when: [{
     anyParty: {
       notFacts: ['ADDRESS_LOOKED_UP', 'SERVICE_EXHAUSTED'],
@@ -312,13 +318,13 @@ at(4, 'case.envelopes.dispatch', {
 // dispatched and not come back or refused and awaiting its tenth day (review of lot 6ج, R6C-3): its result is a
 // procedure the minutes record.
 at(4, 'case.service.failure-minutes', {
-  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION'], holders: [staff('CLERK_NOTIFICATION')],
+  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'READY'], holders: [staff('CLERK_NOTIFICATION')],
   when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP'], notFacts: ['SERVICE_MINUTED', 'SERVICE_PENDING'] } }],
   articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_MINUTED'], files: 'SERVICE_MINUTES', notifies: ['RAPPORTEUR'],
   level: 'HUMAN_DECISION',
 });
 at(4, 'case.service.exhausted', {
-  statuses: ['IN_NOTIFICATION'], holders: [rapporteur],
+  statuses: ['IN_NOTIFICATION', 'IN_PREPARATION', 'READY'], holders: [rapporteur],
   when: [{ anyParty: { facts: ['ADDRESS_LOOKED_UP', 'SERVICE_FAILED', 'SERVICE_MINUTED'], notFacts: ['SERVICE_EXHAUSTED', 'SERVED', 'DEEMED_SERVED', 'SERVICE_PENDING'] } }],
   articles: [86], signature: true, awaited: true, setsParty: ['SERVICE_EXHAUSTED'], notifies: ['REGISTRY', 'COUNSEL'], level: 'HUMAN_DECISION',
 });
@@ -859,7 +865,7 @@ at(7, 'case.hearing.attendance', {
 // orally; who did not is summoned by the act itself, and the time to appear still running of who is summoned again ends.
 at(7, 'case.hearing.adjourn', {
   statuses: sitting, holders: [presiding], when: decidable, articles: [90, 100, 104], signature: true, awaited: true,
-  closes: APPEARANCE, opensOnService: APPEARANCE, notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
+  clearsParty: SERVICE_ANEW, closes: APPEARANCE, opensOnService: APPEARANCE, notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
 });
 // «إرجاع إلى القاضي المقرر» (art. 104, paras. 2 and 3; ت-182): the month runs anew from the return.
 at(7, 'case.hearing.return-to-rapporteur', {
@@ -1159,6 +1165,7 @@ export const PROCEDURE_ACTIONS: readonly ProcedureAction[] = table.map(([code, s
   opensOnService: d.opensOnService ?? [],
   sets: d.sets ?? [],
   setsParty: d.setsParty ?? [],
+  clearsParty: d.clearsParty ?? [],
   clears: d.clears ?? [],
   meets: d.meets ?? [],
   closes: d.closes ?? [],

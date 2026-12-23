@@ -18,7 +18,7 @@ import {
   summonsGroup,
   SUMMONS_CODE_BYTES,
   summonsReach,
-  type AdjournmentWarning,
+  type AdjournmentCall,
   type CaseSnapshot,
   type EnvelopeChannel,
   type LegalBasis,
@@ -230,7 +230,7 @@ export interface SummonsRecord {
   readonly answering: boolean;
   readonly application: { readonly documentId: string; readonly sha256: string } | null;
   /** the warnings of arts. 100 and 104, when several are sued (lot 5ب); absent without one */
-  readonly warnings?: readonly AdjournmentWarning[];
+  readonly warnings?: AdjournmentCall['warnings'];
   readonly channel: EnvelopeChannel;
   /** the summons code (memo row 18): here, and as its keyed hash on the envelope; nowhere else */
   readonly code: string;
@@ -254,8 +254,6 @@ export interface SummonsInput {
   readonly legalBasis: LegalBasis;
   /** the parties of «إعادة الاستدعاء»; every party summoned by the first summons when null */
   readonly partyIds: readonly string[] | null;
-  /** what each party is warned of when the hearing it did not attend was adjourned (arts. 100 and 104; lot 5ب), printed in its summons */
-  readonly warnings?: ReadonlyMap<string, readonly AdjournmentWarning[]>;
 }
 
 export type SummonsOutcome =
@@ -266,6 +264,8 @@ export type SummonsOutcome =
       readonly summonsDocumentIds: readonly string[];
       /** the parties summoned, whose time to appear still running «إعادة الاستدعاء» ends (F3-47) */
       readonly partyIds: readonly string[];
+      /** those of them served for another hearing before, whose service begins anew (clearsParty; lot 5ب, R5B-4) */
+      readonly renewedPartyIds: readonly string[];
     }
   | { readonly ok: false; readonly refusal: SummonsRefusal };
 
@@ -390,15 +390,21 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
   const items = await Promise.all(
     chosen.map(async (row) => ({ row, envelopeId: randomUUID(), summonsId: randomUUID(), channel: summonsChannel(await channelParty(tx, snapshot, row), ordered.get(row.id) ?? null) })),
   );
-  // The envelopes of the parties summoned again still ready: superseded, never dispatched.
-  const earlier = reissue
-    ? await tx.envelope.findMany({ where: { caseFileId, purpose: SUMMONS_PURPOSE, status: 'READY', partyId: { in: items.map((i) => i.row.id) } }, orderBy: { createdAt: 'asc' }, select: { id: true, partyId: true } })
-    : [];
+  // What the parties were warned of when the case was adjourned to this hearing (arts. 100 and 104; lot 5ب): printed in every summons to
+  // it, the adjournment's own and one issued again (R5B-2).
+  const adjournment = await tx.hearingDecision.findFirst({ where: { caseFileId, kind: 'ADJOURNED', toHearingId: hearing.id }, orderBy: { decidedAt: 'desc' }, select: { parties: true } });
+  const warnings = new Map(((adjournment?.parties ?? []) as unknown as AdjournmentCall[]).map((c) => [c.partyId, c.warnings]));
+  // Served for another hearing, and not for this one: their service begins anew.
+  const servedHere = await tx.envelope.findMany({ where: { caseFileId, purpose: SUMMONS_PURPOSE, hearingId: hearing.id, supersededAt: null, OR: [{ servedAt: { not: null } }, { deemedServedAt: { not: null } }] }, select: { partyId: true } });
+  const renewedPartyIds = items
+    .map((i) => i.row.id)
+    .filter((id) => snapshot.parties.some((p) => p.partyId === id && (p.facts.includes('SERVED') || p.facts.includes('DEEMED_SERVED'))) && !servedHere.some((e) => e.partyId === id));
+  // The envelopes of the parties summoned still ready: superseded, never dispatched; the first order's too, after an adjournment that
+  // summoned one of them (R5B-5).
+  const earlier = await tx.envelope.findMany({ where: { caseFileId, purpose: SUMMONS_PURPOSE, status: 'READY', partyId: { in: items.map((i) => i.row.id) } }, orderBy: { createdAt: 'asc' }, select: { id: true, partyId: true } });
   // Their summonses that left and whose effect is not drawn: marked superseded, their status kept, for the bailiff may
   // be on his way; no effect is drawn from them (F3-47, PH3-R-1). Locked, as every act on an envelope locks it.
-  const onTheirWay = reissue
-    ? await tx.envelope.findMany({ where: { caseFileId, partyId: { in: items.map((i) => i.row.id) }, ...SUMMONS_ON_ITS_WAY, ...NOT_TO_A_PAST_HEARING(now) }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, partyId: true } })
-    : [];
+  const onTheirWay = await tx.envelope.findMany({ where: { caseFileId, partyId: { in: items.map((i) => i.row.id) }, ...SUMMONS_ON_ITS_WAY, ...NOT_TO_A_PAST_HEARING(now) }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, partyId: true } });
   if (onTheirWay.length > 0) await tx.$queryRaw`SELECT id FROM "Envelope" WHERE id = ANY(${onTheirWay.map((e) => e.id)}::uuid[]) ORDER BY id FOR UPDATE`;
 
   const order: Order = { tx, caseFileId, subject, actor, now, legalBasis };
@@ -443,7 +449,7 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
       guarantors: inGroup('GUARANTORS'),
       answering,
       application: answering && application ? { documentId: application.id, sha256: application.sha256 } : null,
-      ...((input.warnings?.get(item.row.id) ?? []).length > 0 ? { warnings: [...(input.warnings?.get(item.row.id) ?? [])] } : {}),
+      ...((warnings.get(item.row.id) ?? []).length > 0 ? { warnings: [...(warnings.get(item.row.id) ?? [])] } : {}),
       channel: item.channel,
       code,
       issuedByUserId: subject.userId,
@@ -510,7 +516,17 @@ export async function issueSummons(tx: Tx, input: SummonsInput): Promise<Summons
   } else {
     await appendEvent(tx, { action: 'case.summons.ordered', details: { caseFileId, documentId, hearingId: hearing.id, envelopes: items.length }, caseFileId, actor, legalBasis });
   }
-  return { ok: true, documentId, envelopeIds: items.map((i) => i.envelopeId), summonsDocumentIds: items.map((i) => i.summonsId), partyIds: items.map((i) => i.row.id) };
+  return { ok: true, documentId, envelopeIds: items.map((i) => i.envelopeId), summonsDocumentIds: items.map((i) => i.summonsId), partyIds: items.map((i) => i.row.id), renewedPartyIds };
+}
+
+/** The summonses of the file still ready to a hearing that decided on it: they call nobody any more, and would hold back the next dispatch (lot 5ب, R5B-6). */
+export async function dropReadySummonses(tx: Tx, input: { readonly caseFileId: string; readonly hearingId: string; readonly actor: EventActor; readonly legalBasis: LegalBasis }): Promise<void> {
+  const { caseFileId, hearingId, actor, legalBasis } = input;
+  const rows = await tx.envelope.findMany({ where: { caseFileId, purpose: SUMMONS_PURPOSE, status: 'READY', hearingId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, partyId: true } });
+  for (const row of rows) {
+    await tx.envelope.update({ where: { id: row.id }, data: { status: 'SUPERSEDED' } });
+    await appendEvent(tx, { action: 'case.envelope.superseded', details: { caseFileId, envelopeId: row.id, partyId: row.partyId }, caseFileId, actor, legalBasis });
+  }
 }
 
 /**

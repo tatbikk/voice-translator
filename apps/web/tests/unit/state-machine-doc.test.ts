@@ -103,6 +103,7 @@ function effects(action: ProcedureAction | AutomaticTransition): string {
     action.sets.length ? `يثبت ${facts(action.sets)}` : '',
     action.setsParty.length ? `يثبت للطرف ${facts(action.setsParty)}` : '',
     action.clears.length ? `ينهي ${facts(action.clears)}` : '',
+    'clearsParty' in action && action.clearsParty.length ? `ينهي للطرف الذي بلغ لجلسة أخرى ${facts(action.clearsParty)}` : '',
     action.opens.length ? `يفتح ${limits(action.opens)}` : '',
     action.meets.length ? `يتم داخل ${limits(action.meets)}` : '',
     action.closes.length ? `يقفل ${limits(action.closes)}` : '',

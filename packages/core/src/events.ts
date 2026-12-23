@@ -482,6 +482,11 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, partyId: id, action: code, facts: factCodes }),
   },
+  /** the facts of a party's former service, ended by its summons to another hearing (transitions.ts «clearsParty»; lot 5ب) */
+  'case.party-facts.cleared': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, partyId: id, action: code, facts: factCodes }),
+  },
   'case.envelopes.dispatched': {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, envelopes: count, summonses: count }),
@@ -566,7 +571,7 @@ export const EVENT_TYPES = {
   // Its effect drawn by the rapporteur (decision 142).
   'case.certificate.assessed': {
     outcome: 'DONE',
-    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, outcome: z.enum(['SERVED', 'REFUSED', 'FAILED_UNKNOWN', 'FAILED_MOVED']) }),
+    details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id, outcome: z.enum(['SERVED', 'REFUSED', 'FAILED_UNKNOWN', 'FAILED_MOVED']), afterHearing: z.literal(true).exactOptional() }),
   },
   // The tenth day after a refusal: the envelope deemed served (art. 85; lot 6ج).
   'case.service.deemed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, envelopeId: id, partyId: id }) },

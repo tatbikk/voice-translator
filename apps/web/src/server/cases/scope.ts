@@ -22,7 +22,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { CERTIFICATE_TO_ASSESS, DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, PREPARATION_FACTS, PREPARATION_PARTY_FACTS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME, WRITTEN_ORDER_AWAITED } from './snapshot';
+import { CERTIFICATE_TO_ASSESS, DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, pendingSummons, PREPARATION_FACTS, PREPARATION_PARTY_FACTS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME, WRITTEN_ORDER_AWAITED } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -342,7 +342,7 @@ function limitState<W extends Where | PartyWhere>(state: DeadlineState, code: De
   return { OR: [open, none] } as W;
 }
 
-function partyFactWhere(fact: PartyFact, holds: boolean): PartyWhere {
+function partyFactWhere(fact: PartyFact, holds: boolean, t: At): PartyWhere {
   // E_SERVICE_ACCEPTED is also read from the moment of the acceptance (snapshot.ts).
   if (fact === 'E_SERVICE_ACCEPTED') {
     return holds
@@ -351,7 +351,7 @@ function partyFactWhere(fact: PartyFact, holds: boolean): PartyWhere {
   }
   // SERVICE_PENDING is derived from the party's summonses only, never stored (snapshot.ts; review of lot 6ج, R6C-3).
   if (fact === 'SERVICE_PENDING') {
-    const pending: PartyWhere = { envelopes: { some: PENDING_SUMMONS } };
+    const pending: PartyWhere = { envelopes: { some: pendingSummons(t.now) } };
     return holds ? pending : { NOT: pending };
   }
   // Read from the orders of the preparation not met yet, never stored (lot 4ح).
@@ -382,8 +382,8 @@ function partyFactWhere(fact: PartyFact, holds: boolean): PartyWhere {
 function partyWhere(condition: PartyCondition, t: At): PartyWhere {
   const parts: PartyWhere[] = [
     ...(condition.sides ? [{ side: { in: [...condition.sides] } }] : []),
-    ...(condition.facts ?? []).map((fact) => partyFactWhere(fact, true)),
-    ...(condition.notFacts ?? []).map((fact) => partyFactWhere(fact, false)),
+    ...(condition.facts ?? []).map((fact) => partyFactWhere(fact, true, t)),
+    ...(condition.notFacts ?? []).map((fact) => partyFactWhere(fact, false, t)),
     ...(condition.deadline
       ? [
           limitState<PartyWhere>(condition.deadline.state, condition.deadline.code, t.now, (limit) => ({ timeLimits: { some: limit } }), {

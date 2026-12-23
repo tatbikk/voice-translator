@@ -88,8 +88,8 @@ BEGIN
   IF TG_OP <> 'INSERT' THEN
     RAISE EXCEPTION 'HearingAttendance_guard: the presences % never change', OLD."id" USING ERRCODE = 'check_violation';
   END IF;
-  -- While the hearing sits and the listing waits for its decision, by the clerk of its composition.
-  SELECT l."caseFileId", h."benchClerkUserId" INTO file_id, clerk_id
+  -- While the hearing sits and the listing waits for its decision, by the clerk of its last composition.
+  SELECT l."caseFileId", (SELECT c."clerkUserId" FROM "HearingComposition" c WHERE c."hearingId" = h.id ORDER BY c."version" DESC LIMIT 1) INTO file_id, clerk_id
     FROM "HearingListing" l JOIN "Hearing" h ON h.id = l."hearingId"
    WHERE l.id = NEW."listingId" AND l."outcome" IS NULL AND h."openedAt" IS NOT NULL AND h."heldAt" IS NULL;
   IF file_id IS NULL OR clerk_id IS DISTINCT FROM NEW."recordedByUserId" THEN

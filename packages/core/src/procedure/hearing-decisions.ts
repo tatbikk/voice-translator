@@ -63,7 +63,7 @@ export interface AttendedParty {
   readonly answering: boolean;
   readonly present: boolean;
   readonly shortNotice: boolean;
-  /** lawfully called to this hearing: served or deemed so in time, told orally at the one before, or served for one before (art. 88) */
+  /** lawfully called to this hearing: served or deemed so in time, told orally at the one that adjourned the case to it, or served in time for that one (arts. 88 and 90) */
   readonly called: boolean;
   /** its service was established exhausted (art. 86, para. 4) */
   readonly exhausted: boolean;
@@ -81,15 +81,15 @@ export interface ReservationObstacle {
 
 /**
  * What stands against reserving the case, besides the conditions of the table (its plea of incompetence, art. 27): a party neither
- * called nor heard (art. 6; the claimant is heard by its claim), one that invokes the time to appear, which adjourns the case (art.
- * 88), a rapporteur who would not deliberate (arts. 108 and 110; س141), the prosecution's time to read still running (art. 20).
+ * called nor heard (art. 6; the claimant is heard by its claim), one that invokes a time to appear it was not left, which adjourns the case
+ * (art. 88, para. 2; R5B-8), a rapporteur who would not deliberate (arts. 108 and 110; س141), the prosecution's time to read still running (art. 20).
  */
 export function reservationObstacles(input: { readonly parties: readonly AttendedParty[]; readonly rapporteurSits: boolean; readonly prosecutionTimeRunning: boolean }): ReservationObstacle[] {
   const { parties } = input;
   const out: ReservationObstacle[] = [];
   const uncalled = parties.filter((p) => p.answering && !p.present && !p.called && !p.exhausted && !p.concluded).map((p) => p.partyId);
   if (uncalled.length > 0) out.push({ code: 'PARTY_NOT_CALLED', partyIds: uncalled });
-  const hurried = parties.filter((p) => p.shortNotice).map((p) => p.partyId);
+  const hurried = parties.filter((p) => p.shortNotice && !p.called).map((p) => p.partyId);
   if (hurried.length > 0) out.push({ code: 'SHORT_NOTICE_RAISED', partyIds: hurried });
   if (!input.rapporteurSits) out.push({ code: 'RAPPORTEUR_NOT_SITTING', partyIds: [] });
   if (input.prosecutionTimeRunning) out.push({ code: 'PROSECUTION_TIME_RUNNING', partyIds: [] });

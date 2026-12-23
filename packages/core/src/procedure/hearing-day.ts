@@ -137,7 +137,7 @@ const IN_COURT_OR_ON_ITS_WAY: readonly string[] = ['READY', 'DISPATCHED', 'IN_PR
  * The service of a party for a hearing, from the envelopes that call it to that very hearing. A service done counts, whatever
  * was attempted after it; else the last envelope speaks, and a service established exhausted (art. 86, para. 4) stands only
  * when no call is under way. An envelope superseded calls nobody. Told orally at the hearing before, a party needs no summons (art.
- * 90, para. 3); served in time for one before that came, it is lawfully called (art. 88, para. 3), unless a new call is under way.
+ * 90, para. 3); served in time for the one that adjourned the case to this, it is lawfully called (art. 88, para. 3), unless a new call is under way.
  */
 export function hearingService(calls: readonly HearingCall[], exhausted: boolean, before: { readonly informedAt: Date | null; readonly servedAt: Date | null } = { informedAt: null, servedAt: null }): { readonly state: HearingServiceState; readonly at: Date | null } {
   const standing = calls.filter((c) => c.supersededAt === null && c.status !== 'SUPERSEDED').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
