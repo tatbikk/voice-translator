@@ -124,6 +124,17 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
     module: '@/app/api/v1/admin/roles/[id]/standing/route',
   },
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the outage register (decision 111).
+  // Phase 8, lot 8أ: «إعدادات الذكاء الاصطناعي» (decision 302).
+  { id: 'admin.ai.key.add', method: 'POST', path: '/api/v1/admin/ai/keys', access: { kind: 'action', action: 'admin.ai.key.add' }, module: '@/app/api/v1/admin/ai/keys/route' },
+  { id: 'admin.ai.key.replace', method: 'POST', path: '/api/v1/admin/ai/keys/:id/replace', access: { kind: 'action', action: 'admin.ai.key.replace' }, module: '@/app/api/v1/admin/ai/keys/[id]/replace/route' },
+  { id: 'admin.ai.key.settings', method: 'POST', path: '/api/v1/admin/ai/keys/:id/settings', access: { kind: 'action', action: 'admin.ai.key.settings' }, module: '@/app/api/v1/admin/ai/keys/[id]/settings/route' },
+  { id: 'admin.ai.key.delete', method: 'POST', path: '/api/v1/admin/ai/keys/:id/delete', access: { kind: 'action', action: 'admin.ai.key.delete' }, module: '@/app/api/v1/admin/ai/keys/[id]/delete/route' },
+  { id: 'admin.ai.key.test', method: 'POST', path: '/api/v1/admin/ai/keys/:id/test', access: { kind: 'action', action: 'admin.ai.key.test' }, module: '@/app/api/v1/admin/ai/keys/[id]/test/route' },
+  { id: 'admin.ai.assignment.set', method: 'POST', path: '/api/v1/admin/ai/assignments', access: { kind: 'action', action: 'admin.ai.assignment.set' }, module: '@/app/api/v1/admin/ai/assignments/route' },
+  { id: 'admin.ai.trial.run', method: 'POST', path: '/api/v1/admin/ai/functions/:code/trial', access: { kind: 'action', action: 'admin.ai.trial.run' }, module: '@/app/api/v1/admin/ai/functions/[code]/trial/route' },
+  { id: 'admin.ai.function.activate', method: 'POST', path: '/api/v1/admin/ai/functions/:code/activate', access: { kind: 'action', action: 'admin.ai.function.activate' }, module: '@/app/api/v1/admin/ai/functions/[code]/activate/route' },
+  { id: 'admin.ai.function.deactivate', method: 'POST', path: '/api/v1/admin/ai/functions/:code/deactivate', access: { kind: 'action', action: 'admin.ai.function.deactivate' }, module: '@/app/api/v1/admin/ai/functions/[code]/deactivate/route' },
+  { id: 'admin.ai.user-cap.set', method: 'POST', path: '/api/v1/admin/ai/user-cap', access: { kind: 'action', action: 'admin.ai.user-cap.set' }, module: '@/app/api/v1/admin/ai/user-cap/route' },
   { id: 'admin.outages.record', method: 'POST', path: '/api/v1/admin/outages', access: { kind: 'action', action: 'admin.outages.record' }, module: '@/app/api/v1/admin/outages/route' },
   {
     id: 'admin.outages.end',

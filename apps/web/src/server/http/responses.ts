@@ -149,7 +149,15 @@ export type ErrorCode =
   | 'ALREADY_COUNSEL'
   // Review of lot 4ب: counsel of another side (R4B-1); a representation the rapporteur ended (R4B-2).
   | 'OPPOSING_COUNSEL'
-  | 'REPRESENTATION_ENDED';
+  | 'REPRESENTATION_ENDED'
+  // Phase 8, lot 8أ: the settings of the AI layer
+  | 'AI_KEY_LIMIT'
+  | 'AI_PROVIDER_NOT_CONFIGURED'
+  | 'AI_EXTERNAL_NOT_ALLOWED'
+  | 'AI_DAILY_CAP'
+  | 'AI_FUNCTION_NOT_READY'
+  | 'AI_FUNCTION_NOT_MEASURED'
+  | 'AI_FUNCTION_NOT_ASSIGNED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

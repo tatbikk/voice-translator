@@ -79,6 +79,7 @@ export const PAGES: readonly PageMeta[] = [
   // Phase 3, شطر 5ب: «الحساب», the account's lifecycle (decision 130); each act authorized on its own.
   { id: 'admin.account', path: '/admin/accounts/:userId', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/[userId]/page.tsx' },
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the register for the system administrator, the judge's list of his files.
+  { id: 'admin.ai-settings', path: '/admin/ai-settings', guard: 'page', action: 'admin.ai.view', file: '(app)/admin/ai-settings/page.tsx' },
   { id: 'admin.outages', path: '/admin/outages', guard: 'page', action: 'admin.outages.list', file: '(app)/admin/outages/page.tsx' },
   { id: 'outage-files', path: '/outage-files', guard: 'page', action: 'court.outage-files.list', file: '(app)/outage-files/page.tsx' },
   // Phase 4, lot 4ي: «حساب المكتب», the office or professional company of a lawyer and of his assistant (art. 625).

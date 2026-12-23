@@ -14,6 +14,15 @@ const base64Bytes = (min: number, exact?: number) =>
     return exact === undefined ? bytes.length >= min : bytes.length === exact;
   }, 'invalid base64 length');
 
+/** The address of the hosted open model (Phase 8, lot 8أ): https; plain http on this machine alone, in the demo alone. */
+function hostedAddressOk(value: string, mode: 'demo' | 'production'): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local && mode === 'demo')) return false;
+  return url.username === '' && url.password === '' && !/[?#]/.test(value);
+}
+
 const schema = z
   .object({
     APP_MODE: z.enum(['demo', 'production']),
@@ -34,6 +43,7 @@ const schema = z
     S3_SECRET_ACCESS_KEY: z.string().max(256).optional(),
     DOCUMENT_STORE_DIR: z.string().max(512).optional(),
     PDF_BROWSER_PATH: z.string().max(512).optional(),
+    AI_HOSTED_BASE_URL: z.string().max(512).optional(),
   })
   .superRefine((env, ctx) => {
     const url = new URL(env.APP_URL);
@@ -43,6 +53,9 @@ const schema = z
     }
     if (url.pathname !== '/' || url.search || url.hash) {
       ctx.addIssue({ code: 'custom', path: ['APP_URL'], message: 'origin only' });
+    }
+    if (env.AI_HOSTED_BASE_URL && !hostedAddressOk(env.AI_HOSTED_BASE_URL, env.APP_MODE)) {
+      ctx.addIssue({ code: 'custom', path: ['AI_HOSTED_BASE_URL'], message: 'https address without credentials or query required' });
     }
     if (env.APP_MODE === 'demo' && (env.ACCESS_CODE ?? '').length < MIN_ACCESS_CODE_LENGTH) {
       ctx.addIssue({ code: 'custom', path: ['ACCESS_CODE'], message: 'too short' });
@@ -71,6 +84,8 @@ export interface AppEnv {
   readonly documentStoreDir: string | null;
   /** the headless browser that renders documents to PDF */
   readonly pdfBrowserPath: string | null;
+  /** the base address of the hosted open model, without its last slash (Phase 8); null until the deployment names one */
+  readonly aiHostedBaseUrl: string | null;
 }
 
 export class ConfigurationError extends Error {
@@ -116,6 +131,7 @@ export function getEnv(): AppEnv {
         : null,
     documentStoreDir: env.DOCUMENT_STORE_DIR ?? null,
     pdfBrowserPath: env.PDF_BROWSER_PATH ?? null,
+    aiHostedBaseUrl: env.AI_HOSTED_BASE_URL ? env.AI_HOSTED_BASE_URL.replace(/\/+$/, '') : null,
   };
   return cached;
 }

@@ -379,7 +379,7 @@ describe('the gate of a request on a file', () => {
     expect(network.sent[0]?.text).toContain(SECRET_TEXT);
     expect(events, 'a judge who asks leaves no event of his file').toEqual([]);
     expect(await usageCount()).toBe(before + 1);
-    const row = await one<Record<string, unknown>>(`SELECT * FROM "AiUsage" ORDER BY at DESC, id LIMIT 1`);
+    const row = await one(`SELECT * FROM "AiUsage" ORDER BY at DESC, id LIMIT 1`);
     expect(row).toMatchObject({ purpose: 'FUNCTION', functionCode: 'SUMMARY', userId: scenario.users.rapporteur.id, caseFileId: scenario.caseFileId, courtId: scenario.courtId, provider: 'DEEPSEEK', model: 'deepseek-flash', instructionsVersion: 'summary.v1', result: 'OK' });
     expect(JSON.stringify(row)).not.toContain(SECRET_TEXT);
     expect(JSON.stringify(row)).not.toContain('ملخص تجريبي');
@@ -402,10 +402,11 @@ describe('the gate of a request on a file', () => {
 
   it('sends nothing for a court where the function is not active', async () => {
     const elsewhere = await createCourt();
-    await sql(`UPDATE "CaseFile" SET "courtId" = $2 WHERE id = $1`, [otherFileId, elsewhere.id]);
     const user = scenario.users.rapporteur;
+    const { id: fileId } = await createCaseFile({ courtId: elsewhere.id });
+    await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [fileId, user.id]);
     const now = clock.now();
-    const file = await caseResource(otherFileId, now);
+    const file = await caseResource(fileId, now);
     const res = await runAiFunction({
       functionCode: 'SUMMARY', subject: subjectOf(user, elsewhere.id), actor: null, clientIdHash: 'b'.repeat(64), sessionId: null, file, passages: [],
       instructions: { id: 'summary', version: 1, text: 'x' }, schema: { type: 'object' }, check: (t) => t,
@@ -424,7 +425,20 @@ describe('the gate of a request on a file', () => {
   });
 });
 
+describe('the number of keys', () => {
+  it('is bounded for each provider; a deleted key makes room', async () => {
+    const add = () => admin.client.post(`${BASE}/keys`, { provider: 'GEMINI', label: 'مفتاح', key: fakeKey(), dailyCap: 10 });
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i += 1) ids.push(((await add()).data as { keyId: string }).keyId);
+    expectCode(await add(), 409, 'AI_KEY_LIMIT');
+    expectOk(await admin.client.post(`${BASE}/keys/${ids[0]!}/delete`, {}));
+    expectOk(await add());
+  });
+});
+
 describe('the database keeps the records of the layer', () => {
+  beforeAll(() => sql(`UPDATE "AiProviderKey" SET "deletedAt" = now() WHERE "deletedAt" IS NULL AND provider = 'DEEPSEEK' AND NOT EXISTS (SELECT 1 FROM "AiAssignment" a WHERE a."keyId" = "AiProviderKey".id)`));
+
   it('the technical log is written once; an assignment, an activation and a key are never erased nor rewritten, from any role', async () => {
     const keyId = await addKey();
     expectOk(await assign(['SUMMARY'], [{ keyId, model: 'deepseek-flash' }]));

@@ -1,5 +1,6 @@
 import 'server-only';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { masterKey } from '../keys';
@@ -26,7 +27,7 @@ export interface SecretDescription {
   readonly updatedAt: Date;
 }
 
-export async function putSecret(name: string, value: string, updatedByUserId: string | null): Promise<void> {
+export async function putSecret(name: string, value: string, updatedByUserId: string | null, db: Prisma.TransactionClient = getDb()): Promise<void> {
   if (!/^[a-z0-9][a-z0-9._-]{0,99}$/.test(name)) throw new Error('invalid secret name');
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv('aes-256-gcm', key(KEY_VERSION), iv, { authTagLength: TAG_BYTES });
@@ -35,7 +36,7 @@ export async function putSecret(name: string, value: string, updatedByUserId: st
   const tag = cipher.getAuthTag();
   const last4 = value.slice(-4);
   const data = { ciphertext, iv, tag, last4, keyVersion: KEY_VERSION, updatedAt: clock.now(), updatedByUserId };
-  await getDb().secretSetting.upsert({ where: { name }, create: { name, ...data }, update: data });
+  await db.secretSetting.upsert({ where: { name }, create: { name, ...data }, update: data });
 }
 
 /** Server-internal use only (provider calls). Never serialise the result. */
@@ -52,4 +53,9 @@ export async function getSecretForUse(name: string): Promise<string | null> {
 export async function describeSecret(name: string): Promise<SecretDescription | null> {
   const row = await getDb().secretSetting.findUnique({ where: { name }, select: { name: true, last4: true, updatedAt: true } });
   return row;
+}
+
+/** Erases a value for good (a provider's key deleted by the administrator: Phase 8, lot 8أ). */
+export async function deleteSecret(name: string, db: Prisma.TransactionClient = getDb()): Promise<void> {
+  await db.secretSetting.deleteMany({ where: { name } });
 }

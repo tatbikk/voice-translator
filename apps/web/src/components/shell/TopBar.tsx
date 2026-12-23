@@ -39,6 +39,7 @@ const SPACE_LINKS = [
   { href: '/expert', action: 'expert.missions.list', labelKey: 'shell.nav.expert' },
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the administrator's register and the judge's files an outage met.
   { href: '/admin/accounts', action: 'admin.accounts.list', labelKey: 'shell.nav.adminAccounts' },
+  { href: '/admin/ai-settings', action: 'admin.ai.view', labelKey: 'shell.nav.aiSettings' },
   { href: '/admin/outages', action: 'admin.outages.list', labelKey: 'shell.nav.adminOutages' },
   { href: '/outage-files', action: 'court.outage-files.list', labelKey: 'shell.nav.outageFiles' },
   // Phase 3, lot 7: the space of public-law persons, for the staff of an organisation (art. 626). The page asks the core

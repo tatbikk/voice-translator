@@ -59,6 +59,7 @@ export const PAGE_TITLES = {
   bailiffBox: 'صندوق الطيات المسندة',
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: conception, line 291 («ليتحقق منها القاضي وفق المادة 639»)
   adminOutages: 'سجل الأعطال',
+  adminAiSettings: 'إعدادات الذكاء الاصطناعي',
   outageFiles: 'ملفات صادف يومها الأخير عطبا',
   institution: 'فضاء الإدارات والمؤسسات والجماعات الترابية',
   // Phase 4, lot 4ب: the lawyer's search of a file and his appearance, and the brief editor
@@ -875,4 +876,32 @@ export const HEARING_DAY = {
   attendance: 'حضور النيابة العامة',
   notRecorded: 'لم يدون بعد',
   conclusions: 'المستنتجات الكتابية',
+} as const;
+
+/** «إعدادات الذكاء الاصطناعي» (Phase 8, lot 8أ). */
+export const AI_SETTINGS = {
+  provider: 'المزود',
+  hosted: 'النموذج المفتوح المستضاف',
+  label: 'اسم المفتاح',
+  key: 'المفتاح',
+  add: 'إضافة المفتاح',
+  test: 'اختبار الاتصال',
+  trial: 'تجربة',
+  assign: 'حفظ الإسناد',
+  function: 'الوظيفة',
+  firstKey: 'مفتاح النموذج الأول',
+  firstModel: 'معرف النموذج الأول',
+  secondKey: 'مفتاح البديل الأول',
+  secondModel: 'معرف البديل الأول',
+  manage: 'تعديل المفتاح أو حذفه',
+  disable: 'تعطيل المفتاح',
+  saveKey: 'حفظ سقف المفتاح وحاله',
+  disabled: 'معطل',
+  delete: 'حذف المفتاح',
+  confirm: 'تأكيد',
+  output: 'مقترح آلي يتعين التحقق منه',
+  ok: 'نجح الطلب.',
+  keyDisabled: 'المفتاح معطل.',
+  unassigned: 'هذه الوظيفة غير مفعلة',
+  reauthLink: 'إعادة التحقق من الهوية',
 } as const;

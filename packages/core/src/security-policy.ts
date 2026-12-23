@@ -139,6 +139,28 @@ export const SECURITY_POLICY = {
   },
   /** a reminder is sent this many days before the last day of a limit (س127) */
   deadlineReminder: { days: 3 },
+  /**
+   * The AI layer (Phase 8, lot 8أ; س305): platform parameters, not law. The caps count the requests of the last twenty-four hours
+   * of real time; the administrator changes them within `maxDailyCap`. A request goes to at most `maxChain` models in turn, each
+   * bounded in time, all together within `chainBudgetMs`.
+   */
+  ai: {
+    userDailyCap: 40,
+    keyDailyCap: 200,
+    maxDailyCap: 100_000,
+    capWindowMs: DAY,
+    maxChain: 4,
+    keysPerProvider: 10,
+    requestTimeoutMs: 45_000,
+    chainBudgetMs: 100_000,
+    connectionTimeoutMs: 15_000,
+    /** what a model may write, its own reasoning included */
+    maxOutputTokens: 8_192,
+    responseMaxBytes: 2 * MIB,
+    keyMinChars: 16,
+    keyMaxChars: 512,
+    labelMaxChars: 60,
+  },
   fields: { passwordMin: 12, passwordMax: 128, email: 254, name: 120, phone: 32, requestReferenceMin: 8, requestReferenceMax: 64 },
   /** maxWaiting: hashing calls queued behind the running ones; past it the call fails (503, review S-03) */
   argon2: { concurrency: 4, maxWaiting: 32, memoryCost: 19456, timeCost: 2, parallelism: 1, outputLen: 32 },

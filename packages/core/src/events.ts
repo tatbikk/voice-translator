@@ -11,6 +11,8 @@ import { WRITTEN_ORDER_OFFICES, WRITTEN_ORDER_OUTCOMES, WRITTEN_ORDER_TEMPLATES 
 import { HEARING_MODES } from './procedure/hearing-day';
 import { ORDERED_CHANNELS } from './procedure/summons';
 import { BAILIFF_DECLINE_REASONS, SERVICE_ENVELOPE_PURPOSES } from './procedure/bailiff';
+import { AI_FUNCTION_CODES } from './ai/functions';
+import { AI_PROVIDERS } from './ai/providers';
 import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
 
 export type EventOutcome = 'DONE' | 'DENIED' | 'FAILED';
@@ -140,6 +142,18 @@ export const EVENT_TYPES = {
     }),
   },
   'admin.account.activation-reissued': { outcome: 'DONE', details: detailsOf({ userId: id }) },
+  // The settings of the AI layer (Phase 8, lot 8أ; decision 302): identifiers, codes, caps and counts. Never a key, nor a part of
+  // one, nor what the administrator typed (a name, a model): the models of a function are the hash of their ordered list.
+  'ai.key.added': { outcome: 'DONE', details: detailsOf({ keyId: id, provider: z.enum(AI_PROVIDERS), dailyCap: count }) },
+  'ai.key.replaced': { outcome: 'DONE', details: detailsOf({ keyId: id, provider: z.enum(AI_PROVIDERS) }) },
+  'ai.key.settings-changed': { outcome: 'DONE', details: detailsOf({ keyId: id, dailyCap: count, disabled: z.boolean() }) },
+  'ai.key.deleted': { outcome: 'DONE', details: detailsOf({ keyId: id, provider: z.enum(AI_PROVIDERS), assignmentsEnded: count }) },
+  'ai.key.tested': { outcome: 'DONE', details: detailsOf({ keyId: id, result: code }) },
+  'ai.assignment.changed': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), count, chainHash: hash }) },
+  'ai.trial.run': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), result: code }) },
+  'ai.function.activated': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), courtId: id, activationId: id }) },
+  'ai.function.deactivated': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), courtId: id, activationId: id }) },
+  'ai.user-cap.changed': { outcome: 'DONE', details: detailsOf({ dailyCap: count }) },
   // The account's lifecycle (Phase 3, شطر 5ب; decision 130): the reason as its code, the documented reference as its
   // hash, and the number of sessions the act ended; never a name, a file or free text.
   // The outage register (Phase 3, lot «سجل الأعطال والشهادة الورقية»; decision 111; art. 639): instants and

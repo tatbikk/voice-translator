@@ -59,6 +59,11 @@ const snapshot = (n: number, rapporteur: number): CaseSnapshot => ({
   facts: [],
   parties: [],
   deadlines: [],
+  presidentDeputyUserIds: [],
+  nextSignerUserIds: [],
+  minutesNextSignerUserIds: [],
+  garnisheeOrganizationIds: [],
+  summonsHolderUserIds: [],
 } as unknown as CaseSnapshot);
 const file = (n: number, rapporteur: number): Resource => ({ kind: 'case', snapshot: snapshot(n, rapporteur) });
 const document = (n: number, rapporteur: number, visibility: 'CASE' | 'PANEL' | 'DEPOSITOR_AND_COURT' = 'CASE'): Resource => ({
@@ -196,7 +201,7 @@ describe('the settings of the layer are the system administrator\'s alone', () =
     for (const code of codes) {
       for (const role of ROLE_CODES) expect(authorize(user(7, role), code, undefined, CONTEXT).allowed, `${code} ${role}`).toBe(role === 'SYSTEM_ADMIN');
       expect(authorize({ kind: 'anonymous' }, code, undefined, CONTEXT).allowed).toBe(false);
-      expect(ACTIONS[code as keyof typeof ACTIONS]?.confirm, code).toBe(code !== 'admin.ai.view');
+      expect(ACTIONS[code]?.confirm, code).toBe(code !== 'admin.ai.view');
     }
   });
 });
@@ -206,7 +211,7 @@ describe('what the event log may hold of the settings', () => {
     const keyId = id(1);
     expect(() => validateEventDetails('ai.key.added', { keyId, provider: 'DEEPSEEK', dailyCap: 200 })).not.toThrow();
     for (const extra of [{ label: 'x' }, { last4: 'abcd' }, { key: 'x' }, { model: 'x' }]) {
-      expect(() => validateEventDetails('ai.key.added', { keyId, provider: 'DEEPSEEK', dailyCap: 200, ...extra } as never)).toThrow();
+      expect(() => validateEventDetails('ai.key.added', { keyId, provider: 'DEEPSEEK', dailyCap: 200, ...extra })).toThrow();
     }
     expect(() => validateEventDetails('ai.assignment.changed', { functionCode: 'SUMMARY', count: 1, chainHash: 'a'.repeat(64) })).not.toThrow();
     expect(() => validateEventDetails('ai.assignment.changed', { functionCode: 'SUMMARY', count: 1, chainHash: 'deepseek-flash' })).toThrow();

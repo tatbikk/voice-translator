@@ -43,7 +43,9 @@ import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { MODEL_CASE, COMMERCIAL_PAYMENT, PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acceptance/model-case-filing.fixture';
 import { pdfBytes } from '../helpers/samples';
+import { setAiFunctionForTests } from '@/server/ai/functions';
 import { storeDocument } from '@/server/documents/service';
+import { setOutboundTransportForTests } from '@/server/outbound/client';
 
 const ENDPOINTS: readonly EndpointEntry[] = await loadEndpoints();
 const keyOf = (e: EndpointEntry) => `${e.method} ${routePattern(e.module)}`;
@@ -59,6 +61,13 @@ async function officeCast() {
   return { client, lawyer, assistant };
 }
 
+/** A fictitious provider's key (Phase 8, lot 8أ), and a key of the settings: no request of these probes leaves the platform. */
+const aiKeyValue = () => `sk-test-${randomBytes(20).toString('hex')}`;
+async function aiKeyRow(client: Client): Promise<string> {
+  setOutboundTransportForTests(() => Promise.resolve(new Response('{}', { status: 503 })));
+  const res = await client.post('/api/v1/admin/ai/keys', { provider: 'DEEPSEEK', label: 'مفتاح', key: aiKeyValue(), dailyCap: 10 });
+  return (res.data as { keyId: string }).keyId;
+}
 /** A far past hour of its own for each outage the probes record, so that two never overlap (lot «سجل الأعطال والشهادة الورقية»). */
 const pastHour = () => new Date(Date.now() - (200 + Math.floor(Math.random() * 20_000)) * 3_600_000 * 24 + Math.floor(Math.random() * 20) * 3_600_000);
 /** An outage written by the owner connection: ended an hour after its start, or ongoing since a minute ago. */
@@ -209,6 +218,17 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/office/delegations': unknownTo(['LAWYER']),
   'POST /api/v1/office/delegations/:delegationId/end': unknownTo(['LAWYER']),
   'POST /api/v1/filings/prepared': rolesOnly([]),
+  // Phase 8, lot 8أ: the settings of the AI layer (decision 302).
+  'POST /api/v1/admin/ai/keys': adminWithReauth,
+  'POST /api/v1/admin/ai/keys/:id/replace': adminWithReauth,
+  'POST /api/v1/admin/ai/keys/:id/settings': adminWithReauth,
+  'POST /api/v1/admin/ai/keys/:id/delete': adminWithReauth,
+  'POST /api/v1/admin/ai/keys/:id/test': adminWithReauth,
+  'POST /api/v1/admin/ai/assignments': adminWithReauth,
+  'POST /api/v1/admin/ai/functions/:code/trial': adminWithReauth,
+  'POST /api/v1/admin/ai/functions/:code/activate': adminWithReauth,
+  'POST /api/v1/admin/ai/functions/:code/deactivate': adminWithReauth,
+  'POST /api/v1/admin/ai/user-cap': adminWithReauth,
   // Lot «سجل الأعطال والشهادة الورقية»: the outage register (decision 111).
   'POST /api/v1/admin/outages': adminWithReauth,
   'POST /api/v1/admin/outages/:id/end': adminWithReauth,
@@ -334,6 +354,16 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/office/delegations': { kinds: ['action'], action: 'office.assistant.delegate' },
   'POST /api/v1/office/delegations/:delegationId/end': { kinds: ['action'], action: 'office.delegation.end' },
   'POST /api/v1/filings/prepared': { kinds: ['action'], action: 'filing.draft.prepare' },
+  'POST /api/v1/admin/ai/keys': { kinds: ['action'], action: 'admin.ai.key.add' },
+  'POST /api/v1/admin/ai/keys/:id/replace': { kinds: ['action'], action: 'admin.ai.key.replace' },
+  'POST /api/v1/admin/ai/keys/:id/settings': { kinds: ['action'], action: 'admin.ai.key.settings' },
+  'POST /api/v1/admin/ai/keys/:id/delete': { kinds: ['action'], action: 'admin.ai.key.delete' },
+  'POST /api/v1/admin/ai/keys/:id/test': { kinds: ['action'], action: 'admin.ai.key.test' },
+  'POST /api/v1/admin/ai/assignments': { kinds: ['action'], action: 'admin.ai.assignment.set' },
+  'POST /api/v1/admin/ai/functions/:code/trial': { kinds: ['action'], action: 'admin.ai.trial.run' },
+  'POST /api/v1/admin/ai/functions/:code/activate': { kinds: ['action'], action: 'admin.ai.function.activate' },
+  'POST /api/v1/admin/ai/functions/:code/deactivate': { kinds: ['action'], action: 'admin.ai.function.deactivate' },
+  'POST /api/v1/admin/ai/user-cap': { kinds: ['action'], action: 'admin.ai.user-cap.set' },
   'POST /api/v1/admin/outages': { kinds: ['action'], action: 'admin.outages.record' },
   'POST /api/v1/admin/outages/:id/end': { kinds: ['action'], action: 'admin.outages.end' },
   'POST /api/v1/admin/outages/:id/bulletin': { kinds: ['action'], action: 'admin.outages.bulletin' },
@@ -537,6 +567,16 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'POST /api/v1/filings/prepared': ({ client }) => client.post('/api/v1/filings/prepared', { lawyerUserId: randomUUID() }),
   'POST /api/v1/admin/roles/:id/standing': ({ client }) =>
     client.post(`/api/v1/admin/roles/${fixtures.lifecycleLawyer.roleAssignmentId}/standing`, { standing: 'SUSPENDED', reason: 'BAR_DECISION', requestReference: 'REQ-MATRIX-5B-4' }),
+  'POST /api/v1/admin/ai/keys': ({ client }) => client.post('/api/v1/admin/ai/keys', { provider: 'DEEPSEEK', label: 'مفتاح', key: aiKeyValue(), dailyCap: 10 }),
+  'POST /api/v1/admin/ai/keys/:id/replace': ({ client }) => client.post(`/api/v1/admin/ai/keys/${randomUUID()}/replace`, { key: aiKeyValue() }),
+  'POST /api/v1/admin/ai/keys/:id/settings': ({ client }) => client.post(`/api/v1/admin/ai/keys/${randomUUID()}/settings`, { dailyCap: 5, disabled: true }),
+  'POST /api/v1/admin/ai/keys/:id/delete': ({ client }) => client.post(`/api/v1/admin/ai/keys/${randomUUID()}/delete`, {}),
+  'POST /api/v1/admin/ai/keys/:id/test': ({ client }) => client.post(`/api/v1/admin/ai/keys/${randomUUID()}/test`, {}),
+  'POST /api/v1/admin/ai/assignments': ({ client }) => client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [] }),
+  'POST /api/v1/admin/ai/functions/:code/trial': ({ client }) => client.post('/api/v1/admin/ai/functions/SUMMARY/trial', {}),
+  'POST /api/v1/admin/ai/functions/:code/activate': ({ client }) => client.post('/api/v1/admin/ai/functions/SUMMARY/activate', { courtId: randomUUID() }),
+  'POST /api/v1/admin/ai/functions/:code/deactivate': ({ client }) => client.post('/api/v1/admin/ai/functions/SUMMARY/deactivate', { courtId: randomUUID() }),
+  'POST /api/v1/admin/ai/user-cap': ({ client }) => client.post('/api/v1/admin/ai/user-cap', { dailyCap: 40 }),
   'POST /api/v1/admin/outages': ({ client }) => client.post('/api/v1/admin/outages', { startedAt: pastHour().toISOString() }),
   'POST /api/v1/admin/outages/:id/end': ({ client }) => client.post(`/api/v1/admin/outages/${randomUUID()}/end`, { endedAt: new Date().toISOString() }),
   'POST /api/v1/admin/outages/:id/bulletin': ({ client }) => client.post(`/api/v1/admin/outages/${randomUUID()}/bulletin`, { reference: 'BLG-MATRIX-1' }),
@@ -1089,6 +1129,72 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
           },
           actions: ['admin.account.activation-reissued'],
         };
+      },
+      'POST /api/v1/admin/ai/keys': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        return { run: () => client.post('/api/v1/admin/ai/keys', { provider: 'DEEPSEEK', label: 'مفتاح', key: aiKeyValue(), dailyCap: 10 }), actions: ['ai.key.added'] };
+      },
+      'POST /api/v1/admin/ai/keys/:id/replace': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const keyId = await aiKeyRow(client);
+        return { run: () => client.post(`/api/v1/admin/ai/keys/${keyId}/replace`, { key: aiKeyValue() }), actions: ['ai.key.replaced'] };
+      },
+      'POST /api/v1/admin/ai/keys/:id/settings': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const keyId = await aiKeyRow(client);
+        return { run: () => client.post(`/api/v1/admin/ai/keys/${keyId}/settings`, { dailyCap: 5, disabled: true }), actions: ['ai.key.settings-changed'] };
+      },
+      'POST /api/v1/admin/ai/keys/:id/delete': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const keyId = await aiKeyRow(client);
+        return { run: () => client.post(`/api/v1/admin/ai/keys/${keyId}/delete`, {}), actions: ['ai.key.deleted'] };
+      },
+      'POST /api/v1/admin/ai/keys/:id/test': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const keyId = await aiKeyRow(client);
+        return { run: () => client.post(`/api/v1/admin/ai/keys/${keyId}/test`, {}), actions: ['ai.key.tested'] };
+      },
+      'POST /api/v1/admin/ai/assignments': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const keyId = await aiKeyRow(client);
+        return { run: () => client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-a' }] }), actions: ['ai.assignment.changed'] };
+      },
+      'POST /api/v1/admin/ai/functions/:code/trial': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const keyId = await aiKeyRow(client);
+        await client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-a' }] });
+        return { run: () => client.post('/api/v1/admin/ai/functions/SUMMARY/trial', {}), actions: ['ai.trial.run'] };
+      },
+      'POST /api/v1/admin/ai/functions/:code/activate': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const keyId = await aiKeyRow(client);
+        await client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-a' }] });
+        setAiFunctionForTests('SUMMARY', { action: 'case.view', measured: true });
+        const { id: courtId } = await createCourt();
+        return { run: () => client.post('/api/v1/admin/ai/functions/SUMMARY/activate', { courtId }), actions: ['ai.function.activated'] };
+      },
+      'POST /api/v1/admin/ai/functions/:code/deactivate': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        const keyId = await aiKeyRow(client);
+        await client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-a' }] });
+        setAiFunctionForTests('SUMMARY', { action: 'case.view', measured: true });
+        const { id: courtId } = await createCourt();
+        await client.post('/api/v1/admin/ai/functions/SUMMARY/activate', { courtId });
+        return { run: () => client.post('/api/v1/admin/ai/functions/SUMMARY/deactivate', { courtId }), actions: ['ai.function.deactivated'] };
+      },
+      'POST /api/v1/admin/ai/user-cap': async () => {
+        const { client } = await adminSession();
+        await client.csrf();
+        return { run: () => client.post('/api/v1/admin/ai/user-cap', { dailyCap: 40 }), actions: ['ai.user-cap.changed'] };
       },
       'POST /api/v1/admin/outages': async () => {
         const { client } = await adminSession();

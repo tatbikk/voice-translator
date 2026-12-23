@@ -6,7 +6,7 @@ import { ConfigurationError, getEnv } from '../config/env';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { appendStandaloneEvent } from '../events/append';
-import { replaceableComponents } from '../components/registry';
+import { bootComponents, replaceableComponents } from '../components/registry';
 import { documentStoreConfigured } from '../documents/store';
 import { buildFacts } from './build-info';
 import { log, errorFields } from '../log';
@@ -89,7 +89,7 @@ async function databaseFacts(): Promise<BootDatabaseFacts> {
 
 export async function evaluateBootFacts(): Promise<BootResult> {
   const env = getEnv();
-  const components = replaceableComponents();
+  const components = bootComponents();
   return evaluateBoot({
     // mode, and the build marker with, in the web bundle, the flag inlined by next.config.ts (review A-15)
     ...buildFacts(env.mode),

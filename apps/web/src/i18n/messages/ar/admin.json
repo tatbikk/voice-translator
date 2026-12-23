@@ -99,5 +99,7 @@
   "admin.account.firm.name": "اسم المكتب أو الشركة الجديدة",
   "admin.account.firm.kind": "شكل الممارسة",
   "admin.form.firm": "المكتب القائم",
-  "admin.form.firmNew": "مكتب جديد يكتب اسمه أدناه"
+  "admin.form.firmNew": "مكتب جديد يكتب اسمه أدناه",
+  "screens.admin-ai-settings": "إعدادات الذكاء الاصطناعي",
+  "shell.nav.aiSettings": "إعدادات الذكاء الاصطناعي"
 }
