@@ -764,8 +764,8 @@ export const EVENT_TYPES = {
     details: detailsOf({ caseFileId: id, briefId: id, partyId: id, channel, paragraphs: count, documents: count, textSha256: hash.exactOptional(), afterReady: z.boolean().exactOptional() }),
   },
   // Phase 4, lot 4ج (decision 103; arts. 6, 103, 104 and 106): identifiers, counts and hashes, never a text or a reason.
-  /** the claims of a brief, and the fee paid with its filing (lot 4ط): by identifiers, counts and sums, never what is claimed */
-  'case.claims.filed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, briefId: id, partyId: id, claims: count, feeCents: count }) },
+  /** the claims of a brief, and the fee paid with its filing (lot 4ط): by identifiers, counts, sums and the hash of what is claimed, never its text */
+  'case.claims.filed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, briefId: id, partyId: id, claims: count, feeCents: count, claimsSha256: hash }) },
   'case.claims.fee-paid': { outcome: 'DONE', details: detailsOf({ caseFileId: id, briefId: id, paymentId: id, partyId: id, amountCents: count }) },
   'case.claims.fee-failed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, draftId: id, partyId: id, outcome: z.enum(['FAILED', 'CANCELLED']) }) },
   /** a brief served opens to the whole file, its documents with it (art. 102; lot 4ج) */

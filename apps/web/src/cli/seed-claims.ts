@@ -1,7 +1,8 @@
 // The demo data of the claims filed in the course of a case (Phase 4, lot 4ط; arts. 26, 69, 176 and 619; every name and number
 // is fictitious), written as the platform writes them: a draft of the defendant's counsel, its text, its claims and the fee the
 // platform computes, paid with the filing (executeCaseAction, through seed-lot5.ts), then served by the rapporteur in one file.
-// Idempotent: a file that already has a brief, the owner's or a visitor's included, keeps it.
+// A file a visitor registered under one of these numbers is not theirs, and
+// is left alone (R4I-4). Idempotent: a file that already has a brief, the owner's or a visitor's included, keeps it.
 import { claimsFee } from '@/server/briefs/claims';
 import { createBriefDraft, loadBriefDraft, pasteBriefText, replaceBriefClaims } from '@/server/briefs/drafts';
 import { clock } from '@/server/clock';
@@ -12,7 +13,7 @@ import { act, actingAs } from './seed-lot5';
 
 const fileOf = (courtId: string, number: number) =>
   getDb().caseFile.findFirst({
-    where: { courtId, number, isDemo: true, status: 'IN_PREPARATION' },
+    where: { courtId, number, isDemo: true, filingDraft: { is: null }, status: 'IN_PREPARATION' },
     select: { id: true, parties: { select: { id: true, side: true } }, _count: { select: { briefs: true } } },
   });
 
@@ -35,7 +36,7 @@ async function fileCounterClaim(caseFileId: string, defendantPartyId: string, si
   if (!fee) throw new Error('seed-claims: no fee table in force');
   await act('case.brief.file', caseFileId, who, {
     draftId: created.value.draftId,
-    payment: { outcome: 'SUCCEEDED', amountCents: fee.totalCents },
+    payment: { outcome: 'SUCCEEDED', amountCents: fee.totalCents, claimsSha256: fee.claimsSha256 },
     secret: signingSecret,
   });
 }

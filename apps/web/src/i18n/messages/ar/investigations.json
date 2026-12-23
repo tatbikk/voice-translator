@@ -126,7 +126,7 @@
   "investigations.transmit.documents": "وثائق الملف",
   "investigations.transmit.briefs": "نصوص المذكرات",
   "investigations.transmit.noBriefs": "لا مذكرة مبلغة بنص.",
-  "investigations.transmit.brief": "{kind} أودعها {party}",
+  "investigations.transmit.brief": "{kind}، من {party}",
   "investigations.transmit.days": "أجل وضع التقرير بالأيام",
   "investigations.transmit.missingDays": "اكتب أجل وضع التقرير، من {min} إلى {max} يوما.",
   "investigations.shortNotice.reason": "سبب الاستعجال",

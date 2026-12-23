@@ -7,6 +7,7 @@ import {
   canonicalJson,
   claimCategoryOf,
   claimsAdmitted,
+  concludes,
   feeAssessmentUncertain,
   type BriefClaim,
   type BriefKind,
@@ -27,7 +28,7 @@ import { feeSchedule, ruleSetId } from '../rules/store';
 // The claims of a brief and their court fee (Phase 4, lot 4ط; arts. 26, 69, 173, 176 and 619): a counter claim, an incidental
 // claim, an additional or a corrective application, or a brief that carries claims, states them one by one, as the case card does.
 // The fee is computed here from them, by the table in force, and never received from the client: what the payer sends is the
-// outcome he chose on the simulated gateway and the amount he was shown, refused if it is no longer the amount due. It is paid in
+// outcome he chose on the simulated gateway, and the amount and the hash of the claims he was shown, refused if either changed. It is paid in
 // the transaction that files the brief, under the draft's lock: nothing is filed unpaid, nothing is paid that is not filed.
 
 type Tx = Prisma.TransactionClient;
@@ -38,13 +39,29 @@ export const CLAIM_FEE = 'CLAIM_FEE';
 const CLAIM_BASIS: LegalBasis = { kind: 'LAW', law: '58.25', articles: [69, 176, 619] };
 
 export const ClaimsBody = z.strictObject({ claims: BriefClaimsSchema });
-export const ClaimPayment = z.strictObject({ outcome: z.enum(['SUCCEEDED', 'FAILED', 'CANCELLED']), amountCents: z.number().int().positive() });
+export const ClaimPayment = z.strictObject({ outcome: z.enum(['SUCCEEDED', 'FAILED', 'CANCELLED']), amountCents: z.number().int().positive(), claimsSha256: z.string().regex(/^[0-9a-f]{64}$/) });
 export type ClaimPaymentInput = z.infer<typeof ClaimPayment>;
 
 /** The claims kept with a draft; what this version does not read as claims stops the act, never passes as none. */
 export const claimsOf = (value: Prisma.JsonValue): readonly BriefClaim[] => BriefClaimsSchema.parse(value);
 
+/**
+ * The hash of what is claimed, whatever the order it is read in: shown to the author with his draft and sent back with his payment,
+ * so that he files what he was shown (R4I-2); and written in the event of the filing, so that a claim changed since is found (R4I-3).
+ */
+export function claimsSha256(claims: readonly { readonly nature: string; readonly amountCents: number | null; readonly description?: string | null | undefined }[]): string {
+  const stated = claims.map((c) => canonicalJson({ nature: c.nature, amountCents: c.amountCents, description: c.description ? c.description : null })).sort();
+  return sha256Hex(new TextEncoder().encode(canonicalJson(stated)));
+}
+
+/** What the rapporteur, then whoever is served, is told was filed (lot 4ط; R4I-6): the ending of the key of its text. */
+export function filingName(filed: { readonly kind: BriefKind; readonly claims: number }): 'brief' | 'brief-with-claims' | 'application' | 'claim' {
+  if (concludes(filed.kind)) return filed.claims > 0 ? 'brief-with-claims' : 'brief';
+  return filed.kind === 'ADDITIONAL_APPLICATION' || filed.kind === 'CORRECTIVE_APPLICATION' ? 'application' : 'claim';
+}
+
 export interface ClaimsFee {
+  readonly claimsSha256: string;
   readonly totalCents: number;
   readonly uncertain: boolean;
   readonly version: string;
@@ -63,7 +80,7 @@ export async function claimsFee(claims: readonly BriefClaim[], at: Date): Promis
   const computed = await assess(claims, at).catch(() => null);
   if (!computed) return null;
   const { assessment, version } = computed;
-  return { totalCents: assessment.totalCents, uncertain: feeAssessmentUncertain(assessment), version, lines: assessment.lines };
+  return { claimsSha256: claimsSha256(claims), totalCents: assessment.totalCents, uncertain: feeAssessmentUncertain(assessment), version, lines: assessment.lines };
 }
 
 /** The claims of the draft, replaced as a whole by its author until it is filed. */
@@ -123,7 +140,7 @@ export async function settleClaimsFee(input: {
   const { assessment, version } = computed;
   const inputsDigest = sha256Hex(new TextEncoder().encode(canonicalJson({ claims, version })));
   if (payment === null) return refuse('FEE_REQUIRED', 422, 'CLAIM_FEE_REQUIRED');
-  if (payment.amountCents !== assessment.totalCents) return refuse('FEE_CHANGED', 409, 'CLAIM_FEE_CHANGED');
+  if (payment.amountCents !== assessment.totalCents || payment.claimsSha256 !== claimsSha256(claims)) return refuse('FEE_CHANGED', 409, 'CLAIM_FEE_CHANGED');
   const result = await paymentGateway().settle({ intentId: draft.id, amountCents: BigInt(assessment.totalCents), chosen: payment.outcome, at: now });
   if (result.status !== 'SUCCEEDED') {
     return {
@@ -202,7 +219,7 @@ export async function recordClaims(
     },
   });
   await tx.treasuryEntry.create({ data: { caseFileId, courtId, paymentId, direction: 'IN', amountCents, purpose: CLAIM_FEE, at: now } });
-  await appendEvent(tx, { action: 'case.claims.filed', details: { caseFileId, briefId, partyId, claims: claims.length, feeCents: fee.assessment.totalCents }, caseFileId, actor, legalBasis: CLAIM_BASIS });
+  await appendEvent(tx, { action: 'case.claims.filed', details: { caseFileId, briefId, partyId, claims: claims.length, feeCents: fee.assessment.totalCents, claimsSha256: claimsSha256(claims) }, caseFileId, actor, legalBasis: CLAIM_BASIS });
   await appendEvent(tx, { action: 'case.claims.fee-paid', details: { caseFileId, briefId, paymentId, partyId, amountCents: fee.assessment.totalCents }, caseFileId, actor, legalBasis: CLAIM_BASIS });
   return { amountCents: fee.assessment.totalCents, operationRef: fee.operationRef, paidAt: now.toISOString() };
 }

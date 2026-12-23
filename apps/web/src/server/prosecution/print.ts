@@ -1,5 +1,5 @@
 import 'server-only';
-import { formatMoroccoDate, formatMoroccoTime } from '@mahkama/core';
+import { BRIEF_KINDS, formatMoroccoDate, formatMoroccoTime } from '@mahkama/core';
 import { translator } from '@/i18n/translate';
 
 // The printed text of the orders of lot 4ز (arts. 20 and 27), from their fixed records: cases/order-print.ts prints them as it
@@ -29,7 +29,7 @@ interface Writing {
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const rows = (value: unknown) => (Array.isArray(value) ? value : []) as { title?: unknown; docType?: unknown; sha256?: unknown; kind?: unknown; textSha256?: unknown; filedAt?: unknown }[];
 const day = (value: unknown) => (text(value) === '' ? '' : formatMoroccoDate(new Date(`${text(value)}T12:00:00Z`)));
-const kindOf = (value: unknown) => t(`briefs.kind.${['REPLY', 'REJOINDER', 'POST_EXPERTISE'].includes(text(value)) ? text(value) : 'REPLY'}`);
+const kindOf = (value: unknown) => t(`briefs.kind.${BRIEF_KINDS.find((k) => k === text(value)) ?? 'REPLY'}`);
 
 export function prosecutionBody(record: Readonly<Record<string, unknown>> & { readonly act: string }, w: Writing): { title: string; intro: string; paragraphs: readonly string[]; closing: string } {
   const act = record.act as ProsecutionAct;

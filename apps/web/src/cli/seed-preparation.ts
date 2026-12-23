@@ -10,7 +10,7 @@ const F = DEMO_PREPARATION_FILES;
 
 const fileOf = (courtId: string, number: number) =>
   getDb().caseFile.findFirst({
-    where: { courtId, number, isDemo: true, status: 'IN_PREPARATION', rapporteurUserId: { not: null } },
+    where: { courtId, number, isDemo: true, filingDraft: { is: null }, status: 'IN_PREPARATION', rapporteurUserId: { not: null } },
     select: { id: true, parties: { select: { id: true, side: true } }, _count: { select: { productionRequests: true, preparationOrders: true } } },
   });
 

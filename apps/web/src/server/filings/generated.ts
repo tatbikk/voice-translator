@@ -302,7 +302,8 @@ export async function issueFilingReceipt(caseFileId: string, context: PrintConte
       court: { select: { name: true } },
       filingDraft: { select: { id: true, ownerUserId: true, paperDepositor: true } },
       documents: { select: { id: true, docType: true, title: true, declaredNature: true, generated: true, sha256: true, paperOriginalLocation: true, depositedAt: true }, orderBy: { depositedAt: 'asc' } },
-      payments: { where: { status: 'SUCCEEDED' }, select: { operationRef: true, amountCents: true, purpose: true, intent: { select: { breakdown: true } } } },
+      // The application's own payment, never one of a claim filed since (lot 4ط, R4I-5).
+      payments: { where: { status: 'SUCCEEDED', purpose: 'COURT_FEE' }, orderBy: { paidAt: 'asc' }, take: 1, select: { operationRef: true, amountCents: true, purpose: true, intent: { select: { breakdown: true } } } },
       fees: { select: { totalCents: true, breakdown: true } },
     },
   });

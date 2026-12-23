@@ -26,6 +26,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
 import { enqueue } from '../jobs/queue';
 import { messaging } from '../messaging';
+import { filingName } from '../briefs/claims';
 import { createNotification } from '../notifications/service';
 import type { LimitStatement, LimitStatements } from './effects';
 import type { PrintContext } from './order-print';
@@ -73,7 +74,6 @@ const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = {
 const DEPOSITED_TEMPLATE: Readonly<Record<string, string>> = {
   [SUMMONS_PURPOSE]: 'notifications.case.deposited.summons',
   [CURE_PURPOSE]: 'notifications.case.deposited.warning',
-  BRIEF: 'notifications.case.deposited.brief',
   READY_NOTICE: 'notifications.case.deposited.ready',
   REPLY_ORDER: 'notifications.case.deposited.reply-order',
   INVESTIGATION_ORDER: 'notifications.case.deposited.investigation',
@@ -87,6 +87,12 @@ const DEPOSITED_TEMPLATE: Readonly<Record<string, string>> = {
   ORIGINAL_ORDER: 'notifications.case.deposited.original-order',
   FEE_WARNING: 'notifications.case.deposited.fee-warning',
 };
+
+/** What was served by «تبليغ المذكرة», named for what it is: a brief, or a claim its addressee has to answer (lot 4ط, R4I-6). */
+async function briefDeposited(tx: Tx, serviceDocumentId: string | null): Promise<string> {
+  const brief = serviceDocumentId === null ? null : await tx.brief.findUnique({ where: { serviceDocumentId }, select: { kind: true, _count: { select: { claims: true } } } });
+  return `notifications.case.deposited.${brief ? filingName({ kind: brief.kind, claims: brief._count.claims }) : 'brief'}`;
+}
 
 /** What a receipt notice or minutes say was deposited, by the purpose of its envelope. */
 export function depositedLabelKey(purpose: string): string {
@@ -290,7 +296,7 @@ export async function depositElectronic(
       await createNotification(tx, {
         userId,
         kind: 'LEGAL_NOTIFICATION',
-        templateKey: DEPOSITED_TEMPLATE[envelope.purpose] ?? 'notifications.case.deposited.warning',
+        templateKey: envelope.purpose === 'BRIEF' ? await briefDeposited(tx, envelope.documentId) : (DEPOSITED_TEMPLATE[envelope.purpose] ?? 'notifications.case.deposited.warning'),
         params: { number },
         targetPath: `/cases/${caseFileId}`,
         caseFileId,

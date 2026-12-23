@@ -270,7 +270,10 @@ async function main(): Promise<void> {
     // is the same file, and gets its code in place (seed-cases.ts, recodeDemoCaseTypes).
     const existing = await db.caseFile.findUnique({
       where: { courtId_number_year: { courtId, number: demo.number, year: demo.year } },
+      include: { filingDraft: { select: { id: true } } },
     });
+    // Registered by a visitor before this file was seeded: said, so that nobody looks for the demo file under it (R4I-4).
+    if (existing?.filingDraft) console.log(JSON.stringify({ level: 'warn', msg: 'demo number taken by a registered file', court: demo.court, number: demo.number }));
     if (existing) continue;
     let nextHearingId: string | null = null;
     if (demo.hearingInDays !== null) {

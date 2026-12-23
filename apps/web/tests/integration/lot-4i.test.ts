@@ -19,7 +19,7 @@ import { feeSchedule } from '@/server/rules/store';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
 import { count, one, sql } from '../helpers/db';
-import { createUser, type TestUser } from '../helpers/factories';
+import { createCaseFile, createCourt, createUser, type TestUser } from '../helpers/factories';
 import { giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
 import { useFreshDatabase } from '../helpers/reset';
@@ -99,7 +99,7 @@ const code = (res: { json: unknown }) => (res.json as { error?: { code?: string 
 async function feeOf(claims: readonly { nature: string; amountCents: number | null }[]): Promise<number> {
   return assessCourtFee({ claims: claims as Parameters<typeof assessCourtFee>[0]['claims'], filing: 'COUNTER_CLAIM', schedule: await feeSchedule(clock.now()) }).totalCents;
 }
-const paid = async (claims: readonly { nature: string; amountCents: number | null }[] = [DAMAGES], outcome = 'SUCCEEDED') => ({ payment: { outcome, amountCents: await feeOf(claims), claimsSha256: claimsSha256(claims as Parameters<typeof claimsSha256>[0]) } });
+const paid = async (claims: readonly { nature: string; amountCents: number | null }[] = [DAMAGES], outcome = 'SUCCEEDED') => ({ payment: { outcome, amountCents: await feeOf(claims), claimsSha256: claimsSha256(claims) } });
 async function fileCounterClaim(s: Setup, claims: readonly { nature: string; amountCents: number | null }[] = [DAMAGES]): Promise<string> {
   const res = await act(s.defense, s, FILE, { draftId: await counterClaim(s, claims), ...(await paid(claims)) });
   expect(res.status, describeResponse(res)).toBe(200);
@@ -389,13 +389,16 @@ describe('lot 4ط: what the review found', () => {
 
   it('R4I-4: the demo seed leaves alone a file a visitor registered under one of its numbers', async () => {
     const s = await setup();
-    await sql(`UPDATE "CaseFile" SET number = 1246, "isDemo" = true WHERE id = $1`, [s.file]);
+    const court = await createCourt();
+    const file = await createCaseFile({ courtId: court.id, status: 'IN_PREPARATION', number: 1246 });
+    for (const [position, side] of ['PLAINTIFF', 'DEFENDANT'].entries())
+      await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, $3::"PartySide", 'NATURAL', 'طرف مفترض', $4)`, [randomUUID(), file.id, side, position]);
     await sql(
       `INSERT INTO "FilingDraft" (id, "ownerUserId", "ownerRoleAssignmentId", channel, status, "createdAt", "updatedAt", "filedAt", "caseFileId") VALUES ($1, $2, $3, 'ELECTRONIC', 'FILED', now(), now(), now(), $4)`,
-      [randomUUID(), s.plaintiff.id, s.plaintiff.roleAssignmentId, s.file],
+      [randomUUID(), s.plaintiff.id, s.plaintiff.roleAssignmentId, file.id],
     );
-    expect(await seedClaimFiles({ firstInstance: s.scenario.courtId } as Parameters<typeof seedClaimFiles>[0], SECRET)).toBe(0);
-    expect(await left(s)).toEqual(NOTHING);
+    expect(await seedClaimFiles({ firstInstance: court.id } as Parameters<typeof seedClaimFiles>[0], SECRET)).toBe(0);
+    expect(await left({ ...s, file: file.id })).toEqual(NOTHING);
   });
 
   it('R4I-5: the printed receipt of the application names the payment of the application', async () => {

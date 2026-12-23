@@ -234,7 +234,7 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, defaultK
       secret,
       ...(paper ? { originalLocation: location.trim() } : {}),
       // The amount shown, never one the browser computes: the server refuses it if it is no longer the amount due.
-      ...(owed ? { payment: { outcome, amountCents: owed.totalCents } } : {}),
+      ...(owed ? { payment: { outcome, amountCents: owed.totalCents, claimsSha256: owed.claimsSha256 } } : {}),
     };
     const res = await apiPost<{ briefId: string; filedAt: string; textSha256: string | null; fee: Receipt['fee']; documents: Receipt['documents'] }>(`/api/v1/cases/${caseFileId}/actions/${code}`, body, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, `${code}:${draft.id}`) });
     setBusy(false);
@@ -248,7 +248,13 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, defaultK
       }
       if (res.error.code === 'CLAIM_FEE_CHANGED') {
         const fresh = await apiGet<DraftDetail>(`/api/v1/brief-drafts/${draft.id}`);
-        if (fresh.ok) setDraft(fresh.data);
+        // He reads the claims and their fee again before he pays (R4I-2).
+        if (fresh.ok) {
+          setDraft(fresh.data);
+          setRows(rowsOf(fresh.data.claims, claimsRequired(fresh.data.kind)));
+          setOpen(false);
+          setError(errorText(dict, res.error.messageKey));
+        }
       }
       return;
     }

@@ -46,7 +46,7 @@
   "expert.documents.empty": "لا توجد وثيقة.",
   "expert.documents.download": "تنزيل: {title}",
   "expert.briefs.title": "نصوص المذكرات المتاحة",
-  "expert.briefs.heading": "{kind} أودعها {party} بتاريخ {date}",
+  "expert.briefs.heading": "{kind}، من {party}، بتاريخ {date}",
   "expert.sessions.title": "مواعيد الخبرة",
   "expert.sessions.empty": "لم يستدع الأطراف بعد.",
   "expert.sessions.heading": "موعد يوم {date} على الساعة {time}",

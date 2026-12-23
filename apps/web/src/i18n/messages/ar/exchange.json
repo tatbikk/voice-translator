@@ -1,5 +1,5 @@
 {
-  "exchange.serve.brief": "المذكرة: {kind} أدلى بها {party}",
+  "exchange.serve.brief": "يبلغ: {kind}، من {party}",
   "exchange.serve.parties": "الأطراف المؤشر عليهم",
   "exchange.serve.hint": "اختر طرفا واحدا على الأقل غير الطرف المودع. من له حساب يتوصل بالمذكرة في حسابه في الحين، ويوجه إلى مكتب التبليغ طي جاهز لمن سواه.",
   "exchange.serve.none": "لا طرف آخر في الملف تبلغ إليه المذكرة.",
@@ -23,7 +23,7 @@
   "exchange.timeline.intro": "المذكرات المودعة في الملف بتواريخها وحال تبليغها، وآجال التعقيب، وعداد الشهر.",
   "exchange.timeline.briefs": "المذكرات المتبادلة",
   "exchange.timeline.noBriefs": "لم تودع مذكرة في الملف.",
-  "exchange.timeline.brief": "{kind}، أدلى بها {party}",
+  "exchange.timeline.brief": "{kind}، من {party}",
   "exchange.timeline.filed": "أودعت {date}",
   "exchange.timeline.served": "بلغت {date}",
   "exchange.timeline.afterReady": "أدلي به بعد اعتبار القضية جاهزة",

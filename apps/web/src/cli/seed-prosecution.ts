@@ -10,7 +10,7 @@ import { act, actingAs } from './seed-lot5';
 const F = DEMO_PROSECUTION_FILES;
 
 const fileOf = (courtId: string, number: number) =>
-  getDb().caseFile.findFirst({ where: { courtId, number, isDemo: true, status: 'IN_PREPARATION', rapporteurUserId: { not: null } }, select: { id: true } });
+  getDb().caseFile.findFirst({ where: { courtId, number, isDemo: true, filingDraft: { is: null }, status: 'IN_PREPARATION', rapporteurUserId: { not: null } }, select: { id: true } });
 
 /** Refers the file to the prosecution by the rapporteur's act, once. */
 async function refer(caseFileId: string, secret: string): Promise<boolean> {
