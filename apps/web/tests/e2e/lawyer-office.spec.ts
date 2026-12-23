@@ -90,7 +90,7 @@ test.describe('the lawyer, his office and his assistant (Phase 4, lot 4ي)', () 
       if ((await start.count()) > 0) await start.click();
       await aide.getByLabel(BRIEFS.text, { exact: true }).fill(L.briefText);
       await save.click();
-      await expect(aide.getByRole('status').filter({ hasText: /فقرة مرقمة/ })).toBeVisible();
+      await expect(aide.getByRole('status').filter({ hasText: /الفقرات المرقمة/ })).toBeVisible();
       await expect(aide.getByRole('main')).toContainText(L.preparingNote);
       await expect(aide.getByRole('button', { name: BRIEFS.submit, exact: true })).toHaveCount(0);
       await expectAccessible(aide, 'the brief the assistant prepares');
@@ -117,6 +117,8 @@ test.describe('the lawyer, his office and his assistant (Phase 4, lot 4ي)', () 
         await dialog.getByRole('radio', { name: L.seat, exact: true }).check();
         await dialog.getByLabel(L.address, { exact: true }).fill(address);
         await dialog.getByLabel(L.city, { exact: true }).selectOption({ label: L.casablanca });
+        // Two files move with it: the signing secret is asked (F4-28).
+        await dialog.getByLabel(EXCHANGE.secret).fill(seedPassword);
       };
       await fill();
       await expectAccessible(page, 'the window of the change of address');

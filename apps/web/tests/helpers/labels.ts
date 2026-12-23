@@ -802,7 +802,7 @@ export const SPACE_TOOLS = {
   from: 'من تاريخ',
   to: 'إلى تاريخ',
   principal: 'أصل الدين بالدرهم',
-  rate: 'السعر السنوي بالمائة',
+  rate: 'سعر الفائدة السنوي (في المائة)',
   explanation: 'كيف احتسب هذا الأجل',
   template: 'صيغة جاهزة',
   orderText: 'نص الأمر',

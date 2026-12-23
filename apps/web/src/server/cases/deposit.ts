@@ -54,6 +54,9 @@ const CURE_PURPOSE = 'CURE_DEFECTS';
 const INVESTIGATION_PURPOSE = 'INVESTIGATION_ORDER';
 /** The envelopes of the orders of the preparation (lot 4ح). */
 export const PREPARATION_PURPOSES: ReadonlySet<string> = new Set(['PRODUCTION_ORDER', 'ORIGINAL_ORDER', 'FEE_WARNING']);
+/** Who reads what proves a service (receipt notice, certificate): the whole file, save for an order of the preparation, its party's and the court's (R4H-2, F4-24). */
+export const serviceVisibility = (envelope: { readonly purpose: string; readonly partyId: string }) =>
+  PREPARATION_PURPOSES.has(envelope.purpose) ? { visibility: 'ADDRESSEE' as const, addresseePartyId: envelope.partyId } : { visibility: 'CASE' as const };
 /** The order whose service opens the limits of an envelope, by its purpose (both summons orders declare the same). */
 const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = {
   [SUMMONS_PURPOSE]: 'case.summons.order',
@@ -480,7 +483,8 @@ export async function printReceiptNotice(receiptNoticeId: string, context: Print
         depositedAt: clock.now(),
         generated: true,
         simulated: false,
-        visibility: 'CASE',
+        // The service of an order of the preparation is its party's and the court's (R4H-2; F4-24).
+        ...serviceVisibility(envelope),
       },
       { legalBasis },
     );

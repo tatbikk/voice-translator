@@ -11,7 +11,7 @@ import { Notice } from '@/components/ui/Notice';
 import type { AddressChangeClient, AddressChangeOptions } from '@/server/cases/address-notice';
 
 // «إشعار بتغيير العنوان» and «تعيين محل المخابرة» (arts. 77 and 78; Phase 4, lot 4ي): the two acts of counsel for his client.
-// The first is shown with the files it will reach before it is confirmed; neither is signed. The server decides everything.
+// The first is shown with the files it will reach before it is confirmed, and asks for the signing secret when they are several (F4-28). The server decides everything.
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
 const OTHER_CITY = 'other';
@@ -46,6 +46,7 @@ export function AddressActButton({ kind, caseFileId, label, lines, dict, options
   const [value, setValue] = useState('');
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('');
+  const [secret, setSecret] = useState('');
   const [done, setDone] = useState<Done | null>(null);
   const requestKey = useRef('');
 
@@ -61,6 +62,8 @@ export function AddressActButton({ kind, caseFileId, label, lines, dict, options
   const client: AddressChangeClient | undefined = options.clients.find((c) => c.partyId === partyId);
   const { otherLocality } = options;
   const otherNames = client?.otherNames ?? [];
+  // More than one file moves with it: the server asks for the secret (F4-28).
+  const several = kind === 'change' && (client?.files.length ?? 0) > 1;
   const email = kind === 'change' && what === 'EMAIL';
   const placing = kind === 'elect' || what === 'PLACE';
 
@@ -84,10 +87,15 @@ export function AddressActButton({ kind, caseFileId, label, lines, dict, options
       setError(sent);
       return;
     }
+    if (several && secret === '') {
+      setError(t('case.act.secretMissing'));
+      return;
+    }
     setBusy(true);
     setError(null);
-    const res = await apiPost<Done>(`/api/v1/cases/${caseFileId}/actions/${code}`, sent, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, code) });
+    const res = await apiPost<Done>(`/api/v1/cases/${caseFileId}/actions/${code}`, several ? { ...sent, secret } : sent, { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, code) });
     setBusy(false);
+    setSecret('');
     if (!res.ok) {
       setError(errorText(dict, res.error.messageKey));
       return;
@@ -126,6 +134,7 @@ export function AddressActButton({ kind, caseFileId, label, lines, dict, options
           setValue('');
           setCity('');
           setCountry('');
+          setSecret('');
           requestKey.current = requestKeyFor(caseFileId, code);
           setOpen(true);
         }}
@@ -211,6 +220,13 @@ export function AddressActButton({ kind, caseFileId, label, lines, dict, options
               {textField('country', t('case.address.country'), country, setCountry, 100)}
               <p className="text-sm text-text-muted">{t('case.address.countryHint')}</p>
             </>
+          ) : null}
+          {several ? (
+            <div>
+              <label htmlFor={`${id}-secret`} className="mb-1.5 block font-medium">{t('case.act.secret')}</label>
+              <p id={`${id}-secret-hint`} className="mb-2 text-sm text-text-muted">{t('case.address.secretHint')}</p>
+              <input id={`${id}-secret`} type="password" autoComplete="off" aria-describedby={`${id}-secret-hint`} className={CONTROL} value={secret} onChange={(e) => { setSecret(e.target.value); }} />
+            </div>
           ) : null}
         </div>
       </ConfirmDialog>

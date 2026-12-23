@@ -11,6 +11,7 @@ import {
   placesReplacedBy,
   sameClient,
   sameClientName,
+  SECURITY_POLICY,
   stripInvisible,
   NATURAL_PLACES,
   SEAT_PLACES,
@@ -59,9 +60,12 @@ const PlaceChange = z
 export const ChangeBody = z.strictObject({
   partyId: z.uuid(),
   change: z.discriminatedUnion('kind', [PlaceChange, z.strictObject({ kind: z.literal('EMAIL'), value: emailSchema })]),
+  /** the lawyer's signing secret, asked when the notice reaches more than one file (F4-28) */
+  secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(),
 });
 export const ElectBody = z.strictObject({ partyId: z.uuid(), value: text(300), locality });
-export type ChangeValue = z.infer<typeof ChangeBody>;
+/** As the act runs: whether the secret given was checked, never the secret itself. */
+export type ChangeValue = Omit<z.infer<typeof ChangeBody>, 'secret'> & { readonly secretChecked: boolean };
 export type ElectValue = z.infer<typeof ElectBody>;
 
 export type NoticeOutcome =
@@ -221,6 +225,8 @@ export async function changeAddress(tx: Tx, input: ActInput<ChangeValue>): Promi
   const elsewhere = await representedElsewhere(tx, subject, anchor, now);
   const waiting = [anchor, ...elsewhere.same].filter((p) => !standsAlready(next, p));
   if (waiting.length === 0) return refuse('NO_CHANGE', 409, 'NO_CHANGE');
+  // A session left open is not enough to move a client in all his files (F4-28; R4J-9).
+  if (waiting.length > 1 && !value.secretChecked) return refuse('SIGNING_SECRET_MISSING', 422, 'SIGNING_SECRET_INVALID');
   const parties = waiting.slice(0, MAX_FILES);
   const noticeId = await write(tx, { parties, next, districts, subject, actor, now, legalBasis });
   return { ok: true, value: { noticeId, filedAt: now.toISOString(), files: parties.length, remaining: waiting.length - parties.length, sameNameElsewhere: elsewhere.sameName } };

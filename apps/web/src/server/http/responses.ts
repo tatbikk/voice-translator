@@ -72,6 +72,7 @@ export type ErrorCode =
   | 'CERTIFICATE_DATE_OUT_OF_RANGE'
   | 'SUMMONS_UNSIGNABLE'
   | 'ENVELOPES_CHANGED'
+  | 'BRIEFS_CHANGED'
   | 'ACCOUNT_UNAVAILABLE'
   // Phase 3, lot 6أ: a bailiff who does not stand in the district of the file's court (art. 87).
   | 'BAILIFF_NOT_ELIGIBLE'

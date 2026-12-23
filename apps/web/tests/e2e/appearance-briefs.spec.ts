@@ -112,7 +112,7 @@ test.describe('appearance of counsel and briefs not yet served (Phase 4, lot 4ب
       await page.getByRole('button', { name: BRIEFS.startDraft, exact: true }).click();
       await page.getByLabel(BRIEFS.text, { exact: true }).fill(BRIEFS.textLines.join('\n'));
       await page.getByRole('button', { name: BRIEFS.saveText, exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: /فقرة مرقمة/ })).toContainText('2');
+      await expect(page.getByRole('status').filter({ hasText: /الفقرات المرقمة/ })).toContainText('2');
       await page.getByLabel(BRIEFS.exhibitFile, { exact: true }).setInputFiles({ name: 'delivery-note.pdf', mimeType: 'application/pdf', buffer: PDF });
       await page.getByLabel(BRIEFS.exhibitType, { exact: true }).fill(BRIEFS.exhibitTitle);
       await page.getByLabel(BRIEFS.nature, { exact: true }).selectOption({ label: BRIEFS.natureOriginal });

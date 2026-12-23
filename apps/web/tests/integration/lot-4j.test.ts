@@ -125,7 +125,7 @@ describe('lot 4ي: «إشعار بتغيير العنوان» (art. 77)', () => 
     const colleague = await fileWith(defense, client);
     const homonymRegister = await fileWith(plaintiff, { name: 'شركة أخرى بالرقم نفسه', idNumber: 'RC-4J-100' });
     const sameNameOnly = await fileWith(plaintiff, { name: client.name });
-    const res = await act(plaintiff, first.id, CHANGE, { partyId: first.partyId, change: place('شارع جديد، رقم 5') });
+    const res = await act(plaintiff, first.id, CHANGE, { partyId: first.partyId, change: place('شارع جديد، رقم 5'), secret: SECRET });
     expectIs(res, 200);
     expect(res.data).toMatchObject({ files: 2, remaining: 0, sameNameElsewhere: 1 });
     expect(await current(first.partyId)).toEqual(['شارع جديد، رقم 5']);
@@ -232,8 +232,8 @@ describe('lot 4ي: «إشعار بتغيير العنوان» (art. 77)', () => 
     const client = { name: 'شركة التسابق', idNumber: 'RC-4J-104' };
     const [one1, two] = [await fileWith(plaintiff, client), await fileWith(plaintiff, client)];
     const results = await Promise.all([
-      act(plaintiff, one1.id, CHANGE, { partyId: one1.partyId, change: place('عنوان أول') }),
-      act(plaintiff, two.id, CHANGE, { partyId: two.partyId, change: place('عنوان ثان') }),
+      act(plaintiff, one1.id, CHANGE, { partyId: one1.partyId, change: place('عنوان أول'), secret: SECRET }),
+      act(plaintiff, two.id, CHANGE, { partyId: two.partyId, change: place('عنوان ثان'), secret: SECRET }),
     ]);
     for (const res of results) expectIs(res, 200);
     const [x, y] = [await current(one1.partyId), await current(two.partyId)];
@@ -634,9 +634,9 @@ describe('lot 4ي: the findings of its review', () => {
     const options = await addressChangeOptions(subject, snapshot, clock.now());
     expect(options.clients[0]?.otherNames.map((o) => o.name)).toEqual(['السيد باء المفترض']);
     const articlesOf = async () => (await one<{ articles: number[] }>(`SELECT "legalBasis"->'articles' AS articles FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.address.changed' ORDER BY seq DESC LIMIT 1`, [one1.id])).articles;
-    expectIs(await act(plaintiff, one1.id, CHANGE, { partyId: one1.partyId, change: place('حي المادة', { locality: 'rabat' }, 'DOMICILE') }), 200);
+    expectIs(await act(plaintiff, one1.id, CHANGE, { partyId: one1.partyId, change: place('حي المادة', { locality: 'rabat' }, 'DOMICILE'), secret: SECRET }), 200);
     expect(await articlesOf()).toEqual([77]);
-    expectIs(await act(plaintiff, one1.id, CHANGE, { partyId: one1.partyId, change: { kind: 'EMAIL', value: 'article-4j@example.test' } }), 200);
+    expectIs(await act(plaintiff, one1.id, CHANGE, { partyId: one1.partyId, change: { kind: 'EMAIL', value: 'article-4j@example.test' }, secret: SECRET }), 200);
     expect(await articlesOf()).toEqual([77, 627]);
   });
 });

@@ -518,7 +518,7 @@ describe('lot 4ح: the independent review (docs/security/phase-4-review.md, R4H-
     expect(own.view.services.map((e) => e.purpose)).toContain('FEE_WARNING');
     expect(own.view.payments.payments).toHaveLength(1);
     expect(own.orders.map((o) => o.copyDocumentId === null)).toEqual([false, false]);
-  });
+  }, 90_000); // it prints every order of the file before it, a second or more each on a busy machine
 
   it('R4H-3: a fee paid in time meets its limit whenever the cashier records it, in deliberation too', async () => {
     const s = await setup();

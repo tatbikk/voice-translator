@@ -8,7 +8,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
 import { inspectUpload, uploadTitle, type UploadType } from '../uploads/inspect';
-import { serviceStatements } from './deposit';
+import { serviceStatements, serviceVisibility } from './deposit';
 import type { LimitStatements } from './effects';
 import { summonsEffectBarred } from './summons';
 
@@ -136,7 +136,8 @@ export async function fileCertificate(
       generated: false,
       simulated: false,
       // Joined to the file (art. 85): open to whoever the file is open to (conception, line 263; F3-16 stands).
-      visibility: 'CASE',
+      // That of an order of the preparation is its party's and the court's, as the order (F4-24, PH4-R-2).
+      ...serviceVisibility(envelope),
     },
     { actor, legalBasis },
   );

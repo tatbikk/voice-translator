@@ -44,7 +44,7 @@ interface Common {
 type Props =
   | (Common & { readonly kind: 'serve'; readonly briefId: string; readonly briefLine: string; readonly parties: readonly ExchangePartyChoice[] })
   | (Common & { readonly kind: 'reply'; readonly parties: readonly ExchangePartyChoice[] })
-  | (Common & { readonly kind: 'ready'; readonly hearings: readonly ReadyHearingChoice[]; readonly unserved: boolean });
+  | (Common & { readonly kind: 'ready'; readonly hearings: readonly ReadyHearingChoice[]; /** the briefs not served, as shown to the rapporteur (PH4-R-4) */ readonly unserved: readonly string[] });
 
 const CODES = { serve: 'case.brief.serve', reply: 'case.order.reply-deadline', ready: 'case.declare-ready' } as const;
 
@@ -75,7 +75,7 @@ export function ExchangeActButton(props: Props) {
     }
     if (kind === 'ready') {
       if (hearingId === '') return 'exchange.ready.noHearing';
-      if (props.unserved && reason.trim() === '') return 'exchange.ready.noReason';
+      if (props.unserved.length > 0 && reason.trim() === '') return 'exchange.ready.noReason';
     }
     return null;
   };
@@ -83,7 +83,7 @@ export function ExchangeActButton(props: Props) {
   const body = (): Record<string, unknown> => {
     if (kind === 'serve') return { briefId: props.briefId, partyIds: picked, secret };
     if (kind === 'reply') return { partyIds: picked, days: Number(days), secret };
-    return { hearingId, ...(props.unserved ? { unservedReason: reason.trim() } : {}), secret };
+    return { hearingId, ...(props.unserved.length > 0 ? { unservedReason: reason.trim(), unservedBriefIds: props.unserved } : {}), secret };
   };
 
   const act = async () => {
@@ -169,7 +169,7 @@ export function ExchangeActButton(props: Props) {
                   ))}
                 </ul>
               </fieldset>
-              {props.unserved ? (
+              {props.unserved.length > 0 ? (
                 <div>
                   <label htmlFor={`${id}-reason`} className="mb-1.5 block font-medium">{t('exchange.ready.reason')}</label>
                   <p className="mb-2 text-sm text-text-muted">{t('exchange.ready.reasonHint')}</p>

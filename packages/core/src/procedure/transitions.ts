@@ -577,7 +577,8 @@ at(5, 'case.declare-ready', {
   // «تم تحقيق الدعوى»: an investigation held, or the expert's report deposited (art. 124), none ongoing.
   // Nor while the expert may still be challenged, or an order naming one waits for its service (arts. 123 and 126; F4-15).
   // Nor before the court ruled on its jurisdiction, nor once it held it has none (art. 27; س113, lot 4ز).
-  when: [{ notFact: 'INVESTIGATION_ONGOING' }, { notFact: 'CHALLENGE_WINDOW_OPEN' }, { notFact: 'INCOMPETENCE_PENDING' }, { notFact: 'COURT_INCOMPETENT' }, { anyOf: [{ fact: 'REPLIES_LAPSED' }, { fact: 'INVESTIGATION_HELD' }, { fact: 'REPORT_DEPOSITED' }] }], articles: [106],
+  // Nor while a party still has time to reply, whatever was investigated: what it files in time would be set aside (PH4-R-1).
+  when: [{ notFact: 'INVESTIGATION_ONGOING' }, { notFact: 'REPLY_TIME_OPEN' }, { notFact: 'CHALLENGE_WINDOW_OPEN' }, { notFact: 'INCOMPETENCE_PENDING' }, { notFact: 'COURT_INCOMPETENT' }, { anyOf: [{ fact: 'REPLIES_LAPSED' }, { fact: 'INVESTIGATION_HELD' }, { fact: 'REPORT_DEPOSITED' }] }], articles: [106],
   signature: true, awaited: true, nextStatus: 'READY', meets: ['RETURN_TO_HEARING'], level: 'HUMAN_DECISION',
 });
 

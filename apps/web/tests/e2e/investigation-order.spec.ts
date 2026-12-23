@@ -80,7 +80,7 @@ test.describe('measures of investigation (Phase 4, lot 4د)', () => {
       // Nothing written: said in the window, nothing sent.
       await dialog.getByLabel(INVESTIGATION.secret).fill(seedPassword);
       await dialog.getByRole('button', { name: INVESTIGATION.ok, exact: true }).click();
-      await expect(dialog).toContainText(/اكتب نقطة واحدة على الأقل|اختر الطرف المكلف/);
+      await expect(dialog).toContainText(/اكتبوا نقطة واحدة على الأقل|اختاروا الطرف المكلف/);
       await dialog.getByLabel(INVESTIGATION.requestedBy, { exact: true }).selectOption({ index: 1 });
       await dialog.getByLabel(INVESTIGATION.point).fill(INVESTIGATION.point1Text);
       await dialog.getByLabel(INVESTIGATION.expert, { exact: true }).check();

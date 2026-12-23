@@ -30,6 +30,8 @@ export const CASE_FACTS = [
   // defendant's side filed a brief; the month counter of the file was opened (art. 104, para. 3; س105).
   'BRIEF_UNSERVED',
   'REPLIES_LAPSED',
+  // a party still has time to reply: its limit runs, or the order granting it is on its way (art. 106; PH4-R-1)
+  'REPLY_TIME_OPEN',
   'DEFENDANT_CONCLUDED',
   'PREPARATION_MONTH_OPENED',
   'INVESTIGATION_ONGOING',
@@ -290,6 +292,8 @@ export interface CaseSnapshot {
   readonly presentation?: PresentationScope | null;
   /** her conclusions on a plea an opponent may not know of yet (lot 4ز, R4G-2) */
   readonly withheldConclusions?: WithheldConclusions | null;
+  /** the receipts that print the electronic address of a client (lot 4ي), which his lawyer's assistant never reads (F4-27) */
+  readonly contactReceiptDocumentIds?: readonly string[];
   readonly facts: readonly CaseFact[];
   readonly parties: readonly PartySnapshot[];
   /** the time limits of the file that are not closed */

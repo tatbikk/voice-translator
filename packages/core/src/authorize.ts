@@ -136,6 +136,8 @@ export function documentVisible(
   // the court, and whoever stands for that party, never the other parties.
   if (visibility === 'ADDRESSEE') return court() || (addresseePartyId !== null && standsFor(subject, snapshot, addresseePartyId));
   // A brief and its exhibits not yet served (lot 4ب, س74): the court, and whoever stands for the party that filed them.
+  // Its receipts that print a client's electronic address are not the assistant's, as the address itself (decision 154; F4-27).
+  if (subject.role === 'LAWYER_ASSISTANT' && snapshot.contactReceiptDocumentIds?.includes(documentId)) return false;
   if (visibility === 'PARTY_AND_COURT') return court() || (depositorPartyId !== null && standsFor(subject, snapshot, depositorPartyId));
   const judge = holdsRelation(subject, snapshot, 'RAPPORTEUR');
   if (visibility === 'JUDGE') return judge;

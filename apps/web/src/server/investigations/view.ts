@@ -269,7 +269,8 @@ export async function missionChoice(subject: UserSubject, snapshot: CaseSnapshot
   });
   const briefs = await db.brief.findMany({ where: { caseFileId, servedAt: { not: null } }, orderBy: { filedAt: 'asc' }, take: 200, select: { id: true, kind: true, filedAt: true, paragraphs: true, party: { select: { displayName: true } } } });
   return {
-    documents,
+    // Never the conclusions kept from an opponent (PH4-R-5).
+    documents: documents.filter((d) => !snapshot.withheldConclusions?.documentIds.includes(d.id)),
     briefs: briefs.filter((b) => Array.isArray(b.paragraphs) && b.paragraphs.length > 0).map((b) => ({ id: b.id, kind: b.kind, partyName: b.party.displayName, filedAt: b.filedAt })),
   };
 }

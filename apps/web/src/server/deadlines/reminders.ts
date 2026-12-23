@@ -1,6 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { addDays, lawArticles, moroccoDay, SECURITY_POLICY } from '@mahkama/core';
+import { addDays, DEADLINE_CODES, lawArticles, moroccoDay, SECURITY_POLICY, type DeadlineCode } from '@mahkama/core';
+import { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { appendEvent, eventTransaction } from '../events/append';
 import { createNotification } from '../notifications/service';
@@ -8,7 +9,46 @@ import { createNotification } from '../notifications/service';
 // The reminder of a limit about to run out (conception, line 177: «مع تنبيه قبل انصرامها»; س127, provisional; Phase 4, lot 4ك): sent by
 // the worker to whoever stands for the party the limit runs against and may open the file, so many days before its last day, once
 // for each last day the limit has (an outage extends it: art. 639). A help to the reader: it opens, extends and excuses nothing, and
-// its absence has no effect. A limit of the court (no party) is never told here.
+// its absence has no effect. A limit of the court is never told here, whether it names a party or none (REMINDED).
+
+/**
+ * Whether a limit is a party's own to meet, so that it is reminded of it (PH4-R-3). Every code is classed: one that names a party but
+ * binds the court, a clerk or the enforcement agent (the ruling on a challenge, the day a refused service counts as made) is not.
+ */
+const REMINDED: Readonly<Record<DeadlineCode, boolean>> = {
+  APPEAL: true,
+  CASSATION: true,
+  CURE_DEFECTS: true,
+  REPLY: true,
+  INVESTIGATION_DEPOSIT: true,
+  EXPERT_CHALLENGE: true,
+  FEE_OBJECTION: true,
+  APPEARANCE_IN_DISTRICT: true,
+  APPEARANCE_IN_KINGDOM: true,
+  APPEARANCE_ABROAD: true,
+  DOCUMENT_PRODUCTION: true,
+  ORIGINAL_PRODUCTION: true,
+  FEE_COMPLETION: true,
+  ENFORCEABILITY: true,
+  GARNISHEE_DECLARATION: true,
+  GARNISHMENT_DISPUTE: true,
+  CHALLENGE_RULING: false,
+  EXPERT_REPORT: false,
+  EXPERT_SUMMONS_NOTICE: false,
+  RETURN_TO_HEARING: false,
+  COUNSELLOR_PREPARATION: false,
+  DEEMED_SERVICE_AFTER_REFUSAL: false,
+  APPEAL_TRANSMISSION: false,
+  JUDGMENT_SUBSTITUTE_SIGNATURE: false,
+  ENFORCEMENT_DEMAND: false,
+  COLLECTION_DEPOSIT: false,
+  EXECUTORY_SEIZURE: false,
+  GARNISHMENT_NOTICE: false,
+  FUNDS_PAYMENT: false,
+  PROSECUTION_REVIEW: false,
+  INCOMPETENCE_RULING: false,
+};
+const REMINDED_CODES = DEADLINE_CODES.filter((code) => REMINDED[code]);
 
 /** The most reminders one tick sends: the rest wait for the next. */
 const BATCH = 200;
@@ -35,6 +75,7 @@ export async function runDeadlineReminders(now: Date): Promise<number> {
       ) w ON true
       JOIN "User" u ON u."id" = w."userId" AND u."disabledAt" IS NULL
      WHERE t."status" = 'RUNNING' AND t."endsAt" > ${now} AND t."lastDay" <= ${until} AND f."status"::text <> 'CLOSED'
+       AND t."ruleCode" IN (${Prisma.join(REMINDED_CODES)})
        AND NOT EXISTS (SELECT 1 FROM "DeadlineReminder" d WHERE d."timeLimitId" = t."id" AND d."userId" = w."userId" AND d."lastDay" = t."lastDay")
      ORDER BY t."endsAt" ASC, t."id" ASC LIMIT ${BATCH}`;
   const byLimit = new Map<string, typeof due>();
