@@ -69,7 +69,9 @@ export type FiledDocumentType =
   /** the minutes of a measure of investigation carried out (lot 4د) */
   | 'INVESTIGATION_MINUTES'
   /** «محضر الخبرة», signed by the parties with the expert (art. 127; lot 4هـ) */
-  | 'EXPERT_MINUTES';
+  | 'EXPERT_MINUTES'
+  /** a document produced by order (art. 122; lot 4ح) */
+  | 'PRODUCED_DOCUMENT';
 
 /**
  * What an automatic transition records outside the file (lot 4هـ, plan decision 4):
@@ -430,11 +432,73 @@ at(5, 'case.address.change-notice', {
 at(5, 'case.order.reply-deadline', {
   statuses: preparing, holders: [rapporteur], articles: [6, 105], signature: true, opensOnService: ['REPLY'], level: 'HUMAN_DECISION',
 });
-at(5, 'case.order.produce-document', {
-  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], articles: [105, 122], signature: true, level: 'HUMAN_DECISION',
+// The orders of the preparation (lot 4ح; ت-110, ت-127, ت-313). Each is the rapporteur's, signed, with the days he fixes, served
+// by art. 83 as art. 105 wants it; its limit runs from its service. What answers it is accepted until the case is reserved for
+// deliberation, marked when late: what follows a default (the periodic fine of art. 122, the inadmissibility of art. 619) is the
+// court's to rule (Phase 5).
+const ordering: readonly CaseStatus[] = ['IN_PREPARATION', 'IN_EXPERTISE'];
+const answering: readonly CaseStatus[] = ['IN_PREPARATION', 'IN_EXPERTISE', 'READY'];
+// «طلب الإدلاء بمستند» (art. 122: «بناء على طلب مكتوب من الطرف الآخر», its kind alone stated, no other form: unsigned). Told to the
+// rapporteur alone: the holder learns of it by the order.
+at(5, 'case.production.request', {
+  statuses: ordering, holders: [counsel, litigant], articles: [122], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
+// On a written request, of a party or of another than the parties (art. 122); or on his own motion, of a party alone (art. 105:
+// «ويأمر بتقديم المستندات التي يراها ضرورية»), which its executor tells apart.
+at(5, 'case.order.produce-document', {
+  statuses: ordering, holders: [rapporteur], articles: [105, 122],
+  signature: true, awaited: true, awaitedWhen: [{ fact: 'PRODUCTION_REQUESTED' }], opensOnService: ['DOCUMENT_PRODUCTION'], sets: ['PRODUCTION_AWAITED'],
+  notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.production.refuse', {
+  statuses: ordering, holders: [rapporteur], when: [{ fact: 'PRODUCTION_REQUESTED' }], articles: [122],
+  signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
+});
+// Another than the parties has neither envelope nor account (س114): the rapporteur records the day the order was served on him.
+at(5, 'case.production.record-third-service', {
+  statuses: answering, holders: [rapporteur], when: [{ fact: 'THIRD_PARTY_TO_SERVE' }], articles: [105, 122],
+  signature: true, awaited: true, opens: ['DOCUMENT_PRODUCTION'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.production.file', {
+  statuses: answering, holders: [counsel, litigant], when: [{ clientParty: { facts: ['PRODUCTION_ORDERED'] } }], articles: [122, 631],
+  signature: true, awaited: true, meets: ['DOCUMENT_PRODUCTION'], files: 'PRODUCED_DOCUMENT', notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.production.impediment', {
+  statuses: answering, holders: [counsel, litigant], when: [{ clientParty: { facts: ['PRODUCTION_TO_ANSWER'] } }], articles: [122],
+  notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.production.record-paper', {
+  statuses: answering, holders: [staff('CLERK_REGISTRATION')], when: [{ fact: 'PRODUCTION_AWAITED' }], articles: [122, 631],
+  signature: true, meets: ['DOCUMENT_PRODUCTION'], files: 'PRODUCED_DOCUMENT', notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
+});
+// «طلب الإدلاء بالأصل» (art. 631, last paragraph): of documents its party filed electronically; answered by the way they are brought
+// to the registry, and met when the registry receives them.
 at(5, 'case.order.produce-original', {
-  statuses: ['IN_PREPARATION', 'IN_EXPERTISE'], holders: [rapporteur], when: [{ fact: 'ELECTRONIC_DOCUMENT' }], articles: [631], level: 'HUMAN_DECISION',
+  statuses: ordering, holders: [rapporteur], when: [{ fact: 'ELECTRONIC_DOCUMENT' }], articles: [105, 631],
+  signature: true, opensOnService: ['ORIGINAL_PRODUCTION'], sets: ['ORIGINAL_AWAITED'], notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.original.answer', {
+  statuses: answering, holders: [counsel, litigant], when: [{ clientParty: { facts: ['ORIGINAL_TO_ANSWER'] } }], articles: [631],
+  awaited: true, notifies: ['RAPPORTEUR', 'REGISTRY'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.original.receive', {
+  statuses: answering, holders: [staff('CLERK_REGISTRATION')], when: [{ fact: 'ORIGINAL_AWAITED' }], articles: [631],
+  signature: true, meets: ['ORIGINAL_PRODUCTION'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+// «الإنذار باستكمال الرسم» (art. 619, para. 2), from the assignment: the note of the registry on a fee shortfall comes first (art. 628).
+// Paid on the platform, or at the counter and recorded by the cashier (س109), the sum of the warning.
+const feeAnswering: readonly CaseStatus[] = between('RAPPORTEUR_ASSIGNED', 'READY');
+at(5, 'case.order.complete-fee', {
+  statuses: between('RAPPORTEUR_ASSIGNED', 'IN_EXPERTISE'), holders: [rapporteur], articles: [619],
+  signature: true, reasonRequired: true, opensOnService: ['FEE_COMPLETION'], sets: ['FEE_AWAITED'], notifies: ['CASHIER'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.fee.complete', {
+  statuses: feeAnswering, holders: [counsel, litigant], when: [{ clientParty: { facts: ['FEE_WARNED'] } }], articles: [619, 628],
+  awaited: true, meets: ['FEE_COMPLETION'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
+});
+at(5, 'case.fee.record-completion', {
+  statuses: feeAnswering, holders: [staff('CLERK_CASHIER')], when: [{ fact: 'FEE_AWAITED' }], articles: [619, 628],
+  signature: true, meets: ['FEE_COMPLETION'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
 // «عرض الملف على النيابة العامة» (art. 20; lot 4ز; ت-266): the rapporteur's, signed, on a file referred to her: every document
 // and brief filed until then, listed in the order. Another presentation takes the place of the one before, and ends its

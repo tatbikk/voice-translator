@@ -26,6 +26,7 @@ const OPENED_ON_SERVICE: ReadonlySet<string> = new Set(PROCEDURE_ACTIONS.flatMap
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { indicativeOf } from './indicative';
+import { OF_ONE_PARTY } from './limits-read';
 import type { Page } from '../lists/paging';
 import { emptyPage, PAGE_SIZE } from '../lists/paging';
 import { notificationPage, type NotificationView } from '../notifications/service';
@@ -528,6 +529,16 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   'case.prosecution.request-time',
   'case.prosecution.grant-time',
   'case.incompetence.confirm',
+  // Lot 4ح: a request for a document is kept from its holder until it is ordered (art. 122); who answered an order, and how, is
+  // read in the panel of the orders by those it concerns (core, preparationOrderVisible).
+  'case.production.request',
+  'case.production.refuse',
+  'case.production.impediment',
+  'case.production.record-third-service',
+  'case.original.answer',
+  'case.original.receive',
+  'case.fee.complete',
+  'case.fee.record-completion',
 ]);
 /**
  * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
@@ -574,6 +585,15 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.prosecution.time-requested',
   'case.prosecution.time-granted',
   'case.prosecution.concluded',
+  // Lot 4ح: as their acts above.
+  'case.production.requested',
+  'case.production.refused',
+  'case.production.third-party-served',
+  'case.production.impediment-stated',
+  'case.original.answered',
+  'case.original.received',
+  'case.fee.completed',
+  'case.fee.completion-failed',
 ]);
 
 /** Whether a party's side reads a limit of the exchange of briefs (lot 4ج, R4C-1); any other limit, as before. */
@@ -582,8 +602,8 @@ export function exchangeLimitVisible(limit: { readonly ruleCode: string; readonl
   // A limit this version does not know is not shown to a party (review R4G-10).
   if (!(DEADLINE_CODES as readonly string[]).includes(limit.ruleCode)) return false;
   // The time to object to the expert's fees: each party's own, and never the expert's (art. 197; review R4F-8).
-  if (limit.ruleCode === 'FEE_OBJECTION') return limit.partyId !== null && standsForParty(limit.partyId);
-  if (limit.ruleCode === 'REPLY') return limit.partyId !== null && standsForParty(limit.partyId);
+  // Its own time to reply, and its own orders of the preparation (lot 4ح).
+  if (OF_ONE_PARTY.includes(limit.ruleCode)) return limit.partyId !== null && standsForParty(limit.partyId);
   return true;
 }
 

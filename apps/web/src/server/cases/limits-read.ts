@@ -8,8 +8,11 @@ import type { Prisma } from '@/generated/prisma/client';
 // on its jurisdiction only once it may know of the plea (core, incompetenceVisible): raised by the court, ruled on, or made in
 // a brief served or its own. The prosecution reads her time, and those eight days: the file is presented to her with the plea.
 
-/** The limits of one party alone: another party's state would tell of a brief, or of an order, it may not read. */
-const OF_ONE_PARTY = ['REPLY', 'FEE_OBJECTION'];
+/**
+ * The limits of one party alone: another party's state would tell of a brief, or of an order, it may not read (lot 4ح: the
+ * orders of the preparation; one given to another than the parties is the court's to follow).
+ */
+export const OF_ONE_PARTY: readonly string[] = ['REPLY', 'FEE_OBJECTION', 'DOCUMENT_PRODUCTION', 'ORIGINAL_PRODUCTION', 'FEE_COMPLETION'];
 
 /** The parties the subject stands for (core, standsFor): by counsel, by his own account, or within his organisation. */
 function ownParty(subject: UserSubject): Prisma.CasePartyWhereInput {
@@ -34,7 +37,7 @@ export function limitsReadable(subject: UserSubject): Prisma.TimeLimitWhereInput
   return {
     OR: [
       { ruleCode: { notIn: [...OF_ONE_PARTY, 'RETURN_TO_HEARING', 'PROSECUTION_REVIEW', 'INCOMPETENCE_RULING'] } },
-      { ruleCode: { in: OF_ONE_PARTY }, party: { is: own } },
+      { ruleCode: { in: [...OF_ONE_PARTY] }, party: { is: own } },
       ...(side === 'PROSECUTION' ? [{ ruleCode: { in: ['PROSECUTION_REVIEW', 'INCOMPETENCE_RULING'] } }] : [plea]),
     ],
   };

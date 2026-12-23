@@ -680,6 +680,9 @@ model CaseFile {
   // lot 4ز
   presentations           ProsecutionPresentation[]
   incompetencePlea        IncompetencePlea?
+  // lot 4ح
+  productionRequests      ProductionRequest[]
+  preparationOrders       PreparationOrder[]
   feeOrders               ExpertFeeOrder[]
 
   @@unique([courtId, number, code, year])
@@ -787,6 +790,10 @@ model CaseParty {
   expertChallenges         ExpertChallenge[]
   serviceExhaustions       ExpertServiceExhaustion[]
   feeObjections            ExpertFeeObjection[]
+  productionRequests       ProductionRequest[]       @relation("ProductionRequester")
+  productionsHeld          ProductionRequest[]       @relation("ProductionHolder")
+  preparationOrders        PreparationOrder[]        @relation("PreparationOrderAddressee")
+  preparationOrdersAsked   PreparationOrder[]        @relation("PreparationOrderRequester")
 
   @@unique([id, caseFileId])
   @@index([caseFileId])
@@ -988,6 +995,9 @@ model Document {
   presentationConclusions       ProsecutionPresentation? @relation("PresentationConclusions")
   pleaOrder                     IncompetencePlea?        @relation("PleaOrder")
   pleaJudgment                  IncompetencePlea?        @relation("PleaJudgment")
+  productionRefusal             ProductionRequest?       @relation("ProductionRefusal")
+  preparationOrder              PreparationOrder?        @relation("PreparationOrderDocument")
+  producedBy                    PreparationOrder?        @relation("PreparationOrderResult")
   expertReportReturn            ExpertReportReturn?      @relation("ExpertReportReturnOrder")
   expertServiceExhaustion       ExpertServiceExhaustion? @relation("ExpertServiceExhaustionOrder")
   expertFeeOrder                ExpertFeeOrder?          @relation("ExpertFeeOrder")
@@ -1037,7 +1047,12 @@ model TimeLimit {
   investigationId String?        @db.Uuid
   investigation   Investigation? @relation(fields: [investigationId], references: [id], onDelete: Restrict)
 
+  /// the order of the preparation it belongs to (lot 4ح): meeting one order leaves the limit of another running
+  preparationOrderId String?           @db.Uuid
+  preparationOrder   PreparationOrder? @relation(fields: [preparationOrderId], references: [id], onDelete: Restrict)
+
   @@index([caseFileId])
+  @@index([preparationOrderId])
   @@index([status, endsAt])
   @@index([status, lastDay])
 }
@@ -1464,26 +1479,27 @@ enum PaymentStatus {
 }
 
 model Payment {
-  id                   String         @id @default(uuid()) @db.Uuid
+  id                   String            @id @default(uuid()) @db.Uuid
   /// null until the draft it pays is registered (Phase 2)
-  caseFileId           String?        @db.Uuid
-  caseFile             CaseFile?      @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
-  courtId              String?        @db.Uuid
-  draftId              String?        @db.Uuid
-  intentId             String?        @unique @db.Uuid
-  intent               PaymentIntent? @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  caseFileId           String?           @db.Uuid
+  caseFile             CaseFile?         @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  courtId              String?           @db.Uuid
+  draftId              String?           @db.Uuid
+  intentId             String?           @unique @db.Uuid
+  intent               PaymentIntent?    @relation(fields: [intentId], references: [id], onDelete: Restrict)
   method               PaymentMethod?
   purpose              String
   amountCents          BigInt
-  payerUserId          String?        @db.Uuid
-  payerPartyId         String?        @db.Uuid
+  payerUserId          String?           @db.Uuid
+  payerPartyId         String?           @db.Uuid
   status               PaymentStatus
   /// a payment is completed once: unique, as migration 20261126090000 creates it
-  operationRef         String         @unique
-  receiptDocumentId    String?        @db.Uuid
+  operationRef         String            @unique
+  receiptDocumentId    String?           @db.Uuid
   /// the time of the operation, successful or not (art. 628)
-  paidAt               DateTime       @db.Timestamptz(3)
+  paidAt               DateTime          @db.Timestamptz(3)
   investigationDeposit Investigation?
+  feeCompletion        PreparationOrder?
 
   @@index([caseFileId])
   @@index([courtId, paidAt])
@@ -2058,8 +2074,9 @@ model Brief {
   /// filed once the case was declared ready: kept, marked, never served (art. 106, paras. 2 and 3; lot 4ج)
   filedAfterReady       Boolean         @default(false)
 
-  exhibits Document[]         @relation("BriefExhibits")
-  pleas    IncompetencePlea[]
+  exhibits          Document[]         @relation("BriefExhibits")
+  pleas             IncompetencePlea[]
+  preparationOrders PreparationOrder[]
 
   @@index([caseFileId])
 }
@@ -2369,5 +2386,94 @@ model IncompetencePlea {
   judgmentDocumentId String?   @unique @db.Uuid
   judgmentDocument   Document? @relation("PleaJudgment", fields: [judgmentDocumentId], references: [id], onDelete: Restrict)
 
+  @@index([briefId])
+}
+
+/// A party's written request that another party, or another than the parties, produce a document (art. 122; Phase 4, lot 4ح): its
+/// kind alone is required. Decided once, by an order (PreparationOrder.requestId) or a signed refusal (trigger ProductionRequest_guard).
+model ProductionRequest {
+  id                String     @id @default(uuid()) @db.Uuid
+  caseFileId        String     @db.Uuid
+  caseFile          CaseFile   @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  partyId           String     @db.Uuid
+  party             CaseParty  @relation("ProductionRequester", fields: [partyId, caseFileId], references: [id, caseFileId], onDelete: Restrict)
+  requestedByUserId String     @db.Uuid
+  requestedAt       DateTime   @db.Timestamptz(3)
+  /// the party that holds the document, or the name and the address of another than the parties
+  holderPartyId     String?    @db.Uuid
+  holderParty       CaseParty? @relation("ProductionHolder", fields: [holderPartyId, caseFileId], references: [id, caseFileId], onDelete: Restrict)
+  thirdPartyName    String?
+  thirdPartyAddress String?
+  documentKind      String
+  reason            String?
+  decidedAt         DateTime?  @db.Timestamptz(3)
+  granted           Boolean?
+  refusalReason     String?
+  refusalDocumentId String?    @unique @db.Uuid
+  refusalDocument   Document?  @relation("ProductionRefusal", fields: [refusalDocumentId], references: [id], onDelete: Restrict)
+
+  order PreparationOrder?
+
+  @@index([caseFileId])
+}
+
+enum PreparationOrderKind {
+  DOCUMENT
+  ORIGINAL
+  FEE
+}
+
+/// An order of the preparation (lot 4ح): to produce a document (art. 122), to bring the original of documents filed electronically
+/// (art. 631), to complete a court fee (art. 619). What was ordered never changes; its service on another than the parties, its
+/// answer and what met it are each written once (trigger PreparationOrder_guard).
+model PreparationOrder {
+  id                 String               @id @default(uuid()) @db.Uuid
+  caseFileId         String               @db.Uuid
+  caseFile           CaseFile             @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  kind               PreparationOrderKind
+  documentId         String               @unique @db.Uuid
+  document           Document             @relation("PreparationOrderDocument", fields: [documentId], references: [id], onDelete: Restrict)
+  orderedByUserId    String               @db.Uuid
+  orderedAt          DateTime             @db.Timestamptz(3)
+  days               Int
+  /// the party it is addressed to; null for another than the parties, named below
+  partyId            String?              @db.Uuid
+  party              CaseParty?           @relation("PreparationOrderAddressee", fields: [partyId, caseFileId], references: [id, caseFileId], onDelete: Restrict)
+  thirdPartyName     String?
+  thirdPartyAddress  String?
+  /// DOCUMENT: the request it grants, or the brief served in which it was made, and the party that asked; none of the judge's
+  /// own motion (art. 105)
+  requestId          String?              @unique @db.Uuid
+  request            ProductionRequest?   @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  briefId            String?              @db.Uuid
+  brief              Brief?               @relation(fields: [briefId], references: [id], onDelete: Restrict)
+  requesterPartyId   String?              @db.Uuid
+  requesterParty     CaseParty?           @relation("PreparationOrderRequester", fields: [requesterPartyId, caseFileId], references: [id, caseFileId], onDelete: Restrict)
+  documentKind       String?
+  /// ORIGINAL: the documents whose originals are asked for
+  documentIds        String[]             @db.Uuid
+  /// FEE: what is left to pay
+  amountCents        BigInt?
+  reason             String?
+  thirdPartyServedOn DateTime?            @db.Date
+  answeredAt         DateTime?            @db.Timestamptz(3)
+  answeredByUserId   String?              @db.Uuid
+  /// IMPEDIMENT for a document; REGISTRY, REGISTERED_MAIL or UNAVAILABLE for an original
+  answerMode         String?
+  answerOn           DateTime?            @db.Date
+  answerText         String?
+  completedAt        DateTime?            @db.Timestamptz(3)
+  completedByUserId  String?              @db.Uuid
+  /// the day it was met: the day of the act, or the day a counter payment was made
+  completedOn        DateTime?            @db.Date
+  resultDocumentId   String?              @unique @db.Uuid
+  resultDocument     Document?            @relation("PreparationOrderResult", fields: [resultDocumentId], references: [id], onDelete: Restrict)
+  originalLocation   String?
+  paymentId          String?              @unique @db.Uuid
+  payment            Payment?             @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  timeLimits TimeLimit[]
+
+  @@index([caseFileId])
   @@index([briefId])
 }

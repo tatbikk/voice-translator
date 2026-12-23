@@ -173,7 +173,8 @@ describe('lot 4ح: «طلب الإدلاء بمستند» (art. 122)', () => {
 describe('lot 4ح: «الأمر بالإدلاء بمستند» and its refusal (art. 122)', () => {
   it('is the rapporteur’s alone, signed, on a request of the file, in preparation', async () => {
     const s = await setup();
-    await refused(403, s.judge, s, ORDER, { requestId: randomUUID(), days: 10 });
+    await refused(404, s.judge, s, ORDER, { requestId: randomUUID(), days: 10 });
+    await refused(403, s.judge, s, REFUSE, { requestId: randomUUID(), reason: 'سبب' });
     const requestId = await request(s);
     const foreign = await setup();
     const other = await request(foreign);
@@ -210,7 +211,7 @@ describe('lot 4ح: «الأمر بالإدلاء بمستند» and its refusal 
     expect(await told(s.plaintiff, s, 'notifications.case.production-refused')).toBe(1);
     expect(await told(s.defense, s, 'notifications.case.production-refused')).toBe(0);
     expect((await viewOf(s.plaintiff, s)).requests.find((r) => r.id === second)).toMatchObject({ state: 'REFUSED', refusalReason: 'لا أثر للمستند في النزاع' });
-    expect(JSON.stringify((await viewOf(s.defense, s)).view)).not.toContain('عقد الكراء');
+    expect(JSON.stringify((await viewOf(s.defense, s)).view, (_key, v: unknown) => (typeof v === 'bigint' ? String(v) : v))).not.toContain('عقد الكراء');
   });
 
   it('rests on a request made in a brief only once that brief is served', async () => {
@@ -223,6 +224,26 @@ describe('lot 4ح: «الأمر بالإدلاء بمستند» and its refusal 
     await refused(422, s.judge, s, ORDER, { ...body, holderPartyId: s.scenario.plaintiffPartyId });
     await must(s.judge, s, ORDER, body);
     expect(await limits(s, 'DOCUMENT_PRODUCTION')).toHaveLength(1);
+  });
+});
+
+describe('lot 4ح: an order to produce of the rapporteur’s own motion (art. 105)', () => {
+  it('names a party of the file, never another than the parties, whom a written request alone reaches (art. 122)', async () => {
+    const s = await setup();
+    const body = { holderPartyId: s.scenario.defendantPartyId, documentKind: 'سندات التسليم', days: 10 };
+    for (const wrong of [
+      { thirdPartyName: 'بنك مفترض', thirdPartyAddress: 'عنوان', documentKind: 'كشف حساب', days: 10 },
+      { ...body, holderPartyId: randomUUID() },
+      { documentKind: 'كشف حساب', days: 10 },
+      { ...body, requestId: randomUUID() },
+    ]) await refused(422, s.judge, s, ORDER, wrong);
+    expect(await orders(s)).toBe(0);
+    await must(s.judge, s, ORDER, body);
+    expect(await limits(s, 'DOCUMENT_PRODUCTION')).toMatchObject([{ status: 'RUNNING', partyId: s.scenario.defendantPartyId }]);
+    // It rests on art. 105 alone, and the opponent, who asked for nothing, does not follow its answer.
+    const { basis } = await one<{ basis: unknown }>(`SELECT "legalBasis" AS basis FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.preparation-order.given'`, [s.file]);
+    expect(JSON.stringify(basis)).toContain('[105]');
+    expect((await viewOf(s.plaintiff, s)).orders).toEqual([]);
   });
 });
 

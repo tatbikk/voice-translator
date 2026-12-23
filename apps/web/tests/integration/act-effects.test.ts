@@ -41,6 +41,7 @@ import { executableActs } from '@/server/cases/executors';
 import { applyDeclaredEffects, DeclaredEffectError, type LimitStatement, type LimitStatements } from '@/server/cases/effects';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { clock } from '@/server/clock';
+import { storeDocument } from '@/server/documents/service';
 import { eventTransaction, type EventActor } from '@/server/events/append';
 import { forgetRuleCache, holidayCalendar, timeLimitRules } from '@/server/rules/store';
 import { PUBLIC_DEFENDANT_CASE, PUBLIC_ESTABLISHMENT, withParties } from '../acceptance/model-case-filing.fixture';
@@ -118,6 +119,14 @@ const upload = (code: string) => (client: Client, caseFileId: string) =>
     rawBody: Buffer.from(pdfBytes(code)),
     headers: { 'content-type': 'application/octet-stream' },
   });
+/** An upload whose fields travel in its header, as the browser sends them. */
+const produced = (code: string, fields: Record<string, string>) => (client: Client, caseFileId: string) =>
+  client.post(`/api/v1/cases/${caseFileId}/uploads/${code}`, undefined, {
+    query: { name: 'piece.pdf' },
+    rawBody: Buffer.from(pdfBytes(code)),
+    headers: { 'content-type': 'application/octet-stream', 'x-certificate': Buffer.from(JSON.stringify(fields)).toString('base64url') },
+  });
+const preparationOrderOf = async (caseFileId: string) => (await one<{ id: string }>(`SELECT id FROM "PreparationOrder" WHERE "caseFileId" = $1`, [caseFileId])).id;
 const json = (code: string, body: Record<string, unknown> = {}) => (client: Client, caseFileId: string) =>
   client.post(`/api/v1/cases/${caseFileId}/actions/${code}`, body);
 
@@ -572,6 +581,85 @@ const RUNS: Readonly<Record<string, ActRun>> = {
     as: () => judgeClient(),
     run: async (client: Client, caseFileId: string) =>
       json('case.incompetence.record-judgment', { judgmentDate: moroccoDay(clock.now()), competent: false, operative: 'حكمت المحكمة بعدم اختصاصها النوعي', secret: await judgeSecret() })(client, caseFileId),
+  },
+  // Lot 4ح: the orders of the preparation. The lawyer stands for the defendant, who asks the plaintiff's document of the court or
+  // is ordered to produce his own.
+  'case.production.request': {
+    file: () => exchangeFile({ brief: false }),
+    as: () => lawyerClient(),
+    run: (client: Client, caseFileId: string) => json('case.production.request', { partyId: partyOf.get(caseFileId), holderPartyId: opponentOf.get(caseFileId), documentKind: 'سجل المحاسبة' })(client, caseFileId),
+  },
+  'case.order.produce-document': {
+    file: () => exchangeFile({ brief: false }),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.order.produce-document', { holderPartyId: partyOf.get(caseFileId), documentKind: 'سند التسليم', days: 10, secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.production.refuse': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.production.request'),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.production.refuse', { requestId: (await one<{ id: string }>(`SELECT id FROM "ProductionRequest" WHERE "caseFileId" = $1`, [caseFileId])).id, reason: 'لا أثر له في النزاع', secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.production.record-third-service': {
+    file: async () => {
+      const caseFileId = await exchangeFile({ brief: false });
+      const asked = await json('case.production.request', { partyId: partyOf.get(caseFileId), thirdPartyName: 'بنك مفترض', thirdPartyAddress: 'شارع مفترض', documentKind: 'كشف حساب' })(await lawyerClient(), caseFileId);
+      const ordered = await json('case.order.produce-document', { requestId: (asked.data as { requestId?: string } | undefined)?.requestId, days: 10, secret: await judgeSecret() })(await judgeClient(), caseFileId);
+      if (ordered.status !== 200) throw new Error(describeResponse(ordered));
+      return caseFileId;
+    },
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.production.record-third-service', { orderId: await preparationOrderOf(caseFileId), servedOn: moroccoDay(clock.now()), secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.production.file': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.order.produce-document'),
+    as: () => lawyerClient(),
+    run: async (client: Client, caseFileId: string) => produced('case.production.file', { orderId: await preparationOrderOf(caseFileId), nature: 'PHOTOCOPY', secret })(client, caseFileId),
+  },
+  'case.production.impediment': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.order.produce-document'),
+    as: () => lawyerClient(),
+    run: async (client: Client, caseFileId: string) => json('case.production.impediment', { orderId: await preparationOrderOf(caseFileId), reason: 'سر مهني' })(client, caseFileId),
+  },
+  'case.production.record-paper': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.order.produce-document'),
+    as: async () => login(registryUser),
+    run: async (client: Client, caseFileId: string) =>
+      produced('case.production.record-paper', { orderId: await preparationOrderOf(caseFileId), nature: 'ORIGINAL', location: 'الخزانة 1', secret: await giveSigningSecret(registryUser.id, 'Registry-secret-2026') })(client, caseFileId),
+  },
+  'case.order.produce-original': {
+    file: () => exchangeFile({ brief: false }),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => {
+      const { id } = await storeDocument({ caseFileId, bytes: pdfBytes(caseFileId), mediaType: 'application/pdf', docType: 'EXHIBIT', visibility: 'CASE', channel: 'ELECTRONIC', declaredNature: 'PHOTOCOPY', generated: false, depositedByUserId: lawyerUser.id, depositedByPartyId: partyOf.get(caseFileId) ?? null });
+      return json('case.order.produce-original', { documentIds: [id], days: 10, secret: await judgeSecret() })(client, caseFileId);
+    },
+  },
+  'case.original.answer': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.order.produce-original'),
+    as: () => lawyerClient(),
+    run: async (client: Client, caseFileId: string) => json('case.original.answer', { orderId: await preparationOrderOf(caseFileId), mode: 'REGISTRY', on: moroccoDay(clock.now()) })(client, caseFileId),
+  },
+  'case.original.receive': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.order.produce-original'),
+    as: async () => login(registryUser),
+    run: async (client: Client, caseFileId: string) => json('case.original.receive', { orderId: await preparationOrderOf(caseFileId), location: 'الخزانة 1', secret: await giveSigningSecret(registryUser.id, 'Registry-secret-2026') })(client, caseFileId),
+  },
+  'case.order.complete-fee': {
+    file: () => exchangeFile({ brief: false }),
+    as: () => judgeClient(),
+    run: async (client: Client, caseFileId: string) => json('case.order.complete-fee', { partyId: partyOf.get(caseFileId), amountCents: 25_000, reason: 'نقص في الرسم', days: 10, secret: await judgeSecret() })(client, caseFileId),
+  },
+  'case.fee.complete': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.order.complete-fee'),
+    as: () => lawyerClient(),
+    run: async (client: Client, caseFileId: string) => json('case.fee.complete', { orderId: await preparationOrderOf(caseFileId), outcome: 'SUCCEEDED' })(client, caseFileId),
+  },
+  'case.fee.record-completion': {
+    file: async () => step(await exchangeFile({ brief: false }), 'case.order.complete-fee'),
+    as: async () => login(await officerOf('CLERK_CASHIER')),
+    run: async (client: Client, caseFileId: string) =>
+      json('case.fee.record-completion', { orderId: await preparationOrderOf(caseFileId), receiptReference: `F-${caseFileId.slice(0, 8)}`, paidOn: moroccoDay(clock.now()), secret: await officerSecret('CLERK_CASHIER') })(client, caseFileId),
   },
   // The rapporteur draws its effect (decision 142).
   ...Object.fromEntries(

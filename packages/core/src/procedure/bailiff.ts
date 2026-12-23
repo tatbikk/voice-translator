@@ -8,5 +8,6 @@ export type BailiffDeclineReason = (typeof BAILIFF_DECLINE_REASONS)[number];
 // Phase 4, lot 4ج: a brief the rapporteur serves (BRIEF) and the notice that the case was declared ready (READY_NOTICE),
 // (lot 4هـ: the expert's summons to a party and to its counsel, and the notice that his report was deposited), which the file's bailiff receives as «جميع إجراءات الملف القضائية الأخرى» (art. 87).
 // Lot 4و: the order that fixes the expert's fees (art. 196).
-export const SERVICE_ENVELOPE_PURPOSES = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER'] as const;
+// Lot 4ح: the orders of the preparation, to produce a document (art. 122), to bring an original (art. 631), to complete a fee (art. 619).
+export const SERVICE_ENVELOPE_PURPOSES = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER', 'PRODUCTION_ORDER', 'ORIGINAL_ORDER', 'FEE_WARNING'] as const;
 export type ServiceEnvelopePurpose = (typeof SERVICE_ENVELOPE_PURPOSES)[number];

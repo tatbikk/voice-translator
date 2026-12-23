@@ -52,7 +52,7 @@ const CURE_PURPOSE = 'CURE_DEFECTS';
 /** The envelopes «تنفيذ» dispatches; any other ready envelope is refused. */
 // A brief served and the notice that the case is ready (lot 4ج) are dispatched as a warning is: their order is their document.
 // Lot 4د: the order granting time to reply (F4-09) and the order of a measure of investigation, its counsel's copy too.
-const DISPATCHED_PURPOSES = [SUMMONS_PURPOSE, CURE_PURPOSE, 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER'] as const;
+const DISPATCHED_PURPOSES = [SUMMONS_PURPOSE, CURE_PURPOSE, 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER', 'PRODUCTION_ORDER', 'ORIGINAL_ORDER', 'FEE_WARNING'] as const;
 type DispatchedPurpose = (typeof DISPATCHED_PURPOSES)[number];
 const isDispatchedPurpose = (purpose: string): purpose is DispatchedPurpose => (DISPATCHED_PURPOSES as readonly string[]).includes(purpose);
 

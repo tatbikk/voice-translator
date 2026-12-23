@@ -51,6 +51,8 @@ type Tx = Prisma.TransactionClient;
 const SUMMONS_PURPOSE = 'SUMMONS';
 const CURE_PURPOSE = 'CURE_DEFECTS';
 const INVESTIGATION_PURPOSE = 'INVESTIGATION_ORDER';
+/** The envelopes of the orders of the preparation (lot 4ح). */
+const PREPARATION_PURPOSES: ReadonlySet<string> = new Set(['PRODUCTION_ORDER', 'ORIGINAL_ORDER', 'FEE_WARNING']);
 /** The order whose service opens the limits of an envelope, by its purpose (both summons orders declare the same). */
 const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = {
   [SUMMONS_PURPOSE]: 'case.summons.order',
@@ -61,6 +63,10 @@ const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = {
   INVESTIGATION_ORDER: 'case.investigation.order',
   // Lot 4و: the order that fixes the expert's fees, objected to within ten days of its service (arts. 196 and 197).
   FEE_ORDER: 'case.expert.fix-fees',
+  // Lot 4ح: the orders of the preparation (arts. 122, 631 and 619), by the days each fixed.
+  PRODUCTION_ORDER: 'case.order.produce-document',
+  ORIGINAL_ORDER: 'case.order.produce-original',
+  FEE_WARNING: 'case.order.complete-fee',
 };
 
 /** The legal notification of a deposit, by the purpose of its envelope (lot 4ج: a brief, the notice that the case is ready). */
@@ -77,11 +83,14 @@ const DEPOSITED_TEMPLATE: Readonly<Record<string, string>> = {
   EXPERT_SUMMONS_COUNSEL: 'notifications.case.deposited.expert-summons',
   EXPERT_REPORT: 'notifications.case.deposited.expert-report',
   FEE_ORDER: 'notifications.case.deposited.fee-order',
+  PRODUCTION_ORDER: 'notifications.case.deposited.production-order',
+  ORIGINAL_ORDER: 'notifications.case.deposited.original-order',
+  FEE_WARNING: 'notifications.case.deposited.fee-warning',
 };
 
 /** What a receipt notice or minutes say was deposited, by the purpose of its envelope. */
 export function depositedLabelKey(purpose: string): string {
-  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER'];
+  const known = ['SUMMONS', 'CURE_DEFECTS', 'BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER', 'PRODUCTION_ORDER', 'ORIGINAL_ORDER', 'FEE_WARNING'];
   return `documents.receiptNotice.purpose.${known.includes(purpose) ? purpose : 'CURE_DEFECTS'}`;
 }
 
@@ -107,7 +116,7 @@ export async function appearanceOf(db: Pick<Tx, 'partyAddress'>, partyId: string
  * and how each runs. A summons opens the time to appear of its party; a warning its limit, by the days fixed.
  */
 export async function serviceStatements(
-  db: Pick<Tx, 'partyAddress' | 'investigation' | 'expertFeeOrder'>,
+  db: Pick<Tx, 'partyAddress' | 'investigation' | 'expertFeeOrder' | 'preparationOrder'>,
   envelope: {
     readonly partyId: string;
     readonly purpose: string;
@@ -166,7 +175,15 @@ export async function serviceStatements(
   // A limit the judge fixed runs by the days he fixed, from the day of the service (art. 77).
   if (envelope.fixedDays === null) return null;
   const fixedDate = addDays(moroccoDay(servedAt), envelope.fixedDays);
-  const statement: LimitStatement = { ...base, fixedDate, ...(extra.length > 0 ? { uncertainties: [...extra] } : {}) };
+  // An order of the preparation (lot 4ح): its limit is its own, and none opens once it was met before its service was known.
+  let ofOrder: Pick<LimitStatement, 'preparationOrderId'> = {};
+  if (PREPARATION_PURPOSES.has(envelope.purpose)) {
+    const order = envelope.documentId ? await db.preparationOrder.findUnique({ where: { documentId: envelope.documentId }, select: { id: true, completedAt: true } }) : null;
+    if (!order) return null;
+    if (order.completedAt !== null) return { codes: [], limits: {} };
+    ofOrder = { preparationOrderId: order.id };
+  }
+  const statement: LimitStatement = { ...base, ...ofOrder, fixedDate, ...(extra.length > 0 ? { uncertainties: [...extra] } : {}) };
   const limits: LimitStatements = {};
   for (const code of declared) (limits as Record<string, LimitStatement[]>)[code] = [statement];
   return { codes: [...declared], limits };

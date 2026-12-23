@@ -144,6 +144,10 @@ describe('the rule files of the repository', () => {
     expect(content.rules.slice(second?.rules.length)).toEqual([
       { code: 'PROSECUTION_REVIEW', amount: 0, unit: 'DAYS', counting: 'FULL', fixedByJudge: true, startsFrom: 'receipt', effectOnExpiry: 'conclusionsLate', articles: [20] },
       { code: 'INCOMPETENCE_RULING', amount: 8, unit: 'DAYS', counting: 'FULL', startsFrom: 'plea', effectOnExpiry: 'incompetenceRulingDue', articles: [27, 602], uncertain: true, appliesFrom: '2026-08-23' },
+      // Lot 4ح: and the version after it, the three limits the judge fixes from the service of his order (arts. 122, 631 and 619).
+      { code: 'DOCUMENT_PRODUCTION', amount: 0, unit: 'DAYS', counting: 'FULL', fixedByJudge: true, startsFrom: 'service', effectOnExpiry: 'productionDue', articles: [105, 122], appliesFrom: '2026-08-23' },
+      { code: 'ORIGINAL_PRODUCTION', amount: 0, unit: 'DAYS', counting: 'FULL', fixedByJudge: true, startsFrom: 'service', effectOnExpiry: 'originalDue', articles: [105, 631], appliesFrom: '2026-08-23' },
+      { code: 'FEE_COMPLETION', amount: 0, unit: 'DAYS', counting: 'FULL', fixedByJudge: true, startsFrom: 'service', effectOnExpiry: 'feeIncomplete', articles: [619], appliesFrom: '2026-08-23' },
     ]);
     const rule = (code: string) => content.rules.find((r) => r.code === code);
     // Whether the ten days of art. 85 are a limit that art. 602 extends is open (س46): the

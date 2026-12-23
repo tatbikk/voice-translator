@@ -93,6 +93,14 @@ export const CASE_FACTS = [
   'INCOMPETENCE_RAISED',
   'INCOMPETENCE_PENDING',
   'COURT_INCOMPETENT',
+  // Lot 4ح (derived, never written; procedure/preparation-orders.ts). A request for a document waits for the rapporteur (art.
+  // 122); an order to produce one waits for it, or, given to another than the parties, for its service to be recorded; an
+  // original asked for is not received (art. 631); a fee to complete is not paid (art. 619).
+  'PRODUCTION_REQUESTED',
+  'PRODUCTION_AWAITED',
+  'THIRD_PARTY_TO_SERVE',
+  'ORIGINAL_AWAITED',
+  'FEE_AWAITED',
   'MINUTES_RECORDED',
   'MINUTES_SIGNED',
   'JUDGMENT_DRAFTED',
@@ -152,6 +160,12 @@ export const PARTY_FACTS = [
   'EXPERT_CHALLENGED',
   'MEASURE_SERVICE_FAILED',
   'MEASURE_EXHAUSTED',
+  // Of the orders of the preparation not met yet, derived and never written (lot 4ح): the party must produce a document, and
+  // stated no impediment to one of them; it has not answered an order to bring an original; it is warned to complete a fee.
+  'PRODUCTION_ORDERED',
+  'PRODUCTION_TO_ANSWER',
+  'ORIGINAL_TO_ANSWER',
+  'FEE_WARNED',
   'REMOTE_REQUESTED',
   'ATTENDED_PRONOUNCEMENT',
   'JUDGMENT_SERVED',
@@ -215,6 +229,10 @@ export const DEADLINE_CODES = [
   // lot 4ز: the prosecution's time to read the file (art. 20), and the court's to rule on its jurisdiction (art. 27)
   'PROSECUTION_REVIEW',
   'INCOMPETENCE_RULING',
+  // lot 4ح: the days the judge fixes to produce a document (art. 122), to bring an original (art. 631), to complete a fee (art. 619)
+  'DOCUMENT_PRODUCTION',
+  'ORIGINAL_PRODUCTION',
+  'FEE_COMPLETION',
 ] as const;
 export type DeadlineCode = (typeof DEADLINE_CODES)[number];
 
@@ -243,6 +261,8 @@ export interface RunningDeadline {
    * nor elapsed, and grants nothing (review P1-S-02).
    */
   readonly status?: 'RUNNING' | 'MET' | 'ELAPSED' | 'CLOSED';
+  /** the order of the preparation it belongs to (lot 4ح): meeting one order leaves the limit of another running */
+  readonly preparationOrderId?: string | null;
 }
 
 export interface CaseSnapshot {

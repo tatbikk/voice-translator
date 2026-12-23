@@ -85,7 +85,17 @@ export async function monitor(context: BrowserContext, page: Page): Promise<Moni
   page.on('pageerror', (error) => errors.push(error.message));
   return {
     errors,
-    violations: (p: Page) => p.evaluate(() => (window as unknown as { __cspViolations?: unknown[] }).__cspViolations ?? []),
+    violations: async (p: Page) => {
+      const read = () => p.evaluate(() => (window as unknown as { __cspViolations?: unknown[] }).__cspViolations ?? []);
+      try {
+        return await read();
+      } catch (error) {
+        // An act confirmed reloads its page: the page it left is gone, and the one it shows is read once loaded.
+        if (!(error instanceof Error) || !error.message.includes('Execution context was destroyed')) throw error;
+        await p.waitForLoadState('load');
+        return read();
+      }
+    },
   };
 }
 

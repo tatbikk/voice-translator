@@ -31,6 +31,10 @@ const CERTIFICATE_FIELDS = [
   'conciliation',
   'attended',
   'attendedCounsel',
+  // lot 4ح: the order a document is produced for, its declared nature (art. 631), and where the registry keeps the paper
+  'orderId',
+  'nature',
+  'location',
 ] as const;
 const CertificateHeader = z.partialRecord(z.enum(CERTIFICATE_FIELDS), z.string().max(2000));
 

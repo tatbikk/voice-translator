@@ -176,6 +176,22 @@ export function limitSideOf(subject: UserSubject): 'COURT' | 'PROSECUTION' | 'PA
   return subject.role === 'PUBLIC_PROSECUTOR' ? 'PROSECUTION' : 'PARTY';
 }
 
+/**
+ * Whether the subject knows of a request for a document (art. 122; lot 4ح), pending or refused: the court's side, and whoever
+ * stands for the party that made it; never the holder, who could dispose of the document before it is ordered.
+ */
+export function productionRequestVisible(subject: UserSubject, snapshot: CaseSnapshot, requesterPartyId: string): boolean {
+  return onCourtSide(subject, snapshot) || standsFor(subject, snapshot, requesterPartyId);
+}
+
+/**
+ * Whether the subject follows an order of the preparation and its answer (lot 4ح): the court's side, whoever stands for the party
+ * it is addressed to (none when it is another than the parties), and for the party that asked for it.
+ */
+export function preparationOrderVisible(subject: UserSubject, snapshot: CaseSnapshot, order: { readonly partyId: string | null; readonly requesterPartyId: string | null }): boolean {
+  return onCourtSide(subject, snapshot) || [order.partyId, order.requesterPartyId].some((id) => id !== null && standsFor(subject, snapshot, id));
+}
+
 /** Whether the subject follows the presentation of the file and the prosecution's time (lot 4ز): the court's side, and she. */
 export function presentationVisible(subject: UserSubject, snapshot: CaseSnapshot): boolean {
   return onCourtSide(subject, snapshot) || (subject.role === 'PUBLIC_PROSECUTOR' && holdsRelation(subject, snapshot, 'PROSECUTION'));

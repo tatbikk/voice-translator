@@ -71,18 +71,18 @@ const can = (subject: UserSubject, code: string, s: CaseSnapshot) => authorize(s
 const declared = (code: string) => PROCEDURE_ACTIONS.find((a) => a.code === code);
 
 describe('lot 4ح: a document held by a party or by another (art. 122)', () => {
-  it('is asked for by a party, ordered or refused by the rapporteur alone, never without a request', () => {
+  it('is asked for by a party, ordered or refused by the rapporteur alone, signed, in preparation', () => {
     expect(can(plaintiffCounsel, 'case.production.request', snapshot())).toBe(true);
     for (const other of [rapporteur, clerk, user('30000000-0000-4000-8000-0000000000aa', 'LAWYER')]) expect(can(other, 'case.production.request', snapshot())).toBe(false);
     for (const code of ['case.order.produce-document', 'case.production.refuse']) {
-      expect(can(rapporteur, code, snapshot()), code).toBe(false);
       expect(can(rapporteur, code, snapshot(['PRODUCTION_REQUESTED'])), code).toBe(true);
       for (const other of [plaintiffCounsel, defenseCounsel, clerk]) expect(can(other, code, snapshot(['PRODUCTION_REQUESTED'])), code).toBe(false);
       for (const status of ['IN_NOTIFICATION', 'READY', 'IN_DELIBERATION'] as const) expect(can(rapporteur, code, snapshot(['PRODUCTION_REQUESTED'], { status })), `${code} ${status}`).toBe(false);
       expect(declared(code)?.signature, code).toBe(true);
     }
-    // A request made in a brief of the file founds the order too (art. 122: a written request, no other form).
-    expect(can(rapporteur, 'case.order.produce-document', snapshot(['BRIEF_FILED']))).toBe(true);
+    // Of his own motion he orders a party to produce a document (art. 105); there is nothing to refuse without a request.
+    expect(can(rapporteur, 'case.order.produce-document', snapshot())).toBe(true);
+    expect(can(rapporteur, 'case.production.refuse', snapshot())).toBe(false);
     expect(declared('case.production.refuse')?.reasonRequired).toBe(true);
     // No form beyond writing is asked of the request.
     expect(declared('case.production.request')?.signature).toBe(false);

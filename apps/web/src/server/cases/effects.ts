@@ -72,6 +72,8 @@ export interface LimitStatement {
   readonly uncertainties?: readonly TimeLimitUncertainty[];
   /** the measure of investigation the limit belongs to (lot 4و): that of the expert it lets challenge, or that must report */
   readonly investigationId?: string;
+  /** the order of the preparation the limit belongs to (lot 4ح) */
+  readonly preparationOrderId?: string;
 }
 
 export type LimitStatements = Partial<Record<DeadlineCode, readonly LimitStatement[]>>;
@@ -150,6 +152,8 @@ export interface ApplyInput {
    * of one party, lot 7: F3-35); none given, every running limit of the code in the file.
    */
   readonly endsLimitsOf?: readonly string[];
+  /** the order of the preparation whose limit the act meets, and no other's (lot 4ح) */
+  readonly endsLimitsOfOrder?: string;
 }
 
 export interface AppliedEffects {
@@ -234,7 +238,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   ];
   for (const { limit, status, event } of ending) {
     const running = await tx.timeLimit.findMany({
-      where: { caseFileId, ruleCode: limit, status: 'RUNNING', endsAt: { gt: now }, ...(input.endsLimitsOf ? { partyId: { in: [...input.endsLimitsOf] } } : {}) },
+      where: { caseFileId, ruleCode: limit, status: 'RUNNING', endsAt: { gt: now }, ...(input.endsLimitsOf ? { partyId: { in: [...input.endsLimitsOf] } } : {}), ...(input.endsLimitsOfOrder ? { preparationOrderId: input.endsLimitsOfOrder } : {}) },
       orderBy: { startsAt: 'asc' },
       select: { id: true },
     });
@@ -300,6 +304,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
           ruleSetId: await ruleSetId('TIME_LIMITS', rules.version),
           partyId,
           investigationId: statement.investigationId ?? null,
+          preparationOrderId: statement.preparationOrderId ?? null,
           startsAt: result.startsAt,
           endsAt: result.endsAt,
           lastDay: result.lastDay,
@@ -352,7 +357,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   // 5. Every declared effect holds in the snapshot rebuilt after the act, or nothing of it stays.
   const after = await caseSnapshot(caseFileId, now, { db: tx });
   if (!after) throw new DeclaredEffectError(code, 'NO_FILE');
-  const violations = effectViolations(action, before, after, opened, now, input.endsLimitsOf);
+  const violations = effectViolations(action, before, after, opened, now, input.endsLimitsOf, input.endsLimitsOfOrder);
   if (violations.length > 0) throw new DeclaredEffectError(code, 'NOT_HELD', violations);
   // 6. What a transition records outside the file holds too: the roll of every hearing still to come the
   // file is or was listed in is, in its latest version, the hearing's list now (lot 4هـ, plan decision 4;
@@ -413,6 +418,8 @@ export interface ActResult {
   readonly onService?: readonly DeadlineCode[];
   /** the parties whose limits the act meets or closes, when it ends one party's and not another's (lot 4أ, F3-47) */
   readonly endsLimitsOf?: readonly string[];
+  /** the order of the preparation whose limit the act meets (lot 4ح) */
+  readonly endsLimitsOfOrder?: string;
 }
 
 /** The executor of an act: what is particular to it. What the table declares is the applier's. */
@@ -514,6 +521,7 @@ async function applyActResult(
     ...(result.parties !== undefined ? { parties: result.parties } : {}),
     ...(result.onService ? { onService: result.onService } : {}),
     ...(result.endsLimitsOf ? { endsLimitsOf: result.endsLimitsOf } : {}),
+    ...(result.endsLimitsOfOrder ? { endsLimitsOfOrder: result.endsLimitsOfOrder } : {}),
   });
   if (afterEffects) await afterEffects();
   // The automatic transitions that follow the act on the file as it left it, each applied and

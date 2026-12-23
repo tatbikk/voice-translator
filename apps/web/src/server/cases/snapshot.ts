@@ -109,6 +109,12 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'INCOMPETENCE_RAISED',
   'INCOMPETENCE_PENDING',
   'COURT_INCOMPETENT',
+  // lot 4ح: the requests for a document and the orders of the preparation
+  'PRODUCTION_REQUESTED',
+  'PRODUCTION_AWAITED',
+  'THIRD_PARTY_TO_SERVE',
+  'ORIGINAL_AWAITED',
+  'FEE_AWAITED',
   'HEARING_SET',
   'HEARING_HELD',
   'HEARING_UPCOMING',
@@ -314,6 +320,48 @@ export const PROSECUTION_FACTS = {
   COURT_INCOMPETENT: () => ({ incompetencePlea: { is: { AND: [{ competent: { not: null } }, { competent: false }] } } }),
 } as const satisfies Partial<Record<CaseFact, () => Prisma.CaseFileWhereInput>>;
 
+/**
+ * Lot 4ح: the facts of the requests for a document (art. 122) and of the orders of the preparation not met yet (arts. 122, 619 and
+ * 631), of the file and of each party, by the very clauses the lists read (scope.ts).
+ */
+const PENDING_ORDER = { completedAt: null } satisfies Prisma.PreparationOrderWhereInput;
+export const PREPARATION_FACTS = {
+  PRODUCTION_REQUESTED: { productionRequests: { some: { decidedAt: null } } },
+  PRODUCTION_AWAITED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'DOCUMENT' } } },
+  THIRD_PARTY_TO_SERVE: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'DOCUMENT', partyId: null, thirdPartyServedOn: null } } },
+  ORIGINAL_AWAITED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'ORIGINAL' } } },
+  FEE_AWAITED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'FEE' } } },
+} as const satisfies Partial<Record<CaseFact, Prisma.CaseFileWhereInput>>;
+export const PREPARATION_PARTY_FACTS = {
+  PRODUCTION_ORDERED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'DOCUMENT' } } },
+  PRODUCTION_TO_ANSWER: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'DOCUMENT', answeredAt: null } } },
+  ORIGINAL_TO_ANSWER: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'ORIGINAL', answeredAt: null } } },
+  FEE_WARNED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'FEE' } } },
+} as const satisfies Partial<Record<PartyFact, Prisma.CasePartyWhereInput>>;
+
+type OrderFactRow = { readonly kind: string; readonly partyId: string | null; readonly thirdPartyServedOn: Date | null; readonly answeredAt: Date | null };
+/** The same facts, of the orders not met the snapshot read. */
+function preparationFacts(requests: number, orders: readonly OrderFactRow[]): CaseFact[] {
+  const holds: Record<keyof typeof PREPARATION_FACTS, boolean> = {
+    PRODUCTION_REQUESTED: requests > 0,
+    PRODUCTION_AWAITED: orders.some((o) => o.kind === 'DOCUMENT'),
+    THIRD_PARTY_TO_SERVE: orders.some((o) => o.kind === 'DOCUMENT' && o.partyId === null && o.thirdPartyServedOn === null),
+    ORIGINAL_AWAITED: orders.some((o) => o.kind === 'ORIGINAL'),
+    FEE_AWAITED: orders.some((o) => o.kind === 'FEE'),
+  };
+  return (Object.keys(holds) as (keyof typeof holds)[]).filter((fact) => holds[fact]);
+}
+function preparationPartyFacts(partyId: string, orders: readonly OrderFactRow[]): PartyFact[] {
+  const own = orders.filter((o) => o.partyId === partyId);
+  const holds: Record<keyof typeof PREPARATION_PARTY_FACTS, boolean> = {
+    PRODUCTION_ORDERED: own.some((o) => o.kind === 'DOCUMENT'),
+    PRODUCTION_TO_ANSWER: own.some((o) => o.kind === 'DOCUMENT' && o.answeredAt === null),
+    ORIGINAL_TO_ANSWER: own.some((o) => o.kind === 'ORIGINAL' && o.answeredAt === null),
+    FEE_WARNED: own.some((o) => o.kind === 'FEE'),
+  };
+  return (Object.keys(holds) as (keyof typeof holds)[]).filter((fact) => holds[fact]);
+}
+
 function prosecutionFacts(
   briefs: number,
   presentation: { receivedAt: Date | null; requestedAt: Date | null; grantedAt: Date | null; concludedAt: Date | null } | undefined,
@@ -442,7 +490,7 @@ export async function caseSnapshot(
         },
       },
       // Every limit with its stored status: one recorded ELAPSED must not read as absent (review P1-S-02).
-      timeLimits: { select: { investigationId: true, ruleCode: true, partyId: true, endsAt: true, status: true, outageIds: true, computation: true } },
+      timeLimits: { select: { investigationId: true, preparationOrderId: true, ruleCode: true, partyId: true, endsAt: true, status: true, outageIds: true, computation: true } },
       // The latest investigation, as the database marks it (decision 76): its expert, and the facts
       // its columns record (review of the IR-10 fix).
       investigations: {
@@ -486,6 +534,9 @@ export async function caseSnapshot(
       presentations: { where: { supersededAt: null }, take: 1 },
       incompetencePlea: { select: { judgedAt: true, competent: true, confirmedAt: true, brief: { select: { partyId: true, servedAt: true } } } },
       briefs: { take: 1, select: { id: true } },
+      // Lot 4ح: a request for a document waiting for the rapporteur, and the orders not met yet.
+      productionRequests: { where: { decidedAt: null }, take: 1, select: { id: true } },
+      preparationOrders: { where: PENDING_ORDER, select: { kind: true, partyId: true, thirdPartyServedOn: true, answeredAt: true } },
       envelopes: { where: { status: 'READY' }, take: 1, select: { id: true } },
       decisions: { select: { kind: true, pronouncedAt: true, final: true, provisionalEnforcement: true, signatureCircleId: true } },
       documents: { where: { generated: false, channel: 'ELECTRONIC' }, take: 1, select: { id: true } },
@@ -539,6 +590,7 @@ export async function caseSnapshot(
   if (file.timeLimits.some((t) => t.ruleCode === 'RETURN_TO_HEARING')) facts.add('PREPARATION_MONTH_OPENED');
   const [presentation] = file.presentations;
   for (const fact of prosecutionFacts(file.briefs.length, presentation, file.incompetencePlea)) facts.add(fact);
+  for (const fact of preparationFacts(file.productionRequests.length, file.preparationOrders)) facts.add(fact);
   const investigation = file.investigations[0];
   const awaitsDeposit =
     investigation !== undefined &&
@@ -650,6 +702,9 @@ export async function caseSnapshot(
       if (investigation?.challenges.some((c) => c.partyId === p.id)) partyFacts.add('EXPERT_CHALLENGED');
       if (failedOn.has(p.id)) partyFacts.add('MEASURE_SERVICE_FAILED');
       if (investigation?.exhaustions.some((e) => e.partyId === p.id)) partyFacts.add('MEASURE_EXHAUSTED');
+      // Lot 4ح, of the orders not met yet, never stored.
+      for (const fact of Object.keys(PREPARATION_PARTY_FACTS) as PartyFact[]) partyFacts.delete(fact);
+      for (const fact of preparationPartyFacts(p.id, file.preparationOrders)) partyFacts.add(fact);
       return {
         partyId: p.id,
         side: p.side,
@@ -664,7 +719,7 @@ export async function caseSnapshot(
       .filter((t) => DEADLINE_SET.has(t.ruleCode))
       // The limits of a measure's expert are read of the latest one alone (lot 4و).
       .filter((t) => !(MEASURE_DEADLINES as readonly string[]).includes(t.ruleCode) || t.investigationId === (investigation?.id ?? null))
-      .map((t) => ({ code: t.ruleCode as DeadlineCode, partyId: t.partyId, endsAt: t.endsAt, status: t.status })),
+      .map((t) => ({ code: t.ruleCode as DeadlineCode, partyId: t.partyId, endsAt: t.endsAt, status: t.status, preparationOrderId: t.preparationOrderId })),
     nextSignerUserIds,
     nextSignerDocumentIds,
     minutesNextSignerUserIds: [],

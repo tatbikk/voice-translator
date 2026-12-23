@@ -141,6 +141,7 @@ import {
   envelopeActExecutors,
   type ActContext,
   type ActExecutor,
+  type ActResult,
   type EnvelopeActExecutor,
   type ExecutorInput,
   type Invalid,
@@ -168,6 +169,45 @@ import {
   type PleaJudgmentValue,
   type RaisePleaValue,
 } from '../prosecution/acts';
+import {
+  AnswerOriginalBody,
+  answerOriginal,
+  FilePaperQuery,
+  fileProduced,
+  FileQuery,
+  ImpedimentBody,
+  OrderDocumentBody,
+  OrderFeeBody,
+  orderFee,
+  OrderOriginalBody,
+  orderOriginals,
+  orderProduction,
+  payFee,
+  PayFeeBody,
+  ReceiveOriginalBody,
+  receiveOriginal,
+  recordFee,
+  RecordFeeBody,
+  recordThirdService,
+  refuseProduction,
+  RefuseRequestBody,
+  RequestBody,
+  requestProduction,
+  stateImpediment,
+  ThirdServiceBody,
+  type AnswerOriginalValue,
+  type ImpedimentValue,
+  type OrderDocumentValue,
+  type OrderFeeValue,
+  type OrderOriginalValue,
+  type PayFeeValue,
+  type ProducedFiling,
+  type ReceiveOriginalValue,
+  type RecordFeeValue,
+  type RefuseRequestValue,
+  type RequestValue,
+  type ThirdServiceValue,
+} from '../orders/acts';
 import { envelopeSnapshot } from '../envelopes/snapshot';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
 import { recordHearingRolls } from './hearing-roll';
@@ -1303,6 +1343,76 @@ function prosecutionRecord<T extends object>(
   };
 }
 
+/** What an act on the orders of the preparation answers beyond an expert's (lot 4ح; server/orders/acts.ts). */
+type PreparationOutcome = ExpertOutcome<object> & { readonly endsLimitsOfOrder?: string; readonly toldParties?: readonly string[]; readonly legalBasis?: LegalBasis; readonly record?: FailedPayment };
+
+/** Carries out an act on the orders of the preparation, tells whom the table names, then the parties the act names. */
+async function preparationRun(code: string, context: ActContext<unknown>, done: PreparationOutcome, told: string | null, toldParties: string | null): Promise<ActResult> {
+  if (!done.ok) throw new InputRefused(done.reason, done.status, done.code, done.record ?? null);
+  if (told !== null) await inform(context.tx, context, code, told);
+  if (toldParties !== null) for (const partyId of done.toldParties ?? []) await informParty(context.tx, context, partyId, toldParties);
+  return {
+    data: { ...done.value },
+    ...(done.limits && (done.onService === undefined || done.onService.length > 0) ? { limits: done.limits } : {}),
+    ...(done.onService && done.onService.length > 0 ? { onService: done.onService } : {}),
+    ...(done.endsLimitsOfOrder ? { endsLimitsOfOrder: done.endsLimitsOfOrder } : {}),
+    ...(done.legalBasis ? { legalBasis: done.legalBasis } : {}),
+  };
+}
+
+/** Such an act with a JSON body: signed with the actor's secret where the table declares a signature, and only there. */
+function preparationAct<T extends object>(
+  code: string,
+  body: z.ZodType<T & { secret?: string | undefined }>,
+  run: (tx: Tx, input: Omit<ActContext<T>, 'tx'> & { readonly legalBasis: LegalBasis }) => Promise<PreparationOutcome>,
+  told: string | null,
+  toldParties: string | null = null,
+): ActExecutor<T> {
+  return {
+    input: 'json',
+    async prepare(input, _caseFileId, _now, subject) {
+      const parsed = body.safeParse(input.body ?? {});
+      if (!parsed.success) return invalid('BODY');
+      const { secret, ...value } = parsed.data;
+      const refusedSigning = ACTIONS[code]?.procedure?.signature === true ? await signingRefusal(subject.userId, secret) : null;
+      return refusedSigning ?? { ok: true, value: value as unknown as T };
+    },
+    async run(context) {
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+      return preparationRun(code, context, await run(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(code, context) }), told, toldParties);
+    },
+  };
+}
+
+/** A document produced by order (art. 122): a PDF of the party ordered, or the scan the registry makes of what came on paper. */
+function producedDocument(code: 'case.production.file' | 'case.production.record-paper'): ActExecutor<ProducedFiling> {
+  return {
+    input: 'upload',
+    async prepare(input, caseFileId, _now, subject) {
+      const { title: _title, ...query } = input.query;
+      const parsed = code === 'case.production.file' ? FileQuery.safeParse(query) : FilePaperQuery.safeParse(query);
+      if (!parsed.success) return invalid('QUERY');
+      const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
+      if (refusedSigning) return refusedSigning;
+      const bytes = input.bytes ?? new Uint8Array();
+      if (bytes.byteLength === 0) return invalid('EMPTY', 415, 'FILE_TYPE_MISMATCH');
+      const inspected = inspectUpload(bytes, { declaredName: parsed.data.name, accept: ['pdf'] });
+      if (!inspected.ok) return invalid(inspected.reason, inspected.reason === 'UNSAFE' ? 422 : 415, inspected.reason === 'UNSAFE' ? 'FILE_UNSAFE' : inspected.reason === 'TYPE_MISMATCH' ? 'FILE_TYPE_MISMATCH' : 'FILE_TYPE_NOT_ACCEPTED');
+      const documentId = randomUUID();
+      const storageKey = `cases/${caseFileId}/${documentId}`;
+      await documentStore().put(storageKey, bytes, 'application/pdf');
+      const { orderId, nature } = parsed.data;
+      const location = 'location' in parsed.data && typeof parsed.data.location === 'string' ? parsed.data.location : null;
+      return { ok: true, value: { orderId, nature, location, scan: { documentId, storageKey, sha256: sha256Hex(bytes), byteSize: bytes.byteLength } } };
+    },
+    async run(context) {
+      const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+      const done = await fileProduced(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(code, context) });
+      return preparationRun(code, context, done, 'notifications.case.document-produced', null);
+    },
+  };
+}
+
 /** «إعادة تبليغ الأمر» (lot 4و): no signature, the order is signed already; what it opens is the order's (opensOnService). */
 const orderServedAgain: ActExecutor<{ partyId: string }> = {
   input: 'json',
@@ -1434,6 +1544,20 @@ const EXECUTORS = actExecutors({
   'case.incompetence.confirm': expertAct<ConfirmPleaValue>('case.incompetence.confirm', ConfirmPleaBody, confirmPlea, 'notifications.case.incompetence-confirmed') as ActExecutor<never>,
   'case.incompetence.raise': expertAct<RaisePleaValue>('case.incompetence.raise', RaisePleaBody, raisePlea, 'notifications.case.incompetence-raised') as ActExecutor<never>,
   'case.incompetence.record-judgment': expertAct<PleaJudgmentValue>('case.incompetence.record-judgment', PleaJudgmentBody, recordPleaJudgment, 'notifications.case.incompetence-judged') as ActExecutor<never>,
+  // Lot 4ح: the orders of the preparation (orders/acts.ts).
+  'case.production.request': preparationAct<RequestValue>('case.production.request', RequestBody, requestProduction, 'notifications.case.production-requested') as ActExecutor<never>,
+  'case.order.produce-document': preparationAct<OrderDocumentValue>('case.order.produce-document', OrderDocumentBody, orderProduction, 'notifications.case.production-ordered', 'notifications.case.production-granted') as ActExecutor<never>,
+  'case.production.refuse': preparationAct<RefuseRequestValue>('case.production.refuse', RefuseRequestBody, refuseProduction, null, 'notifications.case.production-refused') as ActExecutor<never>,
+  'case.production.record-third-service': preparationAct<ThirdServiceValue>('case.production.record-third-service', ThirdServiceBody, recordThirdService, null) as ActExecutor<never>,
+  'case.production.file': producedDocument('case.production.file') as ActExecutor<never>,
+  'case.production.record-paper': producedDocument('case.production.record-paper') as ActExecutor<never>,
+  'case.production.impediment': preparationAct<ImpedimentValue>('case.production.impediment', ImpedimentBody, stateImpediment, 'notifications.case.production-impediment', 'notifications.case.production-impediment') as ActExecutor<never>,
+  'case.order.produce-original': preparationAct<OrderOriginalValue>('case.order.produce-original', OrderOriginalBody, orderOriginals, 'notifications.case.original-ordered') as ActExecutor<never>,
+  'case.original.answer': preparationAct<AnswerOriginalValue>('case.original.answer', AnswerOriginalBody, answerOriginal, 'notifications.case.original-answered') as ActExecutor<never>,
+  'case.original.receive': preparationAct<ReceiveOriginalValue>('case.original.receive', ReceiveOriginalBody, receiveOriginal, 'notifications.case.original-received', 'notifications.case.original-received') as ActExecutor<never>,
+  'case.order.complete-fee': preparationAct<OrderFeeValue>('case.order.complete-fee', OrderFeeBody, orderFee, 'notifications.case.fee-warned') as ActExecutor<never>,
+  'case.fee.complete': preparationAct<PayFeeValue>('case.fee.complete', PayFeeBody, payFee, 'notifications.case.fee-completed') as ActExecutor<never>,
+  'case.fee.record-completion': preparationAct<RecordFeeValue>('case.fee.record-completion', RecordFeeBody, recordFee, 'notifications.case.fee-completed') as ActExecutor<never>,
   'case.investigation.serve-again': orderServedAgain as ActExecutor<never>,
   'case.expert.service-exhausted': expertAct<{ partyId: string; reason: string }>('case.expert.service-exhausted', ExhaustedBody, establishMeasureExhausted, 'notifications.case.expert-service-exhausted') as ActExecutor<never>,
   'case.investigation.record-deposit': expertAct<RecordDeposit>('case.investigation.record-deposit', RecordDepositBody, recordDeposit, 'notifications.case.investigation-deposited', 'notifications.expert.deposited') as ActExecutor<never>,
@@ -1480,6 +1604,11 @@ function actRequestConflict(error: unknown): boolean {
   return e?.code === 'P2002' && /ActRequest/.test(JSON.stringify(e.meta ?? {}));
 }
 
+/** A payment that failed or was given up, told once its act is rolled back: of a measure's sum (lot 4د), or of a fee (lot 4ح). */
+type FailedPayment =
+  | { readonly action: 'case.investigation.deposit-failed'; readonly details: { caseFileId: string; investigationId: string; partyId: string; outcome: 'FAILED' | 'CANCELLED' } }
+  | { readonly action: 'case.fee.completion-failed'; readonly details: { caseFileId: string; orderId: string; partyId: string; outcome: 'FAILED' | 'CANCELLED' } };
+
 /** A refusal raised by an executor once inside its transaction: nothing it wrote stays. */
 class InputRefused extends Error {
   constructor(
@@ -1487,7 +1616,7 @@ class InputRefused extends Error {
     readonly status = 422,
     readonly code: ErrorCode = 'INVALID_INPUT',
     /** an event told once the act is rolled back, of what happened outside it (a payment that failed, lot 4د) */
-    readonly record: { readonly action: 'case.investigation.deposit-failed'; readonly details: { caseFileId: string; investigationId: string; partyId: string; outcome: 'FAILED' | 'CANCELLED' } } | null = null,
+    readonly record: FailedPayment | null = null,
   ) {
     super(reason);
   }
@@ -1619,7 +1748,7 @@ async function caught(error: unknown, key: string | null, caseFileId: string, co
   if (key !== null && actRequestConflict(error)) return { reused: true };
   // A refusal raised inside the transaction rolls back whatever the act had written.
   if (error instanceof InputRefused) {
-    if (error.record) await appendStandaloneEvent({ action: error.record.action, details: error.record.details, caseFileId, actor });
+    if (error.record) await appendStandaloneEvent({ ...error.record, caseFileId, actor });
     return { invalid: error.reason, status: error.status, code: error.code };
   }
   // A declared effect that cannot be carried out: nothing of the act stays, and the failure is

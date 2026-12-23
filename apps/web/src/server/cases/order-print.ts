@@ -27,6 +27,7 @@ import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/
 import { dirhamsText } from '../filings/generated';
 import { log } from '../log';
 import { expertiseIncidentBody, isExpertiseIncident } from '../expert/print';
+import { isPreparationAct, preparationBody } from '../orders/print';
 import { isProsecutionAct, prosecutionBody } from '../prosecution/print';
 import { EXPERT_SIGNATURE, PARTY_SIGNATURE } from './summons';
 
@@ -86,6 +87,11 @@ export const RAPPORTEUR_ACTS = [
   'INCOMPETENCE_CONFIRMED',
   'INCOMPETENCE_RAISED',
   'INCOMPETENCE_JUDGMENT',
+  // Lot 4ح: the orders of the preparation (orders/print.ts).
+  'PRODUCTION_ORDER',
+  'PRODUCTION_REFUSAL',
+  'ORIGINAL_ORDER',
+  'FEE_WARNING',
 ] as const;
 /** What an expert signs in a file (lot 4هـ): printed as an order is, under its own type. */
 export const EXPERT_ACTS = ['EXPERT_ACCEPTANCE', 'EXPERT_DECLINE', 'EXPERT_FEE_RAISE', 'EXPERT_SUMMONS', 'EXPERT_MINUTES', 'EXPERT_REPORT', 'EXPERT_RECUSAL', 'EXPERT_EXTENSION_REQUEST', 'EXPERT_SUPPLEMENT', 'EXPERT_FEE_STATEMENT', 'EXPERT_OWN_FEE_OBJECTION'] as const;
@@ -381,6 +387,7 @@ const INVESTIGATION_ACTS: ReadonlySet<string> = new Set(RAPPORTEUR_ACTS.filter((
 
 async function bodyOf(record: OrderRecord, signer: string, signerRole: string, basis: LegalBasis | null, kind: CaseKind, addressee: string | null = null): Promise<Body> {
   if (isExpertiseIncident(record.act)) return expertiseIncidentBody(record, { signer, role: signerRole, basis: (articles) => basisText(basis, articles), days: daysText, sum: dirhamsText });
+  if (isPreparationAct(record.act)) return preparationBody(record, { signer, role: signerRole, basis: (articles) => basisText(basis, articles), days: daysText, sum: dirhamsText });
   if (isProsecutionAct(record.act)) return prosecutionBody(record, { signer, role: signerRole, basis: (articles) => basisText(basis, articles), days: daysText });
   if (isExpertAct(record.act) || record.act === 'MISSION_TRANSMISSION' || record.act === 'EXPERT_SHORT_NOTICE') return expertBody(record, signer, signerRole, basis);
   if (INVESTIGATION_ACTS.has(record.act)) return investigationBody(record, signer, signerRole, basis);

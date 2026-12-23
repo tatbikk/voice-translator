@@ -23,7 +23,7 @@ const TENTH_DAY = 'DEEMED_SERVICE_AFTER_REFUSAL';
  * The envelopes that serve one document each: another brief or another order served later is not this one, whose refusal
  * keeps its tenth day (F4-10; review of lot 4د, R4D-1). A summons and a warning are replaced by the later one.
  */
-const SERVED_BY_DOCUMENT: readonly string[] = ['BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER'];
+const SERVED_BY_DOCUMENT: readonly string[] = ['BRIEF', 'READY_NOTICE', 'REPLY_ORDER', 'INVESTIGATION_ORDER', 'INVESTIGATION_COUNSEL', 'EXPERT_SUMMONS', 'EXPERT_SUMMONS_COUNSEL', 'EXPERT_REPORT', 'FEE_ORDER', 'PRODUCTION_ORDER', 'ORIGINAL_ORDER', 'FEE_WARNING'];
 
 /** Applies the deemed service of every envelope whose tenth day has come; returns how many. */
 export async function runDeemedServices(now: Date): Promise<number> {

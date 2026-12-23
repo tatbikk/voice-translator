@@ -20,7 +20,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME } from './snapshot';
+import { DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, PREPARATION_FACTS, PREPARATION_PARTY_FACTS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -176,6 +176,13 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
       },
     ]),
   ),
+  // Lot 4ح: the requests for a document and the orders of the preparation not met yet.
+  ...Object.fromEntries(
+    Object.entries(PREPARATION_FACTS).map(([fact, read]) => {
+      const where: Where = read;
+      return [fact, () => ({ holds: where, not: { NOT: where } })];
+    }),
+  ),
   ...Object.fromEntries(Object.entries(INVESTIGATION_FACT_COLUMNS).map(([fact, column]) => [fact, investigationFact(column)])),
   HEARING_SET: () => ({ holds: { nextHearingId: { not: null } }, not: { nextHearingId: null } }),
   HEARING_HELD: hearingFact(() => ({ heldAt: { not: null } })),
@@ -314,6 +321,11 @@ function partyFactWhere(fact: PartyFact, holds: boolean): PartyWhere {
   if (fact === 'SERVICE_PENDING') {
     const pending: PartyWhere = { envelopes: { some: PENDING_SUMMONS } };
     return holds ? pending : { NOT: pending };
+  }
+  // Read from the orders of the preparation not met yet, never stored (lot 4ح).
+  if (Object.hasOwn(PREPARATION_PARTY_FACTS, fact)) {
+    const where: PartyWhere = PREPARATION_PARTY_FACTS[fact as keyof typeof PREPARATION_PARTY_FACTS];
+    return holds ? where : { NOT: where };
   }
   // DEPOSIT_DUE and DEPOSIT_AUTHORIZED: read from the measure under way only, never stored (snapshot.ts; lot 4د).
   if (fact === 'DEPOSIT_DUE' || fact === 'DEPOSIT_AWAITED' || fact === 'DEPOSIT_AUTHORIZED') {

@@ -31,6 +31,9 @@ export interface Ledger {
   readonly deposits: readonly LedgerPayment[];
 }
 
+/** The court fee, and what completed it on a warning (art. 619; lot 4ح): the second is matched with no fee, the judge fixed it. */
+const COURT_FEES: readonly string[] = ['COURT_FEE', 'COURT_FEE_COMPLETION'];
+
 const LIMIT = 100;
 
 export async function cashierLedger(subject: UserSubject, context: AuthorizationContext): Promise<Ledger> {
@@ -86,7 +89,7 @@ export async function cashierLedger(subject: UserSubject, context: Authorization
   });
   const all = rows.map(view);
   return {
-    payments: all.filter((p) => p.purpose === 'COURT_FEE'),
-    deposits: all.filter((p) => p.purpose !== 'COURT_FEE'),
+    payments: all.filter((p) => COURT_FEES.includes(p.purpose)),
+    deposits: all.filter((p) => !COURT_FEES.includes(p.purpose)),
   };
 }

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { CURE_ACTION_CONDITIONS, CURE_GROUNDS, CURE_PRIOR_PROCEDURES } from './procedure/cure-defects';
 import { COURT_REFERRAL_GROUNDS } from './filing/referrals';
 import { NOTE_REASONS } from './procedure/notes';
+import { ORIGINAL_ANSWER_MODES, PREPARATION_ORDER_KINDS } from './procedure/preparation-orders';
 import { ORDERED_CHANNELS } from './procedure/summons';
 import { BAILIFF_DECLINE_REASONS, SERVICE_ENVELOPE_PURPOSES } from './procedure/bailiff';
 import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
@@ -625,6 +626,20 @@ export const EVENT_TYPES = {
   'case.prosecution.concluded': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id, documentId: id, late: z.boolean() }) },
   'case.incompetence.confirmed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, briefId: id, raisedOn: z.iso.date() }) },
   'case.incompetence.raised': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, documentId: id, raisedOn: z.iso.date() }) },
+  // Lot 4ح: the orders of the preparation. No kind of document, reason, answer nor name of another than the parties: codes and ids.
+  'case.production.requested': { outcome: 'DONE', details: detailsOf({ caseFileId: id, requestId: id, partyId: id, thirdParty: z.boolean() }) },
+  'case.production.refused': { outcome: 'DONE', details: detailsOf({ caseFileId: id, requestId: id, documentId: id }) },
+  'case.preparation-order.given': {
+    outcome: 'DONE',
+    details: detailsOf({ caseFileId: id, orderId: id, documentId: id, kind: z.enum(PREPARATION_ORDER_KINDS), partyId: id.nullable(), days: count, documents: count, amountCents: count.nullable() }),
+  },
+  'case.production.third-party-served': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, servedOn: z.iso.date() }) },
+  'case.production.impediment-stated': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, partyId: id }) },
+  'case.production.filed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, documentId: id, channel }) },
+  'case.original.answered': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, partyId: id, mode: z.enum(ORIGINAL_ANSWER_MODES) }) },
+  'case.original.received': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, documents: count }) },
+  'case.fee.completed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, paymentId: id, partyId: id, amountCents: count }) },
+  'case.fee.completion-failed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, partyId: id, outcome: z.enum(['FAILED', 'CANCELLED']) }) },
   'case.incompetence.judged': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, documentId: id, competent: z.boolean() }) },
   /** the printed copy of a signed order of the file, attesting it (decision 113, item 4; lot 4d) */
   'case.order.printed': {
