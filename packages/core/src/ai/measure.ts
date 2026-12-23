@@ -1,4 +1,4 @@
-import { SUMMARY_SECTIONS, type SummaryOutput, type SummarySection } from './summary';
+import { SUMMARY_SECTIONS, type SummaryOutput, type SummarySection } from './summary-shape';
 
 // The measurement of a function before its activation (Phase 8, lot 8ب; conception, line 27; the prompt, «تفعيل الوظائف في
 // المحاكم»; decision 303): the outputs of one model on a locked set of fictitious documents, what a rule can count in them, and what

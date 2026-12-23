@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { stripInvisible } from '../filing/card';
+import { SUMMARY_SECTIONS, type SummaryBlock, type SummaryEntry, type SummaryOutput } from './summary-shape';
 import { quotedIn } from './trial';
 
 // «المذكرة التركيبية» (Phase 8, lot 8ب; conception, lines 45 and 57; ت-026): the summary of the application and of the briefs a judge
@@ -7,23 +8,9 @@ import { quotedIn } from './trial';
 // it is shown only once it fits the template and passes the checks a rule can make (the prompt, «فحص آلي»). A number written in
 // words, a name the model did not declare and a meaning distorted escape them: the source stands beside each entry.
 
-export const SUMMARY_SECTIONS = ['facts', 'grounds', 'exhibits', 'requests'] as const;
-export type SummarySection = (typeof SUMMARY_SECTIONS)[number];
-
 const MAX_TEXT = 1500;
 const MAX_ENTRIES = 20;
 const MAX_PARAGRAPHS = 8;
-
-export interface SummaryEntry {
-  readonly text: string;
-  /** the paragraphs of its document, from 1 */
-  readonly paragraphs: readonly number[];
-}
-export type SummaryBlock = Readonly<Record<SummarySection, readonly SummaryEntry[]>>;
-export interface SummaryOutput {
-  /** one for each document, in the order they were sent */
-  readonly sources: readonly SummaryBlock[];
-}
 
 const text = z.string().transform((v) => stripInvisible(v).trim()).pipe(z.string().min(1).max(MAX_TEXT));
 const name = z.string().transform((v) => stripInvisible(v).trim()).pipe(z.string().min(1).max(200));

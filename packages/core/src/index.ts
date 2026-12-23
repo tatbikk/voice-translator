@@ -55,5 +55,6 @@ export * from './ai/providers';
 export * from './ai/functions';
 export * from './ai/gate';
 export * from './ai/trial';
+export * from './ai/summary-shape';
 export * from './ai/summary';
 export * from './ai/measure';
