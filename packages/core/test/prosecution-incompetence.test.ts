@@ -214,7 +214,7 @@ describe('lot 4ز: the plea that the court has no jurisdiction over the subject 
   });
 
   it('keeps from an opponent the conclusions of the prosecution on a plea he may not know of (review R4G-2)', () => {
-    const s = { ...snapshot(PRESENTED, { presented: true }), withheldConclusions: { documentIds: [EXHIBIT], partyId: DEFENDANT } };
+    const s = { ...snapshot(PRESENTED, { presented: true }), withheldConclusions: [{ documentIds: [EXHIBIT], partyId: DEFENDANT }] };
     const read = (subject: UserSubject) => documentVisible(subject, s, 'CASE', EXHIBIT, prosecutor.userId);
     expect(read(plaintiffCounsel)).toBe(false);
     for (const subject of [defenseCounsel, rapporteur, prosecutor]) expect(read(subject), subject.role).toBe(true);
