@@ -272,8 +272,11 @@ export interface Order {
   readonly legalBasis: LegalBasis;
 }
 
+/** Who reads a fixed record: the court, the whole file, or the court and one party (lot 4ح, R4H-2). */
+type RecordVisibility = 'DEPOSITOR_AND_COURT' | 'CASE' | { readonly addresseePartyId: string };
+
 /** Stores a fixed record and files it as a generated document of the file, for the court alone. */
-async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS' | 'EXPERT_RECORD' | 'PARTY_REQUEST', content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
+async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS' | 'EXPERT_RECORD' | 'PARTY_REQUEST', content: Readonly<Record<string, unknown>>, visibility: RecordVisibility = 'DEPOSITOR_AND_COURT'): Promise<string> {
   const { tx, caseFileId, subject, actor, now, legalBasis } = order;
   const bytes = orderBytes(content);
   // A summons holds its code: deposited by nobody, it is the court's side's alone, never a rapporteur's
@@ -301,7 +304,7 @@ async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS'
       depositedAt: now,
       generated: true,
       simulated: false,
-      visibility,
+      ...(typeof visibility === 'string' ? { visibility } : { visibility: 'ADDRESSEE' as const, addresseePartyId: visibility.addresseePartyId }),
     },
     { actor, legalBasis },
   );
@@ -309,7 +312,7 @@ async function fileRecord(order: Order, id: string, docType: 'ORDER' | 'SUMMONS'
 }
 
 /** Files the order and signs it by the rapporteur alone, in the act's transaction; its copy is printed by the worker. */
-export async function fileSignedOrder(order: Order, content: Readonly<Record<string, unknown>>, visibility: 'DEPOSITOR_AND_COURT' | 'CASE' = 'DEPOSITOR_AND_COURT'): Promise<string> {
+export async function fileSignedOrder(order: Order, content: Readonly<Record<string, unknown>>, visibility: RecordVisibility = 'DEPOSITOR_AND_COURT'): Promise<string> {
   return fileSigned(order, 'ORDER', 'RAPPORTEUR_ORDER', content, visibility);
 }
 
@@ -334,7 +337,7 @@ async function fileSigned(
   docType: 'ORDER' | 'EXPERT_RECORD' | 'PARTY_REQUEST',
   purpose: 'RAPPORTEUR_ORDER' | typeof EXPERT_SIGNATURE | typeof PARTY_SIGNATURE,
   content: Readonly<Record<string, unknown>>,
-  visibility: 'DEPOSITOR_AND_COURT' | 'CASE',
+  visibility: RecordVisibility,
 ): Promise<string> {
   const documentId = randomUUID();
   const sha256 = await fileRecord(order, documentId, docType, content, visibility);

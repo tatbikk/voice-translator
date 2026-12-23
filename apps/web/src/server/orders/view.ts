@@ -1,5 +1,6 @@
 import 'server-only';
 import { onCourtSide, preparationOrderVisible, productionRequestVisible, standsFor, type CaseSnapshot, type OriginalAnswerMode, type PreparationOrderKind, type UserSubject } from '@mahkama/core';
+import { orderServiceFailed } from '../cases/snapshot';
 import { getDb } from '../db';
 import type { LimitView } from '../prosecution/view';
 
@@ -34,8 +35,15 @@ export interface PreparationOrderView {
   readonly own: boolean;
   /** the day it was served on another than the parties, YYYY-MM-DD */
   readonly thirdPartyServedOn: string | null;
-  /** TO_SERVE: given to another than the parties, its service not recorded; AWAITED: not met yet */
-  readonly state: 'TO_SERVE' | 'AWAITED' | 'DONE';
+  /** TO_SERVE: given to another than the parties, its service not recorded; AWAITED: not met yet; SUPERSEDED: another took its place */
+  readonly state: 'TO_SERVE' | 'AWAITED' | 'DONE' | 'SUPERSEDED';
+  /** its service failed, and none is done nor on its way: to the court, which serves it again */
+  readonly serviceFailed: boolean;
+  /**
+   * what stands for a receipt of what met it (art. 628: «بوصل يتضمن تاريخ وساعة»; R4H-4): its moment, and the reference of the payment or
+   * the hash of the document; to the court and to its addressee
+   */
+  readonly receipt: { readonly at: Date; readonly operationRef: string | null; readonly sha256: string | null } | null;
   readonly answer: { readonly mode: 'IMPEDIMENT' | OriginalAnswerMode; readonly on: string | null; readonly text: string | null; readonly at: Date } | null;
   /** its counter, to the court and to its addressee; null before its service */
   readonly limit: LimitView | null;
@@ -62,7 +70,13 @@ export async function preparationOrdersOf(subject: UserSubject, snapshot: CaseSn
     await db.preparationOrder.findMany({
       where: { caseFileId },
       orderBy: [{ orderedAt: 'asc' }, { id: 'asc' }],
-      include: { party: name, requesterParty: name, timeLimits: { orderBy: { startsAt: 'desc' }, take: 1, select: { lastDay: true, endsAt: true, status: true } } },
+      include: {
+        party: name,
+        requesterParty: name,
+        payment: { select: { operationRef: true } },
+        resultDocument: { select: { sha256: true } },
+        envelopes: { select: { status: true, deemedServedAt: true, supersededAt: true } },
+        timeLimits: { orderBy: { startsAt: 'desc' }, take: 1, select: { lastDay: true, endsAt: true, status: true } } },
     })
   ).filter((o) => preparationOrderVisible(subject, snapshot, o));
   const copies = new Map(
@@ -101,14 +115,17 @@ export async function preparationOrdersOf(subject: UserSubject, snapshot: CaseSn
         reason: o.reason,
         own,
         thirdPartyServedOn: day(o.thirdPartyServedOn),
-        state: o.completedAt !== null ? 'DONE' : o.partyId === null && o.thirdPartyServedOn === null ? 'TO_SERVE' : 'AWAITED',
+        serviceFailed: court && o.completedAt === null && o.supersededAt === null && orderServiceFailed(o.envelopes),
+        receipt: o.completedAt !== null && (court || own) ? { at: o.completedAt, operationRef: o.payment?.operationRef ?? null, sha256: o.resultDocument?.sha256 ?? null } : null,
+        state: o.completedAt !== null ? 'DONE' : o.supersededAt !== null ? 'SUPERSEDED' : o.partyId === null && o.thirdPartyServedOn === null ? 'TO_SERVE' : 'AWAITED',
         answer: o.answeredAt !== null && o.answerMode !== null ? { mode: o.answerMode as 'IMPEDIMENT' | OriginalAnswerMode, on: day(o.answerOn), text: o.answerText, at: o.answeredAt } : null,
         limit: limit && (court || own) ? { lastDay: limit.lastDay, endsAt: limit.endsAt, state: completedOn !== null ? (late ? 'LAPSED' : 'MET') : running ? 'RUNNING' : 'LAPSED' } : null,
         completedOn,
         late,
         resultDocumentId: o.resultDocumentId,
         originalLocation: court ? o.originalLocation : null,
-        copyDocumentId: copies.get(o.documentId) ?? null,
+        // The record is read by its addressee, or by the party that asked when it is given to another than the parties (acts.ts).
+        copyDocumentId: court || own || (o.partyId === null && o.requesterPartyId !== null && standsFor(subject, snapshot, o.requesterPartyId)) ? (copies.get(o.documentId) ?? null) : null,
       };
     }),
   };

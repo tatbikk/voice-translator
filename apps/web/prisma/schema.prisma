@@ -1102,43 +1102,46 @@ enum EnvelopeStatus {
 }
 
 model Envelope {
-  id              String              @id @default(uuid()) @db.Uuid
-  caseFileId      String              @db.Uuid
-  caseFile        CaseFile            @relation(fields: [caseFileId], references: [id])
-  partyId         String              @db.Uuid
-  party           CaseParty           @relation(fields: [partyId], references: [id])
-  purpose         String
-  channel         EnvelopeChannel
-  agentUserId     String?             @db.Uuid
-  status          EnvelopeStatus      @default(READY)
-  dispatchedAt    DateTime?           @db.Timestamptz(3)
-  servedAt        DateTime?           @db.Timestamptz(3)
-  deemedServedAt  DateTime?           @db.Timestamptz(3)
-  documentId      String?             @db.Uuid
+  id                 String              @id @default(uuid()) @db.Uuid
+  caseFileId         String              @db.Uuid
+  caseFile           CaseFile            @relation(fields: [caseFileId], references: [id])
+  partyId            String              @db.Uuid
+  party              CaseParty           @relation(fields: [partyId], references: [id])
+  purpose            String
+  channel            EnvelopeChannel
+  agentUserId        String?             @db.Uuid
+  status             EnvelopeStatus      @default(READY)
+  dispatchedAt       DateTime?           @db.Timestamptz(3)
+  servedAt           DateTime?           @db.Timestamptz(3)
+  deemedServedAt     DateTime?           @db.Timestamptz(3)
+  documentId         String?             @db.Uuid
   /// the days the judge fixed for a limit that the service of this envelope opens (art. 77: «داخل أجل يحدده»; lot 4d)
-  fixedDays       Int?
+  fixedDays          Int?
   /// the hearing a summons calls the party to (art. 81; lot 4و)
-  hearingId       String?             @db.Uuid
-  hearing         Hearing?            @relation(fields: [hearingId], references: [id])
+  hearingId          String?             @db.Uuid
+  hearing            Hearing?            @relation(fields: [hearingId], references: [id])
   /// the keyed hash of the summons code printed in the summons, never the code itself (memo row 18; lot 4و); set once (trigger Envelope_summons_guard, which also keeps SUPERSEDED terminal)
-  summonsCodeHash String?             @unique @db.Char(64)
-  createdAt       DateTime            @db.Timestamptz(3)
+  summonsCodeHash    String?             @unique @db.Char(64)
+  createdAt          DateTime            @db.Timestamptz(3)
   /// the designation that gave the envelope its bailiff (art. 87; lot 6أ), set and released with him (trigger Envelope_agent_guard)
-  designationId   String?             @db.Uuid
-  designation     BailiffDesignation? @relation(fields: [designationId], references: [id])
+  designationId      String?             @db.Uuid
+  designation        BailiffDesignation? @relation(fields: [designationId], references: [id])
   /// the bailiff accepted it, once; then started it, once (conception, «صندوق الطيات المسندة»; lot 6أ)
-  acceptedAt      DateTime?           @db.Timestamptz(3)
-  startedAt       DateTime?           @db.Timestamptz(3)
+  acceptedAt         DateTime?           @db.Timestamptz(3)
+  startedAt          DateTime?           @db.Timestamptz(3)
   /// a summons on its way superseded by «إعادة الاستدعاء» of its party (lot 4أ, F3-47), or an expert's summons to a meeting replaced or given up (lot 4هـ): its status kept, no effect drawn from it; set once (trigger Envelope_superseded_guard)
-  supersededAt    DateTime?           @db.Timestamptz(3)
+  supersededAt       DateTime?           @db.Timestamptz(3)
   /// served on the party itself, never at its counsel's office (art. 78; س106; lot 4د)
-  personal        Boolean             @default(false)
+  personal           Boolean             @default(false)
   /// the measure of investigation it serves a document of (lot 4و)
-  investigationId String?             @db.Uuid
-  investigation   Investigation?      @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  investigationId    String?             @db.Uuid
+  investigation      Investigation?      @relation(fields: [investigationId], references: [id], onDelete: Restrict)
   /// the meeting an expert's summons calls to (lot 4و; written by the database from its document, trigger Envelope_measure)
-  expertSessionId String?             @db.Uuid
-  expertSession   ExpertSession?      @relation(fields: [expertSessionId], references: [id], onDelete: Restrict)
+  expertSessionId    String?             @db.Uuid
+  expertSession      ExpertSession?      @relation(fields: [expertSessionId], references: [id], onDelete: Restrict)
+  /// the order of the preparation it serves (lot 4ح)
+  preparationOrderId String?             @db.Uuid
+  preparationOrder   PreparationOrder?   @relation(fields: [preparationOrderId], references: [id], onDelete: Restrict)
 
   certificate DeliveryCertificate?
   receipt     ReceiptNotice?
@@ -1147,6 +1150,7 @@ model Envelope {
   @@index([agentUserId])
   @@index([hearingId])
   @@index([designationId])
+  @@index([preparationOrderId])
 }
 
 /// The bailiff designated in a file (art. 87; lot 6أ, decision 140): by the plaintiff's lawyer or the plaintiff (ACT),
@@ -2471,8 +2475,11 @@ model PreparationOrder {
   originalLocation   String?
   paymentId          String?              @unique @db.Uuid
   payment            Payment?             @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  /// another warning of the party took its place (lot 4ح, R4H-1)
+  supersededAt       DateTime?            @db.Timestamptz(3)
 
   timeLimits TimeLimit[]
+  envelopes  Envelope[]
 
   @@index([caseFileId])
   @@index([briefId])

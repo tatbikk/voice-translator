@@ -140,6 +140,8 @@ export function SignedActWindow({
       const days = Number(raw);
       return Number.isInteger(days) && days >= field.min && days <= field.max ? days : null;
     }
+    // Nor a choice left behind by the group it was of (R4H-7).
+    if (field.kind === 'radio' && !choicesOf(field).some((c) => c.value === raw)) return null;
     if (field.kind === 'radio' && field.boolean) return raw === 'true';
     return raw;
   };

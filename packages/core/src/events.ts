@@ -633,6 +633,8 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, orderId: id, documentId: id, kind: z.enum(PREPARATION_ORDER_KINDS), partyId: id.nullable(), days: count, documents: count, amountCents: count.nullable() }),
   },
+  'case.preparation-order.served-again': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, documentId: id, partyId: id }) },
+  'case.preparation-order.superseded': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, byOrderId: id }) },
   'case.production.third-party-served': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, servedOn: z.iso.date() }) },
   'case.production.impediment-stated': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, partyId: id }) },
   'case.production.filed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, orderId: id, documentId: id, channel }) },

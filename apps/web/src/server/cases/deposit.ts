@@ -52,7 +52,7 @@ const SUMMONS_PURPOSE = 'SUMMONS';
 const CURE_PURPOSE = 'CURE_DEFECTS';
 const INVESTIGATION_PURPOSE = 'INVESTIGATION_ORDER';
 /** The envelopes of the orders of the preparation (lot 4ح). */
-const PREPARATION_PURPOSES: ReadonlySet<string> = new Set(['PRODUCTION_ORDER', 'ORIGINAL_ORDER', 'FEE_WARNING']);
+export const PREPARATION_PURPOSES: ReadonlySet<string> = new Set(['PRODUCTION_ORDER', 'ORIGINAL_ORDER', 'FEE_WARNING']);
 /** The order whose service opens the limits of an envelope, by its purpose (both summons orders declare the same). */
 const ORDER_OF_PURPOSE: Readonly<Record<string, string>> = {
   [SUMMONS_PURPOSE]: 'case.summons.order',
@@ -178,9 +178,9 @@ export async function serviceStatements(
   // An order of the preparation (lot 4ح): its limit is its own, and none opens once it was met before its service was known.
   let ofOrder: Pick<LimitStatement, 'preparationOrderId'> = {};
   if (PREPARATION_PURPOSES.has(envelope.purpose)) {
-    const order = envelope.documentId ? await db.preparationOrder.findUnique({ where: { documentId: envelope.documentId }, select: { id: true, completedAt: true } }) : null;
+    const order = envelope.documentId ? await db.preparationOrder.findUnique({ where: { documentId: envelope.documentId }, select: { id: true, completedAt: true, supersededAt: true } }) : null;
     if (!order) return null;
-    if (order.completedAt !== null) return { codes: [], limits: {} };
+    if (order.completedAt !== null || order.supersededAt !== null) return { codes: [], limits: {} };
     ofOrder = { preparationOrderId: order.id };
   }
   const statement: LimitStatement = { ...base, ...ofOrder, fixedDate, ...(extra.length > 0 ? { uncertainties: [...extra] } : {}) };

@@ -142,6 +142,7 @@ import {
   type ActContext,
   type ActExecutor,
   type ActResult,
+  type OrderMet,
   type EnvelopeActExecutor,
   type ExecutorInput,
   type Invalid,
@@ -193,6 +194,8 @@ import {
   RefuseRequestBody,
   RequestBody,
   requestProduction,
+  serveOrderAgain,
+  ServeOrderAgainBody,
   stateImpediment,
   ThirdServiceBody,
   type AnswerOriginalValue,
@@ -206,6 +209,7 @@ import {
   type RecordFeeValue,
   type RefuseRequestValue,
   type RequestValue,
+  type ServeOrderAgainValue,
   type ThirdServiceValue,
 } from '../orders/acts';
 import { envelopeSnapshot } from '../envelopes/snapshot';
@@ -1344,7 +1348,7 @@ function prosecutionRecord<T extends object>(
 }
 
 /** What an act on the orders of the preparation answers beyond an expert's (lot 4ح; server/orders/acts.ts). */
-type PreparationOutcome = ExpertOutcome<object> & { readonly endsLimitsOfOrder?: string; readonly toldParties?: readonly string[]; readonly legalBasis?: LegalBasis; readonly record?: FailedPayment };
+type PreparationOutcome = ExpertOutcome<object> & { readonly endsLimitsOfOrder?: OrderMet; readonly toldParties?: readonly string[]; readonly legalBasis?: LegalBasis; readonly record?: FailedPayment };
 
 /** Carries out an act on the orders of the preparation, tells whom the table names, then the parties the act names. */
 async function preparationRun(code: string, context: ActContext<unknown>, done: PreparationOutcome, told: string | null, toldParties: string | null): Promise<ActResult> {
@@ -1355,6 +1359,7 @@ async function preparationRun(code: string, context: ActContext<unknown>, done: 
     data: { ...done.value },
     ...(done.limits && (done.onService === undefined || done.onService.length > 0) ? { limits: done.limits } : {}),
     ...(done.onService && done.onService.length > 0 ? { onService: done.onService } : {}),
+    ...(done.endsLimitsOf ? { endsLimitsOf: done.endsLimitsOf } : {}),
     ...(done.endsLimitsOfOrder ? { endsLimitsOfOrder: done.endsLimitsOfOrder } : {}),
     ...(done.legalBasis ? { legalBasis: done.legalBasis } : {}),
   };
@@ -1556,6 +1561,7 @@ const EXECUTORS = actExecutors({
   'case.original.answer': preparationAct<AnswerOriginalValue>('case.original.answer', AnswerOriginalBody, answerOriginal, 'notifications.case.original-answered') as ActExecutor<never>,
   'case.original.receive': preparationAct<ReceiveOriginalValue>('case.original.receive', ReceiveOriginalBody, receiveOriginal, 'notifications.case.original-received', 'notifications.case.original-received') as ActExecutor<never>,
   'case.order.complete-fee': preparationAct<OrderFeeValue>('case.order.complete-fee', OrderFeeBody, orderFee, 'notifications.case.fee-warned') as ActExecutor<never>,
+  'case.preparation-order.serve-again': preparationAct<ServeOrderAgainValue>('case.preparation-order.serve-again', ServeOrderAgainBody, serveOrderAgain, null) as ActExecutor<never>,
   'case.fee.complete': preparationAct<PayFeeValue>('case.fee.complete', PayFeeBody, payFee, 'notifications.case.fee-completed') as ActExecutor<never>,
   'case.fee.record-completion': preparationAct<RecordFeeValue>('case.fee.record-completion', RecordFeeBody, recordFee, 'notifications.case.fee-completed') as ActExecutor<never>,
   'case.investigation.serve-again': orderServedAgain as ActExecutor<never>,

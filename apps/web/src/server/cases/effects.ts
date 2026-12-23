@@ -76,6 +76,12 @@ export interface LimitStatement {
   readonly preparationOrderId?: string;
 }
 
+/** An order of the preparation met, on a day of Morocco (YYYY-MM-DD). */
+export interface OrderMet {
+  readonly orderId: string;
+  readonly on: string;
+}
+
 export type LimitStatements = Partial<Record<DeadlineCode, readonly LimitStatement[]>>;
 
 /** A declaration that cannot be carried out, or an effect that does not hold after the act. */
@@ -152,8 +158,11 @@ export interface ApplyInput {
    * of one party, lot 7: F3-35); none given, every running limit of the code in the file.
    */
   readonly endsLimitsOf?: readonly string[];
-  /** the order of the preparation whose limit the act meets, and no other's (lot 4ح) */
-  readonly endsLimitsOfOrder?: string;
+  /**
+   * the order of the preparation whose limit the act meets, and no other's (lot 4ح), and the day it was met: a limit whose last
+   * day is not before it is met whenever that is recorded (a payment at the counter; review R4H-3)
+   */
+  readonly endsLimitsOfOrder?: OrderMet;
 }
 
 export interface AppliedEffects {
@@ -238,7 +247,14 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   ];
   for (const { limit, status, event } of ending) {
     const running = await tx.timeLimit.findMany({
-      where: { caseFileId, ruleCode: limit, status: 'RUNNING', endsAt: { gt: now }, ...(input.endsLimitsOf ? { partyId: { in: [...input.endsLimitsOf] } } : {}), ...(input.endsLimitsOfOrder ? { preparationOrderId: input.endsLimitsOfOrder } : {}) },
+      where: {
+        caseFileId,
+        ruleCode: limit,
+        ...(input.endsLimitsOfOrder
+          ? { preparationOrderId: input.endsLimitsOfOrder.orderId, status: { in: ['RUNNING', 'ELAPSED'] }, lastDay: { gte: input.endsLimitsOfOrder.on } }
+          : { status: 'RUNNING', endsAt: { gt: now } }),
+        ...(input.endsLimitsOf ? { partyId: { in: [...input.endsLimitsOf] } } : {}),
+      },
       orderBy: { startsAt: 'asc' },
       select: { id: true },
     });
@@ -357,7 +373,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
   // 5. Every declared effect holds in the snapshot rebuilt after the act, or nothing of it stays.
   const after = await caseSnapshot(caseFileId, now, { db: tx });
   if (!after) throw new DeclaredEffectError(code, 'NO_FILE');
-  const violations = effectViolations(action, before, after, opened, now, input.endsLimitsOf, input.endsLimitsOfOrder);
+  const violations = effectViolations(action, before, after, opened, now, input.endsLimitsOf, input.endsLimitsOfOrder?.orderId);
   if (violations.length > 0) throw new DeclaredEffectError(code, 'NOT_HELD', violations);
   // 6. What a transition records outside the file holds too: the roll of every hearing still to come the
   // file is or was listed in is, in its latest version, the hearing's list now (lot 4هـ, plan decision 4;
@@ -418,8 +434,8 @@ export interface ActResult {
   readonly onService?: readonly DeadlineCode[];
   /** the parties whose limits the act meets or closes, when it ends one party's and not another's (lot 4أ, F3-47) */
   readonly endsLimitsOf?: readonly string[];
-  /** the order of the preparation whose limit the act meets (lot 4ح) */
-  readonly endsLimitsOfOrder?: string;
+  /** the order of the preparation whose limit the act meets, and the day it was met (lot 4ح) */
+  readonly endsLimitsOfOrder?: OrderMet;
 }
 
 /** The executor of an act: what is particular to it. What the table declares is the applier's. */

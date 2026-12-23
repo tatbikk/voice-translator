@@ -115,6 +115,7 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'THIRD_PARTY_TO_SERVE',
   'ORIGINAL_AWAITED',
   'FEE_AWAITED',
+  'PREPARATION_SERVICE_FAILED',
   'HEARING_SET',
   'HEARING_HELD',
   'HEARING_UPCOMING',
@@ -324,13 +325,22 @@ export const PROSECUTION_FACTS = {
  * Lot 4ح: the facts of the requests for a document (art. 122) and of the orders of the preparation not met yet (arts. 122, 619 and
  * 631), of the file and of each party, by the very clauses the lists read (scope.ts).
  */
-const PENDING_ORDER = { completedAt: null } satisfies Prisma.PreparationOrderWhereInput;
+const PENDING_ORDER = { completedAt: null, supersededAt: null } satisfies Prisma.PreparationOrderWhereInput;
+const NOT_FAILED = ['SERVED', 'READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] as const;
+/** Whether the service of an order failed, none being done nor on its way: its last word is no service. */
+export function orderServiceFailed(envelopes: readonly { readonly status: string; readonly deemedServedAt: Date | null; readonly supersededAt: Date | null }[]): boolean {
+  const standing = envelopes.filter((e) => e.supersededAt === null);
+  return standing.some((e) => e.status.startsWith('FAILED_')) && !standing.some((e) => e.deemedServedAt !== null || (NOT_FAILED as readonly string[]).includes(e.status));
+}
 export const PREPARATION_FACTS = {
   PRODUCTION_REQUESTED: { productionRequests: { some: { decidedAt: null } } },
   PRODUCTION_AWAITED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'DOCUMENT' } } },
   THIRD_PARTY_TO_SERVE: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'DOCUMENT', partyId: null, thirdPartyServedOn: null } } },
   ORIGINAL_AWAITED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'ORIGINAL' } } },
   FEE_AWAITED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'FEE' } } },
+  PREPARATION_SERVICE_FAILED: {
+    preparationOrders: { some: { ...PENDING_ORDER, envelopes: { some: { status: FAILED, supersededAt: null }, none: { supersededAt: null, OR: [{ deemedServedAt: { not: null } }, { status: { in: [...NOT_FAILED] } }] } } } },
+  },
 } as const satisfies Partial<Record<CaseFact, Prisma.CaseFileWhereInput>>;
 export const PREPARATION_PARTY_FACTS = {
   PRODUCTION_ORDERED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'DOCUMENT' } } },
@@ -339,7 +349,7 @@ export const PREPARATION_PARTY_FACTS = {
   FEE_WARNED: { preparationOrders: { some: { ...PENDING_ORDER, kind: 'FEE' } } },
 } as const satisfies Partial<Record<PartyFact, Prisma.CasePartyWhereInput>>;
 
-type OrderFactRow = { readonly kind: string; readonly partyId: string | null; readonly thirdPartyServedOn: Date | null; readonly answeredAt: Date | null };
+type OrderFactRow = { readonly kind: string; readonly partyId: string | null; readonly thirdPartyServedOn: Date | null; readonly answeredAt: Date | null; readonly envelopes: Parameters<typeof orderServiceFailed>[0] };
 /** The same facts, of the orders not met the snapshot read. */
 function preparationFacts(requests: number, orders: readonly OrderFactRow[]): CaseFact[] {
   const holds: Record<keyof typeof PREPARATION_FACTS, boolean> = {
@@ -348,6 +358,7 @@ function preparationFacts(requests: number, orders: readonly OrderFactRow[]): Ca
     THIRD_PARTY_TO_SERVE: orders.some((o) => o.kind === 'DOCUMENT' && o.partyId === null && o.thirdPartyServedOn === null),
     ORIGINAL_AWAITED: orders.some((o) => o.kind === 'ORIGINAL'),
     FEE_AWAITED: orders.some((o) => o.kind === 'FEE'),
+    PREPARATION_SERVICE_FAILED: orders.some((o) => orderServiceFailed(o.envelopes)),
   };
   return (Object.keys(holds) as (keyof typeof holds)[]).filter((fact) => holds[fact]);
 }
@@ -536,7 +547,7 @@ export async function caseSnapshot(
       briefs: { take: 1, select: { id: true } },
       // Lot 4ح: a request for a document waiting for the rapporteur, and the orders not met yet.
       productionRequests: { where: { decidedAt: null }, take: 1, select: { id: true } },
-      preparationOrders: { where: PENDING_ORDER, select: { kind: true, partyId: true, thirdPartyServedOn: true, answeredAt: true } },
+      preparationOrders: { where: PENDING_ORDER, select: { kind: true, partyId: true, thirdPartyServedOn: true, answeredAt: true, envelopes: { select: { status: true, deemedServedAt: true, supersededAt: true } } } },
       envelopes: { where: { status: 'READY' }, take: 1, select: { id: true } },
       decisions: { select: { kind: true, pronouncedAt: true, final: true, provisionalEnforcement: true, signatureCircleId: true } },
       documents: { where: { generated: false, channel: 'ELECTRONIC' }, take: 1, select: { id: true } },

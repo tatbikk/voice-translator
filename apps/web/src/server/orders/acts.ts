@@ -17,7 +17,10 @@ import {
 } from '@mahkama/core';
 import type { PreparationOrder, Prisma } from '@/generated/prisma/client';
 import { serveToParties } from '../briefs/serve';
+import type { OrderMet } from '../cases/effects';
+import { orderServiceFailed } from '../cases/snapshot';
 import { fileSignedOrder } from '../cases/summons';
+import { releaseSuperseded } from '../envelopes/designation';
 import { createCaseDocument } from '../documents/service';
 import { appendEvent } from '../events/append';
 import { orderOf, refuse, secret, signed, text, type ActInput, type Outcome } from '../expert/acts';
@@ -36,7 +39,7 @@ import { paymentGateway } from '../payments/gateway';
 type Tx = Prisma.TransactionClient;
 type Done<T> = Outcome<T> & {
   /** the order whose limit the act meets, and no other's */
-  readonly endsLimitsOfOrder?: string;
+  readonly endsLimitsOfOrder?: OrderMet;
   /** the parties whose counsel and account are told, besides whom the table names */
   readonly toldParties?: readonly string[];
   /** the articles it rests on, when its input narrows the table's */
@@ -85,6 +88,8 @@ export const ReceiveOriginalBody = z.strictObject({ orderId: z.uuid(), location:
 export type ReceiveOriginalValue = Omit<z.infer<typeof ReceiveOriginalBody>, 'secret'>;
 export const OrderFeeBody = z.strictObject({ partyId: z.uuid(), amountCents: z.number().int().min(1).max(10_000_000_000), reason: text(2000), days, secret });
 export type OrderFeeValue = Omit<z.infer<typeof OrderFeeBody>, 'secret'>;
+export const ServeOrderAgainBody = z.strictObject({ orderId: z.uuid() });
+export type ServeOrderAgainValue = z.infer<typeof ServeOrderAgainBody>;
 export const PayFeeBody = z.strictObject({ orderId: z.uuid(), outcome: z.enum(['SUCCEEDED', 'FAILED', 'CANCELLED']) });
 export type PayFeeValue = z.infer<typeof PayFeeBody>;
 export const RecordFeeBody = z.strictObject({ orderId: z.uuid(), receiptReference: z.string().trim().regex(/^[A-Za-z0-9/_-]{1,40}$/), paidOn: z.iso.date(), secret });
@@ -108,6 +113,7 @@ const dateOf = (day: string) => new Date(`${day}T00:00:00Z`);
 const notFound = refuse('ORDER', 404, 'NOT_FOUND');
 const decided = refuse('DECIDED', 409, 'NO_CHANGE');
 const met = refuse('MET', 409, 'NO_CHANGE');
+const ended = (order: Pick<PreparationOrder, 'completedAt' | 'supersededAt'>) => order.completedAt !== null || order.supersededAt !== null;
 
 async function nameOf(tx: Tx, partyId: string): Promise<string> {
   return (await tx.caseParty.findUniqueOrThrow({ where: { id: partyId }, select: { displayName: true } })).displayName;
@@ -148,7 +154,11 @@ interface NewOrder {
 async function give(tx: Tx, input: ActInput, order: NewOrder, content: Readonly<Record<string, unknown>> & { readonly act: string }): Promise<Done<{ orderId: string; documentId: string }>> {
   const { caseFileId, subject, actor, now, legalBasis } = input;
   const orderId = randomUUID();
-  const documentId = await fileSignedOrder(orderOf(tx, input), { caseFileId, orderId, days: order.days, reason: order.reason ?? null, ...content, ...signed(input) }, 'CASE');
+  // Read by the court and by the party ordered; an order to another than the parties, by the one that asked for it, who gave his
+  // address. The party that asked follows the rest in the panel, not in this record (core, preparationOrderVisible; R4H-2).
+  const reader = order.partyId ?? order.requesterPartyId;
+  if (!reader) throw new Error('give: an order has its party, or the party that asked for it');
+  const documentId = await fileSignedOrder(orderOf(tx, input), { caseFileId, orderId, days: order.days, reason: order.reason ?? null, ...content, ...signed(input) }, { addresseePartyId: reader });
   const { amountCents, documentIds, ...fields } = order;
   await tx.preparationOrder.create({
     data: { id: orderId, caseFileId, documentId, orderedByUserId: subject.userId, orderedAt: now, ...fields, documentIds: [...(documentIds ?? [])], amountCents: amountCents === undefined ? null : BigInt(amountCents) },
@@ -162,7 +172,7 @@ async function give(tx: Tx, input: ActInput, order: NewOrder, content: Readonly<
   });
   const value = { orderId, documentId };
   if (order.partyId === null) return { ok: true, value };
-  const served = await serveToParties(tx, { ...input, documentId, purpose: PURPOSES[order.kind], partyIds: [order.partyId], fixedDays: order.days });
+  const served = await serveToParties(tx, { ...input, documentId, purpose: PURPOSES[order.kind], partyIds: [order.partyId], fixedDays: order.days, preparationOrderId: orderId });
   if (!served.ok) return served;
   return { ok: true, value, onService: served.onService ?? [], limits: served.limits ?? {} };
 }
@@ -297,7 +307,7 @@ export async function recordThirdService(tx: Tx, input: ActInput & { readonly va
   const { caseFileId, actor, now, legalBasis, value } = input;
   const order = await ofFile(tx, caseFileId, value.orderId, 'DOCUMENT');
   if (!order || order.partyId !== null) return notFound;
-  if (order.completedAt !== null || order.thirdPartyServedOn !== null) return met;
+  if (ended(order) || order.thirdPartyServedOn !== null) return met;
   if (value.servedOn < moroccoDay(order.orderedAt) || value.servedOn > moroccoDay(now)) return refuse('SERVED_ON', 422, 'SERVICE_DATE_OUT_OF_RANGE');
   await tx.preparationOrder.update({ where: { id: order.id }, data: { thirdPartyServedOn: dateOf(value.servedOn) } });
   await appendEvent(tx, { action: 'case.production.third-party-served', details: { caseFileId, orderId: order.id, servedOn: value.servedOn }, caseFileId, actor, legalBasis });
@@ -314,7 +324,7 @@ export async function stateImpediment(tx: Tx, input: ActInput & { readonly value
   const { caseFileId, subject, actor, now, legalBasis, value } = input;
   const order = await ofSubject(tx, input, value.orderId, 'DOCUMENT');
   if (!order) return notFound;
-  if (order.completedAt !== null || order.answeredAt !== null) return met;
+  if (ended(order) || order.answeredAt !== null) return met;
   await tx.preparationOrder.update({ where: { id: order.id }, data: { answeredAt: now, answeredByUserId: subject.userId, answerMode: 'IMPEDIMENT', answerText: value.reason } });
   await appendEvent(tx, { action: 'case.production.impediment-stated', details: { caseFileId, orderId: order.id, partyId: order.partyId }, caseFileId, actor, legalBasis });
   return { ok: true, value: { orderId: order.id }, toldParties: order.requesterPartyId ? [order.requesterPartyId] : [] };
@@ -329,7 +339,7 @@ export async function fileProduced(tx: Tx, input: ActInput & { readonly value: P
   const paper = value.location !== null;
   const order = paper ? await ofFile(tx, caseFileId, value.orderId, 'DOCUMENT') : await ofSubject(tx, input, value.orderId, 'DOCUMENT');
   if (!order) return notFound;
-  if (order.completedAt !== null) return met;
+  if (ended(order)) return met;
   const { documentId } = value.scan;
   await createCaseDocument(
     tx,
@@ -356,7 +366,7 @@ export async function fileProduced(tx: Tx, input: ActInput & { readonly value: P
   );
   await tx.preparationOrder.update({ where: { id: order.id }, data: { completedAt: now, completedByUserId: subject.userId, completedOn: dateOf(moroccoDay(now)), resultDocumentId: documentId } });
   await appendEvent(tx, { action: 'case.production.filed', details: { caseFileId, orderId: order.id, documentId, channel: paper ? 'PAPER' : 'ELECTRONIC' }, caseFileId, actor, legalBasis });
-  return { ok: true, value: { orderId: order.id, documentId }, endsLimitsOfOrder: order.id };
+  return { ok: true, value: { orderId: order.id, documentId }, endsLimitsOfOrder: { orderId: order.id, on: moroccoDay(now) } };
 }
 
 // ---------------------------------------------------------------------------
@@ -375,12 +385,9 @@ export async function orderOriginals(tx: Tx, input: ActInput & { readonly value:
   if (documents.length !== value.documentIds.length || partyId === null || documents.some((d) => d.depositedByPartyId !== partyId) || !snapshot.parties.some((p) => p.partyId === partyId)) {
     return refuse('DOCUMENTS', 422, 'ORIGINALS_NOT_OF_ONE_PARTY');
   }
-  // Asked for once, save when the service of the order failed: it is then given again.
-  const pending = await tx.preparationOrder.findMany({ where: { caseFileId, kind: 'ORIGINAL', completedAt: null, documentIds: { hasSome: value.documentIds } }, select: { documentId: true } });
-  if (pending.length > 0) {
-    const failed = await tx.envelope.count({ where: { documentId: { in: pending.map((o) => o.documentId) }, status: { in: ['FAILED_UNKNOWN', 'FAILED_MOVED'] } } });
-    if (failed < pending.length) return refuse('ASKED', 409, 'ORIGINAL_ALREADY_ASKED');
-  }
+  // Asked for once: an order whose service failed is served again (serveOrderAgain).
+  const pending = await tx.preparationOrder.count({ where: { caseFileId, kind: 'ORIGINAL', completedAt: null, documentIds: { hasSome: value.documentIds } } });
+  if (pending > 0) return refuse('ASKED', 409, 'ORIGINAL_ALREADY_ASKED');
   return give(
     tx,
     input,
@@ -394,8 +401,8 @@ export async function answerOriginal(tx: Tx, input: ActInput & { readonly value:
   const { caseFileId, subject, actor, now, legalBasis, value } = input;
   const order = await ofSubject(tx, input, value.orderId, 'ORIGINAL');
   if (!order) return notFound;
-  if (order.completedAt !== null || order.answeredAt !== null) return met;
-  if (value.on !== undefined && value.on < moroccoDay(now)) return refuse('ANSWER_ON', 422, 'ANSWER_DATE_PAST');
+  if (ended(order) || order.answeredAt !== null) return met;
+  if (value.on !== undefined && (value.on < moroccoDay(now) || value.on > addDays(moroccoDay(now), PREPARATION_ORDER_DAYS.max))) return refuse('ANSWER_ON', 422, 'ANSWER_DATE_PAST');
   await tx.preparationOrder.update({
     where: { id: order.id },
     data: { answeredAt: now, answeredByUserId: subject.userId, answerMode: value.mode, answerOn: value.on ? dateOf(value.on) : null, answerText: value.note ?? null },
@@ -409,25 +416,53 @@ export async function receiveOriginal(tx: Tx, input: ActInput & { readonly value
   const { caseFileId, subject, actor, now, legalBasis, value } = input;
   const order = await ofFile(tx, caseFileId, value.orderId, 'ORIGINAL');
   if (!order) return notFound;
-  if (order.completedAt !== null) return met;
+  if (ended(order)) return met;
   await tx.preparationOrder.update({ where: { id: order.id }, data: { completedAt: now, completedByUserId: subject.userId, completedOn: dateOf(moroccoDay(now)), originalLocation: value.location } });
   await appendEvent(tx, { action: 'case.original.received', details: { caseFileId, orderId: order.id, documents: order.documentIds.length }, caseFileId, actor, legalBasis });
-  return { ok: true, value: { orderId: order.id }, endsLimitsOfOrder: order.id, toldParties: order.partyId ? [order.partyId] : [] };
+  return { ok: true, value: { orderId: order.id }, endsLimitsOfOrder: { orderId: order.id, on: moroccoDay(now) }, toldParties: order.partyId ? [order.partyId] : [] };
 }
 
 // ---------------------------------------------------------------------------
 // A court fee to complete (arts. 619 and 628)
 
-/** «الإنذار باستكمال الرسم» (case.order.complete-fee): the sum left to pay and why, on the party that owes it. */
+/**
+ * «الإنذار باستكمال الرسم» (case.order.complete-fee): the sum left to pay and why, on the party that owes it. A warning of the party
+ * still waiting gives way to this one: its limit ends, its envelopes on their way serve nothing more, and it is paid no more.
+ */
 export async function orderFee(tx: Tx, input: ActInput & { readonly value: OrderFeeValue }): Promise<Done<{ orderId: string; documentId: string }>> {
-  const { snapshot, value } = input;
+  const { caseFileId, snapshot, actor, now, legalBasis, value } = input;
   if (!snapshot.parties.some((p) => p.partyId === value.partyId)) return refuse('PARTY');
-  return give(
+  const earlier = await tx.preparationOrder.findMany({ where: { caseFileId, kind: 'FEE', partyId: value.partyId, completedAt: null, supersededAt: null }, select: { id: true } });
+  for (const { id } of earlier) {
+    await tx.preparationOrder.update({ where: { id }, data: { supersededAt: now } });
+    await tx.envelope.updateMany({ where: { preparationOrderId: id, status: 'READY' }, data: { status: 'SUPERSEDED' } });
+    const onTheirWay = await tx.envelope.findMany({ where: { preparationOrderId: id, supersededAt: null, status: { in: ['DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED', 'REFUSED'] } }, select: { id: true } });
+    const envelopeIds = onTheirWay.map((e) => e.id);
+    await tx.envelope.updateMany({ where: { id: { in: envelopeIds } }, data: { supersededAt: now } });
+    await releaseSuperseded(tx, { caseFileId, envelopeIds, actor, legalBasis });
+  }
+  const given = await give(
     tx,
     input,
     { kind: 'FEE', days: value.days, partyId: value.partyId, amountCents: value.amountCents, reason: value.reason },
     { act: 'FEE_WARNING', partyId: value.partyId, addresseeName: await nameOf(tx, value.partyId), amountCents: value.amountCents },
   );
+  if (!given.ok) return given;
+  for (const { id } of earlier) await appendEvent(tx, { action: 'case.preparation-order.superseded', details: { caseFileId, orderId: id, byOrderId: given.value.orderId }, caseFileId, actor, legalBasis });
+  return { ...given, endsLimitsOf: [value.partyId] };
+}
+
+/** «إعادة تبليغ الأمر» (case.preparation-order.serve-again; arts. 83 and 105): the same order, whose service failed, by a new envelope. */
+export async function serveOrderAgain(tx: Tx, input: ActInput & { readonly value: ServeOrderAgainValue }): Promise<Done<{ orderId: string }>> {
+  const { caseFileId, actor, legalBasis, value } = input;
+  await tx.$queryRaw`SELECT id FROM "PreparationOrder" WHERE id = ${value.orderId}::uuid FOR UPDATE`;
+  const order = await tx.preparationOrder.findFirst({ where: { id: value.orderId, caseFileId }, include: { envelopes: { select: { status: true, deemedServedAt: true, supersededAt: true } } } });
+  if (!order) return notFound;
+  if (ended(order) || order.partyId === null || !orderServiceFailed(order.envelopes)) return refuse('NOT_FAILED', 409, 'ACTION_NO_LONGER_AVAILABLE');
+  const served = await serveToParties(tx, { ...input, documentId: order.documentId, purpose: PURPOSES[order.kind], partyIds: [order.partyId], fixedDays: order.days, preparationOrderId: order.id });
+  if (!served.ok) return served;
+  await appendEvent(tx, { action: 'case.preparation-order.served-again', details: { caseFileId, orderId: order.id, documentId: order.documentId, partyId: order.partyId }, caseFileId, actor, legalBasis });
+  return { ok: true, value: { orderId: order.id }, onService: served.onService ?? [], limits: served.limits ?? {} };
 }
 
 /** Books what completes the fee, the sum of the warning, and meets it on the day it was paid. */
@@ -460,7 +495,7 @@ async function book(
   await tx.treasuryEntry.create({ data: { caseFileId, courtId, paymentId, direction: 'IN', amountCents, purpose: 'COURT_FEE_COMPLETION', at: now } });
   await tx.preparationOrder.update({ where: { id: order.id }, data: { completedAt: now, completedByUserId: subject.userId, completedOn: dateOf(payment.paidOn), paymentId } });
   await appendEvent(tx, { action: 'case.fee.completed', details: { caseFileId, orderId: order.id, paymentId, partyId, amountCents: Number(amountCents) }, caseFileId, actor, legalBasis });
-  return { ok: true, value: { paymentId, operationRef: payment.operationRef, amountCents: Number(amountCents) }, endsLimitsOfOrder: order.id };
+  return { ok: true, value: { paymentId, operationRef: payment.operationRef, amountCents: Number(amountCents) }, endsLimitsOfOrder: { orderId: order.id, on: payment.paidOn } };
 }
 
 /** «استكمال الرسم القضائي» (case.fee.complete): by the simulated gateway; a payment that fails books nothing. */
@@ -468,7 +503,7 @@ export async function payFee(tx: Tx, input: ActInput & { readonly value: PayFeeV
   const { caseFileId, now, value } = input;
   const order = await ofSubject(tx, input, value.orderId, 'FEE');
   if (!order || order.amountCents === null) return notFound;
-  if (order.completedAt !== null) return met;
+  if (ended(order)) return met;
   const result = await paymentGateway().settle({ intentId: order.id, amountCents: order.amountCents, chosen: value.outcome, at: now });
   if (result.status !== 'SUCCEEDED') {
     return {
@@ -485,7 +520,7 @@ export async function recordFee(tx: Tx, input: ActInput & { readonly value: Reco
   const { caseFileId, now, value } = input;
   const order = await ofFile(tx, caseFileId, value.orderId, 'FEE');
   if (!order) return notFound;
-  if (order.completedAt !== null) return met;
+  if (ended(order)) return met;
   if (value.paidOn > moroccoDay(now) || value.paidOn < moroccoDay(order.orderedAt)) return refuse('PAID_ON', 422, 'PAYMENT_DATE_OUT_OF_RANGE');
   const { courtId } = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { courtId: true } });
   const operationRef = `COUNTER:${courtId}:${value.receiptReference.toUpperCase()}`;

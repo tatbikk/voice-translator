@@ -450,8 +450,9 @@ at(5, 'case.order.produce-document', {
   signature: true, awaited: true, awaitedWhen: [{ fact: 'PRODUCTION_REQUESTED' }], opensOnService: ['DOCUMENT_PRODUCTION'], sets: ['PRODUCTION_AWAITED'],
   notifies: ['REGISTRY'], level: 'HUMAN_DECISION',
 });
+// Refused still once the case is declared ready: no request is left without an answer (review R4H-5).
 at(5, 'case.production.refuse', {
-  statuses: ordering, holders: [rapporteur], when: [{ fact: 'PRODUCTION_REQUESTED' }], articles: [122],
+  statuses: answering, holders: [rapporteur], when: [{ fact: 'PRODUCTION_REQUESTED' }], articles: [122],
   signature: true, reasonRequired: true, level: 'HUMAN_DECISION',
 });
 // Another than the parties has neither envelope nor account (س114): the rapporteur records the day the order was served on him.
@@ -486,18 +487,26 @@ at(5, 'case.original.receive', {
   signature: true, meets: ['ORIGINAL_PRODUCTION'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
 // «الإنذار باستكمال الرسم» (art. 619, para. 2), from the assignment: the note of the registry on a fee shortfall comes first (art. 628).
-// Paid on the platform, or at the counter and recorded by the cashier (س109), the sum of the warning.
+// Paid on the platform, or at the counter and recorded by the cashier (س109), the sum of the warning. Another warning of the party
+// takes the place of the one before, whose limit it ends: one sum is owed at a time (review R4H-1).
 const feeAnswering: readonly CaseStatus[] = between('RAPPORTEUR_ASSIGNED', 'READY');
 at(5, 'case.order.complete-fee', {
   statuses: between('RAPPORTEUR_ASSIGNED', 'IN_EXPERTISE'), holders: [rapporteur], articles: [619],
-  signature: true, reasonRequired: true, opensOnService: ['FEE_COMPLETION'], sets: ['FEE_AWAITED'], notifies: ['CASHIER'], level: 'HUMAN_DECISION',
+  signature: true, reasonRequired: true, closes: ['FEE_COMPLETION'], opensOnService: ['FEE_COMPLETION'], sets: ['FEE_AWAITED'], notifies: ['CASHIER'], level: 'HUMAN_DECISION',
+});
+// «إعادة تبليغ الأمر» (arts. 83 and 105; review R4H-1): an order of the preparation whose service failed, served again as it is, by the
+// channel the rapporteur ordered since if any: the order is signed already, and its one limit runs from the service that succeeds.
+at(5, 'case.preparation-order.serve-again', {
+  statuses: feeAnswering, holders: [rapporteur], when: [{ fact: 'PREPARATION_SERVICE_FAILED' }], articles: [83, 105],
+  awaited: true, opensOnService: ['DOCUMENT_PRODUCTION', 'ORIGINAL_PRODUCTION', 'FEE_COMPLETION'], level: 'HUMAN_DECISION',
 });
 at(5, 'case.fee.complete', {
   statuses: feeAnswering, holders: [counsel, litigant], when: [{ clientParty: { facts: ['FEE_WARNED'] } }], articles: [619, 628],
   awaited: true, meets: ['FEE_COMPLETION'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
 at(5, 'case.fee.record-completion', {
-  statuses: feeAnswering, holders: [staff('CLERK_CASHIER')], when: [{ fact: 'FEE_AWAITED' }], articles: [619, 628],
+  // What was paid in time and not recorded yet is recorded in deliberation too (review R4H-3).
+  statuses: between('RAPPORTEUR_ASSIGNED', 'IN_DELIBERATION'), holders: [staff('CLERK_CASHIER')], when: [{ fact: 'FEE_AWAITED' }], articles: [619, 628],
   signature: true, meets: ['FEE_COMPLETION'], notifies: ['RAPPORTEUR'], level: 'HUMAN_DECISION',
 });
 // «عرض الملف على النيابة العامة» (art. 20; lot 4ز; ت-266): the rapporteur's, signed, on a file referred to her: every document

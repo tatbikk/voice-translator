@@ -62,6 +62,7 @@ function Order({ t, caseFileId, order, courtSide, now, buttons }: { t: Translato
     <li data-testid={`order-${order.kind}`} className="border-t border-line pt-3">
       <p className="font-semibold">
         <span data-testid="order-state">{t(`case.preparationOrders.state.${state}`)}</span>
+        {order.serviceFailed ? <span className={MARK}>{t('case.preparationOrders.serviceFailed')}</span> : null}
         {order.late ? <span className={MARK}>{t('case.preparationOrders.late')}</span> : null}
       </p>
       <dl className="mt-2 grid gap-x-8 gap-y-2 sm:grid-cols-2">
@@ -83,6 +84,13 @@ function Order({ t, caseFileId, order, courtSide, now, buttons }: { t: Translato
           <Fact label={t('case.preparationOrders.limit')}>{t('case.preparationOrders.notStarted')}</Fact>
         ) : null}
         {order.completedOn ? <Fact label={t('case.preparationOrders.completedOn')}>{longDay(order.completedOn)}</Fact> : null}
+        {order.receipt ? (
+          <Fact label={t('case.preparationOrders.receipt')}>
+            {dateTime(t, order.receipt.at)}
+            {order.receipt.operationRef ? <span dir="ltr" className="block break-all text-sm">{order.receipt.operationRef}</span> : null}
+            {order.receipt.sha256 ? <span dir="ltr" className="block break-all text-sm">{order.receipt.sha256}</span> : null}
+          </Fact>
+        ) : null}
         {order.originalLocation ? <Fact label={t('case.preparationOrders.location')}>{order.originalLocation}</Fact> : null}
       </dl>
       {order.documents.length > 0 ? (

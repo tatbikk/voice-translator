@@ -48,6 +48,7 @@ export const PREPARATION_ACTS: readonly string[] = [
   'case.original.answer',
   'case.original.receive',
   'case.order.complete-fee',
+  'case.preparation-order.serve-again',
   'case.fee.complete',
   'case.fee.record-completion',
 ];
@@ -203,14 +204,16 @@ export function preparationActs({ t, dict, caseFileId, actions, linesOf, parties
   };
 
   const ofOrder = (order: PreparationOrderView): ReactNode[] => {
-    if (order.state === 'DONE') return [];
+    if (order.state === 'DONE' || order.state === 'SUPERSEDED') return [];
     const fixed = { orderId: order.id };
     const act = (code: string, props: { fields?: readonly Field[]; intro?: string }) => button(code, { key: `${code}:${order.id}`, fixed, ...props });
+    const again = order.serviceFailed ? act('case.preparation-order.serve-again', {}) : null;
     const file: Field = { kind: 'file', name: 'file', label: label('file'), missing: missing('file') };
     const nature: Field = { kind: 'radio', name: 'nature', label: label('nature'), choices: NATURES.map((n) => ({ value: n, label: t(`case.nature.${n}`) })), missing: missing('nature') };
     const location: Field = { kind: 'text', arabic: true, name: 'location', label: label('location'), max: 300, missing: missing('location') };
     if (order.kind === 'DOCUMENT') {
       return present([
+        again,
         order.state === 'TO_SERVE' ? act('case.production.record-third-service', { fields: [date('servedOn', 'servedOn')] }) : null,
         order.own ? act('case.production.file', { fields: [file, nature] }) : null,
         order.own && !order.answer ? act('case.production.impediment', { fields: [textarea('reason', 'impediment', REASON_MAX)] }) : null,
@@ -220,6 +223,7 @@ export function preparationActs({ t, dict, caseFileId, actions, linesOf, parties
     if (order.kind === 'ORIGINAL') {
       const brought = ORIGINAL_ANSWER_MODES.filter((m) => m !== 'UNAVAILABLE');
       return present([
+        again,
         order.own && !order.answer
           ? act('case.original.answer', {
               fields: [
@@ -234,6 +238,7 @@ export function preparationActs({ t, dict, caseFileId, actions, linesOf, parties
     }
     const intro = t('case.preparationOrders.act.sum', { amount: dirhams(t, order.amountCents ?? 0) });
     return present([
+      again,
       order.own
         ? act('case.fee.complete', {
             intro: `${intro} ${t('investigations.deposit.simulated')}`,

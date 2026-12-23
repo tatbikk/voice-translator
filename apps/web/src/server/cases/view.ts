@@ -26,6 +26,7 @@ const OPENED_ON_SERVICE: ReadonlySet<string> = new Set(PROCEDURE_ACTIONS.flatMap
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { indicativeOf } from './indicative';
+import { PREPARATION_PURPOSES } from './deposit';
 import { OF_ONE_PARTY } from './limits-read';
 import type { Page } from '../lists/paging';
 import { emptyPage, PAGE_SIZE } from '../lists/paging';
@@ -241,6 +242,8 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
   const visibleLimits = file.timeLimits.filter(
     (t) => courtSide || (t.ruleCode === 'PROSECUTION_REVIEW' ? seesPresentation : t.ruleCode === 'INCOMPETENCE_RULING' ? knowsPlea : exchangeLimitVisible(t, (partyId) => standsFor(subject, snapshot, partyId))),
   );
+  // An order of the preparation, its service and what paid it: the court's and its party's (lot 4ح, R4H-2).
+  const ofParty = (partyId: string | null) => courtSide || (partyId !== null && standsFor(subject, snapshot, partyId));
   const visibleLimitIds = new Set(visibleLimits.map((t) => t.id));
   return onlyTabs(tabs, {
     notifications,
@@ -317,7 +320,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         .filter((name): name is string => name !== undefined),
     })),
     // An envelope still «جاهز» is the court's alone until «تنفيذ» dispatches it (memo row 40).
-    services: file.envelopes.filter((e) => envelopeVisible(subject, snapshot, e.status)).map((e) => ({
+    services: file.envelopes.filter((e) => envelopeVisible(subject, snapshot, e.status) && (!PREPARATION_PURPOSES.has(e.purpose) || ofParty(e.partyId))).map((e) => ({
       id: e.id,
       party: partyName.get(e.partyId) ?? '',
       purpose: e.purpose,
@@ -362,7 +365,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         // Read from the assessment as it was stored, as everywhere the amount is shown (independent review IR-26).
         uncertain: storedFeeUncertain(f.breakdown),
       })),
-      payments: file.payments.map((p) => ({
+      payments: file.payments.filter((p) => p.purpose !== FEE_COMPLETION || ofParty(p.payerPartyId)).map((p) => ({
         id: p.id,
         purpose: p.purpose,
         amountCents: p.amountCents,
@@ -371,7 +374,7 @@ export async function caseView(caseFileId: string, subject: UserSubject, snapsho
         paidAt: p.paidAt,
         uncertain: paidAmountUncertain(p, file.fees),
       })),
-      treasury: file.treasury.map((e) => ({
+      treasury: file.treasury.filter((e) => e.purpose !== FEE_COMPLETION || ofParty(file.payments.find((p) => p.id === e.paymentId)?.payerPartyId ?? null)).map((e) => ({
         id: e.id,
         direction: e.direction,
         purpose: e.purpose,
@@ -492,6 +495,7 @@ const ASSIGNMENT_ACTS: ReadonlySet<string> = new Set(['case.rapporteur.confirm',
  * «إنذار بتصحيح المسطرة» and the envelopes it leaves ready are the court's until «تنفيذ» (memo row 40,
  * lot 4d): its addressee learns of it by its service (lots 5 and 6), never from the timeline before.
  */
+const FEE_COMPLETION = 'COURT_FEE_COMPLETION';
 const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   ...ASSIGNMENT_ACTS,
   // The filing of a brief (lot 4ب): its record names no brief, so it is the court's; the side that filed it reads the
@@ -539,6 +543,10 @@ const COURT_ONLY_ACTS: ReadonlySet<string> = new Set([
   'case.original.receive',
   'case.fee.complete',
   'case.fee.record-completion',
+  'case.order.produce-document',
+  'case.order.produce-original',
+  'case.order.complete-fee',
+  'case.preparation-order.serve-again',
 ]);
 /**
  * «تعيين الجلسة» and the roll it updates (lot 4هـ): the parties learn of the hearing by their summons
@@ -594,6 +602,7 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.original.received',
   'case.fee.completed',
   'case.fee.completion-failed',
+  'case.preparation-order.superseded',
 ]);
 
 /** Whether a party's side reads a limit of the exchange of briefs (lot 4ج, R4C-1); any other limit, as before. */

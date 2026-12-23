@@ -101,6 +101,8 @@ export const CASE_FACTS = [
   'THIRD_PARTY_TO_SERVE',
   'ORIGINAL_AWAITED',
   'FEE_AWAITED',
+  // the service of such an order failed, and none is done nor on its way
+  'PREPARATION_SERVICE_FAILED',
   'MINUTES_RECORDED',
   'MINUTES_SIGNED',
   'JUDGMENT_DRAFTED',

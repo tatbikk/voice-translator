@@ -438,6 +438,7 @@ type SignedOrder = {
     readonly caseFileId: string;
     readonly sha256: string;
     readonly visibility: DocumentVisibility;
+    readonly addresseePartyId: string | null;
     readonly depositedAt: Date;
     readonly caseFile: { readonly number: number; readonly code: number; readonly year: number; readonly nationalRef: string; readonly kind: CaseKind; readonly court: { readonly name: string; readonly degree: CourtDegree } };
   };
@@ -458,6 +459,7 @@ async function signedOrder(documentId: string): Promise<SignedOrder | null> {
       sha256: true,
       storageKey: true,
       visibility: true,
+      addresseePartyId: true,
       depositedAt: true,
       caseFile: { select: { number: true, code: true, year: true, nationalRef: true, kind: true, court: { select: { name: true, degree: true } } } },
       circles: {
@@ -578,6 +580,7 @@ export async function printOrderCopy(documentId: string, context: PrintContext =
         generated: true,
         simulated: order.simulated,
         visibility: doc.visibility,
+        addresseePartyId: doc.addresseePartyId,
         attestsDocumentId: doc.id,
       },
       { legalBasis },
