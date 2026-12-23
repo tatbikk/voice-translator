@@ -5,11 +5,15 @@
 //   - Until the rapporteur serves it, the opponent finds neither the claim, its amount, its fee, its payment nor any trace of it.
 //   - Once the case is declared ready no claim is filed, and no fee is taken.
 import { randomUUID } from 'node:crypto';
-import { assessCourtFee, type RoleCode, type UserSubject } from '@mahkama/core';
+import { assessCourtFee, BRIEF_KINDS, type RoleCode, type UserSubject } from '@mahkama/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
+import { claimsSha256 } from '@/server/briefs/claims';
+import { verifyRecordedTexts } from '@/server/briefs/text-hash';
+import { prosecutionBody } from '@/server/prosecution/print';
+import { seedClaimFiles } from '@/cli/seed-claims';
 import { cashierLedger } from '@/server/offices/cashier';
 import { feeSchedule } from '@/server/rules/store';
 import { login } from '../helpers/auth';
@@ -95,7 +99,7 @@ const code = (res: { json: unknown }) => (res.json as { error?: { code?: string 
 async function feeOf(claims: readonly { nature: string; amountCents: number | null }[]): Promise<number> {
   return assessCourtFee({ claims: claims as Parameters<typeof assessCourtFee>[0]['claims'], filing: 'COUNTER_CLAIM', schedule: await feeSchedule(clock.now()) }).totalCents;
 }
-const paid = async (claims: readonly { nature: string; amountCents: number | null }[] = [DAMAGES], outcome = 'SUCCEEDED') => ({ payment: { outcome, amountCents: await feeOf(claims) } });
+const paid = async (claims: readonly { nature: string; amountCents: number | null }[] = [DAMAGES], outcome = 'SUCCEEDED') => ({ payment: { outcome, amountCents: await feeOf(claims), claimsSha256: claimsSha256(claims as Parameters<typeof claimsSha256>[0]) } });
 async function fileCounterClaim(s: Setup, claims: readonly { nature: string; amountCents: number | null }[] = [DAMAGES]): Promise<string> {
   const res = await act(s.defense, s, FILE, { draftId: await counterClaim(s, claims), ...(await paid(claims)) });
   expect(res.status, describeResponse(res)).toBe(200);
@@ -167,7 +171,7 @@ describe('lot 4ط: the claims of the draft', () => {
     expect(code(refused)).toBe('CLAIMS_REQUIRED');
     const corrective = await draftOf(s.plaintiff, s, s.scenario.plaintiffPartyId, 'CORRECTIVE_APPLICATION', []);
     // A payment where nothing is owed is refused, not kept.
-    expect((await act(s.plaintiff, s, FILE, { draftId: corrective, payment: { outcome: 'SUCCEEDED', amountCents: 100 } })).status).toBe(422);
+    expect((await act(s.plaintiff, s, FILE, { draftId: corrective, payment: { outcome: 'SUCCEEDED', amountCents: 100, claimsSha256: 'a'.repeat(64) } })).status).toBe(422);
     const filed = await act(s.plaintiff, s, FILE, { draftId: corrective });
     expect(filed.status, describeResponse(filed)).toBe(200);
     expect(await left(s)).toEqual({ ...NOTHING, briefs: 1 });
@@ -184,11 +188,11 @@ describe('lot 4ط: the fee is the platform’s to compute, and is paid with the 
     expect(code(unpaid)).toBe('CLAIM_FEE_REQUIRED');
     const fee = await feeOf([DAMAGES]);
     for (const amountCents of [1, fee - 1, fee + 1]) {
-      const other = await act(s.defense, s, FILE, { draftId, payment: { outcome: 'SUCCEEDED', amountCents } });
+      const other = await act(s.defense, s, FILE, { draftId, payment: { ...(await paid()).payment, amountCents } });
       expect(other.status, describeResponse(other)).toBe(409);
       expect(code(other)).toBe('CLAIM_FEE_CHANGED');
     }
-    for (const payment of [{ outcome: 'SUCCEEDED' }, { outcome: 'ANYTHING', amountCents: fee }, { outcome: 'SUCCEEDED', amountCents: fee, operationRef: 'X' }])
+    for (const payment of [{ outcome: 'SUCCEEDED' }, { outcome: 'SUCCEEDED', amountCents: fee }, { ...(await paid()).payment, outcome: 'ANYTHING' }, { ...(await paid()).payment, operationRef: 'X' }])
       expect((await act(s.defense, s, FILE, { draftId, payment })).status).toBe(422);
     expect((await act(s.defense, s, FILE, { draftId, ...(await paid()), secret: 'not-the-secret' })).status).toBe(422);
     expect(await left(s)).toEqual(NOTHING);
@@ -292,6 +296,9 @@ describe('lot 4ط: a claim not served yet is the court’s and its filer’s (س
     for (const user of [s.plaintiff, s.defense, s.clerk]) expect((await act(user, s, SERVE, { briefId, partyIds: [s.scenario.plaintiffPartyId] })).status).toBe(403);
     const served = await act(s.judge, s, SERVE, { briefId, partyIds: [s.scenario.plaintiffPartyId] });
     expect(served.status, describeResponse(served)).toBe(200);
+    // He is told that a claim was served, not a mere brief (R4I-6).
+    expect(await told(s.plaintiff, s, 'notifications.case.deposited.claim')).toBe(1);
+    expect(await told(s.plaintiff, s, 'notifications.case.deposited.brief')).toBe(0);
     const view = await viewOf(s.plaintiff, s);
     expect(view.claims.filter((c) => c.category === 'COUNTER')).toMatchObject([{ nature: 'DAMAGES', amountCents: BigInt(DAMAGES.amountCents) }]);
     expect(view.payments.payments).toHaveLength(1);
@@ -339,5 +346,61 @@ describe('lot 4ط: a claim filed is written once', () => {
     await expect(sql(`UPDATE "Claim" SET "briefId" = NULL WHERE "briefId" = $1`, [briefId])).rejects.toThrow(/Claim_guard/);
     await expect(sql(`DELETE FROM "ClaimParty" WHERE "claimId" IN (SELECT id FROM "Claim" WHERE "briefId" = $1)`, [briefId])).rejects.toThrow(/Claim_guard/);
     await expect(sql(`DELETE FROM "Claim" WHERE "briefId" = $1`, [briefId])).rejects.toThrow();
+  });
+});
+
+describe('lot 4ط: what the review found', () => {
+  it('R4I-1: the orders towards the prosecution name each kind for what it is', () => {
+    const writing = { signer: 'القاضي', role: 'المقرر', basis: () => 'المادة 27', days: String };
+    const named = new Set<string>();
+    for (const kind of BRIEF_KINDS) {
+      const { intro } = prosecutionBody({ act: 'INCOMPETENCE_CONFIRMED', kind, partyName: 'طرف', raisedOn: '2026-12-01' }, writing);
+      const { paragraphs } = prosecutionBody({ act: 'FILE_PRESENTATION', briefs: [{ kind, textSha256: 'b'.repeat(64) }] }, writing);
+      named.add(`${intro}|${paragraphs.join('|')}`);
+    }
+    expect(named.size).toBe(BRIEF_KINDS.length);
+  });
+
+  it('R4I-2: files the claims its author was shown, never others of the same fee', async () => {
+    const s = await setup();
+    const draftId = await counterClaim(s);
+    const shown = await paid();
+    expect((await putClaims(s.defense, draftId, [{ nature: 'DEBT', amountCents: DAMAGES.amountCents }])).status).toBe(200);
+    const stale = await act(s.defense, s, FILE, { draftId, ...shown });
+    expect(stale.status, describeResponse(stale)).toBe(409);
+    expect(code(stale)).toBe('CLAIM_FEE_CHANGED');
+    expect(await left(s)).toEqual(NOTHING);
+  });
+
+  it('R4I-3: a claim changed in the database is found by the verification of the log', async () => {
+    const s = await setup();
+    const briefId = await fileCounterClaim(s, [DAMAGES, { nature: 'COSTS', amountCents: null }]);
+    expect((await verifyRecordedTexts()).mismatches).toEqual([]);
+    await sql(`ALTER TABLE "Claim" DISABLE TRIGGER "Claim_guard"`);
+    try {
+      await sql(`UPDATE "Claim" SET "amountCents" = 100 WHERE "briefId" = $1 AND nature = 'DAMAGES'`, [briefId]);
+      expect((await verifyRecordedTexts()).mismatches).toContain(briefId);
+      await sql(`UPDATE "Claim" SET "amountCents" = $2 WHERE "briefId" = $1 AND nature = 'DAMAGES'`, [briefId, DAMAGES.amountCents]);
+    } finally {
+      await sql(`ALTER TABLE "Claim" ENABLE TRIGGER "Claim_guard"`);
+    }
+    expect((await verifyRecordedTexts()).mismatches).toEqual([]);
+  });
+
+  it('R4I-4: the demo seed leaves alone a file a visitor registered under one of its numbers', async () => {
+    const s = await setup();
+    await sql(`UPDATE "CaseFile" SET number = 1246, "isDemo" = true WHERE id = $1`, [s.file]);
+    await sql(
+      `INSERT INTO "FilingDraft" (id, "ownerUserId", "ownerRoleAssignmentId", channel, status, "createdAt", "updatedAt", "filedAt", "caseFileId") VALUES ($1, $2, $3, 'ELECTRONIC', 'FILED', now(), now(), now(), $4)`,
+      [randomUUID(), s.plaintiff.id, s.plaintiff.roleAssignmentId, s.file],
+    );
+    expect(await seedClaimFiles({ firstInstance: s.scenario.courtId } as Parameters<typeof seedClaimFiles>[0], SECRET)).toBe(0);
+    expect(await left(s)).toEqual(NOTHING);
+  });
+
+  it('R4I-5: the printed receipt of the application names the payment of the application', async () => {
+    const source = await import('node:fs/promises').then((fs) => fs.readFile(new URL('../../src/server/filings/generated.ts', import.meta.url), 'utf8'));
+    const receipt = source.slice(source.indexOf('export async function issueFilingReceipt'));
+    expect(receipt.slice(0, receipt.indexOf('fees:'))).toContain("purpose: 'COURT_FEE'");
   });
 });
