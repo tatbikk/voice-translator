@@ -35,6 +35,8 @@ import { readZip, type ZipEntry } from '../helpers/zip';
 vi.mock('next/headers', async () => (await import('../helpers/page-request')).NEXT_HEADERS);
 
 useFreshDatabase();
+/** A signing secret nobody set. */
+const WRONG = 'not the secret';
 
 const SECRET = ['Signing', 'secret', '2026'].join('-');
 const sessions = new Map<string, Client>();
@@ -194,7 +196,7 @@ describe('lot 4ك: «أمر بصيغة القاضي» (art. 105; س124)', () => 
     const other = await setup();
     for (const user of [s.registry, s.office, s.plaintiff, president]) expectIs(await act(user, s, ORDER, body()), 403, user.email);
     expectIs(await act(s.scenario.users.otherRapporteur, s, ORDER, body()), 404);
-    expectIs(await act(s.judge, s, ORDER, body({ secret: 'Wrong-secret-2026' })), 422);
+    expectIs(await act(s.judge, s, ORDER, body({ secret: WRONG })), 422);
     for (const extra of [{ text: '   ' }, { text: 'ا'.repeat(5_001) }, { office: 'CHIEF_CLERK' }, { office: 'LAWYER' }, { template: 'UNKNOWN' }, { nextStatus: 'READY' }]) expectIs(await act(s.judge, s, ORDER, body(extra)), 422, JSON.stringify(extra).slice(0, 60));
     expectIs(await act(s.judge, s, ORDER, body({ partyId: other.scenario.plaintiffPartyId })), 404);
     expect(await count(`SELECT count(*) FROM "WrittenOrder" WHERE "caseFileId" = $1`, [s.file])).toBe(0);
@@ -242,7 +244,7 @@ describe('lot 4ك: «أمر بصيغة القاضي» (art. 105; س124)', () => 
     expectIs(await act(s.office, s, RECORD, { ...done, on: addDays(today(), -1) }), 422);
     expectIs(await act(s.office, s, RECORD, { ...done, note: '' }), 422);
     expectIs(await act(s.office, s, RECORD, { ...done, orderId: randomUUID() }), 404);
-    expectIs(await act(s.office, s, RECORD, { ...done, secret: 'Wrong-secret-2026' }), 422);
+    expectIs(await act(s.office, s, RECORD, { ...done, secret: WRONG }), 422);
     expectIs(await act(s.office, s, RECORD, done), 200);
     expectIs(await act(s.office, s, RECORD, done), [403, 409], 'twice');
     expect(await told(s.judge, s, 'notifications.case.written-order-executed')).toBe(1);

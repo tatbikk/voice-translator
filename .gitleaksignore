@@ -1,7 +1,7 @@
 # Findings of gitleaks reviewed by hand and kept: the made-up signing secrets of the tests (a test
 # user's «الرمز السري للتوقيع»), which the generic-api-key rule takes for keys. Each line is the
 # fingerprint of one finding (commit:file:rule:line), so a new secret anywhere, in these files too,
-# is still reported. Reviewed on 8 December 2026; the two findings of outages.test.ts (a wrong secret of the test) on 9 December 2026.
+# is still reported. Reviewed on 8 December 2026; the two findings of outages.test.ts (a wrong secret of the test) on 9 December 2026. The two of lot-4k.test.ts (the wrong secret of its refusals) on 23 December 2026.
 f4e2187c38a8bdaa0a2ef04e64fb3bbac542f48d:apps/web/tests/helpers/filings.ts:generic-api-key:83
 2750e11e0d9f9b2db789efe05debe2a7988af6d1:apps/web/tests/integration/signature-refusals.test.ts:generic-api-key:30
 b26139c502eb9c135c38124d0525d8af67bd88ad:apps/web/tests/integration/delegation.test.ts:generic-api-key:110
@@ -17,3 +17,5 @@ dbb4509bf83a0992fa2be96ba5442ec1bff06955:apps/web/tests/integration/lot-4b.test.
 a9413e140ac4c00d610b699fc60e40d34b2e1514:apps/web/tests/integration/lot-4c.test.ts:generic-api-key:32
 753fba76038eb25ccf765c956ed3cd7089075439:apps/web/tests/integration/lot-4d.test.ts:generic-api-key:31
 388b71f52aad62fe36c8547afd84187b94b6de67:apps/web/tests/integration/lot-4e.test.ts:generic-api-key:30
+94ed634be9a59e24081dc34dc59663a75b49f57e:apps/web/tests/integration/lot-4k.test.ts:generic-api-key:197
+94ed634be9a59e24081dc34dc59663a75b49f57e:apps/web/tests/integration/lot-4k.test.ts:generic-api-key:245
