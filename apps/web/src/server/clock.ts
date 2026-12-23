@@ -46,3 +46,9 @@ export const clock: Clock & { refresh(): Promise<void> } = {
 export function invalidateClockCache(): void {
   lastRefresh = Number.NEGATIVE_INFINITY;
 }
+
+/** Milliseconds elapsed since the call, on a clock nothing moves: how long an outside service took (Phase 8, lot 8أ). */
+export function stopwatch(): () => number {
+  const start = performance.now();
+  return () => Math.round(performance.now() - start);
+}

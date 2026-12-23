@@ -104,6 +104,9 @@ model Court {
   // Phase 3, lot 3 (decisions 87 and 113)
   delegations CourtDelegation[]
   assignments RapporteurAssignment[]
+
+  // Phase 8, lot 8أ
+  aiActivations AiActivation[]
 }
 
 model Panel {
@@ -2819,4 +2822,89 @@ model DeadlineReminder {
   sentAt      DateTime  @db.Timestamptz(3)
 
   @@unique([timeLimitId, userId, lastDay])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8, lot 8أ: the AI layer (decision 302). Its own tables: it never writes in a file's.
+
+/// A provider's key as the administrator named it; its value is in SecretSetting, encrypted, under a name that carries the provider
+/// and this row's id. Never erased: a deletion erases the value and dates the row (trigger AiProviderKey_guard).
+model AiProviderKey {
+  id              String    @id @db.Uuid
+  provider        String
+  label           String
+  /// requests of the last twenty-four hours it may serve
+  dailyCap        Int
+  createdAt       DateTime  @db.Timestamptz(3)
+  createdByUserId String    @db.Uuid
+  disabledAt      DateTime? @db.Timestamptz(3)
+  deletedAt       DateTime? @db.Timestamptz(3)
+  lastTestAt      DateTime? @db.Timestamptz(3)
+  lastTestResult  String?
+
+  assignments AiAssignment[]
+}
+
+/// The model of a function at its rank (0 first, then its alternatives); the current ones have no replacedAt. Every former one is
+/// kept (trigger AiAssignment_guard); one current model per rank (partial index AiAssignment_current_rank, in the migration).
+model AiAssignment {
+  id               String        @id @db.Uuid
+  functionCode     String
+  rank             Int
+  keyId            String        @db.Uuid
+  key              AiProviderKey @relation(fields: [keyId], references: [id])
+  model            String
+  setAt            DateTime      @db.Timestamptz(3)
+  setByUserId      String        @db.Uuid
+  replacedAt       DateTime?     @db.Timestamptz(3)
+  replacedByUserId String?       @db.Uuid
+
+  @@index([functionCode, replacedAt])
+}
+
+/// A function active in a court (art. 624): since when and by whose order, and its end, written once (trigger AiActivation_guard); one
+/// running per function and court (partial index AiActivation_running, in the migration).
+model AiActivation {
+  id               String    @id @db.Uuid
+  functionCode     String
+  courtId          String    @db.Uuid
+  court            Court     @relation(fields: [courtId], references: [id])
+  enabledAt        DateTime  @db.Timestamptz(3)
+  enabledByUserId  String    @db.Uuid
+  disabledAt       DateTime? @db.Timestamptz(3)
+  disabledByUserId String?   @db.Uuid
+
+  @@index([functionCode, courtId])
+}
+
+/// «السجل التقني للاستعمال» (conception, line 35; س55, س308): who asked which function, when, which model answered and how it ended;
+/// never what was asked nor answered. Written once (trigger AiUsage_guard); no screen shows it.
+model AiUsage {
+  id                  String   @id @db.Uuid
+  at                  DateTime @db.Timestamptz(3)
+  /// FUNCTION, TRIAL or CONNECTION_TEST
+  purpose             String
+  functionCode        String?
+  userId              String   @db.Uuid
+  courtId             String?  @db.Uuid
+  caseFileId          String?  @db.Uuid
+  keyId               String   @db.Uuid
+  provider            String
+  model               String?
+  instructionsVersion String?
+  result              String
+  durationMs          Int
+  inputTokens         Int?
+  outputTokens        Int?
+
+  @@index([at])
+  @@index([keyId, at])
+}
+
+/// The settings of the layer as a whole (one row, written by the migration).
+model AiLayerSetting {
+  id              Int       @id @default(1)
+  userDailyCap    Int       @default(40)
+  updatedAt       DateTime? @db.Timestamptz(3)
+  updatedByUserId String?   @db.Uuid
 }

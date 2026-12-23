@@ -106,6 +106,15 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
     session: 'active',
     adminOnly: true,
   },
+  // Phase 8, lot 8أ: «إعدادات الذكاء الاصطناعي» (system administrator; art. 624).
+  {
+    path: '/admin/ai-settings',
+    guards: ['page'],
+    actions: ['admin.ai.view'],
+    title: PAGE_TITLES.adminAiSettings,
+    session: 'active',
+    adminOnly: true,
+  },
   { path: '/outage-files', guards: ['page'], actions: ['court.outage-files.list'], title: PAGE_TITLES.outageFiles, session: 'active' },
   // Phase 3, lot 7: «فضاء الإدارات والمؤسسات والجماعات الترابية», for the staff of an organisation (art. 626).
   { path: '/institution', guards: ['page'], actions: ['organization.space.view'], title: PAGE_TITLES.institution, session: 'active' },

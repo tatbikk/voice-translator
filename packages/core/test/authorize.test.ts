@@ -296,6 +296,18 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // «سجل الأعطال» (lot «سجل الأعطال والشهادة الورقية»; decision 111): the system administrator's alone; and the
   // judge's list of his files whose last day an outage met.
   'admin.outages.list': ['SYSTEM_ADMIN'],
+  // Phase 8, lot 8أ: «إعدادات الذكاء الاصطناعي»
+  'admin.ai.view': ['SYSTEM_ADMIN'],
+  'admin.ai.key.add': ['SYSTEM_ADMIN'],
+  'admin.ai.key.replace': ['SYSTEM_ADMIN'],
+  'admin.ai.key.settings': ['SYSTEM_ADMIN'],
+  'admin.ai.key.delete': ['SYSTEM_ADMIN'],
+  'admin.ai.key.test': ['SYSTEM_ADMIN'],
+  'admin.ai.assignment.set': ['SYSTEM_ADMIN'],
+  'admin.ai.trial.run': ['SYSTEM_ADMIN'],
+  'admin.ai.function.activate': ['SYSTEM_ADMIN'],
+  'admin.ai.function.deactivate': ['SYSTEM_ADMIN'],
+  'admin.ai.user-cap.set': ['SYSTEM_ADMIN'],
   'admin.outages.record': ['SYSTEM_ADMIN'],
   'admin.outages.end': ['SYSTEM_ADMIN'],
   'admin.outages.bulletin': ['SYSTEM_ADMIN'],

@@ -7,7 +7,7 @@
 // addon), the workspace core bundled, and "server-only" replaced by a shim because these entry points run in plain
 // Node, not inside Next.js.
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -65,3 +65,11 @@ cpSync(fileURLToPath(new URL('../src/server/documents/templates', import.meta.ur
 const outdir = fileURLToPath(new URL('../dist-server/', import.meta.url));
 mkdirSync(outdir, { recursive: true });
 writeFileSync(`${outdir}build-info.json`, `${JSON.stringify({ demoBuild: process.env.DEMO_BUILD === 'true' })}\n`);
+
+// No process holds the test adapter of the AI layer either (review R8A-11; scripts/check-build.mjs searches the web build).
+const AI_TEST_ADAPTER_MARKER = 'mahkama-ai-test-adapter-marker';
+const withTestAdapter = readdirSync(outdir).filter((file) => file.endsWith('.mjs') && readFileSync(`${outdir}${file}`).includes(AI_TEST_ADAPTER_MARKER));
+if (withTestAdapter.length > 0) {
+  console.error(`bundle: the AI test adapter is present in ${withTestAdapter.join(', ')}`);
+  process.exit(1);
+}

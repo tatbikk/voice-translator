@@ -13,11 +13,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { moroccoDay } from '@mahkama/core';
+import { setAiFunctionForTests } from '@/server/ai/functions';
+import { setOutboundTransportForTests } from '@/server/outbound/client';
 import { accountDraft, adminSession, createAccount } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor, reauthenticate } from '../helpers/auth';
 import { caseScenario, hearingToPreside, openExpertMission } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
-import { createCaseFile, createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
+import { createCaseFile, createCourt, createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { Client, describeResponse, loadEndpoints, type ApiResponse, type EndpointEntry, type RequestOptions } from '../helpers/http';
 import { sittingFile } from '../helpers/hearings';
@@ -33,6 +35,13 @@ import {
 } from '../acceptance/model-case-filing.fixture';
 
 
+/** A fictitious provider's key (Phase 8, lot 8أ), and a key of the settings: no request of these probes leaves the platform. */
+const aiKeyValue = () => `sk-test-${randomBytes(20).toString('hex')}`;
+async function aiKeyRow(client: Client): Promise<string> {
+  setOutboundTransportForTests(() => Promise.resolve(new Response('{}', { status: 503 })));
+  const res = await client.post('/api/v1/admin/ai/keys', { provider: 'DEEPSEEK', label: 'مفتاح', key: aiKeyValue(), dailyCap: 10 });
+  return (res.data as { keyId: string }).keyId;
+}
 /** A far past hour of its own for each outage the probes record, so that two never overlap (lot «سجل الأعطال والشهادة الورقية»). */
 const pastHour = () => new Date(Date.now() - (200 + Math.floor(Math.random() * 20_000)) * 3_600_000 * 24 + Math.floor(Math.random() * 20) * 3_600_000);
 /** An outage written by the owner connection: ended an hour after its start, or ongoing since a minute ago. */
@@ -282,6 +291,63 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const { client } = await adminSession();
     const target = await createUser({ roles: ['LAWYER'], isDemo: false });
     return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/accounts/${target.id}/disable`, { reason: 'END_OF_DUTIES', requestReference: 'REQ-CSRF-5B-0001' }, o) };
+  },
+  // Phase 8, lot 8أ: the settings of the AI layer (decision 302).
+  'admin.ai.key.add': async () => {
+    const { client } = await adminSession();
+    return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/keys', { provider: 'DEEPSEEK', label: 'مفتاح', key: aiKeyValue(), dailyCap: 10 }, o) };
+  },
+  'admin.ai.key.replace': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/ai/keys/${keyId}/replace`, { key: aiKeyValue() }, o) };
+  },
+  'admin.ai.key.settings': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/ai/keys/${keyId}/settings`, { dailyCap: 5, disabled: true }, o) };
+  },
+  'admin.ai.key.delete': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/ai/keys/${keyId}/delete`, {}, o) };
+  },
+  'admin.ai.key.test': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    return { witness: 'changes', send: (o) => client.post(`/api/v1/admin/ai/keys/${keyId}/test`, {}, o) };
+  },
+  'admin.ai.assignment.set': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-a' }] }, o) };
+  },
+  'admin.ai.trial.run': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    await client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-a' }] });
+    return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/functions/SUMMARY/trial', {}, o) };
+  },
+  'admin.ai.function.activate': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    await client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-a' }] });
+    setAiFunctionForTests('SUMMARY', { action: 'case.view', measured: true });
+    const { id: courtId } = await createCourt();
+    return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/functions/SUMMARY/activate', { courtId }, o) };
+  },
+  'admin.ai.function.deactivate': async () => {
+    const { client } = await adminSession();
+    const keyId = await aiKeyRow(client);
+    await client.post('/api/v1/admin/ai/assignments', { functions: ['SUMMARY'], entries: [{ keyId, model: 'model-a' }] });
+    setAiFunctionForTests('SUMMARY', { action: 'case.view', measured: true });
+    const { id: courtId } = await createCourt();
+    await client.post('/api/v1/admin/ai/functions/SUMMARY/activate', { courtId });
+    return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/functions/SUMMARY/deactivate', { courtId }, o) };
+  },
+  'admin.ai.user-cap.set': async () => {
+    const { client } = await adminSession();
+    return { witness: 'changes', send: (o) => client.post('/api/v1/admin/ai/user-cap', { dailyCap: 40 }, o) };
   },
   // Lot «سجل الأعطال والشهادة الورقية»: the outage register (decision 111).
   'admin.outages.record': async () => {

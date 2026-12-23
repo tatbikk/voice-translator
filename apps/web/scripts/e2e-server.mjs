@@ -37,6 +37,8 @@ const env = {
   DEMO_TOOLS: 'true',
   DEMO_BUILD: 'true',
   AI_EXTERNAL_ALLOWED: 'false',
+  // The AI settings spec serves a stand-in for the hosted model on this address (tests/e2e/ai-settings.spec.ts).
+  AI_HOSTED_BASE_URL: 'http://localhost:3199/v1',
   NODE_ENV: 'production',
   PORT: '3100',
 };

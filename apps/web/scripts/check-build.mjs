@@ -53,6 +53,10 @@ if (!demoBuild && withMarker.length > 0) {
 if (demoBuild && withMarker.length === 0) {
   fail('the demo build does not contain the src/demo marker: the search for demo code cannot be trusted');
 }
+// 4. no build holds the test adapter of the AI layer (tests/helpers/ai-test-adapter.ts): it lives with the tests alone.
+const AI_TEST_ADAPTER_MARKER = 'mahkama-ai-test-adapter-marker';
+const withTestAdapter = serverFiles.filter((file) => readFileSync(file).includes(AI_TEST_ADAPTER_MARKER));
+if (withTestAdapter.length > 0) fail(`the AI test adapter is present in the build: ${withTestAdapter.map((f) => f.slice(next.length)).join(', ')}`);
 console.log(
   `check-build: ok (${appPaths.length} app paths, ${demoPaths.length} demo paths, ${serverFiles.length} server files searched, demo build: ${demoBuild})`,
 );

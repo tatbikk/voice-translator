@@ -170,6 +170,11 @@ async function main(): Promise<void> {
     // unit, recorded in the event log); the first opening of a served document is written once («سجل الاطلاع»).
     await client.query(`REVOKE DELETE, TRUNCATE ON "OrganizationUnit", "OrganizationContact", "OrganizationCaseAllocation" FROM ${ident}`);
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "DocumentOpening" FROM ${ident}`);
+    // Phase 8, lot 8أ: the technical log of the AI layer is written once; a key's row, an assignment and an activation are never
+    // erased, and change only by their later step (their triggers); the one row of its settings is the migration's.
+    await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "AiUsage" FROM ${ident}`);
+    await client.query(`REVOKE DELETE, TRUNCATE ON "AiProviderKey", "AiAssignment", "AiActivation" FROM ${ident}`);
+    await client.query(`REVOKE INSERT, DELETE, TRUNCATE ON "AiLayerSetting" FROM ${ident}`);
     await client.query(`REVOKE ALL ON "_prisma_migrations" FROM ${ident}`);
     // Read only: the boot check compares the applied migrations with the code.
     await client.query(`GRANT SELECT ON "_prisma_migrations" TO ${ident}`);

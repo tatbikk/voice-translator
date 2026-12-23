@@ -2,6 +2,7 @@
 // but keys are flat and global; a unit test refuses a key defined twice.
 import arActions from './ar/actions.json';
 import arAdmin from './ar/admin.json';
+import arAi from './ar/ai.json';
 import arAuth from './ar/auth.json';
 import arBriefs from './ar/briefs.json';
 import arCase from './ar/case.json';
@@ -32,6 +33,7 @@ export type Messages = Readonly<Record<string, string>>;
 export const AR_FILES: Readonly<Record<string, Messages>> = {
   actions: arActions,
   admin: arAdmin,
+  ai: arAi,
   auth: arAuth,
   briefs: arBriefs,
   case: arCase,
