@@ -487,6 +487,10 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const { c, draftId } = await briefDraft();
     return { witness: 'changes', send: (o) => c.post(`/api/v1/brief-drafts/${draftId}/text`, { text: 'أولا: في الشكل.' }, o) };
   },
+  'brief-drafts.claims': async () => {
+    const { c, draftId } = await briefDraft();
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/brief-drafts/${draftId}/claims`, { claims: [{ nature: 'DAMAGES', amountCents: 100_000 }] }, o) };
+  },
   'brief-drafts.main': async () => {
     const { c, draftId } = await briefDraft();
     return { witness: 'changes', send: (o) => c.post(`/api/v1/brief-drafts/${draftId}/main`, undefined, { ...o, ...pdfBody('brief'), query: { name: 'brief.pdf' } }) };
