@@ -7,7 +7,10 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { clock } from '@/server/clock';
+import { loadBriefDraft, pasteBriefText } from '@/server/briefs/drafts';
+import { addressChangeOptions } from '@/server/cases/address-notice';
 import { appearanceOf } from '@/server/cases/deposit';
+import { caseSnapshot } from '@/server/cases/snapshot';
 import { getDb } from '@/server/db';
 import { login, reauthenticate } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
@@ -82,6 +85,8 @@ const current = async (partyId: string, kind = 'REGISTERED_OFFICE') =>
 const events = (fileId: string, action: string) => count(`SELECT count(*) FROM "Event" WHERE "caseFileId" = $1 AND action = $2`, [fileId, action]);
 const told = (userId: string, fileId: string, templateKey: string) => count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "caseFileId" = $2 AND "templateKey" = $3`, [userId, fileId, templateKey]);
 
+/** The digest of a brief's draft as its reader sees it now. */
+const seen = async (user: TestUser, draftId: string) => (await (await as(user)).get<{ contentSha256: string }>(`/api/v1/brief-drafts/${draftId}`)).data?.contentSha256 ?? '';
 const lawyerOf = async (organizationId: string | null, label: string) => {
   const user = await createUser({ roles: [{ role: 'LAWYER', organizationId }], label });
   await giveSigningSecret(user.id, SECRET);
@@ -172,6 +177,9 @@ describe('lot 4ي: «إشعار بتغيير العنوان» (art. 77)', () => 
     await refused(place('مقر', { locality: 'casablanca' }, 'REGISTERED_OFFICE'));
     await refused(place('هنا وهناك', { locality: 'casablanca', country: 'إسبانيا' }, 'DOMICILE'));
     await refused(place('مدينة مجهولة', { locality: 'atlantis' }, 'DOMICILE'));
+    // R4J-4: a place left unknown, or the Kingdom named as abroad, would open the longest time to appear.
+    await refused(place('بلا مكان', {}, 'DOMICILE'));
+    for (const country of ['المغرب', ' المملكة  المغربية ', 'Maroc', 'MOROCCO']) await refused(place('الدار البيضاء', { country }, 'DOMICILE'));
     await refused({ ...place('زيادة', { locality: 'rabat' }, 'DOMICILE'), source: 'COMMERCIAL_REGISTER' });
     await refused(place('   ', { locality: 'rabat' }, 'DOMICILE'));
     await refused({ kind: 'EMAIL', value: 'not-an-address' });
@@ -187,8 +195,9 @@ describe('lot 4ي: «إشعار بتغيير العنوان» (art. 77)', () => 
     expect(await current(file.partyId, 'RESIDENCE')).toEqual(['حي جديد']);
     const row = await one<{ within: boolean; source: string }>(`SELECT "withinCourtDistrict" AS within, source::text AS source FROM "PartyAddress" WHERE "partyId" = $1 AND kind = 'RESIDENCE'`, [file.partyId]);
     expect(row).toEqual({ within: false, source: 'DECLARED' });
-    // A city the districts table does not list, as on the case card: whether it lies within the district is unknown.
-    expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change: place('فاس، حي المثال', {}, 'DOMICILE') }), 200);
+    // A city of the Kingdom the districts table does not list: whether it lies within the district is unknown, that it is in the Kingdom is not (R4J-4).
+    expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change: place('فاس، حي المثال', { locality: 'other-in-kingdom' }, 'DOMICILE') }), 200);
+    expect((await appearanceOf(getDb(), file.partyId, clock.now())).uncertainties).toEqual([]);
     expect(await current(file.partyId, 'RESIDENCE')).toEqual([]);
     expect((await one<{ within: boolean | null }>(`SELECT "withinCourtDistrict" AS within FROM "PartyAddress" WHERE "partyId" = $1 AND value = 'فاس، حي المثال'`, [file.partyId])).within).toBeNull();
   });
@@ -241,7 +250,8 @@ describe('lot 4ي: «إشعار بتغيير العنوان» (art. 77)', () => 
     expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change: place('مدريد، شارع المثال', { country: 'إسبانيا' }) }), 200);
     // He is sent to his box, never to the file: his notice names none.
     expect(await count(`SELECT count(*) FROM "Notification" WHERE "userId" = $1 AND "templateKey" = 'notifications.bailiff.address-changed' AND "caseFileId" IS NULL AND "targetPath" = '/bailiff'`, [bailiff.id])).toBe(1);
-    expect((await appearanceOf(getDb(), file.partyId, before)).code).toBe('APPEARANCE_IN_DISTRICT');
+    // R4J-5 (س123): the limit is the one of the place then, and says that the place changed since.
+    expect(await appearanceOf(getDb(), file.partyId, before)).toEqual({ code: 'APPEARANCE_IN_DISTRICT', uncertainties: [{ kind: 'APPEARANCE_PLACE' }] });
     expect((await appearanceOf(getDb(), file.partyId, clock.now())).code).toBe('APPEARANCE_ABROAD');
   });
 });
@@ -322,7 +332,7 @@ describe('lot 4ي: the assistant (art. 625; س28)', () => {
     expectIs(await text(assistant, own), 404);
     expectIs(await (await as(assistant)).get(`/api/v1/brief-drafts/${own}`), 404);
     expectIs(await act(assistant, file.id, 'case.brief.file', { draftId, secret: SECRET }), 403);
-    expectIs(await act(lawyer, file.id, 'case.brief.file', { draftId, secret: SECRET }), 200);
+    expectIs(await act(lawyer, file.id, 'case.brief.file', { draftId, secret: SECRET, contentSha256: await seen(lawyer, draftId) }), 200);
     expect((await one<{ by: string }>(`SELECT "filedByUserId" AS by FROM "Brief" WHERE "draftId" = $1`, [draftId])).by).toBe(lawyer.id);
     expectIs(await text(assistant), 404);
   });
@@ -453,5 +463,149 @@ describe('lot 4ي: «حساب المكتب» (art. 625; س120)', () => {
     expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change: place('عنوان القيد') }), 200);
     await expect(runtime().query(`UPDATE "AddressNotice" SET "filedAt" = now() + interval '1 day' WHERE "caseFileId" = $1`, [file.id])).rejects.toThrow();
     await expect(runtime().query(`DELETE FROM "AddressNotice" WHERE "caseFileId" = $1`, [file.id])).rejects.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('lot 4ي: the findings of its review', () => {
+  const prepared = async (label: string) => {
+    const lawyer = await lawyerOf(firm, `${label}-lawyer`);
+    const assistant = await assistantOf(firm, `${label}-assistant`);
+    const file = await fileWith(lawyer, { name: 'شركة المراجعة', side: 'DEFENDANT' });
+    const delegationId = await delegated(lawyer, assistant);
+    const created = await (await as(assistant)).post<{ draftId: string }>(`/api/v1/cases/${file.id}/brief-drafts`, { partyId: file.partyId, kind: 'REPLY' });
+    const draftId = created.data?.draftId ?? '';
+    const text = async (user: TestUser, value: string) => (await as(user)).post(`/api/v1/brief-drafts/${draftId}/text`, { text: value });
+    expectIs(await text(assistant, 'أولا: في الشكل.'), 200);
+    return { lawyer, assistant, file, delegationId, draftId, text };
+  };
+
+  it('R4J-1: the lawyer files the prepared brief he read, never one changed since', async () => {
+    const { lawyer, assistant, file, draftId, text } = await prepared('bound');
+    const read = await seen(lawyer, draftId);
+    expect(read).toMatch(/^[0-9a-f]{64}$/);
+    expectIs(await text(assistant, 'أولا: نص آخر لم يقرأه المحامي.'), 200);
+    const send = async (contentSha256?: string) => act(lawyer, file.id, 'case.brief.file', { draftId, secret: SECRET, ...(contentSha256 ? { contentSha256 } : {}) });
+    for (const res of [await send(read), await send()]) {
+      expectIs(res, 409);
+      expect(res.code).toBe('DRAFT_CHANGED');
+    }
+    expect(await count(`SELECT count(*) FROM "Brief" WHERE "draftId" = $1`, [draftId])).toBe(0);
+    expectIs(await send(await seen(lawyer, draftId)), 200);
+  });
+
+  it('R4J-1: nor signs a prepared application changed since he read it', async () => {
+    const lawyer = await lawyerOf(firm, 'signed-lawyer');
+    const assistant = await assistantOf(firm, 'signed-assistant');
+    await delegated(lawyer, assistant);
+    const c = await as(assistant);
+    const draftId = (await c.post<{ draftId: string }>('/api/v1/filings/prepared', { lawyerUserId: lawyer.id })).data?.draftId ?? '';
+    const l = await as(lawyer);
+    const read = (await l.get<{ contentSha256: string }>(`/api/v1/filings/${draftId}`)).data?.contentSha256;
+    expect(read).toMatch(/^[0-9a-f]{64}$/);
+    expectIs(await c.post(`/api/v1/filings/${draftId}`, { caseType: '8201' }), 200);
+    for (const body of [{ secret: SECRET, contentSha256: read }, { secret: SECRET }]) {
+      const res = await l.post(`/api/v1/filings/${draftId}/submit`, body);
+      expectIs(res, 409);
+      expect(res.code).toBe('DRAFT_CHANGED');
+    }
+    expect(await count(`SELECT count(*) FROM "FilingSignature" WHERE "draftId" = $1`, [draftId])).toBe(0);
+  });
+
+  it('R4J-2: an assistant attests no section of the card for his lawyer', async () => {
+    const lawyer = await lawyerOf(firm, 'attest-lawyer');
+    const assistant = await assistantOf(firm, 'attest-assistant');
+    await delegated(lawyer, assistant);
+    const c = await as(assistant);
+    const draftId = (await c.post<{ draftId: string }>('/api/v1/filings/prepared', { lawyerUserId: lawyer.id })).data?.draftId ?? '';
+    expectIs(await c.post(`/api/v1/filings/${draftId}`, { attest: ['PARTIES'] }), 403);
+    expect((await one<{ attestations: unknown }>(`SELECT attestations FROM "FilingDraft" WHERE id = $1`, [draftId])).attestations).toEqual({});
+  });
+
+  it('R4J-3: what an assistant writes is asked again under the lock: his delegation, and the draft not filed', async () => {
+    const { assistant, delegationId, draftId, lawyer } = await prepared('race');
+    // The draft as the route read it, before the delegation ended.
+    const draft = await loadBriefDraft(draftId);
+    if (!draft) throw new Error('no draft');
+    const actor = { userId: assistant.id, roleAssignmentId: assistant.roleAssignmentId, role: 'LAWYER_ASSISTANT' as const, sessionId: null };
+    expectIs(await endDelegation(lawyer, delegationId), 200);
+    const late = await pasteBriefText(draft, actor as never, 'كتب بعد إنهاء التفويض', clock.now());
+    expect(late.ok).toBe(false);
+    expect((await one<{ text: string }>(`SELECT paragraphs::text AS text FROM "BriefDraft" WHERE id = $1`, [draftId])).text).not.toContain('كتب بعد');
+  });
+
+  it('R4J-6: an organisation known already is joined by an assistant alone, and the log names it', async () => {
+    const c = await sure(admin);
+    const create = (role: string, organizationId: string, n: number) =>
+      c.post<{ userId: string }>('/api/v1/admin/accounts', { fullName: 'حساب مفترض', email: `known-${String(n)}-4j@itest.mahkama.example`, phone: '+212600000077', role, organizationId, requestReference: 'REQ-4J-9' });
+    expectIs(await create('PUBLIC_ADMIN_SUPERVISOR', await createOrganization('PUBLIC_ADMINISTRATION'), 1), 422);
+    expectIs(await create('STATE_JUDICIAL_AGENT', await createOrganization('STATE_JUDICIAL_AGENCY'), 2), 422);
+    expectIs(await create('GARNISHEE_BANK', await createOrganization('BANK'), 3), 422);
+    expectIs(await create('LAWYER_ASSISTANT', await createOrganization('BANK'), 4), 422);
+    const joined = await create('LAWYER_ASSISTANT', firm, 5);
+    expectIs(joined, 200);
+    const event = await one<{ org: string }>(`SELECT details->>'organizationId' AS org FROM "Event" WHERE action = 'admin.account.created' AND details->>'newUserId' = $1`, [joined.data?.userId]);
+    expect(event.org).toBe(firm);
+  });
+
+  it('R4J-7: an assistant of two lawyers who oppose each other reads what neither has had served, and prepares for neither', async () => {
+    const { lawyer, assistant, file, draftId } = await prepared('conflict');
+    expectIs(await act(lawyer, file.id, 'case.brief.file', { draftId, secret: SECRET, contentSha256: await seen(lawyer, draftId) }), 200);
+    const briefId = (await one<{ id: string }>(`SELECT id FROM "Brief" WHERE "draftId" = $1`, [draftId])).id;
+    const read = async () => (await (await as(assistant)).get(`/api/v1/cases/${file.id}/briefs/${briefId}`)).status;
+    expect(await read()).toBe(200);
+    const opponent = await lawyerOf(firm, 'conflict-opponent');
+    const other = randomUUID();
+    await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'PLAINTIFF', 'LEGAL', 'شركة الخصم', 2)`, [other, file.id]);
+    await sql(`INSERT INTO "Representation" (id, "partyId", "lawyerUserId", "startedAt") VALUES ($1, $2, $3, now())`, [randomUUID(), other, opponent.id]);
+    await delegated(opponent, assistant);
+    expect(await read()).toBe(404);
+    for (const partyId of [file.partyId, other]) expect([403, 404]).toContain((await (await as(assistant)).post(`/api/v1/cases/${file.id}/brief-drafts`, { partyId, kind: 'REPLY' })).status);
+  });
+
+  it('R4J-8: a lawyer suspended loses the delegations he gave, and practising again gives them anew', async () => {
+    const { lawyer, assistant, file } = await prepared('suspended');
+    await sql(`UPDATE "User" SET "lifecycleDemo" = true WHERE id = $1`, [lawyer.id]);
+    const c = await sure(admin);
+    const standing = (to: string) => c.post(`/api/v1/admin/roles/${lawyer.roleAssignmentId}/standing`, { standing: to, reason: 'BAR_DECISION', requestReference: 'REQ-4J-8' });
+    expectIs(await standing('SUSPENDED'), 200);
+    expectIs(await standing('PRACTISING'), 200);
+    expect(await opens(assistant, file.id)).toBe(404);
+  });
+
+  it("R4J-9: tells the staff of an administration that its counsel notified a change of its seat", async () => {
+    const organizationId = await createOrganization('PUBLIC_ADMINISTRATION');
+    const supervisor = await createUser({ roles: [{ role: 'PUBLIC_ADMIN_SUPERVISOR', organizationId }], label: 'told-supervisor' });
+    const file = await fileWith(plaintiff, { name: 'إدارة مفترضة' });
+    await sql(`UPDATE "CaseParty" SET "personKind" = 'PUBLIC', "publicEntityKind" = 'STATE', "organizationId" = $2 WHERE id = $1`, [file.partyId, organizationId]);
+    expectIs(await act(plaintiff, file.id, CHANGE, { partyId: file.partyId, change: place('مقر جديد') }), 200);
+    expect(await told(supervisor.id, file.id, 'notifications.case.address-changed')).toBe(1);
+  });
+
+  it('R4J-13: a firm of the demo takes neither a new manager nor a lawyer who is not of the demo', async () => {
+    const demoFirm = await createOrganization('LAW_FIRM', true);
+    const real = await createUser({ roles: ['LAWYER'], isDemo: false, label: 'not-demo' });
+    const demo = await lawyerOf(null, 'demo-lawyer');
+    await sql(`UPDATE "User" SET "lifecycleDemo" = true WHERE id = $1`, [demo.id]);
+    const c = await sure(admin);
+    const join = (user: TestUser, manager: boolean) => c.post(`/api/v1/admin/roles/${user.roleAssignmentId}/firm`, { firm: { organizationId: demoFirm }, manager, requestReference: 'REQ-4J-13' });
+    expectIs(await join(real, false), 422);
+    expectIs(await join(demo, true), 422);
+    expectIs(await join(demo, false), 200);
+  });
+
+  it('R4J-14: shows the files reached under another name, and rests a change of place on art. 77 alone', async () => {
+    const one1 = await fileWith(plaintiff, { name: 'السيد ألف المفترض', idNumber: 'DEMO-4J-14', personKind: 'NATURAL' });
+    await fileWith(plaintiff, { name: 'السيد باء المفترض', idNumber: 'DEMO-4J-14', personKind: 'NATURAL' });
+    const snapshot = await caseSnapshot(one1.id, clock.now());
+    if (!snapshot) throw new Error('no snapshot');
+    const subject = { kind: 'user', userId: plaintiff.id, role: 'LAWYER', roleAssignmentId: plaintiff.roleAssignmentId, courtId: null, panelId: null, organizationId: null, isDemoAccount: false, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' } as const;
+    const options = await addressChangeOptions(subject, snapshot, clock.now());
+    expect(options.clients[0]?.otherNames.map((o) => o.name)).toEqual(['السيد باء المفترض']);
+    const articlesOf = async () => (await one<{ articles: number[] }>(`SELECT "legalBasis"->'articles' AS articles FROM "Event" WHERE "caseFileId" = $1 AND action = 'case.address.changed' ORDER BY seq DESC LIMIT 1`, [one1.id])).articles;
+    expectIs(await act(plaintiff, one1.id, CHANGE, { partyId: one1.partyId, change: place('حي المادة', { locality: 'rabat' }, 'DOMICILE') }), 200);
+    expect(await articlesOf()).toEqual([77]);
+    expectIs(await act(plaintiff, one1.id, CHANGE, { partyId: one1.partyId, change: { kind: 'EMAIL', value: 'article-4j@example.test' } }), 200);
+    expect(await articlesOf()).toEqual([77, 627]);
   });
 });
