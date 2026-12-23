@@ -18,7 +18,9 @@ const DAY = 86_400_000;
 interface DemoBrief {
   readonly file: number;
   readonly lawyer: string;
-  readonly kind: 'REPLY';
+  /** the side that files it; the defence's when absent */
+  readonly side?: 'PLAINTIFF' | 'DEFENDANT';
+  readonly kind: 'REPLY' | 'REJOINDER';
   readonly paragraphs: readonly string[];
   readonly exhibit: { readonly name: string; readonly title: string; readonly nature: 'ORIGINAL' | 'CERTIFIED_COPY' | 'PHOTOCOPY' };
 }
@@ -38,8 +40,8 @@ export async function fileDemoBrief(courtIds: Record<DemoCourtKey, string>, sign
   });
   // Not seeded or not filled yet, or the brief is filed already: nothing to do.
   if (!file || file._count.parties === 0 || file.status !== 'IN_PREPARATION') return false;
-  if ((await db.brief.count({ where: { caseFileId: file.id } })) > 0) return false;
-  const party = await db.caseParty.findFirst({ where: { caseFileId: file.id, side: 'DEFENDANT' }, select: { id: true } });
+  if ((await db.brief.count({ where: { caseFileId: file.id, kind: demo.kind } })) > 0) return false;
+  const party = await db.caseParty.findFirst({ where: { caseFileId: file.id, side: demo.side ?? 'DEFENDANT' }, select: { id: true } });
   if (!party) return false;
   const who = await actingAs(demo.lawyer, 'LAWYER');
   const now = clock.now();

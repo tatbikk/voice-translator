@@ -766,6 +766,8 @@ model CaseFile {
   judgeNotes              JudgeNote[]
   writtenOrders           WrittenOrder[]
   feeOrders               ExpertFeeOrder[]
+  // lot 8ب
+  aiProposals             AiProposal[]
 
   @@unique([courtId, number, code, year])
   /// one register per court and year (decision 53): a number is never repeated, whatever the code
@@ -2762,7 +2764,8 @@ model AiProviderKey {
   lastTestAt      DateTime? @db.Timestamptz(3)
   lastTestResult  String?
 
-  assignments AiAssignment[]
+  assignments  AiAssignment[]
+  measurements AiMeasurement[]
 }
 
 /// The model of a function at its rank (0 first, then its alternatives); the current ones have no replacedAt. Every former one is
@@ -2800,15 +2803,19 @@ model AiActivation {
 /// «السجل التقني للاستعمال» (conception, line 35; س55, س308): who asked which function, when, which model answered and how it ended;
 /// never what was asked nor answered. Written once (trigger AiUsage_guard); no screen shows it.
 model AiUsage {
-  id                  String   @id @db.Uuid
-  at                  DateTime @db.Timestamptz(3)
-  /// FUNCTION, TRIAL or CONNECTION_TEST
+  id                  String    @id @db.Uuid
+  at                  DateTime  @db.Timestamptz(3)
+  /// the real time of the row, the database's own (lot 8ب, F8-03); null for the rows before it
+  recordedAt          DateTime? @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz(3)
+  /// a request leaves two rows: SENT before it leaves, then its result (lot 8ب)
+  requestId           String?   @db.Uuid
+  /// FUNCTION, TRIAL, CONNECTION_TEST or MEASUREMENT
   purpose             String
   functionCode        String?
-  userId              String   @db.Uuid
-  courtId             String?  @db.Uuid
-  caseFileId          String?  @db.Uuid
-  keyId               String   @db.Uuid
+  userId              String    @db.Uuid
+  courtId             String?   @db.Uuid
+  caseFileId          String?   @db.Uuid
+  keyId               String    @db.Uuid
   provider            String
   model               String?
   instructionsVersion String?
@@ -2819,6 +2826,7 @@ model AiUsage {
 
   @@index([at])
   @@index([keyId, at])
+  @@index([requestId])
 }
 
 /// The settings of the layer as a whole (one row, written by the migration).
@@ -2827,4 +2835,78 @@ model AiLayerSetting {
   userDailyCap    Int       @default(40)
   updatedAt       DateTime? @db.Timestamptz(3)
   updatedByUserId String?   @db.Uuid
+}
+
+/// A proposal of a function on a file (lot 8ب; decision 303; س300): no document of the file. Encrypted for its asker, tied by its hash to
+/// what it was built on, closed once (trigger AiProposal_guard), never erased (س310). The AI layer alone reads it.
+model AiProposal {
+  id                  String    @id @db.Uuid
+  functionCode        String
+  caseFileId          String    @db.Uuid
+  caseFile            CaseFile  @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  courtId             String    @db.Uuid
+  userId              String    @db.Uuid
+  createdAt           DateTime  @db.Timestamptz(3)
+  provider            String
+  model               String
+  instructionsVersion String
+  /// the documents and briefs it was built on, by identifier, with the numbers of their paragraphs
+  sources             Json
+  sourcesHash         String    @db.Char(64)
+  ciphertext          Bytes
+  iv                  Bytes
+  tag                 Bytes
+  keyVersion          Int
+  /// PENDING, ACCEPTED, EDITED or REJECTED
+  status              String    @default("PENDING")
+  closedAt            DateTime? @db.Timestamptz(3)
+  /// what its asker wrote in its place, encrypted with the same key
+  editedCiphertext    Bytes?
+  editedIv            Bytes?
+  editedTag           Bytes?
+
+  @@index([caseFileId, userId, functionCode, createdAt])
+  @@index([functionCode, courtId])
+}
+
+/// The report of one model of a function on its locked set of fictitious documents (lot 8ب; conception, line 27).
+model AiMeasurement {
+  id                  String        @id @db.Uuid
+  functionCode        String
+  keyId               String        @db.Uuid
+  key                 AiProviderKey @relation(fields: [keyId], references: [id])
+  provider            String
+  model               String
+  instructionsVersion String
+  setVersion          String
+  startedAt           DateTime      @db.Timestamptz(3)
+  startedByUserId     String        @db.Uuid
+  /// every item ran and every output shown was assessed; written once
+  completedAt         DateTime?     @db.Timestamptz(3)
+
+  items AiMeasurementItem[]
+
+  @@index([functionCode, completedAt])
+}
+
+model AiMeasurementItem {
+  id              String        @id @db.Uuid
+  measurementId   String        @db.Uuid
+  measurement     AiMeasurement @relation(fields: [measurementId], references: [id], onDelete: Restrict)
+  itemCode        String
+  ranAt           DateTime      @db.Timestamptz(3)
+  /// OK, or why the output is shown to nobody
+  result          String
+  durationMs      Int
+  expected        Int
+  found           Int
+  trapped         Int
+  /// of a fictitious document: no file is in it
+  output          Json?
+  /// ACCEPTED, EDITED or REJECTED: what the administrator judged of the output, once
+  verdict         String?
+  verdictAt       DateTime?     @db.Timestamptz(3)
+  verdictByUserId String?       @db.Uuid
+
+  @@unique([measurementId, itemCode])
 }

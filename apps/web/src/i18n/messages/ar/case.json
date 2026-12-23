@@ -1012,5 +1012,6 @@
   "case.prosecution.mentions.title": "المذكرات غير المبلغة التي تذكرها المستنتجات",
   "case.prosecution.mentions.warning": "حددوا كل مذكرة لم تبلغ بعد ورد ذكرها في المستنتجات. ما لم يصرح به يطلع عليه الخصم قبل تبليغ المذكرة إليه.",
   "case.prosecution.mentions.brief": "{kind}، {party}، أودعت يوم {date}",
-  "case.prosecution.mentions.tooMany": "لا يصرح بأكثر من {max} مذكرة."
+  "case.prosecution.mentions.tooMany": "لا يصرح بأكثر من {max} مذكرة.",
+  "screens.cases-:caseId-synthesis": "المذكرة التركيبية"
 }

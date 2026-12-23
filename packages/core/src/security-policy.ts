@@ -161,6 +161,11 @@ export const SECURITY_POLICY = {
     /** what a model may write, its own reasoning included */
     maxOutputTokens: 8_192,
     responseMaxBytes: 2 * MIB,
+    /** documents and briefs one summary reads; what an edited summary may weigh (lot 8ب) */
+    maxSources: 20,
+    editBodyBytes: 256 * 1024,
+    /** askers under whom no count is shown: it would tell of one judge (decision 303) */
+    countsFromAskers: 3,
     keyMinChars: 16,
     keyMaxChars: 512,
     labelMaxChars: 60,

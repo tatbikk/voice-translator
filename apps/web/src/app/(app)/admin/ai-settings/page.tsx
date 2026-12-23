@@ -1,17 +1,22 @@
 import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
 import { ACTIONS, SECURITY_POLICY, formatMoroccoDate, formatMoroccoTime, resolveLegalBasis } from '@mahkama/core';
 import { dictionary } from '@/i18n/dictionary';
 import { translator, type Translator } from '@/i18n/translate';
 import { ActivateForm, AssignmentForm, DeactivateAct, TrialRun, type TrialLabels } from '@/components/ai/FunctionForms';
 import { AddKeyForm, KeyActs, UserCapForm, type KeyLabels } from '@/components/ai/KeyForms';
+import { MeasureStart } from '@/components/ai/MeasurementActs';
+import { MeasurementSummary } from '@/components/ai/MeasurementSummary';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { TABLE } from '@/components/ui/table-style';
+import { TableFrame } from '@/components/ui/TableFrame';
 import { Frame } from '@/components/shell/Frames';
 import { legalBasisText } from '@/components/shell/legal-basis-text';
 import { screenMetadata } from '@/server/page-metadata';
 import { requirePage } from '@/server/permissions/guard';
 import { TRIAL_DOCUMENT } from '@/server/ai/settings';
-import { aiSettingsView } from '@/server/ai/view';
+import { aiSettingsView, type AiCount, type AiFunctionView } from '@/server/ai/view';
 
 export const generateMetadata = (): Promise<Metadata> => screenMetadata('screens.admin-ai-settings');
 
@@ -260,6 +265,20 @@ export default async function AiSettingsPage() {
                   />
                 </div>
               ))}
+              {f.measurable ? (
+                <Measurement t={t} fn={f}>
+                  {(rank) => (
+                    <MeasureStart
+                      code={f.code}
+                      rank={rank}
+                      action={action('admin.ai.measurement.run')}
+                      lines={linesOf(t, 'admin.ai.measurement.run')}
+                      labels={reauth}
+                      messages={messages}
+                    />
+                  )}
+                </Measurement>
+              ) : null}
               {f.activationRefusal !== null ? (
                 <p className="mt-2 text-text-muted">{t(`errors.${f.activationRefusal}`)}</p>
               ) : (
@@ -277,6 +296,97 @@ export default async function AiSettingsPage() {
           ))}
         </ul>
       </section>
+
+      <Counts t={t} counts={view.counts} />
     </Frame>
+  );
+}
+
+/** The measurement of a function, before the form that activates it (lot 8ب, decision 303). */
+function Measurement({ t, fn, children }: { t: Translator; fn: AiFunctionView; children: (rank: number) => ReactNode }) {
+  const { state, reports } = fn.measurement;
+  return (
+    <section className="mt-3 border-t border-line pt-3" data-testid={`ai-measure-${fn.code}`}>
+      <h4 className="font-semibold">{t('admin.ai.measure.title')}</h4>
+      <p>
+        <span className={state === 'STALE' ? 'inline-block rounded border border-approaching bg-approaching-bg px-2 py-0.5 font-semibold' : 'font-semibold'}>
+          {t(`admin.ai.measure.state.${state}`)}
+        </span>
+      </p>
+      {state === 'STALE' ? <p className="text-sm">{t('admin.ai.measure.staleNote')}</p> : null}
+      <p className="mt-1 text-sm text-text-muted">{t('admin.ai.measure.caution')}</p>
+      {fn.chain.length === 0 ? <p className="mt-2">{t('admin.ai.measure.noModel')}</p> : null}
+      <ul className="mt-2 space-y-3">
+        {fn.chain.map((entry, rank) => (
+          <li key={rank} data-testid={`measure-rank-${String(rank)}`}>
+            <p>
+              <bdi>{entry.label}</bdi>{' '}
+              <bdi dir="ltr" className="break-all font-mono text-sm">
+                {entry.model}
+              </bdi>
+            </p>
+            {children(rank)}
+          </li>
+        ))}
+      </ul>
+      <h5 className="mt-3 font-semibold">{t('admin.ai.measure.reports')}</h5>
+      {reports.length === 0 ? <p className="text-text-muted">{t('admin.ai.measure.noReports')}</p> : null}
+      <ul className="mt-1 space-y-3">
+        {reports.map((report) => (
+          <li key={report.id} className="rounded-md border border-line px-3 py-2" data-testid="measure-report">
+            <MeasurementSummary t={t} report={report} />
+            <p className="mt-2">
+              <a href={`/admin/ai-measurements/${report.id}`}>{t('admin.ai.measure.open')}</a>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const COUNT_COLUMNS = ['function', 'model', 'court', 'open', 'accepted', 'edited', 'rejected'] as const;
+
+function Counts({ t, counts }: { t: Translator; counts: readonly AiCount[] }) {
+  return (
+    <section aria-labelledby="ai-counts" className="mt-10">
+      <h2 id="ai-counts" className="mb-4 text-xl font-semibold">
+        {t('admin.ai.counts.title')}
+      </h2>
+      {counts.length === 0 ? (
+        <p className="max-w-3xl text-text-muted">{t('admin.ai.counts.empty')}</p>
+      ) : (
+        <TableFrame label={t('admin.ai.counts.title')}>
+          <table className={TABLE.table}>
+            <thead>
+              <tr className={TABLE.headRow}>
+                {COUNT_COLUMNS.map((c) => (
+                  <th key={c} scope="col" className={TABLE.th}>
+                    {t(`admin.ai.counts.${c}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {counts.map((c) => (
+                <tr key={`${c.functionCode}-${c.provider}-${c.model}-${c.court}`} className={TABLE.row}>
+                  <th scope="row" className={TABLE.rowHeader}>
+                    {t(`ai.function.${c.functionCode}`)}
+                  </th>
+                  <td className={TABLE.td}>
+                    {t(`ai.provider.${c.provider}`)} <bdi dir="ltr">{c.model}</bdi>
+                  </td>
+                  <td className={TABLE.td}>{c.court}</td>
+                  <td className={TABLE.td}>{c.open}</td>
+                  <td className={TABLE.td}>{c.accepted}</td>
+                  <td className={TABLE.td}>{c.edited}</td>
+                  <td className={TABLE.td}>{c.rejected}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
+      )}
+    </section>
   );
 }

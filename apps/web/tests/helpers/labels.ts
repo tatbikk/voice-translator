@@ -907,3 +907,24 @@ export const AI_SETTINGS = {
   unassigned: 'هذه الوظيفة غير مفعلة',
   reauthLink: 'إعادة التحقق من الهوية',
 } as const;
+
+/** «المذكرة التركيبية» and the measurement of its function (Phase 8, lot 8ب): the messages of i18n/messages/ar/ai.json. */
+export const AI_SUMMARY = {
+  measure: 'قياس',
+  runAll: 'تشغيل ما بقي',
+  finished: 'نفذت كل البنود.',
+  accepted: 'مقبول كما هو',
+  whole: 'تقرير تام',
+  current: 'قياس سار',
+  court: 'المحكمة',
+  activate: 'تفعيل',
+  deactivate: 'تعطيل',
+  request: 'طلب الملخص',
+  suggestion: 'مقترح آلي يتعين التحقق منه',
+  synthesisLabel: 'أعدت آليا للاستئناس',
+  paragraph: 'الفقرة 1',
+  edit: 'تعديل',
+  saveEdit: 'حفظ التعديل',
+  reject: 'رفض',
+  inactive: 'هذه الوظيفة غير مفعلة',
+} as const;

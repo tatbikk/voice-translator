@@ -303,4 +303,6 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // (seed-data/model-case.ts).
   { court: 'firstInstance', number: 1252, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 41, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1253, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 42, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 8, lot 8ب: the file of «المذكرة التركيبية» (seed-data/ai-summary.ts); numbers from 1800 are the AI lots'.
+  { court: 'firstInstance', number: 1800, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 43, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

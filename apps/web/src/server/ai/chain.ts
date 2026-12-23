@@ -13,7 +13,8 @@ import type { ProviderFailure, TextRequest } from './adapters/adapter';
 // A request through the models of its function, in their order (Phase 8, lot 8أ; the prompt, «إسناد النماذج إلى الوظائف»;
 // decision 302). The assignment, the key and the permission of the provider are read at each request: a change governs the next
 // one. A model that fails, whose key is disabled or at its cap, or whose answer breaks the template, passes the request to the
-// next. Each request sent leaves one row of the technical log, without a word of its content.
+// next. Each request leaves a row of the technical log before it is sent and another with its result (lot 8ب, F8-03), without a word
+// of its content: what cannot be recorded is not sent, and what was sent is known though the server stopped meanwhile.
 
 export type ChainFailure = ProviderFailure | 'KEY_MISSING' | 'KEY_DISABLED' | 'KEY_CAP_REACHED' | 'EXTERNAL_NOT_ALLOWED' | 'NOT_ASSIGNED';
 
@@ -26,7 +27,9 @@ export interface Asker {
 export interface ChainRequest<T> {
   readonly functionCode: AiFunctionCode;
   readonly capability: AiCapability;
-  readonly purpose: 'FUNCTION' | 'TRIAL';
+  readonly purpose: 'FUNCTION' | 'TRIAL' | 'MEASUREMENT';
+  /** one model alone, whose measurement this is, in place of the function's (lot 8ب) */
+  readonly only?: { readonly keyId: string; readonly model: string };
   readonly asker: Asker;
   readonly instructionsVersion: string;
   readonly request: Pick<TextRequest, 'instructions' | 'input' | 'schema'>;
@@ -77,7 +80,9 @@ export async function currentChain(functionCode: string) {
 }
 
 export interface UsageRow {
-  readonly purpose: 'FUNCTION' | 'TRIAL' | 'CONNECTION_TEST';
+  readonly purpose: 'FUNCTION' | 'TRIAL' | 'CONNECTION_TEST' | 'MEASUREMENT';
+  /** what joins the row written before a request to the one with its result */
+  readonly requestId: string | null;
   readonly functionCode: string | null;
   readonly asker: Asker;
   readonly keyId: string;
@@ -97,7 +102,8 @@ export async function recordUsage({ asker, ...row }: UsageRow): Promise<void> {
 export async function sendThroughChain<T>(input: ChainRequest<T>): Promise<ChainResult<T>> {
   const elapsed = stopwatch();
   let failure: ChainFailure = 'NOT_ASSIGNED';
-  for (const { model, key: { id: keyId } } of await currentChain(input.functionCode)) {
+  const models = input.only ? [input.only] : (await currentChain(input.functionCode)).map(({ model, key }) => ({ keyId: key.id, model }));
+  for (const { model, keyId } of models) {
     // Read again before each model: the one before may have taken a minute, and the key been disabled meanwhile (review R8A-10).
     const key = await getDb().aiProviderKey.findUnique({ where: { id: keyId }, select: { id: true, provider: true, dailyCap: true, disabledAt: true, deletedAt: true } });
     if (!key || key.deletedAt !== null) continue;
@@ -121,19 +127,24 @@ export async function sendThroughChain<T>(input: ChainRequest<T>): Promise<Chain
       failure = 'KEY_CAP_REACHED';
       continue;
     }
-    const took = stopwatch();
-    const answer = await aiAdapter(provider).generateText({ ...input.request, model, timeoutMs }, secret);
-    const durationMs = took();
-    const output = answer.ok ? checked(input.check, answer.text) : null;
-    const result = !answer.ok ? answer.error : output === null ? 'OUTPUT_INVALID' : 'OK';
-    await recordUsage({
+    const row = {
       purpose: input.purpose,
+      requestId: randomUUID(),
       functionCode: input.functionCode,
       asker: input.asker,
       keyId: key.id,
       provider,
       model,
       instructionsVersion: input.instructionsVersion,
+    };
+    await recordUsage({ ...row, result: 'SENT', durationMs: 0, inputTokens: null, outputTokens: null });
+    const took = stopwatch();
+    const answer = await aiAdapter(provider).generateText({ ...input.request, model, timeoutMs }, secret);
+    const durationMs = took();
+    const output = answer.ok ? checked(input.check, answer.text) : null;
+    const result = !answer.ok ? answer.error : output === null ? 'OUTPUT_INVALID' : 'OK';
+    await recordUsage({
+      ...row,
       result,
       durationMs,
       inputTokens: answer.ok ? answer.inputTokens : null,

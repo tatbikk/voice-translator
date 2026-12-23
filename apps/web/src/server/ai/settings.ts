@@ -16,6 +16,7 @@ import { findAiFunction } from './functions';
 import { numbered } from './gate';
 import trial from './instructions/trial.v1.json';
 import { lockedInstructions } from './locked-instructions';
+import { isMeasured } from './measurement-state';
 
 // «إعدادات الذكاء الاصطناعي» (Phase 8, lot 8أ; art. 624; conception, line 425; decision 302): the system administrator's acts on
 // the layer, each after re-authentication (the endpoints) and each an event in the same transaction, without the key, its name or
@@ -123,6 +124,7 @@ export async function testKey(keyId: string, admin: Administrator): Promise<Sett
   if (answer !== null) {
     await recordUsage({
       purpose: 'CONNECTION_TEST',
+      requestId: null,
       functionCode: null,
       asker: { userId: admin.actor.userId, courtId: null, caseFileId: null },
       keyId,
@@ -188,7 +190,7 @@ export interface TrialReport {
 /** The fixed fictitious document a trial reads, by its numbered paragraphs. */
 export const TRIAL_DOCUMENT: readonly string[] = trial.document;
 
-/** «تجربة»: the models of a function on the fixed document, by the general instructions while the function's own are not written. */
+/** «تجربة»: the models of a function on the fixed document, by general instructions: that they answer at all. Its own are measured. */
 export async function runTrial(functionCode: string, admin: Administrator): Promise<SettingsOutcome<TrialReport>> {
   const fn = findAiFunction(functionCode);
   if (!fn) return refuse('NOT_FOUND');
@@ -219,9 +221,10 @@ const running = (functionCode: string, courtId: string) => ({ functionCode, cour
 export async function activateFunction(functionCode: string, courtId: string, admin: Administrator): Promise<SettingsOutcome> {
   const fn = findAiFunction(functionCode);
   if (!fn) return refuse('NOT_FOUND');
+  const measured = await isMeasured(fn.code);
   return eventTransaction(async (tx) => {
     const assigned = (await tx.aiAssignment.count({ where: { functionCode: fn.code, replacedAt: null } })) > 0;
-    const refused = activationRefusal({ fn, measured: fn.measured, assigned });
+    const refused = activationRefusal({ fn, measured, assigned });
     if (refused) return refuse(refused);
     if ((await tx.court.count({ where: { id: courtId } })) === 0) return refuse('INVALID_INPUT', 'courtId');
     if ((await tx.aiActivation.count({ where: running(fn.code, courtId) })) > 0) return refuse('NO_CHANGE');

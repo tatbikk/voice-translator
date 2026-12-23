@@ -173,6 +173,8 @@ async function main(): Promise<void> {
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "AiUsage" FROM ${ident}`);
     await client.query(`REVOKE DELETE, TRUNCATE ON "AiProviderKey", "AiAssignment", "AiActivation" FROM ${ident}`);
     await client.query(`REVOKE INSERT, DELETE, TRUNCATE ON "AiLayerSetting" FROM ${ident}`);
+    // Lot 8ب: a proposal, a report and its items are never erased, and change only by their later step (their triggers).
+    await client.query(`REVOKE DELETE, TRUNCATE ON "AiProposal", "AiMeasurement", "AiMeasurementItem" FROM ${ident}`);
     await client.query(`REVOKE ALL ON "_prisma_migrations" FROM ${ident}`);
     // Read only: the boot check compares the applied migrations with the code.
     await client.query(`GRANT SELECT ON "_prisma_migrations" TO ${ident}`);

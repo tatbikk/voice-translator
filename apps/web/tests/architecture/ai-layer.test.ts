@@ -79,9 +79,11 @@ describe('the AI layer in the architecture', () => {
     expect(hits).toEqual([]);
   });
 
-  it('a request passes by the gate or by the settings alone (review R8A-3)', () => {
+  it('a request passes by the gate, by the settings or by a measurement alone; these two read no file (review R8A-3; lot 8ب)', () => {
     const only = (name: RegExp, files: readonly string[]) => all.filter((f) => !files.includes(f.rel)).flatMap((f) => findAll(f, 'bare', name));
-    expect(only(/\b(?:sendThroughChain|takeUserRequest)\b/g, ['server/ai/chain.ts', 'server/ai/gate.ts', 'server/ai/settings.ts'])).toEqual([]);
+    expect(only(/\b(?:sendThroughChain|takeUserRequest)\b/g, ['server/ai/chain.ts', 'server/ai/gate.ts', 'server/ai/settings.ts', 'server/ai/measurement.ts'])).toEqual([]);
+    const withoutFile = layer.filter((f) => ['server/ai/settings.ts', 'server/ai/measurement.ts'].includes(f.rel));
+    expect(withoutFile.flatMap((f) => findAll(f, 'bare', /\b(?:readSources|describeSources|summarySources|runAiFunction|askSummary|caseResource|documentResourcesOf)\b/g))).toEqual([]);
     expect(only(/\baiAdapter\b/g, ['server/ai/adapters/index.ts', 'server/ai/chain.ts', 'server/ai/settings.ts'])).toEqual([]);
     expect(only(/\.\s*(?:generateText|checkConnection)\b/g, ['server/ai/adapters/contract.ts', 'server/ai/chain.ts', 'server/ai/settings.ts'])).toEqual([]);
   });

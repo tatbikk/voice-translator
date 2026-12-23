@@ -123,6 +123,10 @@ export const ACTION_CODES = [
   'admin.ai.function.activate',
   'admin.ai.function.deactivate',
   'admin.ai.user-cap.set',
+  // Phase 8, lot 8ب (decision 303): the measurement of a function before its activation; the summary of a file for its rapporteur.
+  'admin.ai.measurement.run',
+  'admin.ai.measurement.assess',
+  'case.ai.summary',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -1100,6 +1104,34 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['SYSTEM_ADMIN'],
     requires: [],
     resourceKind: null,
+  }),
+  'admin.ai.measurement.run': rule('admin.ai.measurement.run', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(624),
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: [],
+    resourceKind: null,
+  }),
+  'admin.ai.measurement.assess': rule('admin.ai.measurement.assess', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(624),
+    confirm: true,
+    holders: ['SYSTEM_ADMIN'],
+    requires: [],
+    resourceKind: null,
+  }),
+  // «المذكرة التركيبية» (conception, line 45; ت-026; lot 8ب): asked, read and closed by the rapporteur or the judge in charge of the file.
+  // It writes nothing in the file, and the space of the panel is another lot's (8ن).
+  'case.ai.summary': rule('case.ai.summary', {
+    level: 'AI_ASSIST',
+    legalBasis: PLATFORM_ADMINISTRATION,
+    confirm: false,
+    button: false,
+    holders: JUDGES,
+    caseHolders: [{ roles: JUDGES, relations: ['RAPPORTEUR'] }],
+    requires: [],
+    resourceKind: 'case',
   }),
   'admin.ai.user-cap.set': rule('admin.ai.user-cap.set', {
     level: 'HUMAN_DECISION',

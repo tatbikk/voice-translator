@@ -17,6 +17,7 @@ import { aiSettingsView } from '@/server/ai/view';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
 import { clock } from '@/server/clock';
+import { storeDocument } from '@/server/documents/service';
 import { setOutboundTransportForTests } from '@/server/outbound/client';
 import type { UserSubject } from '@mahkama/core';
 import { adminSession, type AdminSession } from '../helpers/admin';
@@ -29,6 +30,7 @@ import { createCaseFile, createCourt, createUser, type TestUser } from '../helpe
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
 import { renderPage, type PageOutcome } from '../helpers/page-request';
 import { useFreshDatabase } from '../helpers/reset';
+import { pdfBytes } from '../helpers/samples';
 import { trackSensitive } from '../helpers/sensitive';
 
 vi.mock('next/headers', async () => (await import('../helpers/page-request')).NEXT_HEADERS);
@@ -69,7 +71,7 @@ async function proposal(sources?: readonly unknown[]): Promise<string> {
   expectOk(res);
   return res.data!.proposalId;
 }
-const row = (id: string) => one<Record<string, unknown>>(`SELECT * FROM "AiProposal" WHERE id = $1`, [id]);
+const row = (id: string) => one(`SELECT * FROM "AiProposal" WHERE id = $1`, [id]);
 const proposals = () => count(`SELECT count(*) FROM "AiProposal"`);
 
 const page = (user: TestUser, fileId = s.caseFileId): Promise<PageOutcome> =>
@@ -100,6 +102,15 @@ async function fileBrief(caseFileId: string, partyId: string, ownerUserId: strin
   await sql(`INSERT INTO "Brief" (id, "caseFileId", "partyId", "draftId", kind, channel, paragraphs, "filedByUserId", "filedAt") VALUES ($1, $2, $3, $4, 'REPLY', 'ELECTRONIC', $5::jsonb, $6, now())`, [
     id, caseFileId, partyId, draftId, paragraphs === null ? null : JSON.stringify(paragraphs), ownerUserId,
   ]);
+  return id;
+}
+/** A brief filed as a PDF: it has no text yet (lot 8د). */
+async function scannedBrief(): Promise<string> {
+  const pdf = await storeDocument({ caseFileId: s.caseFileId, bytes: pdfBytes('brief'), mediaType: 'application/pdf', docType: 'BRIEF', title: null, visibility: 'PARTY_AND_COURT', channel: 'ELECTRONIC', declaredNature: null, generated: false, depositedByUserId: s.users.defenseLawyer.id, depositedByPartyId: s.defendantPartyId });
+  const draftId = await fileBrief(s.caseFileId, s.defendantPartyId, s.users.defenseLawyer.id, null, false);
+  await sql(`UPDATE "BriefDraft" SET "filedAt" = now() WHERE id = $1`, [draftId]);
+  const id = randomUUID();
+  await sql(`INSERT INTO "Brief" (id, "caseFileId", "partyId", "draftId", kind, channel, "documentId", "filedByUserId", "filedAt") VALUES ($1, $2, $3, $4, 'REPLY', 'ELECTRONIC', $5, $6, now())`, [id, s.caseFileId, s.defendantPartyId, draftId, pdf.id, s.users.defenseLawyer.id]);
   return id;
 }
 const applicationText = async (documentId: string, paragraphs: readonly string[]) => {
@@ -135,6 +146,7 @@ beforeEach(async () => {
   network.sent.length = 0;
   network.reply = modelAnswering('DEEPSEEK', goodSummary);
   await sql(`DELETE FROM "RateLimitHit" WHERE key LIKE 'ai-%' OR key LIKE 'actions:%'`);
+  await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2, status = 'IN_PREPARATION' WHERE id = $1`, [s.caseFileId, s.users.rapporteur.id]);
 });
 afterAll(() => {
   setOutboundTransportForTests(null);
@@ -164,10 +176,12 @@ describe('what the gate sends (F8-01)', () => {
     await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [other.caseFileId, s.users.rapporteur.id]);
     await applicationText(other.applicationDocumentId, ['نص ملف آخر']);
     const otherBrief = await fileBrief(other.caseFileId, other.defendantPartyId, other.users.defenseLawyer.id, ['نص مذكرة ملف آخر']);
-    const scan = await fileBrief(s.caseFileId, s.defendantPartyId, s.users.defenseLawyer.id, null);
+    const scan = await scannedBrief();
     const before = await proposals();
     for (const source of [{ kind: 'document', id: other.applicationDocumentId }, { kind: 'brief', id: otherBrief }, { kind: 'document', id: s.draftDocumentId }, { kind: 'brief', id: randomUUID() }, { kind: 'document', id: briefId }]) {
-      expectCode(await ask({ sources: [theApplication(), source] }), 404, 'NOT_FOUND');
+      const { result, events } = await capturingEvents(() => ask({ sources: [theApplication(), source] }));
+      expectCode(result, 404, 'NOT_FOUND');
+      expect(events.map((e) => [e.action, e.details.reason, e.caseFileId])).toEqual([['access.denied', 'OUTSIDE_FILE', null]]);
     }
     expectCode(await ask({ sources: [{ kind: 'brief', id: scan }] }), 409, 'AI_NO_TEXT');
     for (const sources of [[], [theApplication(), theApplication()], [{ ...theApplication(), text: 'نص حر' }], [{ kind: 'note', id: randomUUID() }]]) expect((await ask({ sources })).status, JSON.stringify(sources)).toBe(422);
@@ -192,12 +206,12 @@ describe('what the gate sends (F8-01)', () => {
     await sql(`UPDATE "CaseFile" SET status = 'IN_DELIBERATION' WHERE id = $1`, [s.caseFileId]);
     expectCode(await ask(), 409, 'AI_IN_DELIBERATION');
     await sql(`UPDATE "CaseFile" SET status = 'IN_PREPARATION' WHERE id = $1`, [s.caseFileId]);
-    const court = await createCourt();
-    await sql(`UPDATE "CaseFile" SET "courtId" = $2 WHERE id = $1`, [s.caseFileId, court.id]);
-    await sql(`UPDATE "RoleAssignment" SET "courtId" = $2 WHERE id = $1`, [s.users.rapporteur.roleAssignmentId, court.id]);
+    // The same function, active in his court, for his file in another one.
+    expectOk(await admin.client.post(`${ADMIN}/functions/SUMMARY/deactivate`, { courtId: s.courtId }));
     expectCode(await ask(), 409, 'AI_FUNCTION_NOT_ACTIVE');
-    await sql(`UPDATE "CaseFile" SET "courtId" = $2 WHERE id = $1`, [s.caseFileId, s.courtId]);
-    await sql(`UPDATE "RoleAssignment" SET "courtId" = $2 WHERE id = $1`, [s.users.rapporteur.roleAssignmentId, s.courtId]);
+    expectOk(await admin.client.post(`${ADMIN}/functions/SUMMARY/activate`, { courtId: (await createCourt()).id }));
+    expectCode(await ask(), 409, 'AI_FUNCTION_NOT_ACTIVE');
+    expectOk(await admin.client.post(`${ADMIN}/functions/SUMMARY/activate`, { courtId: s.courtId }));
     expect(network.sent).toEqual([]);
   });
 });

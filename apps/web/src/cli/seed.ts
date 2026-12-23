@@ -29,6 +29,7 @@ import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './se
 import { resummonLegacyEnvelopes, seedClerkServedFiles, seedSummonedFiles } from './seed-lot5';
 import { seedLot7 } from './seed-lot7';
 import { seedBriefs } from './seed-briefs';
+import { seedAiSummary } from './seed-ai-summary';
 import { seedClaimFiles } from './seed-claims';
 import { seedDemoAssistant } from './seed-lawyer-office';
 import { seedSpaceTools } from './seed-space-tools';
@@ -377,6 +378,9 @@ async function main(): Promise<void> {
   // Phase 4, lot 4ب: the brief of the defendant's counsel in file 1225, filed by the act itself and not served (seed-briefs.ts).
   const briefs = await seedBriefs(courtIds, env.SEED_DEMO_PASSWORD);
 
+  // Phase 8, lot 8ب: the words of the application and the two briefs of file 1800 (seed-ai-summary.ts).
+  const aiSummary = await seedAiSummary(courtIds, env.SEED_DEMO_PASSWORD);
+
   // Phase 4, lot 4د: the legal-aid decision registered for the defendant of file 1227.
   const legalAid = await seedLegalAid(env.MIGRATION_DATABASE_URL, courtIds);
 
@@ -405,7 +409,7 @@ async function main(): Promise<void> {
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles, claimFiles, delegations, spaceTools, compositions }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles, claimFiles, delegations, spaceTools, compositions, aiSummary }));
   await closeDb();
 }
 

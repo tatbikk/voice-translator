@@ -34,6 +34,7 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'case', path: '/cases/:caseId', guard: 'page', action: 'case.view', file: '(app)/cases/[caseId]/page.tsx' },
   // Phase 4, lot 4ك: «الآلة الحاسبة» of a file, for its judges, and «تقويم الآجال» of the lawyer and his assistant.
   { id: 'case.calculator', path: '/cases/:caseId/calculator', guard: 'page', action: 'case.calculator.use', file: '(app)/cases/[caseId]/calculator/page.tsx' },
+  { id: 'case.synthesis', path: '/cases/:caseId/synthesis', guard: 'page', action: 'case.ai.summary', file: '(app)/cases/[caseId]/synthesis/page.tsx' },
   { id: 'deadlines', path: '/deadlines', guard: 'page', action: 'deadlines.calendar.view', file: '(app)/deadlines/page.tsx' },
   // Phase 4, lot 4ب: «البحث عن ملف» with «الإدلاء بالنيابة» for the lawyer, and the editor of a brief («إيداع مذكرة», «إيداع ورقي»).
   { id: 'cases.find', path: '/cases/find', guard: 'page', action: 'counsel.appearance.file', file: '(app)/cases/find/page.tsx' },
@@ -80,6 +81,7 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'admin.account', path: '/admin/accounts/:userId', guard: 'page', action: 'admin.accounts.list', file: '(app)/admin/accounts/[userId]/page.tsx' },
   // Phase 3, lot «سجل الأعطال والشهادة الورقية»: the register for the system administrator, the judge's list of his files.
   { id: 'admin.ai-settings', path: '/admin/ai-settings', guard: 'page', action: 'admin.ai.view', file: '(app)/admin/ai-settings/page.tsx' },
+  { id: 'admin.ai-measurement', path: '/admin/ai-measurements/:measurementId', guard: 'page', action: 'admin.ai.view', file: '(app)/admin/ai-measurements/[measurementId]/page.tsx' },
   { id: 'admin.outages', path: '/admin/outages', guard: 'page', action: 'admin.outages.list', file: '(app)/admin/outages/page.tsx' },
   { id: 'outage-files', path: '/outage-files', guard: 'page', action: 'court.outage-files.list', file: '(app)/outage-files/page.tsx' },
   // Phase 4, lot 4ي: «حساب المكتب», the office or professional company of a lawyer and of his assistant (art. 625).

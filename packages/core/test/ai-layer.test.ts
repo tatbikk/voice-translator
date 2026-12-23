@@ -24,6 +24,7 @@ import {
   isModelIdentifier,
   looksLikeSecret,
   providerPermitted,
+  quotedIn,
   validateEventDetails,
   type AiFunctionDefinition,
   type AiSource,
@@ -242,6 +243,14 @@ describe('what the event log may hold of the settings', () => {
     }
     expect(() => validateEventDetails('ai.assignment.changed', { functionCode: 'SUMMARY', count: 1, chainHash: 'a'.repeat(64) })).not.toThrow();
     expect(() => validateEventDetails('ai.assignment.changed', { functionCode: 'SUMMARY', count: 1, chainHash: 'deepseek-flash' })).toThrow();
+  });
+});
+
+describe('a quote', () => {
+  it('is looked for in time, whatever the paragraph (lot 8ب)', () => {
+    const started = performance.now();
+    expect(quotedIn('1,'.repeat(200_000), '1')).toBe(false);
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 });
 

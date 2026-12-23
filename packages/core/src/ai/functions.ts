@@ -43,8 +43,11 @@ export interface AiFunctionDefinition {
 
 const OTHER_CAPABILITY: Partial<Record<AiFunctionCode, AiCapability>> = { TEXT_EXTRACTION: 'DOCUMENT_READING', DICTATION: 'TRANSCRIPTION', READ_ALOUD: 'SPEECH' };
 
+/** The functions whose lot is built, by the action that opens each. */
+const BUILT: Partial<Record<AiFunctionCode, ActionCode>> = { SUMMARY: 'case.ai.summary' };
+
 export const AI_FUNCTIONS = Object.fromEntries(
-  AI_FUNCTION_CODES.map((code): [AiFunctionCode, AiFunctionDefinition] => [code, { code, capability: OTHER_CAPABILITY[code] ?? 'TEXT', action: null }]),
+  AI_FUNCTION_CODES.map((code): [AiFunctionCode, AiFunctionDefinition] => [code, { code, capability: OTHER_CAPABILITY[code] ?? 'TEXT', action: BUILT[code] ?? null }]),
 ) as Readonly<Record<AiFunctionCode, AiFunctionDefinition>>;
 
 export function isAiFunctionCode(value: unknown): value is AiFunctionCode {

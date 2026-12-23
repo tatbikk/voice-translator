@@ -159,5 +159,14 @@
   "actions.admin.ai.function.deactivate.notified": "لا أحد.",
   "actions.admin.ai.user-cap.set.label": "حفظ سقف المستعمل",
   "actions.admin.ai.user-cap.set.effect": "يسري السقف الجديد على كل مستعمل في كل 24 ساعة، ابتداء من الطلب الموالي.",
-  "actions.admin.ai.user-cap.set.notified": "لا أحد."
+  "actions.admin.ai.user-cap.set.notified": "لا أحد.",
+  "actions.admin.ai.measurement.run.label": "قياس",
+  "actions.admin.ai.measurement.run.effect": "ترسل وثائق مفترضة ثابتة إلى هذا النموذج، واحدة واحدة، بتعليمات الوظيفة، ثم تقدرون كل ناتج. ويحتسب كل إرسال من سقفكم ومن سقف المفتاح.",
+  "actions.admin.ai.measurement.run.notified": "لا أحد.",
+  "actions.admin.ai.measurement.assess.label": "تقدير الناتج",
+  "actions.admin.ai.measurement.assess.effect": "يدون تقديركم في تقرير القياس مرة واحدة، ولا يعدل بعد ذلك.",
+  "actions.admin.ai.measurement.assess.notified": "لا أحد.",
+  "actions.case.ai.summary.label": "طلب الملخص",
+  "actions.case.ai.summary.effect": "يلخص النموذج الوثائق المختارة، ولا يكتب شيء في الملف.",
+  "actions.case.ai.summary.notified": "لا أحد."
 }

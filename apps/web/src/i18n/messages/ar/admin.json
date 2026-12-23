@@ -101,5 +101,6 @@
   "admin.form.firm": "المكتب القائم",
   "admin.form.firmNew": "مكتب جديد يكتب اسمه أدناه",
   "screens.admin-ai-settings": "إعدادات الذكاء الاصطناعي",
-  "shell.nav.aiSettings": "إعدادات الذكاء الاصطناعي"
+  "shell.nav.aiSettings": "إعدادات الذكاء الاصطناعي",
+  "screens.admin-ai-measurements-:measurementId": "تقرير القياس"
 }

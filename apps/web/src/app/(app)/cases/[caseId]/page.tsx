@@ -456,6 +456,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   // The litigant's own space, as «الحساب الشخصي» knows it: the core's action on his own contact.
   const litigant = authorize(context.subject, 'litigant.verify-contact', { kind: 'own-contact', userId: context.subject.userId }, authContext).allowed;
   const calculates = authorize(context.subject, 'case.calculator.use', resource, authContext).allowed;
+  const summarises = authorize(context.subject, 'case.ai.summary', resource, authContext).allowed;
   const readsSheet = authorize(context.subject, 'case.hearing-sheet.view', resource, authContext).allowed;
   const downloads = authorize(context.subject, 'case.file.download', resource, authContext).allowed;
   const today = moroccoDay(clock.now());
@@ -645,6 +646,11 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
           {calculates ? (
             <p className="mt-4">
               <a href={`/cases/${caseFileId}/calculator`} className={buttonClass('secondary', 'no-underline')}>{t('calculator.link')}</a>
+            </p>
+          ) : null}
+          {summarises ? (
+            <p className="mt-4">
+              <a href={`/cases/${caseFileId}/synthesis`} className={buttonClass('secondary', 'no-underline')}>{t('screens.cases-:caseId-synthesis')}</a>
             </p>
           ) : null}
           {downloads ? <FileDownloadCard t={t} caseFileId={caseFileId} /> : null}

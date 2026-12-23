@@ -211,6 +211,10 @@
     {
       "name": "20261224010000_ai_layer",
       "sha256": "c3c3a98a8782f252ee8dc6c83648bb505e0d68958817f21496efaddf02695a79"
+    },
+    {
+      "name": "20261224120000_ai_proposals",
+      "sha256": "8ad6454822e4ed5ef91a3292bc828f3d438814f7a7656098771cfa9086deefbd"
     }
   ]
 }

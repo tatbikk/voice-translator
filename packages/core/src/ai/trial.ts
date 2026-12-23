@@ -35,7 +35,7 @@ export function quotedIn(paragraph: string, quote: string): boolean {
   const endsWithDigit = /\p{N}$/u.test(quote);
   const opens = (before: string): boolean => {
     const last = before.at(-1) ?? '';
-    if (startsWithDigit) return !WORD.test(last) && !/\p{N}[.,\u066B\u066C]$/u.test(before);
+    if (startsWithDigit) return !WORD.test(last) && !/^\p{N}[.,\u066B\u066C]$/u.test(before.slice(-2));
     return !WORD.test(last) || (PARTICLES.includes(last.charCodeAt(0)) && !WORD.test(before.at(-2) ?? ''));
   };
   const closes = (after: string): boolean => !WORD.test(after.at(0) ?? '') && !(endsWithDigit && /^[.,\u066B\u066C]\p{N}/u.test(after));

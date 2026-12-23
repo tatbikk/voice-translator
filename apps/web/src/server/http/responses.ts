@@ -157,7 +157,15 @@ export type ErrorCode =
   | 'AI_DAILY_CAP'
   | 'AI_FUNCTION_NOT_READY'
   | 'AI_FUNCTION_NOT_MEASURED'
-  | 'AI_FUNCTION_NOT_ASSIGNED';
+  | 'AI_FUNCTION_NOT_ASSIGNED'
+  // Lot 8ب: a request on a file, and the end of its proposal
+  | 'AI_FUNCTION_NOT_ACTIVE'
+  | 'AI_IN_DELIBERATION'
+  | 'AI_NO_TEXT'
+  | 'AI_TOO_LARGE'
+  | 'AI_UNAVAILABLE'
+  | 'AI_PROPOSAL_CLOSED'
+  | 'AI_SOURCE_CHANGED';
 
 export interface ResponseOptions {
   readonly cookies?: readonly string[];

@@ -12,6 +12,7 @@ import { HEARING_MODES } from './procedure/hearing-day';
 import { ORDERED_CHANNELS } from './procedure/summons';
 import { BAILIFF_DECLINE_REASONS, SERVICE_ENVELOPE_PURPOSES } from './procedure/bailiff';
 import { AI_FUNCTION_CODES } from './ai/functions';
+import { MEASURE_VERDICTS } from './ai/measure';
 import { AI_PROVIDERS } from './ai/providers';
 import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
 
@@ -154,6 +155,12 @@ export const EVENT_TYPES = {
   'ai.function.activated': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), courtId: id, activationId: id }) },
   'ai.function.deactivated': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), courtId: id, activationId: id }) },
   'ai.user-cap.changed': { outcome: 'DONE', details: detailsOf({ dailyCap: count }) },
+  // Lot 8ب (decision 303): the measurement of a function, and the end of a proposal: neither its file nor whether it was accepted,
+  // which would tell how a judge thinks (conception, line 35).
+  'ai.measurement.started': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), measurementId: id }) },
+  'ai.measurement.assessed': { outcome: 'DONE', details: detailsOf({ measurementId: id, itemCode: code, verdict: z.enum(MEASURE_VERDICTS) }) },
+  'ai.measurement.completed': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), measurementId: id, valid: count, accepted: count, edited: count, rejected: count }) },
+  'ai.proposal.closed': { outcome: 'DONE', details: detailsOf({ functionCode: z.enum(AI_FUNCTION_CODES), proposalId: id }) },
   // The account's lifecycle (Phase 3, شطر 5ب; decision 130): the reason as its code, the documented reference as its
   // hash, and the number of sessions the act ended; never a name, a file or free text.
   // The outage register (Phase 3, lot «سجل الأعطال والشهادة الورقية»; decision 111; art. 639): instants and

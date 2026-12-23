@@ -134,6 +134,9 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
   { id: 'admin.ai.trial.run', method: 'POST', path: '/api/v1/admin/ai/functions/:code/trial', access: { kind: 'action', action: 'admin.ai.trial.run' }, module: '@/app/api/v1/admin/ai/functions/[code]/trial/route' },
   { id: 'admin.ai.function.activate', method: 'POST', path: '/api/v1/admin/ai/functions/:code/activate', access: { kind: 'action', action: 'admin.ai.function.activate' }, module: '@/app/api/v1/admin/ai/functions/[code]/activate/route' },
   { id: 'admin.ai.function.deactivate', method: 'POST', path: '/api/v1/admin/ai/functions/:code/deactivate', access: { kind: 'action', action: 'admin.ai.function.deactivate' }, module: '@/app/api/v1/admin/ai/functions/[code]/deactivate/route' },
+  { id: 'admin.ai.measurement.start', method: 'POST', path: '/api/v1/admin/ai/functions/:code/measurements', access: { kind: 'action', action: 'admin.ai.measurement.run' }, module: '@/app/api/v1/admin/ai/functions/[code]/measurements/route' },
+  { id: 'admin.ai.measurement.next', method: 'POST', path: '/api/v1/admin/ai/measurements/:id/next', access: { kind: 'action', action: 'admin.ai.measurement.run' }, module: '@/app/api/v1/admin/ai/measurements/[id]/next/route' },
+  { id: 'admin.ai.measurement.assess', method: 'POST', path: '/api/v1/admin/ai/measurements/:id/assess', access: { kind: 'action', action: 'admin.ai.measurement.assess' }, module: '@/app/api/v1/admin/ai/measurements/[id]/assess/route' },
   { id: 'admin.ai.user-cap.set', method: 'POST', path: '/api/v1/admin/ai/user-cap', access: { kind: 'action', action: 'admin.ai.user-cap.set' }, module: '@/app/api/v1/admin/ai/user-cap/route' },
   { id: 'admin.outages.record', method: 'POST', path: '/api/v1/admin/outages', access: { kind: 'action', action: 'admin.outages.record' }, module: '@/app/api/v1/admin/outages/route' },
   {
@@ -451,6 +454,9 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
   // Phase 4, lot 4ي: «حساب المكتب», the assistants and the firm of a lawyer (art. 625).
   // Phase 4, lot 4ك: the judge's private notes, and the whole file downloaded by a party.
   { id: 'cases.judge-notes', method: 'POST', path: '/api/v1/cases/:caseId/judge-notes', access: { kind: 'action', action: 'case.judge-notes.write' }, module: '@/app/api/v1/cases/[caseId]/judge-notes/route' },
+  // Phase 8, lot 8ب: «المذكرة التركيبية» of a file, asked and closed by its rapporteur.
+  { id: 'cases.ai.summary.request', method: 'POST', path: '/api/v1/cases/:caseId/ai/summary', access: { kind: 'action', action: 'case.ai.summary' }, module: '@/app/api/v1/cases/[caseId]/ai/summary/route' },
+  { id: 'cases.ai.summary.close', method: 'POST', path: '/api/v1/cases/:caseId/ai/summary/:proposalId/close', access: { kind: 'action', action: 'case.ai.summary' }, module: '@/app/api/v1/cases/[caseId]/ai/summary/[proposalId]/close/route' },
   { id: 'cases.archive', method: 'GET', path: '/api/v1/cases/:caseId/archive', access: { kind: 'action', action: 'case.file.download' }, module: '@/app/api/v1/cases/[caseId]/archive/route' },
   // Phase 5, lot 5أ: what the president of a hearing decides of it.
   { id: 'court.hearings.composition', method: 'POST', path: '/api/v1/court/hearings/:hearingId/composition', access: { kind: 'action', action: 'hearing.composition.fix' }, module: '@/app/api/v1/court/hearings/[hearingId]/composition/route' },

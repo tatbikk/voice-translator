@@ -37,7 +37,7 @@ const file = {
   kind: 'case',
   snapshot: {
     caseFileId: id(500), kind: 'FIRST_INSTANCE', status: 'IN_PREPARATION', courtId: COURT, panelId: PANEL, administrativeCourt: false, rapporteurUserId: id(1), expertUserId: null,
-    facts: [], parties: [], deadlines: [], presidentDeputyUserIds: [], nextSignerUserIds: [], minutesNextSignerUserIds: [], garnisheeOrganizationIds: [], summonsHolderUserIds: [],
+    facts: [], parties: [], deadlines: [], presidentDeputyUserIds: [], nextSignerUserIds: [], minutesNextSignerUserIds: [], garnisheeOrganizationIds: [], summonsCodeHolderUserIds: [],
   } as unknown as CaseSnapshot,
 } satisfies Resource;
 
@@ -122,10 +122,32 @@ describe('the check of the summary a model answers', () => {
     expect(check(withEntry(entry('أداء ٤٨٦.٠٠٠ درهم.', [3]))), 'the same number in the other digits').not.toBeNull();
   });
 
+  it('reads a reference of letters and digits whole', () => {
+    const docs = [['قيدت بالسجل التجاري رقم RC-1001B، وسلمت يوم 2026-03-12.'], REPLY];
+    const said = (text: string) => check({ sources: [block(1, { facts: [entry(text, [1])] }), block(2, { requests: [entry('رفض الطلب.', [3])] })] }, docs);
+    expect(said('السجل التجاري رقم RC-1001B، يوم 2026-03-12.')).not.toBeNull();
+    expect(said('قيدت بالسجل 1001B سنة 2026.'), 'the parts of a reference and of a date').not.toBeNull();
+    for (const text of ['السجل رقم RC-1001.', 'السجل رقم 1001C.', 'يوم 2026-03-13.']) expect(said(text), text).toBeNull();
+  });
+
   it('refuses a name its paragraphs do not hold, or that the entry does not', () => {
     expect(check(withEntry(entry('سلمت شركة جيم البضاعة.', [1], ['شركة جيم'])))).toBeNull();
     expect(check(withEntry(entry('سلمت الشركة البضاعة.', [1], ['شركة ألف للتوريدات'])))).toBeNull();
     expect(check(withEntry(entry('سلمت شركة ألف البضاعة.', [1], ['شركة أل'])))).toBeNull();
+  });
+
+  it('is not slowed by a document written to slow it', () => {
+    const long = 200_000;
+    for (const paragraph of ['1,'.repeat(long), '1/'.repeat(long), '1 '.repeat(long), 'ا'.repeat(long), '1'.repeat(long)]) {
+      const names = Array.from({ length: 20 }, (_, i) => 'ا'.repeat(i + 1));
+      const entries = Array.from({ length: 20 }, (_, i) => entry(`${names.join(' ')} ${Array.from({ length: 100 }, (_n, k) => String(i * 100 + k + 2)).join(' ')}`, [1], names));
+      const started = performance.now();
+      expect(check({ sources: [block(1, { facts: entries })] }, [[paragraph]])).toBeNull();
+      expect(performance.now() - started, paragraph.slice(0, 4)).toBeLessThan(3000);
+    }
+    const namesOf = (i: number) => Array.from({ length: 20 }, (_n, k) => `اسم${'ا'.repeat(i * 20 + k)}`);
+    const many = Array.from({ length: 11 }, (_, i) => entry(namesOf(i).join(' ').slice(0, 1500), [1], namesOf(i)));
+    expect(check({ sources: [block(1, { facts: many }), good.sources[1]] })).toBeNull();
   });
 
   it('takes out the characters nobody sees, and refuses an entry that holds nothing else, or is too long', () => {
@@ -141,7 +163,7 @@ describe('what the judge writes in its place', () => {
   const original = check(good) as SummaryOutput;
 
   it('keeps the template, the documents and their paragraphs', () => {
-    const edited = structuredClone(original) as { sources: Record<string, { text: string; paragraphs: number[] }[]>[] };
+    const edited = structuredClone(original) as unknown as { sources: Record<string, { text: string; paragraphs: number[] }[]>[] };
     edited.sources[0]!.facts![0]!.text = 'نص يكتبه القاضي، وفيه 99 رقما من عنده.';
     edited.sources[1]!.requests = [];
     expect(parseSummaryEdit(edited, counts)).toEqual(edited);

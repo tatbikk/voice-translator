@@ -28,13 +28,14 @@ export function useAiAct(messages: Record<string, string>) {
   return { id, send, reauth, busy: form.busy, error: form.error, fields: form.fields };
 }
 
-export function ActRefusal({ act, labels }: { act: { reauth: boolean; error: string | null }; labels: ReauthLabels }) {
+/** `next`: where the re-authentication returns to. */
+export function ActRefusal({ act, labels, next = PAGE }: { act: { reauth: boolean; error: string | null }; labels: ReauthLabels; next?: string }) {
   return (
     <>
       {act.reauth ? (
         <div className="mb-4">
           <Notice tone="warning">
-            {labels.reauthNeeded} <a href={`/reauth?next=${encodeURIComponent(PAGE)}`}>{labels.reauthLink}</a>
+            {labels.reauthNeeded} <a href={`/reauth?next=${encodeURIComponent(next)}`}>{labels.reauthLink}</a>
           </Notice>
         </div>
       ) : null}
