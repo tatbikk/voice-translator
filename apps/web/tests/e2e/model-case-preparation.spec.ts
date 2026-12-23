@@ -84,7 +84,7 @@ async function fileBrief(page: Page, spec: BriefSpec): Promise<void> {
   await page.getByRole('button', { name: BRIEFS.startDraft, exact: true }).click();
   await page.getByLabel(BRIEFS.text, { exact: true }).fill(spec.text);
   await page.getByRole('button', { name: BRIEFS.saveText, exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: /فقرة مرقمة/ })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /الفقرات المرقمة/ })).toBeVisible();
   if (spec.exhibit) {
     await page.getByLabel(BRIEFS.exhibitFile, { exact: true }).setInputFiles({ name: 'exhibit.pdf', mimeType: 'application/pdf', buffer: PDF() });
     await page.getByLabel(BRIEFS.exhibitType, { exact: true }).fill(spec.exhibit);
@@ -162,7 +162,7 @@ test.describe('the model case, from the appearance of the defendants’ counsel 
     await page.getByRole('button', { name: BRIEFS.startDraft, exact: true }).click();
     await page.getByLabel(BRIEFS.text, { exact: true }).fill(CASE_CLAIMS.textLine);
     await page.getByRole('button', { name: BRIEFS.saveText, exact: true }).click();
-    await expect(page.getByRole('status').filter({ hasText: /فقرة مرقمة/ })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /الفقرات المرقمة/ })).toBeVisible();
     await page.getByLabel(CASE_CLAIMS.nature, { exact: true }).selectOption({ label: CASE_CLAIMS.damages });
     await page.getByLabel(CASE_CLAIMS.amount, { exact: true }).fill('60000');
     await page.getByLabel(CASE_CLAIMS.basis, { exact: true }).fill(L.claimBasis);
