@@ -25,7 +25,7 @@ export interface DemoParty {
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
   /** the party is linked to this demo litigant's account, which accepted electronic service (lot 4هـ) */
-  readonly account?: 'litigant' | 'litigant.self';
+  readonly account?: 'litigant' | 'litigant.self' | 'litigant.aided';
 }
 
 export interface DemoClaim {
@@ -806,7 +806,7 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
     panel: 'fiFirst',
     parties: [
       { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ياء كاف للتأمين', quality: 'مدعية', legalForm: sa, address: 'الدار البيضاء، زنقة المثال، رقم 108', locality: 'casablanca', addressSource: 'DECLARED', counsel: 'lawyer.manager' },
-      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيد جيم', quality: 'مدعى عليه', address: 'الدار البيضاء، حي المثال، رقم 110', locality: 'casablanca', addressSource: 'DECLARED', litigant: true },
+      { key: 'd', side: 'DEFENDANT', personKind: 'NATURAL', name: 'السيدة ياء ألف', quality: 'مدعى عليها', address: 'الدار البيضاء، حي المثال، رقم 110', locality: 'casablanca', addressSource: 'DECLARED', account: 'litigant.aided' },
     ],
     claims: [
       { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 9_600 },

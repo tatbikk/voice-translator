@@ -2,7 +2,7 @@
 // notes and finds them again, computes a time limit and an interest with their steps, and gives an order from a ready text; the
 // notification clerk records its execution. The lawyer of the plaintiff («الأستاذة جيم سين») reads her calendar of time limits
 // with its explanation and downloads file 1251; she reads neither the judge's notes nor her opponent's legal aid. The litigant
-// («السيد جيم») reads where his case stands, what a notification means and his legal aid. Each project writes its own texts, so
+// («السيدة ياء ألف») reads where her case stands, what a notification means and her legal aid. Each project writes its own texts, so
 // the second run follows the same path.
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { DEMO_ACCOUNTS, DEMO_CASES, demoEmail } from '../../src/cli/seed-data/accounts';

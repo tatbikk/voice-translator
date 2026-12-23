@@ -184,6 +184,7 @@ cd apps/web && node --env-file=.env dist-server/seed.mjs --reset --confirm=mahka
 | `enforcement-judge@demo.mahkama.example` | القاضي ثاء | قاضي التنفيذ |
 | `litigant@demo.mahkama.example` | السيد جيم | المتقاضي |
 | `litigant.self@demo.mahkama.example` | السيدة هاء لام | المتقاضي (يودع مقاله لنفسه دون محام، القرار 120) |
+| `litigant.aided@demo.mahkama.example` | السيدة ياء ألف | المتقاضي (مستفيدة من المساعدة القضائية، الملف 1251) |
 | `administration.supervisor@demo.mahkama.example` | السيدة خاء | المسؤول عن الحساب المؤسسي |
 | `administration.litigation@demo.mahkama.example` | السيد ذال | موظف مصلحة المنازعات |
 | `state-judicial-agent@demo.mahkama.example` | السيد ضاد | الوكيل القضائي للمملكة |

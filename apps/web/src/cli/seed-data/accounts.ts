@@ -167,6 +167,8 @@ export const DEMO_USERS: readonly DemoUser[] = [
   { key: 'lawyer.partner', fullName: 'الأستاذ خاء راء', roles: [{ role: 'LAWYER', organization: 'professionalCompany' }] },
   { key: 'lawyer.manager', fullName: 'الأستاذة جيم سين', roles: [{ role: 'LAWYER', organization: 'professionalCompany', firmManager: true }] },
   { key: 'lawyer.assistant.second', fullName: 'السيد ميم راء', roles: [{ role: 'LAWYER_ASSISTANT', organization: 'professionalCompany' }] },
+  // Phase 4, lot 4ك: the litigant with legal aid of file 1251, an account of its own (the five codes per quarter hour of «litigant» are spent by other paths).
+  { key: 'litigant.aided', fullName: 'السيدة ياء ألف', roles: [{ role: 'LITIGANT' }] },
   { key: 'judge.rapporteur.ninth', fullName: 'القاضي جيم دال', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
 ];
 

@@ -103,10 +103,13 @@ export async function archiveOf(subject: UserSubject, snapshot: CaseSnapshot, ac
   }
 
   const source = parts();
+  /** the reader left: what is still read is thrown away, and no error is one */
+  let left = false;
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const next = await source.next();
+        if (left) return;
         if (next.done) controller.close();
         else controller.enqueue(next.value);
       } catch (error) {
@@ -116,6 +119,7 @@ export async function archiveOf(subject: UserSubject, snapshot: CaseSnapshot, ac
       }
     },
     async cancel() {
+      left = true;
       await source.return(undefined);
     },
   });
