@@ -625,6 +625,10 @@ const COURT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'case.prosecution.time-requested',
   'case.prosecution.time-granted',
   'case.prosecution.concluded',
+  // The text message that tells of a deposit names no envelope, and so whose it is (PH4-R-2): the court's.
+  'case.deposit.sms.sent',
+  'case.deposit.sms.skipped',
+  'case.deposit.sms.failed',
   // Lot 4ح: as their acts above.
   'case.production.requested',
   'case.production.refused',

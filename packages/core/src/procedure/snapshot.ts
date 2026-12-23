@@ -30,6 +30,8 @@ export const CASE_FACTS = [
   // defendant's side filed a brief; the month counter of the file was opened (art. 104, para. 3; س105).
   'BRIEF_UNSERVED',
   'REPLIES_LAPSED',
+  // a party still has time to reply: its limit runs, or the order granting it is on its way (art. 106; PH4-R-1)
+  'REPLY_TIME_OPEN',
   'DEFENDANT_CONCLUDED',
   'PREPARATION_MONTH_OPENED',
   'INVESTIGATION_ONGOING',

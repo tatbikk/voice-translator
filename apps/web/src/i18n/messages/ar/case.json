@@ -556,6 +556,7 @@
   "documents.addressNotice.reference": "مرجع الإشعار",
   "documents.addressNotice.closing": "قيد هذا العنوان ابتداء من تاريخ الإشعار. وللمحكمة تقدير أثره في كل طي أعد قبل ذلك.",
   "documents.addressNotice.closingElected": "يعتد بهذا المحل في هذا الملف وحده، ابتداء من تاريخ الإشعار.",
+  "documents.serviceMinutes.preparationOrder": "أمر من أوامر التجهيز",
   "documents.serviceMinutes.intro": "يشهد مكتب التبليغ بالإجراءات المتخذة لتبليغ الطرف المبين أدناه ونتيجة كل منها، كما هي مسجلة في المنصة (المادة 86 من القانون رقم 58.25).",
   "documents.serviceMinutes.party": "المطلوب تبليغه",
   "documents.serviceMinutes.lookup": "الاستعلام عن العنوان في قاعدة معطيات البطاقة الوطنية",

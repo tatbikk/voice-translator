@@ -124,6 +124,10 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
     const toCome: Where = { envelopes: { some: REPLY_ORDER_TO_COME } };
     return { holds: { AND: [granted, { NOT: running }, { NOT: toCome }] }, not: { OR: [{ NOT: granted }, running, toCome] } };
   },
+  REPLY_TIME_OPEN: (t) => {
+    const where: Where = { OR: [{ timeLimits: { some: { ruleCode: 'REPLY', status: 'RUNNING', endsAt: { gt: t.now } } } }, { envelopes: { some: REPLY_ORDER_TO_COME } }] };
+    return { holds: where, not: { NOT: where } };
+  },
   // Lot 4د: a site visit, an inquiry or a handwriting check under way, its sum deposited or owed by nobody.
   MEASURE_TO_RECORD: () => {
     const where: Where = {

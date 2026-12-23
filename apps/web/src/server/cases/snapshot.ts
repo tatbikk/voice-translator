@@ -57,6 +57,7 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   // Phase 4, lot 4ج: from the briefs and the limits of the file (decision 103; arts. 104 and 106).
   'BRIEF_UNSERVED',
   'REPLIES_LAPSED',
+  'REPLY_TIME_OPEN',
   'DEFENDANT_CONCLUDED',
   'PREPARATION_MONTH_OPENED',
   // an envelope of service dispatched by the bailiff that has no bailiff (art. 87; lot 6أ, decision 140)
@@ -599,7 +600,8 @@ export async function caseSnapshot(
     where: { caseFileId, ...REPLY_ORDER_TO_COME },
     select: { id: true },
   });
-  if (replies.length > 0 && !replyToCome && !replies.some((t) => t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime())) facts.add('REPLIES_LAPSED');
+  if (replyToCome || replies.some((t) => t.status === 'RUNNING' && t.endsAt.getTime() > now.getTime())) facts.add('REPLY_TIME_OPEN');
+  else if (replies.length > 0) facts.add('REPLIES_LAPSED');
   // The defendant's side filed its conclusions with the rapporteur (art. 104; س105), a claim being none (lot 4ط), and the month counter was opened.
   const concluded = await db.brief.findFirst({
     where: { caseFileId, filedAfterReady: false, kind: { in: [...CONCLUSION_KINDS] }, partyId: { in: file.parties.filter((p) => ['DEFENDANT', 'GUARANTOR', 'RESPONDENT'].includes(p.side)).map((p) => p.id) } },

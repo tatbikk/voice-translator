@@ -1178,14 +1178,14 @@ const replyDeadline: ActExecutor<{ partyIds: string[]; days: number }> = {
   },
 };
 
-const caseReady: ActExecutor<{ hearingId: string; unservedReason: string | null }> = {
+const caseReady: ActExecutor<{ hearingId: string; unservedReason: string | null; unservedBriefIds: string[] }> = {
   input: 'json',
   async prepare(input, _caseFileId, _now, subject) {
     const parsed = DeclareReadyBody.safeParse(input.body ?? {});
     if (!parsed.success) return invalid('BODY');
     const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
     if (refusedSigning) return refusedSigning;
-    return { ok: true, value: { hearingId: parsed.data.hearingId, unservedReason: parsed.data.unservedReason ?? null } };
+    return { ok: true, value: { hearingId: parsed.data.hearingId, unservedReason: parsed.data.unservedReason ?? null, unservedBriefIds: parsed.data.unservedBriefIds ?? [] } };
   },
   async run(context) {
     const { tx, caseFileId, snapshot, subject, actor, now, value } = context;

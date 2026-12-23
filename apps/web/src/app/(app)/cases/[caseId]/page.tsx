@@ -299,7 +299,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const shortNoticeAct = actions.find((a) => a.code === 'case.expert.authorize-short-notice');
   const choice = transmitAct ? await missionChoice(context.subject, resource.snapshot, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() }) : null;
   const readyHearings = readyAct ? await readyHearingsOf(resource.snapshot, clock.now()) : [];
-  const unservedBriefs = view.briefs.some((b) => !b.served && !b.afterReady);
+  const unservedBriefs = view.briefs.filter((b) => !b.served && !b.afterReady).map((b) => b.id);
   const assessAll = { served: assessLines('served'), refused: assessLines('refused'), failed: assessLines('failed') };
   const linesOf = (a: (typeof actions)[number]): ActButtonProps['lines'] => ({
     effectLabel: t('actions.confirm.effect'),

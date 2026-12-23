@@ -9,7 +9,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { clock } from '../clock';
 import type { PrintContext } from './order-print';
-import { depositedLabelKey } from './deposit';
+import { depositedLabelKey, serviceVisibility } from './deposit';
 
 // The bailiff's certificate printed and joined to the file (art. 85: «يجب أن يرجع المكلف بالتبليغ شهادة التسليم إلى كتابة
 // الضبط بعد توقيعه عليها وتضم إلى الملف»; conception, «تلقي شواهد التسليم»; lot 6ب). From the certificate's row: what art. 85
@@ -45,6 +45,7 @@ export async function printBailiffCertificate(certificateId: string, context: Pr
       recordedByUserId: true,
       envelope: {
         select: {
+        partyId: true,
           caseFileId: true,
           purpose: true,
           documentId: true,
@@ -148,7 +149,7 @@ export async function printBailiffCertificate(certificateId: string, context: Pr
         generated: true,
         simulated: false,
         // Joined to the file (art. 85): open to whoever the file is open to, as the paper certificate (F3-16 stands).
-        visibility: 'CASE',
+        ...serviceVisibility(envelope),
       },
       { legalBasis },
     );

@@ -36,6 +36,8 @@ export const ServeBriefBody = z.strictObject({ briefId: z.uuid(), partyIds, secr
 export const ReplyDeadlineBody = z.strictObject({ partyIds, days: z.number().int().min(1).max(90), secret });
 export const DeclareReadyBody = z.strictObject({
   hearingId: z.uuid(),
+  /** the briefs not served the rapporteur was shown, which his reason is given for (PH4-R-4) */
+  unservedBriefIds: z.array(z.uuid()).max(500).optional(),
   unservedReason: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(2000)).optional(),
   secret,
 });
@@ -228,12 +230,16 @@ export async function grantReplyDeadline(
 /** «اعتبار القضية جاهزة» (case.declare-ready, art. 106): the hearing, the order, its notice served to every party. */
 export async function declareReady(
   tx: Tx,
-  input: ActInput & { readonly value: { readonly hearingId: string; readonly unservedReason: string | null } },
+  input: ActInput & { readonly value: { readonly hearingId: string; readonly unservedReason: string | null; readonly unservedBriefIds: readonly string[] } },
 ): Promise<ServeOutcome<{ documentId: string; hearingId: string; envelopes: ServedEnvelope[] }>> {
   const { caseFileId, snapshot, subject, actor, now, legalBasis, value } = input;
   // A brief filed and not served is named by the reason the rapporteur states (س74, provisional).
-  const unserved = await tx.brief.count({ where: { caseFileId, servedAt: null, filedAfterReady: false } });
+  const waiting = await tx.brief.findMany({ where: { caseFileId, servedAt: null, filedAfterReady: false }, select: { id: true } });
+  const unserved = waiting.length;
   if (unserved > 0 && value.unservedReason === null) return refuse('UNSERVED_REASON', 422, 'UNSERVED_REASON_REQUIRED');
+  // His reason is for the briefs he was shown: one filed since, never served after this act, is shown to him first (PH4-R-4).
+  const shown = new Set(value.unservedBriefIds);
+  if (shown.size !== unserved || !waiting.every((b) => shown.has(b.id))) return refuse('BRIEFS_CHANGED', 409, 'BRIEFS_CHANGED');
   const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { nextHearingId: true } });
   // The hearing set already stays; another is set as «تعيين الجلسة» sets one: of the panel, of the court, to come.
   if (file.nextHearingId !== value.hearingId) {
