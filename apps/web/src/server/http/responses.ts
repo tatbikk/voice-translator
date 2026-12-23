@@ -70,6 +70,14 @@ export type ErrorCode =
   | 'SHORT_NOTICE_RAISED'
   | 'RAPPORTEUR_NOT_SITTING'
   | 'PROSECUTION_TIME_RUNNING'
+  // lot 5ج: the minutes written over another version, or without what took place; a withdrawal or a settlement that is not its party's;
+  // a text the president may not sign as it is; the register out of its turn, or before every minutes is signed
+  | 'MINUTES_CHANGED'
+  | 'MINUTES_INCOMPLETE'
+  | 'DECLARATION_INVALID'
+  | 'MINUTES_NOT_SIGNABLE'
+  | 'REGISTER_NOT_NOW'
+  | 'HEARING_MINUTES_PENDING'
   | 'DEPUTY_NOT_ELIGIBLE'
   | 'DELEGATION_PERIOD_INVALID'
   | 'DELEGATION_ENDED'

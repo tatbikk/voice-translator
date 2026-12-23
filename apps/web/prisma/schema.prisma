@@ -359,6 +359,10 @@ model User {
   attendancesMarked       HearingAttendance[]     @relation("AttendanceRecorder")
   hearingDecisions        HearingDecision[]       @relation("HearingDecider")
   hearingModesDecided     HearingModeDecision[]
+  signatures              Signature[]             @relation("SignatureSigner")
+  minutesWritten          HearingMinutes[]
+  minutesReturned         HearingMinutesReturn[]
+  registersSigned         HearingRegisterSignature[]
 }
 
 model RoleAssignment {
@@ -398,6 +402,8 @@ model RoleAssignment {
 
   compositionsFixed HearingComposition[]
   hearingDecisions  HearingDecision[]
+  signatures        Signature[]
+  registersSigned   HearingRegisterSignature[]
 
   delegationsGranted CourtDelegation[]      @relation("DelegationGrantor")
   assignmentsActed   RapporteurAssignment[] @relation("AssignmentActor")
@@ -771,6 +777,7 @@ model CaseFile {
   feeOrders               ExpertFeeOrder[]
   // lot 5ب: the decisions taken on it, and the one that reserved it while it is in deliberation (trigger CaseFile_reservation_guard)
   hearingDecisions        HearingDecision[]
+  hearingMinutes          HearingMinutes[]
   reservationId           String?           @unique @db.Uuid
   reservation             HearingDecision?  @relation("CaseReservation", fields: [reservationId], references: [id], onDelete: Restrict)
 
@@ -809,6 +816,8 @@ model Hearing {
   modeDecisions HearingModeDecision[]
   /// the decisions that sent a file to it (lot 5ب)
   decisionsTo   HearingDecision[]
+  /// «سجل الجلسة» (lot 5ج)
+  register      HearingRegister?
 
   @@index([courtId, startsAt])
   @@index([benchPresidentUserId])
@@ -895,6 +904,87 @@ model HearingDecision {
 
   @@index([caseFileId])
   @@index([toHearingId])
+}
+
+/// The minutes of a file in a hearing (position 0), and each annex that corrects them (lot 5ج; art. 91; decision 164): the clerk's draft
+/// until he signs it, unchanged under his signature, closed for good by the president's (trigger HearingMinutes_guard).
+model HearingMinutes {
+  id              String                 @id @db.Uuid
+  caseFileId      String                 @db.Uuid
+  caseFile        CaseFile               @relation(fields: [caseFileId], references: [id], onDelete: Restrict)
+  listingId       String                 @db.Uuid
+  listing         HearingListing         @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  position        Int
+  /// of the draft: what its clerk read is what he writes over, and signs
+  version         Int
+  /// «ما راج بالجلسة» and «ما أدلي به», in the clerk's words; never in the event log
+  proceedings     String                 @default("")
+  submissions     String                 @default("")
+  /// core, MinutesDeclaration[] (arts. 8 and 189)
+  declarations    Json                   @default("[]")
+  /// of an annex: what it corrects
+  correction      String?
+  writtenByUserId String                 @db.Uuid
+  writtenBy       User                   @relation(fields: [writtenByUserId], references: [id], onDelete: Restrict)
+  writtenAt       DateTime               @db.Timestamptz(3)
+  /// the text the clerk signed, and the circle of the two signatures on it; none while it is written
+  documentId      String?                @unique @db.Uuid
+  document        Document?              @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  circleId        String?                @unique @db.Uuid
+  circle          SignatureCircle?       @relation(fields: [circleId], references: [id], onDelete: Restrict)
+  submittedAt     DateTime?              @db.Timestamptz(3)
+  signedAt        DateTime?              @db.Timestamptz(3)
+  returns         HearingMinutesReturn[]
+
+  @@unique([listingId, position])
+  @@index([caseFileId])
+}
+
+/// Minutes given back to their clerk before the president signed, with what he remarked; written once (trigger HearingMinutesReturn_guard).
+model HearingMinutesReturn {
+  id               String         @id @db.Uuid
+  minutesId        String         @db.Uuid
+  minutes          HearingMinutes @relation(fields: [minutesId], references: [id], onDelete: Restrict)
+  /// the text given back, which stays as it was signed
+  documentId       String         @unique @db.Uuid
+  document         Document       @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  reason           String
+  returnedByUserId String         @db.Uuid
+  returnedBy       User           @relation(fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  returnedAt       DateTime       @db.Timestamptz(3)
+
+  @@index([minutesId])
+}
+
+/// «سجل الجلسة» (arts. 91 and 112; lot 5ج): made once from the decisions of a hearing closed; no document of a file.
+model HearingRegister {
+  id         String                     @id @db.Uuid
+  hearingId  String                     @unique @db.Uuid
+  hearing    Hearing                    @relation(fields: [hearingId], references: [id], onDelete: Restrict)
+  /// the exact text its hash is of
+  content    String
+  sha256     String                     @db.Char(64)
+  recordedAt DateTime                   @db.Timestamptz(3)
+  signatures HearingRegisterSignature[]
+}
+
+/// Position 0 its clerk, 1 its president (trigger HearingRegisterSignature_guard).
+model HearingRegisterSignature {
+  id                     String          @id @db.Uuid
+  registerId             String          @db.Uuid
+  register               HearingRegister @relation(fields: [registerId], references: [id], onDelete: Restrict)
+  position               Int
+  signerUserId           String          @db.Uuid
+  signer                 User            @relation(fields: [signerUserId], references: [id], onDelete: Restrict)
+  signerRoleAssignmentId String          @db.Uuid
+  signerRoleAssignment   RoleAssignment  @relation(fields: [signerRoleAssignmentId], references: [id], onDelete: Restrict)
+  signerRole             String
+  documentSha256         String          @db.Char(64)
+  signedAt               DateTime        @db.Timestamptz(3)
+  provider               String
+  providerRef            String
+
+  @@unique([registerId, position])
 }
 
 /// «نمط انعقاد الجلسة» decided by its president before it begins (art. 630; lot 5أ): written once each, the last governs; a
@@ -1229,6 +1319,9 @@ model Document {
   // lot 5أ
   conclusionMentions            ConclusionsMention[]
   writtenOrder                  WrittenOrder?
+  // lot 5ج
+  hearingMinutes                HearingMinutes?
+  hearingMinutesReturn          HearingMinutesReturn?
 
   @@index([caseFileId])
   @@index([attestsDocumentId])
@@ -1511,6 +1604,8 @@ model HearingListing {
   // Phase 5, lot 5ب
   attendances HearingAttendance[]
   decision    HearingDecision?
+  // lot 5ج: the minutes, then each annex to them
+  minutes     HearingMinutes[]
 
   @@index([hearingId])
   @@index([caseFileId])
@@ -1855,6 +1950,7 @@ model SignatureCircle {
 
   signatures Signature[]
   decisions  Decision[]
+  minutes    HearingMinutes?
 
   @@index([documentId])
 }
@@ -1865,7 +1961,9 @@ model Signature {
   circle                 SignatureCircle @relation(fields: [circleId], references: [id])
   position               Int
   signerUserId           String          @db.Uuid
+  signer                 User            @relation("SignatureSigner", fields: [signerUserId], references: [id], onDelete: Restrict)
   signerRoleAssignmentId String          @db.Uuid
+  signerRoleAssignment   RoleAssignment  @relation(fields: [signerRoleAssignmentId], references: [id], onDelete: Restrict)
   signerRole             String
   documentSha256         String          @db.Char(64)
   /// platform time

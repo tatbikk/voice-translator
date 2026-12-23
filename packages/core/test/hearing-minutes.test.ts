@@ -76,6 +76,7 @@ const file = (rows: readonly MinutesRow[], shape: Partial<CaseSnapshot> = {}): C
     nextSignerUserIds: [],
     minutesNextSignerUserIds: duties.signers,
     minutesWriterUserIds: duties.writers,
+    minutesClerkSignerUserIds: duties.clerkSigners,
     minutesCorrectorUserIds: duties.correctors,
     garnisheeOrganizationIds: [],
     summonsCodeHolderUserIds: [],
@@ -132,10 +133,10 @@ describe('lot 5ج: whose turn the minutes are', () => {
     expect([acts(clerk, two), acts(otherClerk, two), acts(president, two)]).toEqual([[], [RECORD], [SIGN, RETURN]]);
   });
 
-  it('are signed, and given back with a reason', () => {
+  it('are signed, and given back without a signature', () => {
     const of = (code: string) => PROCEDURE_ACTIONS.find((a) => a.code === code);
     expect([of(RECORD)?.signature, of(SIGN)?.signature, of(RETURN)?.signature, of(CORRECT)?.signature]).toEqual([false, true, false, true]);
-    expect([of(RETURN)?.reasonRequired, of(SIGN)?.awaited]).toEqual([true, true]);
+    expect(of(SIGN)?.awaited).toBe(true);
     for (const code of ACTS) {
       expect(of(code)?.articles, code).toContain(91);
       expect([of(code)?.nextStatus, of(code)?.level], code).toEqual([null, 'HUMAN_DECISION']);

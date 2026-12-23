@@ -148,6 +148,10 @@ async function main(): Promise<void> {
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "HearingComposition", "HearingModeDecision", "ConclusionsMention" FROM ${ident}`);
     // Phase 5, lot 5ب: so are the presences and the decisions of a hearing (triggers HearingAttendance_guard and HearingDecision_guard).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "HearingAttendance", "HearingDecision" FROM ${ident}`);
+    // Phase 5, lot 5ج: minutes are never deleted, and change until both signed (trigger HearingMinutes_guard); given back, the
+    // register of a hearing and its signatures are written once.
+    await client.query(`REVOKE DELETE, TRUNCATE ON "HearingMinutes" FROM ${ident}`);
+    await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "HearingMinutesReturn", "HearingRegister", "HearingRegisterSignature" FROM ${ident}`);
     // Phase 3, lot 4و: «الأمر بالتبليغ بطريقة أخرى» is written once per party, never changed nor deleted;
     // the latest of a party governs its next summons (art. 83, decision 86).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "ServiceChannelOrder" FROM ${ident}`);

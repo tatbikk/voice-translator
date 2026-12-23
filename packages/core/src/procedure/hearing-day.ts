@@ -38,6 +38,8 @@ export interface HearingSnapshot {
   readonly pronounces: boolean;
   /** the last version of its composition */
   readonly composition: HearingComposition | null;
+  /** how many of the two who sign its register have: its clerk, then its president (lot 5ج); absent for none */
+  readonly registerSignatures?: number;
 }
 
 /** The judges beside the president: three sit at the second degree (art. 367); at the first, «رئيس الهيئة وعضواها» (study, line 291; س141). */

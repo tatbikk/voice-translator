@@ -111,8 +111,8 @@ export const CASE_FACTS = [
   'PREPARATION_SERVICE_FAILED',
   // Lot 4ك (derived, never written; procedure/written-orders.ts): an order in the judge's own words waits for its office.
   'WRITTEN_ORDER_AWAITED',
-  'MINUTES_RECORDED',
-  'MINUTES_SIGNED',
+  // Lot 5ج (derived, never written): the file was decided on in a hearing whose minutes nobody began (art. 91).
+  'MINUTES_TO_WRITE',
   'JUDGMENT_DRAFTED',
   'SIGNATURE_CIRCLE_OPEN',
   'SIGNATURES_COMPLETE',
@@ -310,8 +310,17 @@ export interface CaseSnapshot {
   readonly nextSignerUserIds: readonly string[];
   /** the documents whose open circle waits for one of nextSignerUserIds (review P1-S-03) */
   readonly nextSignerDocumentIds?: readonly string[];
-  /** who must sign the hearing minutes now */
+  /** the presidents whose signature the minutes of the file in a hearing wait for, or an annex to them (hearing-minutes.ts, minutesDuties; lot 5ج) */
   readonly minutesNextSignerUserIds: readonly string[];
+  /** the clerks who may write such minutes now, those who may sign them, and those who may correct signed ones by an annex; absent for none */
+  readonly minutesClerkSignerUserIds?: readonly string[];
+  readonly minutesWriterUserIds?: readonly string[];
+  readonly minutesCorrectorUserIds?: readonly string[];
+  /**
+   * the documents of minutes, and of annexes to them, not signed by both, or given back: known to their clerk and their president alone
+   * (lot 5ج; س143); absent for none
+   */
+  readonly unsignedMinutes?: readonly { readonly documentId: string; readonly clerkUserId: string; readonly presidentUserId: string }[];
   /** banks holding a garnishment of this enforcement file */
   readonly garnisheeOrganizationIds: readonly string[];
   /** lawyers who presented the summons code of this file in this request */

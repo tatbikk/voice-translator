@@ -44,8 +44,12 @@ export type Relation =
   | 'GARNISHEE'
   /** whose turn it is in the judgment's signature circle */
   | 'NEXT_SIGNER'
-  /** whose turn it is to sign the hearing minutes */
+  /** the president whose signature the minutes of the file in a hearing wait for, or an annex to them (lot 5ج) */
   | 'MINUTES_SIGNER'
+  /** the clerk who writes such minutes now, who signs them, and who may correct signed ones by an annex (lot 5ج) */
+  | 'MINUTES_WRITER'
+  | 'MINUTES_CLERK_SIGNER'
+  | 'MINUTES_CORRECTOR'
   /** a lawyer admitted before the Court of Cassation */
   | 'CASSATION_ACCREDITED'
   /** the bailiff the envelope is assigned to */
@@ -192,6 +196,9 @@ export function subjectMayHold(subject: UserSubject, relation: Relation): boolea
     case 'LITIGANT':
     case 'NEXT_SIGNER':
     case 'MINUTES_SIGNER':
+    case 'MINUTES_WRITER':
+    case 'MINUTES_CLERK_SIGNER':
+    case 'MINUTES_CORRECTOR':
     case 'CASSATION_ACCREDITED':
       return true;
     case 'PRESIDENT_DEPUTY':
@@ -265,6 +272,12 @@ export function holdsRelation(subject: UserSubject, snapshot: CaseSnapshot, rela
       return snapshot.nextSignerUserIds.includes(user);
     case 'MINUTES_SIGNER':
       return snapshot.minutesNextSignerUserIds.includes(user);
+    case 'MINUTES_WRITER':
+      return (snapshot.minutesWriterUserIds ?? []).includes(user);
+    case 'MINUTES_CLERK_SIGNER':
+      return (snapshot.minutesClerkSignerUserIds ?? []).includes(user);
+    case 'MINUTES_CORRECTOR':
+      return (snapshot.minutesCorrectorUserIds ?? []).includes(user);
     case 'CASSATION_ACCREDITED':
       return snapshot.cassationAccreditedUserIds.includes(user);
     case 'AGENT':

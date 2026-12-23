@@ -6,6 +6,7 @@ import { delegatingLawyers, isLawyerAssistantRole, preparesDraftOf } from './law
 import { holdsBarStanding } from './lifecycle';
 import { DEPUTY_ROLES } from './procedure/conditions';
 import { compositionOpen, followsHearing, modeOpen, presidesHearing, sessionClosable, sessionOpenable } from './procedure/hearing-day';
+import { registerTurn, signsRegister } from './procedure/hearing-minutes';
 import type { AuthorizationContext, Resource, Subject } from './subject';
 
 export type ConditionCode =
@@ -46,7 +47,9 @@ export type ConditionCode =
   | 'COMPOSITION_OPEN'
   | 'SESSION_OPENABLE'
   | 'SESSION_CLOSABLE'
-  | 'HEARING_MODE_OPEN';
+  | 'HEARING_MODE_OPEN'
+  | 'SIGNS_REGISTER'
+  | 'REGISTER_TURN';
 
 export type ConditionFailure = 'NOT_FOUND' | 'CONDITION_NOT_MET' | 'MODE_NOT_PERMITTED';
 
@@ -293,5 +296,14 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
   HEARING_MODE_OPEN: {
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource, context) => resource?.kind === 'hearing' && modeOpen(resource.snapshot, platformTime(context)),
+  },
+  // Lot 5ج: «سجل الجلسة» is signed by the clerk and the president of the composition that sat, each in his turn.
+  SIGNS_REGISTER: {
+    onFail: 'NOT_FOUND',
+    test: (subject, resource) => subject.kind === 'user' && resource?.kind === 'hearing' && signsRegister(subject, resource.snapshot),
+  },
+  REGISTER_TURN: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (subject, resource) => subject.kind === 'user' && resource?.kind === 'hearing' && registerTurn(subject, resource.snapshot),
   },
 };

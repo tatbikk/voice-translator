@@ -36,7 +36,7 @@ import { dashboardFor, type WaitingItem } from '@/server/dashboard/service';
 import { PAGE_SIZE, type Page } from '@/server/lists/paging';
 import { one, runtime, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, type CourtFixture, type TestUser } from '../helpers/factories';
-import { composeAndOpen, markEveryonePresent } from '../helpers/hearings';
+import { composeAndOpen, draftMinutes, giveBackInHearing, markEveryonePresent } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 
 useFreshDatabase();
@@ -196,8 +196,8 @@ async function judgment(caseFileId: string, signers: readonly TestUser[], signed
   const circleId = randomUUID();
   const list = await Promise.all(signers.map(async (u) => ({ userId: u.id, roleAssignmentId: u.roleAssignmentId, role: (await subjectOf(u)).role })));
   await sql(
-    `INSERT INTO "SignatureCircle" (id, "documentId", purpose, signers, "documentSha256", status, "openedAt") VALUES ($1, $2, 'JUDGMENT', $3::jsonb, $4, $5::"CircleStatus", now())`,
-    [circleId, documentId, JSON.stringify(list), sha, status],
+    `INSERT INTO "SignatureCircle" (id, "documentId", purpose, signers, "documentSha256", status, "openedAt") VALUES ($1, $2, 'JUDGMENT', $3::jsonb, $4, 'OPEN', now())`,
+    [circleId, documentId, JSON.stringify(list), sha],
   );
   for (let position = 0; position < signed; position += 1) {
     const signer = list[position];
@@ -208,6 +208,7 @@ async function judgment(caseFileId: string, signers: readonly TestUser[], signed
       [randomUUID(), circleId, position, signer.userId, signer.roleAssignmentId, signer.role, sha, `ref-${String(position)}`],
     );
   }
+  if (status === 'COMPLETED') await sql(`UPDATE "SignatureCircle" SET status = 'COMPLETED', "completedAt" = now() WHERE id = $1`, [circleId]);
   await sql(
     `INSERT INTO "Decision" (id, "caseFileId", kind, "subjectCode", "documentId", "signatureCircleId", "issuedAt") VALUES ($1, $2, 'JUDGMENT', 'MERITS', $3, $4, now())`,
     [randomUUID(), caseFileId, documentId, circleId],
@@ -300,12 +301,17 @@ beforeAll(async () => {
   await judgment(pronounceLater, [presidentA, clerkA], 2, 'COMPLETED');
   const inSession = await file(courtA, { at: daysAgo(20), status: 'READY', panel: panelA });
   // In session: opened by the president of its composition, its presences marked by its clerk (lot 5ب).
-  const sitting = await hearing(inSession, courtA, panelA, new Date(Math.max(DAY_START.getTime(), NOW.getTime() - 60_000)));
-  const member = () => createUser({ roles: [{ role: 'PANEL_MEMBER', courtId: courtA.id, panelId: panelA }], label: 'sitting-member' });
-  await sql(`INSERT INTO "HearingListing" (id, "hearingId", "caseFileId", "listedAt") VALUES ($1, $2, $3, $4)`, [randomUUID(), sitting, inSession, daysAgo(10)]);
-  await party(inSession);
-  await composeAndOpen(sitting, { president: users.presidentA, members: [await member(), await member()], clerk: users.clerkA });
-  await markEveryonePresent(inSession, users.clerkA);
+  const seat = (court: typeof courtA, panel: string) => () => createUser({ roles: [{ role: 'PANEL_MEMBER', courtId: court.id, panelId: panel }], label: 'sitting-member' });
+  /** The file listed in a hearing opened today, its presences marked by the clerk. */
+  const sit = async (id: string, court: typeof courtA, panel: string, president: TestUser, clerk: TestUser): Promise<void> => {
+    const sitting = await hearing(id, court, panel, new Date(Math.max(DAY_START.getTime(), NOW.getTime() - 60_000)));
+    await sql(`INSERT INTO "HearingListing" (id, "hearingId", "caseFileId", "listedAt") VALUES ($1, $2, $3, $4)`, [randomUUID(), sitting, id, daysAgo(10)]);
+    await party(id);
+    const member = seat(court, panel);
+    await composeAndOpen(sitting, { president, members: [await member(), await member()], clerk });
+    await markEveryonePresent(id, clerk);
+  };
+  await sit(inSession, courtA, panelA, users.presidentA, users.clerkA);
   awaited.presidentA.push([inSession, label('case.hearing.adjourn')]);
 
   // The hearing clerk: the minutes of a hearing held, a judgment served in the hearing.
@@ -314,18 +320,26 @@ beforeAll(async () => {
   awaited.clerkA.push([served, label('case.judgment.serve-in-hearing')]);
   const servedAlready = await file(courtA, { at: daysAgo(69), status: 'JUDGMENT_ISSUED' });
   await party(servedAlready, { facts: ['ATTENDED_PRONOUNCEMENT', 'JUDGMENT_SERVED'] });
+  // Decided on in a hearing (lot 5ج): the minutes nobody began, then those its clerk wrote and has not signed.
+  const decided = async (id: string, court: typeof courtA, panel: string, president: TestUser, clerk: TestUser, options: { drafted: boolean }): Promise<void> => {
+    await sit(id, court, panel, president, clerk);
+    const listingId = await giveBackInHearing(id, president);
+    if (options.drafted) await draftMinutes(id, listingId, clerk);
+  };
   const held = await file(courtA, { at: daysAgo(60), status: 'READY', panel: panelA });
-  await hearing(held, courtA, panelA, daysAgo(2), daysAgo(2));
+  await decided(held, courtA, panelA, users.presidentA, users.clerkA, { drafted: false });
   awaited.clerkA.push([held, label('case.minutes.record')]);
-  const recorded = await file(courtA, { at: daysAgo(59), status: 'READY', panel: panelA, facts: ['MINUTES_RECORDED'] });
-  await hearing(recorded, courtA, panelA, daysAgo(2), daysAgo(2));
-  awaited.clerkA.push([inSession, label('case.minutes.record')]);
-  // Court B: the minutes of a hearing held, and minutes recorded but not signed.
+  const recorded = await file(courtA, { at: daysAgo(59), status: 'READY', panel: panelA });
+  await decided(recorded, courtA, panelA, users.presidentA, users.clerkA, { drafted: true });
+  awaited.clerkA.push([recorded, label('case.minutes.sign')]);
+  // Court B, the same: its own clerk's alone.
+  const presidentB = await createUser({ roles: [{ role: 'PANEL_PRESIDENT', courtId: courtB.id, panelId: panelB }], label: 'president-b' });
   const heldB = await file(courtB, { at: daysAgo(65), status: 'READY', panel: panelB });
-  await hearing(heldB, courtB, panelB, daysAgo(3), daysAgo(3));
+  await decided(heldB, courtB, panelB, presidentB, users.clerkB, { drafted: false });
   awaited.clerkB.push([heldB, label('case.minutes.record')]);
-  seeded.courtBMinutes = await file(courtB, { at: daysAgo(64), status: 'READY', panel: panelB, facts: ['MINUTES_RECORDED'] });
-  await hearing(seeded.courtBMinutes, courtB, panelB, daysAgo(3), daysAgo(3));
+  seeded.courtBMinutes = await file(courtB, { at: daysAgo(64), status: 'READY', panel: panelB });
+  await decided(seeded.courtBMinutes, courtB, panelB, presidentB, users.clerkB, { drafted: true });
+  awaited.clerkB.push([seeded.courtBMinutes, label('case.minutes.sign')]);
 
   // The lawyer: the deposit of his client, due within its limit or authorized.
   for (let i = 0; i < NOISE; i += 1) {
@@ -429,11 +443,11 @@ describe('a list never selects outside the files the user may open', () => {
     expect(Object.keys(scope)).not.toContain('scopeWhere');
   });
 
-  it('counts no file of another court through a relation the query cannot read from a column of the file', async () => {
+  it('counts no file of another court through the minutes that wait for the clerk of a hearing', async () => {
     const subject = await subjectOf(users.clerkA);
     const db = getDb();
     const minutes = await db.caseFile.count({ where: scope.scopesWhere(subject, NOW, actionScope(subject, 'case.minutes.sign')) });
-    expect(minutes).toBe(0);
+    expect(minutes).toBe(1);
     const ids = (await db.caseFile.findMany({ where: scope.scopesWhere(subject, NOW, awaitedScope(subject)), select: { id: true } })).map((f) => f.id);
     expect(ids).not.toContain(seeded.courtBMinutes);
     expect(new Set(ids)).toEqual(new Set(awaited.clerkA.map(([id]) => id)));

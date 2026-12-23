@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { documentStore } from '@/server/documents/store';
 import { openSignatureCircle, setSigningSecret, signDocument, verifyDocumentSignatures } from '@/server/signature/service';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
-import { activeLockouts, one, sql } from '../helpers/db';
+import { activeLockouts, forging, one, sql } from '../helpers/db';
 import { useFreshDatabase } from '../helpers/reset';
 
 useFreshDatabase();
@@ -108,10 +108,12 @@ describe('verification reads the signer, role, circle and position from the reco
 
   async function copyOf(row: Row, changes: Partial<Row>): Promise<string> {
     const copy = { ...row, ...changes };
-    const [inserted] = await sql<{ id: string }>(
-      `INSERT INTO "Signature" (id, "circleId", position, "signerUserId", "signerRoleAssignmentId", "signerRole", "documentSha256", "signedAt", provider, "providerRef")
-       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-      [copy.circleId, copy.position, copy.signerUserId, copy.signerRoleAssignmentId, copy.signerRole, copy.documentSha256, copy.signedAt, copy.provider, copy.providerRef],
+    const [inserted] = await forging(() =>
+      sql<{ id: string }>(
+        `INSERT INTO "Signature" (id, "circleId", position, "signerUserId", "signerRoleAssignmentId", "signerRole", "documentSha256", "signedAt", provider, "providerRef")
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [copy.circleId, copy.position, copy.signerUserId, copy.signerRoleAssignmentId, copy.signerRole, copy.documentSha256, copy.signedAt, copy.provider, copy.providerRef],
+      ),
     );
     if (!inserted) throw new Error('copy not inserted');
     return inserted.id;

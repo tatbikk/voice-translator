@@ -1,14 +1,15 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import { SECURITY_POLICY, openCircle, signCircle, type LegalBasis, type RoleCode, type SignatureCircleState } from '@mahkama/core';
+import { formatMoroccoDate, formatMoroccoTime, SECURITY_POLICY, openCircle, signCircle, type LegalBasis, type RoleCode, type SignatureCircleState } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { asJson } from '../json';
 import { documentBytes } from '../documents/service';
 import { appendEvent, appendStandaloneEvent, eventTransaction, type EventActor } from '../events/append';
-import { activeLock, attemptsFor, DEFAULT_BUCKET, markAttemptSucceeded, reserveAttempt } from '../auth/attempts';
+import { activeLock, attemptsFor, DEFAULT_BUCKET, markAttemptSucceeded, releaseAttempt, reserveAttempt } from '../auth/attempts';
 import { hashPassword, verifyPassword } from '../auth/passwords';
+import { createNotification } from '../notifications/service';
 import { signatureProvider } from './provider';
 
 // The signature service (prompt, «التوقيع الإلكتروني»): the circle of signers in
@@ -210,18 +211,120 @@ export async function checkSigningSecret(userId: string, secret: string): Promis
   const attemptId = await reserveAttempt('SIGNING_SECRET', { identifierHash, bucket: DEFAULT_BUCKET, clientIdHash: null });
   const since = await lastEndedLockForSigning(identifierHash);
   const failures = (await attemptsFor('SIGNING_SECRET', identifierHash, DEFAULT_BUCKET, policy.windowMs, since)).filter((a) => !a.ok).length;
-  if (failures > policy.maxFailures) return 'LOCKED';
+  if (failures > policy.maxFailures) {
+    // Answered before its secret was checked: no failure of its holder's (P3-PRE-02). What bounds the guesses is the attempts checked, whose
+    // rows stay.
+    await releaseAttempt(attemptId);
+    return 'LOCKED';
+  }
   if (!(await verifyPassword(credential.secretHash, secret))) {
-    if (failures >= policy.maxFailures) {
-      const now = clock.systemNow();
-      await getDb().lockout.create({
-        data: { identifierHash, bucket: DEFAULT_BUCKET.storage, cause: 'SIGNING_SECRET', createdAt: now, until: new Date(now.getTime() + policy.lockMs) },
-      });
-    }
+    if (failures >= policy.maxFailures) await lockSigning(userId, identifierHash);
     return 'INVALID_SECRET';
   }
   await markAttemptSucceeded(attemptId);
   return 'OK';
+}
+
+interface CircleInTransaction {
+  readonly documentId: string;
+  readonly documentSha256: string;
+  readonly caseFileId: string;
+  readonly purpose: string;
+  readonly actor: EventActor | null;
+  /** the basis of the act the signature belongs to (independent review IR-12) */
+  readonly legalBasis?: LegalBasis | null;
+}
+export type CircleSignerRef = SignerRef & { readonly role: RoleCode };
+
+/** Opens, inside the caller's transaction, a circle on the document's hash: its signers in the order they sign. */
+export async function openCircleInTransaction(tx: Prisma.TransactionClient, input: CircleInTransaction & { readonly signers: readonly CircleSignerRef[] }): Promise<{ circleId: string }> {
+  const circleId = randomUUID();
+  const signers: StoredSigner[] = input.signers.map((s) => ({ userId: s.userId, roleAssignmentId: s.roleAssignmentId, role: s.role }));
+  openCircle({ documentSha256: input.documentSha256, signers: signers.map((s) => ({ userId: s.userId, role: s.role })) });
+  await tx.signatureCircle.create({
+    data: { id: circleId, documentId: input.documentId, purpose: input.purpose, signers: asJson(signers), documentSha256: input.documentSha256, openedAt: clock.now() },
+  });
+  await appendEvent(tx, {
+    action: 'signature.circle.opened',
+    details: { circleId, documentId: input.documentId, documentSha256: input.documentSha256, signers: signers.length, purpose: input.purpose },
+    caseFileId: input.caseFileId,
+    actor: input.actor,
+    legalBasis: input.legalBasis ?? null,
+  });
+  return { circleId };
+}
+
+/**
+ * The next signature of an open circle, inside the caller's transaction, by a signer whose secret was checked just before: refused
+ * out of his turn, on a circle closed, or once the stored document is not the one the circle was opened on.
+ */
+export async function signInTransaction(
+  tx: Prisma.TransactionClient,
+  input: { readonly circleId: string; readonly signer: CircleSignerRef; readonly actor: EventActor | null; readonly legalBasis?: LegalBasis | null },
+): Promise<{ readonly ok: true; readonly completed: boolean } | { readonly ok: false; readonly reason: 'NOT_YOUR_TURN' | 'CIRCLE_CLOSED' | 'DOCUMENT_CHANGED' }> {
+  const { circleId, signer, actor } = input;
+  await tx.$queryRaw`SELECT id FROM "SignatureCircle" WHERE id = ${circleId}::uuid FOR UPDATE`;
+  const circle = await tx.signatureCircle.findUnique({ where: { id: circleId }, include: { _count: { select: { signatures: true } }, document: { select: { caseFileId: true, storageKey: true } } } });
+  if (circle?.status !== 'OPEN') return { ok: false, reason: 'CIRCLE_CLOSED' };
+  const signers = circle.signers as unknown as StoredSigner[];
+  const position = circle._count.signatures;
+  if (signers[position]?.roleAssignmentId !== signer.roleAssignmentId) return { ok: false, reason: 'NOT_YOUR_TURN' };
+  const now = clock.now();
+  const signed = signCircle(
+    { documentSha256: circle.documentSha256, signers: signers.map((s) => ({ userId: s.userId, role: s.role })), signedCount: position, status: 'OPEN', nextSigner: signers[position] ?? null },
+    { signer: { userId: signer.userId, role: signer.role }, documentSha256: (await documentBytes(circle.document))?.sha256 ?? '0'.repeat(64), at: now },
+  );
+  if (!signed.ok) return { ok: false, reason: signed.reason };
+  await writeSignature(tx, { circleId, documentId: circle.documentId, documentSha256: circle.documentSha256, position, signer, now, caseFileId: circle.document.caseFileId, actor, legalBasis: input.legalBasis ?? null, completes: signed.circle.status === 'COMPLETED' });
+  return { ok: true, completed: signed.circle.status === 'COMPLETED' };
+}
+
+async function writeSignature(
+  tx: Prisma.TransactionClient,
+  input: {
+    readonly circleId: string;
+    readonly documentId: string;
+    readonly documentSha256: string;
+    readonly position: number;
+    readonly signer: CircleSignerRef;
+    readonly now: Date;
+    readonly caseFileId: string;
+    readonly actor: EventActor | null;
+    readonly legalBasis: LegalBasis | null;
+    readonly completes: boolean;
+  },
+): Promise<void> {
+  const { circleId, documentId, position, signer, now, caseFileId, actor, legalBasis } = input;
+  const record = await signatureProvider().sign({ documentSha256: input.documentSha256, signerUserId: signer.userId, signerRole: signer.role, circleId, position, at: now });
+  await tx.signature.create({
+    data: {
+      circleId,
+      position,
+      signerUserId: signer.userId,
+      signerRoleAssignmentId: signer.roleAssignmentId,
+      signerRole: signer.role,
+      documentSha256: record.documentSha256,
+      signedAt: record.signedAt,
+      provider: signatureProvider().component.implementation === 'simulated' ? 'SIMULATED' : 'QUALIFIED',
+      providerRef: record.providerRef,
+    },
+  });
+  if (input.completes) await tx.signatureCircle.update({ where: { id: circleId }, data: { status: 'COMPLETED', completedAt: now } });
+  await appendEvent(tx, {
+    action: 'signature.signed',
+    details: { circleId, documentId, position, documentSha256: record.documentSha256, provider: record.simulated ? 'SIMULATED' : 'QUALIFIED' },
+    caseFileId,
+    actor,
+    legalBasis,
+  });
+  if (input.completes) await appendEvent(tx, { action: 'signature.circle.completed', details: { circleId, documentId }, caseFileId, actor, legalBasis });
+}
+
+/** Voids, inside the caller's transaction, a circle whose document is given back unsigned by its next signer (lot 5ج): what was signed signs nothing more. */
+export async function voidReturnedCircle(tx: Prisma.TransactionClient, input: { readonly circleId: string; readonly documentId: string; readonly documentSha256: string; readonly caseFileId: string; readonly actor: EventActor | null; readonly legalBasis?: LegalBasis | null }): Promise<void> {
+  const { circleId, documentId, caseFileId, actor } = input;
+  await tx.signatureCircle.update({ where: { id: circleId }, data: { status: 'VOIDED', voidReason: 'RETURNED' } });
+  await appendEvent(tx, { action: 'signature.circle.voided', details: { circleId, documentId, reason: 'RETURNED', currentSha256: input.documentSha256 }, caseFileId, actor, legalBasis: input.legalBasis ?? null });
 }
 
 /**
@@ -229,57 +332,9 @@ export async function checkSigningSecret(userId: string, secret: string): Promis
  * secret was checked just before (the filing of an application, art. 76): the
  * circle is opened, signed and completed at once, on the document's hash.
  */
-export async function signAloneInTransaction(
-  tx: Prisma.TransactionClient,
-  input: {
-    documentId: string;
-    documentSha256: string;
-    caseFileId: string;
-    purpose: string;
-    signer: SignerRef & { role: RoleCode };
-    actor: EventActor | null;
-    /** the basis of the act the signature belongs to (independent review IR-12) */
-    legalBasis?: LegalBasis | null;
-  },
-): Promise<{ circleId: string }> {
-  const legalBasis = input.legalBasis ?? null;
-  const circleId = randomUUID();
-  const signers: StoredSigner[] = [{ userId: input.signer.userId, roleAssignmentId: input.signer.roleAssignmentId, role: input.signer.role }];
-  openCircle({ documentSha256: input.documentSha256, signers: signers.map((s) => ({ userId: s.userId, role: s.role })) });
-  const now = clock.now();
-  await tx.signatureCircle.create({
-    data: { id: circleId, documentId: input.documentId, purpose: input.purpose, signers: asJson(signers), documentSha256: input.documentSha256, openedAt: now },
-  });
-  await appendEvent(tx, {
-    action: 'signature.circle.opened',
-    details: { circleId, documentId: input.documentId, documentSha256: input.documentSha256, signers: 1, purpose: input.purpose },
-    caseFileId: input.caseFileId,
-    actor: input.actor,
-    legalBasis,
-  });
-  const record = await signatureProvider().sign({ documentSha256: input.documentSha256, signerUserId: input.signer.userId, signerRole: input.signer.role, circleId, position: 0, at: now });
-  await tx.signature.create({
-    data: {
-      circleId,
-      position: 0,
-      signerUserId: input.signer.userId,
-      signerRoleAssignmentId: input.signer.roleAssignmentId,
-      signerRole: input.signer.role,
-      documentSha256: record.documentSha256,
-      signedAt: record.signedAt,
-      provider: signatureProvider().component.implementation === 'simulated' ? 'SIMULATED' : 'QUALIFIED',
-      providerRef: record.providerRef,
-    },
-  });
-  await tx.signatureCircle.update({ where: { id: circleId }, data: { status: 'COMPLETED', completedAt: now } });
-  await appendEvent(tx, {
-    action: 'signature.signed',
-    details: { circleId, documentId: input.documentId, position: 0, documentSha256: record.documentSha256, provider: record.simulated ? 'SIMULATED' : 'QUALIFIED' },
-    caseFileId: input.caseFileId,
-    actor: input.actor,
-    legalBasis,
-  });
-  await appendEvent(tx, { action: 'signature.circle.completed', details: { circleId, documentId: input.documentId }, caseFileId: input.caseFileId, actor: input.actor, legalBasis });
+export async function signAloneInTransaction(tx: Prisma.TransactionClient, input: CircleInTransaction & { readonly signer: CircleSignerRef }): Promise<{ circleId: string }> {
+  const { circleId } = await openCircleInTransaction(tx, { ...input, signers: [input.signer] });
+  await writeSignature(tx, { ...input, circleId, position: 0, now: clock.now(), legalBasis: input.legalBasis ?? null, completes: true });
   return { circleId };
 }
 
@@ -348,6 +403,18 @@ export async function completeCircleFromPriorSignature(
   });
   await appendEvent(tx, { action: 'signature.circle.completed', details: { circleId: prior.circleId, documentId: input.documentId }, caseFileId: input.caseFileId, actor: input.actor, legalBasis });
   return { circleId: prior.circleId };
+}
+
+/** Locks the signing of the account, once for a burst of wrong secrets, and says so in the log and to its holder (IR-29). */
+async function lockSigning(userId: string, identifierHash: string): Promise<void> {
+  await eventTransaction(async (tx) => {
+    const now = clock.systemNow();
+    if (await tx.lockout.findFirst({ where: { identifierHash, bucket: DEFAULT_BUCKET.storage, until: { gt: now } }, select: { id: true } })) return;
+    const until = new Date(now.getTime() + SECURITY_POLICY.signaturePin.lockMs);
+    await tx.lockout.create({ data: { identifierHash, bucket: DEFAULT_BUCKET.storage, cause: 'SIGNING_SECRET', createdAt: now, until } });
+    await appendEvent(tx, { action: 'signature.secret.locked', details: { userId, until: until.toISOString() }, actor: { userId, roleAssignmentId: null, role: null, viaDemoSwitch: false } });
+    await createNotification(tx, { userId, kind: 'INFORMATION', templateKey: 'notifications.signature.locked', params: { date: formatMoroccoDate(until), time: formatMoroccoTime(until) } });
+  });
 }
 
 async function lastEndedLockForSigning(identifierHash: string): Promise<Date | null> {

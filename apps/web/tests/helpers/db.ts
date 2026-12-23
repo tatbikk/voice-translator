@@ -59,6 +59,21 @@ export async function count(text: string, params: readonly unknown[] = []): Prom
   return Number(value ?? 0);
 }
 
+/** The guards of a signature circle (lot 5ج, IR-28), each on its table. */
+const CIRCLE_GUARDS = [['Signature', 'Signature_turn_guard'], ['SignatureCircle', 'SignatureCircle_opening_guard']] as const;
+/**
+ * Writes what the guards of a circle refuse, as only the owner of the tables could after disabling them: a forged row, for a test of
+ * what reads it.
+ */
+export async function forging<T>(write: () => Promise<T>): Promise<T> {
+  for (const [table, trigger] of CIRCLE_GUARDS) await sql(`ALTER TABLE "${table}" DISABLE TRIGGER "${trigger}"`);
+  try {
+    return await write();
+  } finally {
+    for (const [table, trigger] of CIRCLE_GUARDS) await sql(`ALTER TABLE "${table}" ENABLE TRIGGER "${trigger}"`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Event log
 

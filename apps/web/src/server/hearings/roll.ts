@@ -5,9 +5,12 @@ import {
   followsHearing,
   formatCaseNumber,
   judgesHearing,
+  minutesKnown,
   type AttendanceEntry,
+  type CaseSnapshot,
   type HearingMode,
   type HearingOutcome,
+  type MinutesStage,
   type ProsecutionAttendance,
   type HearingSnapshot,
   type UserSubject,
@@ -55,6 +58,8 @@ export interface HearingRollFile {
   readonly attendance: { readonly parties: readonly Pick<AttendanceEntry, 'partyId' | 'state'>[]; readonly prosecution: ProsecutionAttendance | null } | null;
   /** what was decided on it in this hearing, and the hearing it goes to; null before */
   readonly result: { readonly outcome: HearingOutcome; readonly nextAt: Date | null } | null;
+  /** where its minutes in this hearing stand (lot 5ج), to whoever may know of them; null otherwise, and before the presences are marked */
+  readonly minutes: MinutesStage | null;
 }
 
 export interface HearingDayView {
@@ -87,6 +92,14 @@ export async function compositionOf(subject: UserSubject, hearing: Pick<HearingS
   return { version: row.version, president: person(row.presidentUserId), members: row.memberUserIds.map(person), clerk: person(row.clerkUserId), fixedAt: row.fixedAt, reason: judgesHearing(subject, hearing) ? row.reason : null };
 }
 
+/** Signed by both, whoever opens the file; before, its clerk, and its president once it waits for him (core, minutesKnown). */
+function minutesStageFor(subject: UserSubject, snapshot: CaseSnapshot, hearing: HearingSnapshot, minutes: { readonly documentId: string | null; readonly signedAt: Date | null } | undefined): MinutesStage | null {
+  if (!hearing.composition) return null;
+  const stage: MinutesStage = !minutes ? 'NONE' : minutes.signedAt !== null ? 'SIGNED' : minutes.documentId !== null ? 'SUBMITTED' : 'DRAFT';
+  if (!minutesKnown(subject, snapshot, { ...hearing.composition, signed: stage === 'SIGNED' })) return null;
+  return subject.role === 'CLERK_HEARING' || stage === 'SUBMITTED' || stage === 'SIGNED' ? stage : null;
+}
+
 /** The listings that make the roll of a hearing: those open in it, and those a decision was taken on; never one moved or taken away. */
 export const ON_ROLL = { OR: [{ outcome: null }, DECIDED_LISTING] };
 
@@ -113,6 +126,7 @@ export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapsh
           outcome: true,
           attendances: { orderBy: { version: 'desc' }, take: 1, select: { parties: true, prosecution: true } },
           decision: { select: { kind: true, toHearing: { select: { startsAt: true } } } },
+          minutes: { where: { position: 0 }, select: { documentId: true, signedAt: true } },
           caseFile: { select: { number: true, code: true, year: true, rapporteur: { select: { fullName: true } }, parties: { orderBy: { position: 'asc' }, select: { id: true, displayName: true, side: true } } } },
         },
       },
@@ -146,6 +160,7 @@ export async function hearingRollOf(subject: UserSubject, hearing: HearingSnapsh
       deposits: await depositsSince(subject, snapshot, previousHearingAt),
       attendance: marked ? { parties: (marked.parties as unknown as AttendanceEntry[]).map(({ partyId, state }) => ({ partyId, state })), prosecution: marked.prosecution as ProsecutionAttendance | null } : null,
       result: listing.decision ? { outcome: listing.decision.kind as HearingOutcome, nextAt: listing.decision.toHearing?.startsAt ?? null } : null,
+      minutes: marked ? minutesStageFor(subject, snapshot, hearing, listing.minutes[0]) : null,
     });
   }
   return {

@@ -11,7 +11,7 @@ import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, PRESIDENT_DEPUTY_HOLDER
 import { CONDITIONS } from './conditions';
 import { INSTITUTION_ROLES, seesOrganizationParty } from './institution';
 import { asDelegatingLawyer, assistsCounselOf, assistsOpponents, delegatingLawyers } from './law-firm';
-import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
+import { conditionHolds, envelopeConditionHolds, HEARING_PRESIDENTS, holdsRelation, type Holder } from './procedure/conditions';
 import { missionUnderWay } from './procedure/investigation';
 import { PRESENTATION_STATUSES, type PleaKnown, type PresentationScope } from './procedure/prosecution';
 import type { CaseSnapshot } from './procedure/snapshot';
@@ -124,6 +124,9 @@ export function documentVisible(
   addresseePartyId: string | null = null,
   depositorPartyId: string | null = null,
 ): boolean {
+  // Minutes not signed by both, whatever their visibility (lot 5ج): their two signers' alone.
+  const unsigned = snapshot.unsignedMinutes?.find((m) => m.documentId === documentId);
+  if (unsigned) return minutesKnown(subject, snapshot, { ...unsigned, signed: false });
   // Open to the whole file, save the prosecution's conclusions on a plea its reader may not know of yet (lot 4ز, R4G-2; س74).
   if (visibility === 'CASE') {
     // and those that mention a brief not served, to whoever may not read each brief they mention (lot 5أ, F4-22).
@@ -164,6 +167,17 @@ export function briefVisible(subject: UserSubject, snapshot: CaseSnapshot, brief
   if (brief.servedAt !== null) return true;
   if (brief.id !== undefined && presentedTo(subject, snapshot)?.briefIds.includes(brief.id)) return true;
   return onCourtSide(subject, snapshot) || standsFor(subject, snapshot, brief.partyId);
+}
+
+/**
+ * Whether the subject knows of the minutes of the file in a hearing, or of an annex to them (lot 5ج; arts. 91 and 112; س143): whoever
+ * opens the file once both signed; before, its clerk and its president alone, in the roles they still hold.
+ */
+export function minutesKnown(subject: UserSubject, snapshot: CaseSnapshot, minutes: { readonly clerkUserId: string; readonly presidentUserId: string; readonly signed: boolean }): boolean {
+  if (!CASE_VIEW_HOLDERS.some((h) => holds(subject, snapshot, h))) return false;
+  if (minutes.signed) return true;
+  if (subject.role === 'CLERK_HEARING') return subject.userId === minutes.clerkUserId;
+  return (HEARING_PRESIDENTS as readonly RoleCode[]).includes(subject.role) && subject.userId === minutes.presidentUserId && holdsRelation(subject, snapshot, 'PANEL');
 }
 
 /**

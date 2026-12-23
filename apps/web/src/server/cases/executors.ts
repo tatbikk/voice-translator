@@ -240,6 +240,7 @@ import {
   type HearingActInput,
   type HearingOutcomeOf,
 } from '../hearings/decisions';
+import { CORRECT_ACT, correctMinutes, CorrectMinutesBody, RECORD_ACT, recordMinutes, RecordMinutesBody, RETURN_ACT as MINUTES_RETURN_ACT, returnMinutes, ReturnMinutesBody, SIGN_ACT, signMinutes, SignMinutesBody } from '../hearings/minutes';
 import { HearingBody, setHearing, type HearingInput, type HearingRefusal } from './hearing';
 import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
@@ -1734,6 +1735,11 @@ const EXECUTORS = actExecutors({
   [RETURN_ACT]: hearingAct(RETURN_ACT, HearingReturnBody, returnCase) as ActExecutor<never>,
   [RESERVE_ACT]: hearingAct(RESERVE_ACT, ReserveBody, reserveCase) as ActExecutor<never>,
   [REOPEN_ACT]: hearingAct(REOPEN_ACT, ReopenBody, reopenCase) as ActExecutor<never>,
+  // Lot 5ج: the minutes of the file in a hearing (hearings/minutes.ts).
+  [RECORD_ACT]: hearingAct(RECORD_ACT, RecordMinutesBody, recordMinutes) as ActExecutor<never>,
+  [SIGN_ACT]: hearingAct(SIGN_ACT, SignMinutesBody, signMinutes) as ActExecutor<never>,
+  [MINUTES_RETURN_ACT]: hearingAct(MINUTES_RETURN_ACT, ReturnMinutesBody, returnMinutes) as ActExecutor<never>,
+  [CORRECT_ACT]: hearingAct(CORRECT_ACT, CorrectMinutesBody, correctMinutes) as ActExecutor<never>,
   'case.expert.service-exhausted': expertAct<{ partyId: string; reason: string }>('case.expert.service-exhausted', ExhaustedBody, establishMeasureExhausted, 'notifications.case.expert-service-exhausted') as ActExecutor<never>,
   'case.investigation.record-deposit': expertAct<RecordDeposit>('case.investigation.record-deposit', RecordDepositBody, recordDeposit, 'notifications.case.investigation-deposited', 'notifications.expert.deposited') as ActExecutor<never>,
   'case.expert.decide-fee-raise': expertAct<FeeRaiseDecision>('case.expert.decide-fee-raise', FeeRaiseDecisionBody, decideFeeRaise, 'notifications.expert.fee-raise-decided') as ActExecutor<never>,

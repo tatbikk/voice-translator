@@ -35,6 +35,7 @@ export * from './procedure/client-address';
 export * from './procedure/hearing-proposal';
 export * from './procedure/hearing-day';
 export * from './procedure/hearing-decisions';
+export * from './procedure/hearing-minutes';
 export * from './rules/in-force';
 export * from './procedure/signature-circle';
 export * from './rules/calendar';

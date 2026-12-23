@@ -16,6 +16,7 @@ import arExchange from './ar/exchange.json';
 import arExpert from './ar/expert.json';
 import arFiling from './ar/filing.json';
 import arHearingDecisions from './ar/hearing-decisions.json';
+import arHearingMinutes from './ar/hearing-minutes.json';
 import arInvestigations from './ar/investigations.json';
 import arMessages from './ar/messages.json';
 import arOffices from './ar/offices.json';
@@ -47,6 +48,7 @@ export const AR_FILES: Readonly<Record<string, Messages>> = {
   expert: arExpert,
   filing: arFiling,
   'hearing-decisions': arHearingDecisions,
+  'hearing-minutes': arHearingMinutes,
   investigations: arInvestigations,
   messages: arMessages,
   offices: arOffices,

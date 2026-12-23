@@ -37,7 +37,7 @@ import {
   type TestUser,
 } from '../helpers/factories';
 import { Client, describeResponse, loadEndpoints, routePattern, type ApiResponse, type EndpointEntry } from '../helpers/http';
-import { sittingFile } from '../helpers/hearings';
+import { HEARING_SECRET, sittingFile } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 import { trackSensitive } from '../helpers/sensitive';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -304,6 +304,9 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   'POST /api/v1/court/hearings/:hearingId/mode': unknownTo(['PANEL_PRESIDENT', 'JUDGE_IN_CHARGE']),
   'POST /api/v1/court/hearings/:hearingId/open': unknownTo(['PANEL_PRESIDENT', 'JUDGE_IN_CHARGE']),
   'POST /api/v1/court/hearings/:hearingId/raise': unknownTo(['PANEL_PRESIDENT', 'JUDGE_IN_CHARGE']),
+  // Lot 5ج: a hearing named at random, and a file whose hearing is another clerk's: refused to its staff, unknown to the others.
+  'POST /api/v1/court/hearings/:hearingId/register': unknownTo(['CLERK_HEARING', 'PANEL_PRESIDENT', 'JUDGE_IN_CHARGE']),
+  'POST /api/v1/cases/:caseId/minutes': caseStamp,
   'GET /api/demo/outbox': gateLevel,
   'GET /api/demo/accounts': gateLevel,
   'POST /api/demo/switch-account': gateLevel,
@@ -428,6 +431,8 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'POST /api/v1/court/hearings/:hearingId/mode': { kinds: ['action'], action: 'hearing.mode.decide' },
   'POST /api/v1/court/hearings/:hearingId/open': { kinds: ['action'], action: 'hearing.session.open' },
   'POST /api/v1/court/hearings/:hearingId/raise': { kinds: ['action'], action: 'hearing.session.raise' },
+  'POST /api/v1/court/hearings/:hearingId/register': { kinds: ['action'], action: 'hearing.register.sign' },
+  'POST /api/v1/cases/:caseId/minutes': { kinds: ['action'], action: 'case.minutes.record' },
   'GET /api/demo/outbox': { kinds: ['demo'], action: 'demo.outbox.view' },
   'GET /api/demo/accounts': { kinds: ['demo'], action: 'demo.accounts.list' },
   'POST /api/demo/switch-account': { kinds: ['demo'], action: 'demo.account.switch' },
@@ -679,6 +684,8 @@ const PROBES: Readonly<Record<string, Probe>> = {
   'POST /api/v1/court/hearings/:hearingId/mode': ({ client }) => client.post(`/api/v1/court/hearings/${randomUUID()}/mode`, { mode: 'ELECTRONIC' }),
   'POST /api/v1/court/hearings/:hearingId/open': ({ client }) => client.post(`/api/v1/court/hearings/${randomUUID()}/open`, {}),
   'POST /api/v1/court/hearings/:hearingId/raise': ({ client }) => client.post(`/api/v1/court/hearings/${randomUUID()}/raise`, {}),
+  'POST /api/v1/court/hearings/:hearingId/register': ({ client }) => client.post(`/api/v1/court/hearings/${randomUUID()}/register`, { secret: 'Not-the-secret-2026' }),
+  'POST /api/v1/cases/:caseId/minutes': ({ client }) => client.post(`/api/v1/cases/${fixtures.caseFile.id}/minutes`, { listingId: randomUUID(), expectedVersion: 0, proceedings: '', submissions: '', declarations: [] }),
   'GET /api/demo/outbox': ({ client }) => client.get('/api/demo/outbox'),
   'GET /api/demo/accounts': ({ client }) => client.get('/api/demo/accounts'),
   'POST /api/demo/switch-account': ({ client }) =>
@@ -1537,6 +1544,18 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         await sql(`UPDATE "HearingListing" SET outcome = 'REMOVED', "outcomeAt" = now() WHERE "caseFileId" = $1`, [caseFileId]);
         const client = await login(president);
         return { run: () => client.post(`/api/v1/court/hearings/${hearingId}/raise`, {}), actions: ['hearing.session.raised'] };
+      },
+      'POST /api/v1/court/hearings/:hearingId/register': async () => {
+        const { hearingId, clerk, caseFileId } = await sittingFile();
+        await sql(`UPDATE "HearingListing" SET outcome = 'REMOVED', "outcomeAt" = now() WHERE "caseFileId" = $1`, [caseFileId]);
+        await sql(`UPDATE "Hearing" SET "heldAt" = now() WHERE id = $1`, [hearingId]);
+        const client = await login(clerk);
+        return { run: () => client.post(`/api/v1/court/hearings/${hearingId}/register`, { secret: HEARING_SECRET }), actions: ['hearing.register.signed'] };
+      },
+      'POST /api/v1/cases/:caseId/minutes': async () => {
+        const { caseFileId, listingId, clerk } = await sittingFile({ marked: true });
+        const client = await login(clerk);
+        return { run: () => client.post(`/api/v1/cases/${caseFileId}/minutes`, { listingId, expectedVersion: 0, proceedings: 'نودي على القضية', submissions: '', declarations: [] }), actions: ['case.minutes.recorded'] };
       },
       'POST /api/demo/switch-account': async () => {
         const target = await createUser({ roles: ['BAILIFF'], isDemo: true });

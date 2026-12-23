@@ -80,6 +80,11 @@ export async function reserveAttempt(
   return row.id;
 }
 
+/** The reserved attempt was answered before its secret was checked: it is no attempt (P3-PRE-02). */
+export async function releaseAttempt(attemptId: string): Promise<void> {
+  await getDb().authAttempt.deleteMany({ where: { id: attemptId, ok: false } });
+}
+
 /** The reserved attempt turned out to be right. */
 export async function markAttemptSucceeded(attemptId: string, tx?: Tx): Promise<void> {
   await (tx ?? getDb()).authAttempt.update({ where: { id: attemptId }, data: { ok: true } });

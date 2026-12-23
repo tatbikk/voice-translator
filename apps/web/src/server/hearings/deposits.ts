@@ -1,5 +1,6 @@
 import 'server-only';
 import { briefVisible, documentVisible, type CaseSnapshot, type UserSubject } from '@mahkama/core';
+import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { DECIDED_LISTING } from './resource';
 
@@ -19,8 +20,8 @@ export interface Deposit {
 }
 
 /** The last hearing of the file a decision was taken in, before the one given: a file only moved had none there. */
-export async function previousHearingOf(caseFileId: string, before: { readonly hearingId: string; readonly startsAt: Date }): Promise<Date | null> {
-  const last = await getDb().hearingListing.findFirst({
+export async function previousHearingOf(caseFileId: string, before: { readonly hearingId: string; readonly startsAt: Date }, db: Pick<Prisma.TransactionClient, 'hearingListing'> = getDb()): Promise<Date | null> {
+  const last = await db.hearingListing.findFirst({
     where: { caseFileId, hearingId: { not: before.hearingId }, ...DECIDED_LISTING, hearing: { startsAt: { lt: before.startsAt } } },
     orderBy: { hearing: { startsAt: 'desc' } },
     select: { hearing: { select: { startsAt: true } } },

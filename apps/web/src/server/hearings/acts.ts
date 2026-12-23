@@ -64,7 +64,7 @@ export async function eligibleFor(db: Pick<Tx, 'roleAssignment'>, hearing: Pick<
 }
 
 /** The hearing locked and read again, the act asked of the core on it: another act may have changed it since the request. */
-async function lockedHearing(tx: Tx, hearingId: string, subject: UserSubject, action: ActionCode, now: Date): Promise<HearingSnapshot | { readonly status: number; readonly code: ErrorCode }> {
+export async function lockedHearing(tx: Tx, hearingId: string, subject: UserSubject, action: ActionCode, now: Date): Promise<HearingSnapshot | { readonly status: number; readonly code: ErrorCode }> {
   await tx.$queryRaw`SELECT id FROM "Hearing" WHERE id = ${hearingId}::uuid FOR UPDATE`;
   const snapshot = await hearingSnapshot(hearingId, tx);
   if (!snapshot) return { status: 404, code: 'NOT_FOUND' };

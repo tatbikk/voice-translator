@@ -24,6 +24,7 @@ const HEARING = {
   // The listings decided on, and those of a file reserved, whose judgment it is to pronounce.
   listings: { where: { OR: [DECIDED_LISTING, { outcome: null, caseFile: { is: { reservationId: { not: null } } } }] }, distinct: ['outcome'], select: { outcome: true } },
   compositions: { orderBy: { version: 'desc' }, take: 1, select: { version: true, presidentUserId: true, memberUserIds: true, clerkUserId: true } },
+  register: { select: { _count: { select: { signatures: true } } } },
 } as const satisfies Prisma.HearingSelect;
 
 const snapshotOf = (row: Prisma.HearingGetPayload<{ select: typeof HEARING }>): HearingSnapshot => ({
@@ -38,6 +39,7 @@ const snapshotOf = (row: Prisma.HearingGetPayload<{ select: typeof HEARING }>): 
   decided: row.listings.some((l) => l.outcome !== null),
   pronounces: row.listings.some((l) => l.outcome === null),
   composition: row.compositions[0] ?? null,
+  registerSignatures: row.register?._count.signatures ?? 0,
 });
 
 export async function hearingSnapshot(hearingId: string, db: Db = getDb()): Promise<HearingSnapshot | null> {

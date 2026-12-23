@@ -161,6 +161,8 @@ const passingResource: Partial<Record<string, Resource>> = {
   // Its composition fixed by the subject, its hour come; then opened (lot 5ب).
   'hearing.session.open': hearing('COLLEGIAL', { startsAt: NOW, composition: SITTING }),
   'hearing.session.raise': hearing('COLLEGIAL', { startsAt: NOW, openedAt: NOW, composition: SITTING }),
+  // Lot 5ج: its clerk signs first, whoever else he is (test/hearing-minutes.test.ts has every other case).
+  'hearing.register.sign': hearing('COLLEGIAL', { startsAt: NOW, openedAt: NOW, heldAt: NOW, composition: { ...SITTING, clerkUserId: SITTING.presidentUserId } }),
   'case.hearing-sheet.view': counselledCase,
   // Phase 3, lot 7: the subject's own organisation, and a staff member of its litigation service.
   'organization.space.view': { kind: 'organization', organizationId: ORGANIZATION_ID },
@@ -271,6 +273,7 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   'hearing.mode.decide': ['PANEL_PRESIDENT'],
   'hearing.session.open': ['PANEL_PRESIDENT'],
   'hearing.session.raise': ['PANEL_PRESIDENT'],
+  'hearing.register.sign': ['CLERK_HEARING'],
   'case.hearing-sheet.view': [],
   'case.file.open': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
   // «جدول الجلسة» (art. 90; lot 4هـ, memo row 43): the court's side of the court and its prosecution, never

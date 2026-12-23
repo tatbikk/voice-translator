@@ -112,6 +112,8 @@ export const ACTION_CODES = [
   // lot 5ب
   'hearing.session.open',
   'hearing.session.raise',
+  // lot 5ج
+  'hearing.register.sign',
   'case.hearing-sheet.view',
   // Phase 8, lot 8أ: «إعدادات الذكاء الاصطناعي» (art. 624; decision 302): the providers' keys, the models of each function, its
   // trial and its activation in each court.
@@ -1017,6 +1019,17 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     button: false,
     holders: HEARING_PRESIDENTS,
     requires: ['PRESIDES_HEARING', 'SESSION_CLOSABLE'],
+    resourceKind: 'hearing',
+  }),
+  // «توقيع سجل الجلسة» (arts. 91 and 112; lot 5ج; decision 164): by its clerk, then its president, once it is closed; the server refuses it
+  // while the minutes of one of its files are not signed by both.
+  'hearing.register.sign': rule('hearing.register.sign', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(91, 112),
+    confirm: true,
+    button: false,
+    holders: ['CLERK_HEARING', ...HEARING_PRESIDENTS],
+    requires: ['SIGNS_REGISTER', 'REGISTER_TURN'],
     resourceKind: 'hearing',
   }),
   // «ورقة الجلسة» (conception, lines 73 and 369; art. 21; lot 5أ): the judges' of the file alone, once a hearing is set.

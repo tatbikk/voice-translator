@@ -116,6 +116,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await sql(`DELETE FROM "RateLimitHit" WHERE key LIKE 'actions:session:%'`);
+  // The wrong secrets of one test do not lock the signers of the next.
+  await sql(`DELETE FROM "AuthAttempt" WHERE kind = 'SIGNING_SECRET'`);
 });
 
 describe('lot 5ج: «تحرير المحضر»', () => {
@@ -136,7 +138,10 @@ describe('lot 5ج: «تحرير المحضر»', () => {
     expect([stale.status, stale.code]).toEqual([409, 'MINUTES_CHANGED']);
     const again = await write(f, { expectedVersion: 1, proceedings: 'نص ثان' });
     expect([again.status, again.data?.version, again.data?.minutesId]).toEqual([200, 2, minutesId]);
-    expect((await write(f, { expectedVersion: 2, proceedings: 'أ'.repeat(20_001) })).status).toBe(422);
+    // The draft of a long hearing goes through its own route, decided and executed as the act is.
+    const long = async (user: TestUser, letters: number) => (await as(user)).post(`/api/v1/cases/${f.caseFileId}/minutes`, { listingId: f.listingId, expectedVersion: 2, proceedings: 'أ'.repeat(letters), submissions: 'ب'.repeat(20_000), declarations: [] });
+    expect([(await long(b.clerk, 20_001)).status, (await long(b.president, 5)).status, (await long(secondClerk, 5)).status, (await long(stranger, 5)).status]).toEqual([422, 403, 403, 404]);
+    expect((await long(b.clerk, 20_000)).status).toBe(200);
   });
 
   it('is over once its clerk signed', async () => {

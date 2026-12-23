@@ -51,7 +51,7 @@ import { capturingEvents, count, one, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createPanel, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { fileCase, giveSigningSecret } from '../helpers/filings';
 import { describeResponse, type ApiResponse, type Client } from '../helpers/http';
-import { HEARING_SECRET, sittingFile, type SittingFile } from '../helpers/hearings';
+import { draftMinutes, giveBackInHearing, HEARING_SECRET, sittingFile, type SittingFile } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 import { pdfBytes } from '../helpers/samples';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
@@ -187,6 +187,15 @@ async function inHearing(marked: boolean): Promise<string> {
   inSession = await sittingFile({ marked });
   return inSession.caseFileId;
 }
+/** Decided on in the hearing, its minutes drafted by the clerk (lot 5ج). */
+async function minutedFile(): Promise<string> {
+  const caseFileId = await inHearing(true);
+  const { listingId, president, clerk } = sittingNow();
+  await giveBackInHearing(caseFileId, president);
+  await draftMinutes(caseFileId, listingId, clerk);
+  return caseFileId;
+}
+const minutesRow = (caseFileId: string) => one<{ id: string; sha256: string | null }>(`SELECT m.id, d.sha256 FROM "HearingMinutes" m LEFT JOIN "Document" d ON d.id = m."documentId" WHERE m."caseFileId" = $1 AND m.position = 0`, [caseFileId]);
 function hearingDecision(code: string, body: () => Record<string, unknown>): ActRun {
   return {
     file: () => inHearing(true),
@@ -605,6 +614,36 @@ const RUNS: Readonly<Record<string, ActRun>> = {
   'case.hearing.return-to-rapporteur': hearingDecision('case.hearing.return-to-rapporteur', () => ({ reason: 'تعليل للاختبار' })),
   'case.hearing.reserve': hearingDecision('case.hearing.reserve', () => ({ hearingId: sittingNow().nextHearingId })),
   'case.hearing.reopen': hearingDecision('case.hearing.reopen', () => ({ ground: 'NEW_FACT', reason: 'تعليل للاختبار' })),
+  // Lot 5ج: the minutes of a file decided on, drafted, signed by the clerk, given back, and corrected once both signed.
+  'case.minutes.record': {
+    file: () => inHearing(true),
+    as: () => login(sittingNow().clerk),
+    run: (client: Client, caseFileId: string) => json('case.minutes.record', { listingId: sittingNow().listingId, expectedVersion: 0, proceedings: 'نودي على القضية', submissions: '', declarations: [] })(client, caseFileId),
+  },
+  'case.minutes.sign': {
+    file: () => minutedFile(),
+    as: () => login(sittingNow().clerk),
+    run: async (client: Client, caseFileId: string) => json('case.minutes.sign', { minutesId: (await minutesRow(caseFileId)).id, expectedVersion: 1, secret: HEARING_SECRET })(client, caseFileId),
+  },
+  'case.minutes.return': {
+    file: async () => step(await minutedFile(), 'case.minutes.sign'),
+    as: () => login(sittingNow().president),
+    run: async (client: Client, caseFileId: string) => {
+      const { id, sha256 } = await minutesRow(caseFileId);
+      return json('case.minutes.return', { minutesId: id, sha256, reason: 'ملاحظة للاختبار' })(client, caseFileId);
+    },
+  },
+  'case.minutes.correct': {
+    file: async () => {
+      const caseFileId = await step(await minutedFile(), 'case.minutes.sign');
+      const { id, sha256 } = await minutesRow(caseFileId);
+      const signed = await json('case.minutes.sign', { minutesId: id, sha256, secret: HEARING_SECRET })(await login(sittingNow().president), caseFileId);
+      if (signed.status !== 200) throw new Error(describeResponse(signed));
+      return caseFileId;
+    },
+    as: () => login(sittingNow().clerk),
+    run: async (client: Client, caseFileId: string) => json('case.minutes.correct', { minutesId: (await minutesRow(caseFileId)).id, text: 'تصحيح للاختبار', secret: HEARING_SECRET })(client, caseFileId),
+  },
   'case.incompetence.record-judgment': {
     file: async () => step(await exchangeFile({ brief: false }), 'case.incompetence.raise'),
     as: () => judgeClient(),

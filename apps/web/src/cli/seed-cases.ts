@@ -569,7 +569,7 @@ async function fillCase(content: DemoCaseContent, ctx: SeedCaseContext): Promise
         pronouncedAt: pronounced ? pronouncedAt : null,
       },
     });
-    facts.push('MINUTES_SIGNED', 'JUDGMENT_DRAFTED');
+    facts.push('JUDGMENT_DRAFTED');
     history.push(['case.hearing.reserve', 'READY', 'IN_DELIBERATION'], ['case.judgment.draft', 'IN_DELIBERATION', 'IN_DELIBERATION']);
     if (pronounced) {
       history.push(['case.judgment.pronounce', 'IN_DELIBERATION', 'JUDGMENT_ISSUED']);

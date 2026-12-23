@@ -245,6 +245,8 @@ export const EVENT_TYPES = {
   },
   'document.generation.failed': { outcome: 'FAILED', details: detailsOf({ template: code, errorClass: code }) },
   'signature.secret.set': { outcome: 'DONE', details: detailsOf({ userId: id }) },
+  /** three wrong secrets locked the signing of an account (IR-29; decision 39): told to its holder too */
+  'signature.secret.locked': { outcome: 'DENIED', details: detailsOf({ userId: id, until: iso }) },
   'signature.circle.opened': {
     outcome: 'DONE',
     details: detailsOf({ circleId: id, documentId: id, documentSha256: hash, signers: count, purpose: code }),
@@ -260,7 +262,7 @@ export const EVENT_TYPES = {
   'signature.circle.completed': { outcome: 'DONE', details: detailsOf({ circleId: id, documentId: id }) },
   'signature.circle.voided': {
     outcome: 'DONE',
-    details: detailsOf({ circleId: id, documentId: id, reason: z.enum(['DOCUMENT_CHANGED']), currentSha256: hash }),
+    details: detailsOf({ circleId: id, documentId: id, reason: z.enum(['DOCUMENT_CHANGED', 'RETURNED']), currentSha256: hash }),
   },
   'signature.verified': {
     outcome: 'DONE',
@@ -736,6 +738,16 @@ export const EVENT_TYPES = {
   'case.hearing.reserved': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, decisionId: id, compositionId: id, toHearingId: id, pronouncementDay: z.iso.date(), unwarned: count }) },
   /** in the hearing, or once reserved, out of any */
   'case.hearing.reopened': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id.nullable(), decisionId: id, ground: z.enum(REOPENING_GROUNDS) }) },
+  /**
+   * The minutes of the file in a hearing (lot 5ج; arts. 91, 112 and 189): a draft written, the clerk's signature, the president's, or
+   * the text given back to the clerk; `number` 0 for the minutes, then for each annex. Never what was said, nor what the president remarked.
+   */
+  'case.minutes.recorded': { outcome: 'DONE', details: detailsOf({ caseFileId: id, listingId: id, minutesId: id, version: count, declarations: count }) },
+  'case.minutes.submitted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, listingId: id, minutesId: id, documentId: id, number: count }) },
+  'case.minutes.signed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, listingId: id, minutesId: id, documentId: id, number: count }) },
+  'case.minutes.returned': { outcome: 'DONE', details: detailsOf({ caseFileId: id, listingId: id, minutesId: id, documentId: id, number: count }) },
+  /** «توقيع سجل الجلسة»: position 0 its clerk, 1 its president, on the hash of its content */
+  'hearing.register.signed': { outcome: 'DONE', details: detailsOf({ hearingId: id, registerId: id, position: count, sha256: hash }) },
   /** the open listing of a file named in a hearing before listings existed, restored by the release or the seed (review of lot 4هـ, C-2); no actor */
   'case.hearing.listing.restored': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, listingId: id }) },
   /** the rapporteur opened a file assigned to him, from «ملفات جديدة» (Phase 3, lot 4a): once per assignment */

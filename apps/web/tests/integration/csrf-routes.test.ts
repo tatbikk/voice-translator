@@ -22,7 +22,7 @@ import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createCaseFile, createCourt, createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
 import { Client, describeResponse, loadEndpoints, type ApiResponse, type EndpointEntry, type RequestOptions } from '../helpers/http';
-import { sittingFile } from '../helpers/hearings';
+import { HEARING_SECRET, sittingFile } from '../helpers/hearings';
 import { useFreshDatabase } from '../helpers/reset';
 import { loadRuleTables, makeModelCourt } from '../helpers/rules';
 import { pdfBytes } from '../helpers/samples';
@@ -658,6 +658,19 @@ const PROBES: Readonly<Record<string, Probe>> = {
     await sql(`UPDATE "HearingListing" SET outcome = 'REMOVED', "outcomeAt" = now() WHERE "caseFileId" = $1`, [caseFileId]);
     const c = await login(president);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/raise`, {}, o) };
+  },
+  // Lot 5ج: the draft of the minutes of a file, and the register of a hearing in which nothing was left to decide.
+  'cases.minutes': async () => {
+    const f = await sittingFile({ marked: true });
+    const c = await login(f.clerk);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/cases/${f.caseFileId}/minutes`, { listingId: f.listingId, expectedVersion: 0, proceedings: 'نودي على القضية', submissions: '', declarations: [] }, o) };
+  },
+  'court.hearings.register': async () => {
+    const { clerk, hearingId, caseFileId } = await sittingFile();
+    await sql(`UPDATE "HearingListing" SET outcome = 'REMOVED', "outcomeAt" = now() WHERE "caseFileId" = $1`, [caseFileId]);
+    await sql(`UPDATE "Hearing" SET "heldAt" = now() WHERE id = $1`, [hearingId]);
+    const c = await login(clerk);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/register`, { secret: HEARING_SECRET }, o) };
   },
 };
 

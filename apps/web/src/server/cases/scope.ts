@@ -22,6 +22,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
+import { MINUTES_DUTIES, MINUTES_TO_WRITE } from '../hearings/minutes-state';
 import { CERTIFICATE_TO_ASSESS, DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, pendingSummons, PREPARATION_FACTS, PREPARATION_PARTY_FACTS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME, WRITTEN_ORDER_AWAITED } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
@@ -182,6 +183,8 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
       },
     ]),
   ),
+  // Lot 5ج: decided on in a hearing whose minutes nobody began.
+  MINUTES_TO_WRITE: () => ({ holds: MINUTES_TO_WRITE, not: { NOT: MINUTES_TO_WRITE } }),
   WRITTEN_ORDER_AWAITED: () => ({ holds: WRITTEN_ORDER_AWAITED, not: { NOT: WRITTEN_ORDER_AWAITED } }),
   // Lot 4ح: the requests for a document and the orders of the preparation not met yet.
   ...Object.fromEntries(
@@ -310,9 +313,12 @@ const RELATION_WHERE: Readonly<Record<Relation, (subject: UserSubject, t: At) =>
   SUMMONS_HOLDER: () => NOTHING,
   // The bailiff acts on an envelope, never on a file through this relation.
   AGENT: () => NOTHING,
-  // The snapshot reads no signer of the minutes nor any accreditation before the Court of Cassation yet:
-  // the core grants neither, and the query selects neither (snapshot.ts).
-  MINUTES_SIGNER: () => NOTHING,
+  // The minutes of the file in one of its hearings (lot 5ج), as the snapshot reads whose turn they are.
+  MINUTES_SIGNER: ({ userId }) => MINUTES_DUTIES.PRESIDENT_SIGNER(userId),
+  MINUTES_WRITER: ({ userId }) => MINUTES_DUTIES.WRITER(userId),
+  MINUTES_CLERK_SIGNER: ({ userId }) => MINUTES_DUTIES.CLERK_SIGNER(userId),
+  MINUTES_CORRECTOR: ({ userId }) => MINUTES_DUTIES.CORRECTOR(userId),
+  // The snapshot reads no accreditation before the Court of Cassation yet: the core grants none, and the query selects none.
   CASSATION_ACCREDITED: () => NOTHING,
   // The judge the president delegated to assign, in the file's court, while the delegation is in
   // force at the platform's time: the snapshot's predicate (assignment/delegations.ts, decision 87).

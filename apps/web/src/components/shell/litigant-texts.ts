@@ -40,6 +40,12 @@ export const NOT_FOR_LITIGANTS: readonly string[] = [
   'hearing.roll',
   'hearing.composition',
   'hearing.composition-left',
+  // Lot 5ج: the minutes and the register wait for the clerk and the president of the hearing alone.
+  'hearing.register-to-sign',
+  'case.minutes-to-sign',
+  'case.minutes-returned',
+  'case.minutes-annex-to-sign',
+  'case.minutes-annex-returned',
   'case.certificate-recorded',
   'bailiff.designated',
   'bailiff.assigned',

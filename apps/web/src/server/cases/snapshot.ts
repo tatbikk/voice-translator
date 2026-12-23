@@ -21,6 +21,7 @@ import {
 } from '@mahkama/core';
 import { deputiesOf } from '../assignment/delegations';
 import { getDb } from '../db';
+import { minutesOfFile } from '../hearings/minutes-state';
 
 // Builds the snapshot of a case file from the database, for one request: what
 // the core needs to decide the available actions (CaseSnapshot). Facts stored by
@@ -137,6 +138,8 @@ export const DERIVED_CASE_FACTS: ReadonlySet<CaseFact> = new Set<CaseFact>([
   'SIGNATURE_CIRCLE_OPEN',
   // lot 4ك: from the orders in the judge's own words
   'WRITTEN_ORDER_AWAITED',
+  // lot 5ج: from the minutes of its hearings
+  'MINUTES_TO_WRITE',
 ]);
 
 /**
@@ -685,6 +688,9 @@ export async function caseSnapshot(
     else if (moroccoDay(hearing.startsAt) < moroccoDay(now)) facts.add('HEARING_MISSED');
   }
   if (file.listings.some((l) => l._count.attendances > 0)) facts.add('ATTENDANCE_RECORDED');
+  // The minutes of the file in each of its hearings: whose turn they are, and who alone knows of those not signed (P1-A-04; lot 5ج).
+  const { toWrite, ...minutes } = await minutesOfFile(db, caseFileId);
+  if (toWrite) facts.add('MINUTES_TO_WRITE');
   const bench = file.status === 'IN_DELIBERATION' ? file.reservation?.composition : hearing?.compositions[0];
   if (file.pronouncementDate && file.pronouncementDate === moroccoDay(now)) facts.add('PRONOUNCEMENT_DAY');
 
@@ -777,7 +783,7 @@ export async function caseSnapshot(
       .map((t) => ({ code: t.ruleCode as DeadlineCode, partyId: t.partyId, endsAt: t.endsAt, status: t.status, preparationOrderId: t.preparationOrderId })),
     nextSignerUserIds,
     nextSignerDocumentIds,
-    minutesNextSignerUserIds: [],
+    ...minutes,
     garnisheeOrganizationIds: file.enforcement.map((e) => e.organizationId).filter((o): o is string => o !== null),
     summonsCodeHolderUserIds: options.summonsCodeHolder ? [options.summonsCodeHolder.userId] : [],
     cassationAccreditedUserIds: [],

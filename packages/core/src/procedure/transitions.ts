@@ -884,15 +884,26 @@ at(7, 'case.hearing.reopen', {
   when: [{ notFact: 'JUDGMENT_PRONOUNCED' }, ...decidable.map((c): Condition => ({ anyOf: [{ inStatus: ['IN_DELIBERATION'] }, c] }))],
   articles: [106], signature: true, reasonRequired: true, nextStatus: 'IN_PREPARATION', notifies: ['RAPPORTEUR', 'PARTIES'], level: 'HUMAN_DECISION',
 });
+// «محضر الجلسة» (arts. 91, 112 and 189; lot 5ج; decision 164): of the file in each of its hearings. The clerk of the composition writes
+// it from the presences on and signs it once the file was decided on; then its president signs the same text, or gives it back with
+// what he remarks. Signed by both, it changes no more: an annex by the same two corrects it. Which hearing it is, whose turn, and that
+// they sat in it is hearing-minutes.ts's (minutesDuties), whatever became of the file since; the executor asks the one named again.
+const minuted: readonly CaseStatus[] = between('RAPPORTEUR_ASSIGNED', 'CLOSED');
+const minutesClerk = (duty: Relation) => h(['CLERK_HEARING'], 'COURT_STAFF', duty);
+const minutesPresident = h(HEARING_PRESIDENTS, 'PANEL', 'MINUTES_SIGNER');
 at(7, 'case.minutes.record', {
-  statuses: between('READY', 'JUDGMENT_ISSUED'), holders: [staff('CLERK_HEARING')],
-  when: [{ anyOf: [{ fact: 'HEARING_IN_SESSION' }, { fact: 'HEARING_HELD' }] }, { notFact: 'MINUTES_RECORDED' }],
-  articles: [91], awaited: true, level: 'HUMAN_DECISION',
+  statuses: minuted, holders: [minutesClerk('MINUTES_WRITER')], articles: [8, 91, 189],
+  awaited: true, awaitedWhen: [{ fact: 'MINUTES_TO_WRITE' }], level: 'HUMAN_DECISION',
 });
 at(7, 'case.minutes.sign', {
-  statuses: between('READY', 'JUDGMENT_ISSUED'),
-  holders: [h(['CLERK_HEARING'], 'COURT_STAFF', 'MINUTES_SIGNER'), h(['PANEL_PRESIDENT'], 'PANEL', 'MINUTES_SIGNER')],
-  when: [{ fact: 'MINUTES_RECORDED' }, { notFact: 'MINUTES_SIGNED' }], articles: [91], signature: true, awaited: true, level: 'HUMAN_DECISION',
+  statuses: minuted, holders: [minutesClerk('MINUTES_CLERK_SIGNER'), minutesPresident], articles: [91, 112], signature: true, awaited: true, level: 'HUMAN_DECISION',
+});
+// He writes what he remarks, which its executor asks: it is no signed order.
+at(7, 'case.minutes.return', {
+  statuses: minuted, holders: [minutesPresident], articles: [91], level: 'HUMAN_DECISION',
+});
+at(7, 'case.minutes.correct', {
+  statuses: minuted, holders: [minutesClerk('MINUTES_CORRECTOR')], articles: [91], signature: true, level: 'HUMAN_DECISION',
 });
 
 // ---------------------------------------------------------------------------

@@ -38,6 +38,28 @@ export async function markEveryonePresent(caseFileId: string, clerk: TestUser): 
   );
 }
 
+/** Gives the file back to its rapporteur, in the hearing it is listed in: decided on, its minutes are its clerk's to write (lot 5ج). */
+export async function giveBackInHearing(caseFileId: string, president: TestUser): Promise<string> {
+  const [listing] = await sql<{ id: string }>(`SELECT id FROM "HearingListing" WHERE "caseFileId" = $1 AND outcome IS NULL`, [caseFileId]);
+  if (!listing) throw new Error('giveBackInHearing: the file is listed in no hearing');
+  await sql(
+    `INSERT INTO "HearingDecision" (id, "caseFileId", "listingId", kind, "compositionId", "attendanceId", reason, parties, "decidedByUserId", "decidedByRoleAssignmentId", "decidedAt")
+     SELECT $1, $2, l.id, 'RETURNED', c.id, a.id, 'استكمال التجهيز', '[]'::jsonb, $3, $4, $5
+       FROM "HearingListing" l JOIN "HearingComposition" c ON c."hearingId" = l."hearingId" JOIN "HearingAttendance" a ON a."listingId" = l.id WHERE l.id = $6`,
+    [randomUUID(), caseFileId, president.id, president.roleAssignmentId, clock.now(), listing.id],
+  );
+  await sql(`UPDATE "HearingListing" SET outcome = 'RETURNED', "outcomeAt" = $2 WHERE id = $1`, [listing.id, clock.now()]);
+  await sql(`UPDATE "CaseFile" SET "nextHearingId" = NULL WHERE id = $1`, [caseFileId]);
+  return listing.id;
+}
+
+/** A draft of the minutes of the listing, as its clerk wrote it (lot 5ج). */
+export async function draftMinutes(caseFileId: string, listingId: string, clerk: TestUser): Promise<string> {
+  const id = randomUUID();
+  await sql(`INSERT INTO "HearingMinutes" (id, "caseFileId", "listingId", position, version, proceedings, "writtenByUserId", "writtenAt") VALUES ($1, $2, $3, 0, 1, 'نودي على القضية', $4, $5)`, [id, caseFileId, listingId, clerk.id, clock.now()]);
+  return id;
+}
+
 export interface SittingFile extends Bench {
   readonly panelId: string;
   readonly caseFileId: string;

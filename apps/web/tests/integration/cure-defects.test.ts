@@ -32,7 +32,7 @@ import { sha256Hex } from '@/server/documents/service';
 import { documentStore } from '@/server/documents/store';
 import { login } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
-import { capturingEvents, count, events, one, sql } from '../helpers/db';
+import { capturingEvents, count, events, forging, one, sql } from '../helpers/db';
 import { createCaseFile, createUser, type TestUser } from '../helpers/factories';
 import { giveSigningSecret, runJobs } from '../helpers/filings';
 import { describeResponse, type Client } from '../helpers/http';
@@ -588,16 +588,19 @@ describe('the print prints the signed order alone, and once (review of lot 4d, C
       const signedHash = circle === 'own-hash' ? digest : 'f'.repeat(64);
       const circleId = randomUUID();
       const rapporteur = scenario.users.rapporteur;
-      await sql(
-        `INSERT INTO "SignatureCircle" (id, "documentId", purpose, signers, "documentSha256", status, "openedAt", "completedAt")
-         VALUES ($1, $2, 'RAPPORTEUR_ORDER', $3, $4, 'COMPLETED', now(), now())`,
-        [circleId, id, JSON.stringify([{ userId: rapporteur.id, roleAssignmentId: rapporteur.roleAssignmentId, role: 'JUDGE_RAPPORTEUR' }]), signedHash],
-      );
+      const open = () =>
+        sql(
+          `INSERT INTO "SignatureCircle" (id, "documentId", purpose, signers, "documentSha256", status, "openedAt") VALUES ($1, $2, 'RAPPORTEUR_ORDER', $3, $4, 'OPEN', now())`,
+          [circleId, id, JSON.stringify([{ userId: rapporteur.id, roleAssignmentId: rapporteur.roleAssignmentId, role: 'JUDGE_RAPPORTEUR' }]), signedHash],
+        );
+      // A circle on another hash is refused by the database since lot 5ج: forged, the print still reads it as no signature.
+      await (circle === 'own-hash' ? open() : forging(open));
       await sql(
         `INSERT INTO "Signature" (id, "circleId", position, "signerUserId", "signerRoleAssignmentId", "signerRole", "documentSha256", "signedAt", provider, "providerRef")
          VALUES ($1, $2, 0, $3, $4, 'JUDGE_RAPPORTEUR', $5, now(), 'SIMULATED', $6)`,
         [randomUUID(), circleId, rapporteur.id, rapporteur.roleAssignmentId, signedHash, `sim-${circleId}`],
       );
+      await sql(`UPDATE "SignatureCircle" SET status = 'COMPLETED', "completedAt" = now() WHERE id = $1`, [circleId]);
     }
     return id;
   }

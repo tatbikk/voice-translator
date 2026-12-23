@@ -70,6 +70,8 @@ export const SECURITY_POLICY = {
   applicationText: { maxBytes: 1024 * 1024, maxChars: 200_000, maxParagraphs: 5_000 },
   /** the case card and the other bodies of the filing path */
   filingBody: { maxBytes: 128 * 1024 },
+  /** the draft of the minutes of a hearing (lot 5ج): two sections and the declarations, at most as long as hearing-minutes.ts lets them be */
+  minutesBody: { maxBytes: 256 * 1024 },
   /**
    * The writes of the filing path (review P2-S-07): open drafts per account, and
    * per session the changes of a draft and the pasted texts, each of which has

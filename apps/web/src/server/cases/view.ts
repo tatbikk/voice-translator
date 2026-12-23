@@ -502,6 +502,10 @@ const OFF_TIMELINE: ReadonlySet<string> = new Set([
   'case.file.downloaded',
   'case.brief.receipt-printed',
   'case.time-limit.reminded',
+  // The minutes until both signed are their two signers' alone (lot 5ج): the timeline tells of them once, signed.
+  'case.minutes.recorded',
+  'case.minutes.submitted',
+  'case.minutes.returned',
   // Nor that a report is (review of lot 4هـ, R4E-6).
   'expert.report-draft.created',
   'expert.report-draft.updated',
