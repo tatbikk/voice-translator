@@ -59,9 +59,8 @@ export function AddressActButton({ kind, caseFileId, label, lines, dict, options
   }
 
   const client: AddressChangeClient | undefined = options.clients.find((c) => c.partyId === partyId);
-  // TODO(4ي): `options.otherLocality` and `client.otherNames` once AddressChangeOptions declares them.
-  const { otherLocality } = options as AddressChangeOptions & { readonly otherLocality?: string };
-  const otherNames = (client as (AddressChangeClient & { readonly otherNames?: readonly { readonly number: string; readonly name: string }[] }) | undefined)?.otherNames ?? [];
+  const { otherLocality } = options;
+  const otherNames = client?.otherNames ?? [];
   const email = kind === 'change' && what === 'EMAIL';
   const placing = kind === 'elect' || what === 'PLACE';
 
@@ -75,7 +74,7 @@ export function AddressActButton({ kind, caseFileId, label, lines, dict, options
     if (kind === 'elect') return { partyId, value: value.trim(), locality: city };
     if (city === ABROAD && country.trim() === '') return t('case.address.missing.country');
     // A place is of a locality or of a country, never of neither.
-    const where = city === ABROAD ? { country: country.trim() } : city === OTHER_CITY ? (otherLocality ? { locality: otherLocality } : {}) : { locality: city };
+    const where = city === ABROAD ? { country: country.trim() } : { locality: city === OTHER_CITY ? otherLocality : city };
     return { partyId, change: { kind: 'PLACE', place, value: value.trim(), ...where } };
   };
 
@@ -111,7 +110,7 @@ export function AddressActButton({ kind, caseFileId, label, lines, dict, options
       <input id={`${id}-${name}`} type={ltr ? 'email' : 'text'} {...(ltr ? { dir: 'ltr' } : {})} maxLength={max} autoComplete="off" className={CONTROL} value={held} onChange={(e) => { set(e.target.value); }} />
     </div>
   );
-  const cities = (kind === 'elect' ? options.districtLocalities : options.localities).filter((l) => l !== otherLocality);
+  const cities = (kind === 'elect' ? options.districtLocalities : options.localities);
 
   return (
     <div>

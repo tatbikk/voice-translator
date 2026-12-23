@@ -231,12 +231,12 @@ export function BriefEditor({ caseFileId, numberText, channel, parties, defaultK
     }
     setBusy(true);
     setDialogError(null);
-    // The brief filed is the one on the screen (lot 4ي). TODO(4ي): `draft.contentSha256` once BriefDraftView declares it.
-    const { contentSha256 } = draft as DraftDetail & { readonly contentSha256?: string };
+    // The brief filed is the one on the screen (lot 4ي, R4J-1).
+    const { contentSha256 } = draft;
     const body: Record<string, unknown> = {
       draftId: draft.id,
       secret,
-      ...(!paper && contentSha256 ? { contentSha256 } : {}),
+      ...(paper ? {} : { contentSha256 }),
       ...(paper ? { originalLocation: location.trim() } : {}),
       // The amount shown, never one the browser computes: the server refuses it if it is no longer the amount due.
       ...(owed ? { payment: { outcome, amountCents: owed.totalCents, claimsSha256: owed.claimsSha256 } } : {}),

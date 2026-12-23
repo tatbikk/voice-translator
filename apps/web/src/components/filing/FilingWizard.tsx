@@ -483,10 +483,9 @@ function SignStep({ view, t, busy, update, refresh, base, submitLines, paper, di
     setWorking(true);
     setDialogError(null);
     // What the lawyer signs is what was on the screen when he confirmed (lot 4ي), never read again here.
-    // TODO(4ي): `view.contentSha256` once DraftView declares it.
-    const { contentSha256 } = view as DraftView & { readonly contentSha256?: string };
-    const shownContent = contentSha256 ? { contentSha256 } : {};
     const pending = changes();
+    // His own draft with a change saved just below is bound to what the server then holds; one an assistant prepared never is.
+    const shownContent = paper || (Object.keys(pending).length > 0 && view.preparedBy === null) ? {} : { contentSha256: view.contentSha256 };
     if (Object.keys(pending).length > 0 && !(await update(pending))) {
       setWorking(false);
       setOpen(false);
