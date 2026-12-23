@@ -4,10 +4,10 @@
 // of the reserved file reads the result on its page, and «تتبع الملف» gives the outcome without a reason. The hearing is
 // opened once: the path runs once on a fresh database.
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { DEMO_ACCOUNTS, DEMO_CASES, DEMO_COURTS, demoEmail } from '../../src/cli/seed-data/accounts';
+import { DEMO_CASES, DEMO_COURTS, DEMO_USERS } from '../../src/cli/seed-data/accounts';
 import { DEMO_CASE_CONTENT } from '../../src/cli/seed-data/cases';
 import { DEMO_HEARING_DECISION_FILES as FILES } from '../../src/cli/seed-data/hearing-decisions';
-import { desktopOnly, expectAccessible, expectNoViolation, loginUi, monitor, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
+import { desktopOnly, expectAccessible, expectNoViolation, monitor, passGateUi, secrets, switchUi, useOwnAddress, type Monitor } from '../helpers/e2e';
 import { FORMS, HEARING_DAY, HEARING_DECISION as L } from '../helpers/labels';
 
 desktopOnly();
@@ -15,7 +15,7 @@ desktopOnly();
 const PHONE = { width: 390, height: 844 };
 
 const account = (key: string) => {
-  const found = DEMO_ACCOUNTS.find((a) => a.email === demoEmail(key));
+  const found = DEMO_USERS.find((u) => u.key === key);
   if (!found) throw new Error(`no seeded account ${key}`);
   return found;
 };
@@ -50,7 +50,8 @@ async function persona(browser: Browser, key: string): Promise<Persona> {
   page.setDefaultTimeout(45_000);
   const mon = await monitor(context, page);
   await passGateUi(page, '/login');
-  await loginUi(page, account(key));
+  // By the switcher: the president and the counsel of the demo already log in as often as an account may in the other paths.
+  await switchUi(page, account(key));
   return { page, mon, context };
 }
 

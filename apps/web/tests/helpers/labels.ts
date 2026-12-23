@@ -369,6 +369,7 @@ export const PARTIAL_TRANSLATION_NOTICE = {
 
 /** Forms (field names follow the API bodies of contract §6; wording proposed unless stated). */
 export const FORMS = {
+  demo: { switcher: 'مبدل الحسابات', switch: 'الانتقال إلى الحساب' },
   access: {
     passphrase: /كلمة (ال)?عبور/, // prompt «كلمة عبور واحدة للزوار»; glossary «كلمة عبور الزوار»
     submit: /متابعة|دخول/, // proposed

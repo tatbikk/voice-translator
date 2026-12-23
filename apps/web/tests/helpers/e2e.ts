@@ -198,6 +198,18 @@ export async function loginUi(page: Page, account: DemoAccount, password = secre
   await page.waitForURL(/\/dashboard(\?|$)/);
 }
 
+/** Enters the account by the demo switcher of the login page: no code is issued, so the caps of loginUi are not spent on it. */
+export async function switchUi(page: Page, account: { readonly fullName: string }): Promise<void> {
+  await page.goto('/login');
+  const switcher = page.getByLabel(FORMS.demo.switcher, { exact: true });
+  // «{role}، {name}» with or without its court: the whole name, which may begin another's.
+  const option = switcher.locator('option').filter({ hasText: new RegExp(`، ${account.fullName}(،|$)`) });
+  await expect(option, `one demo account named ${account.fullName}`).toHaveCount(1);
+  await switcher.selectOption((await option.getAttribute('value')) ?? '');
+  await page.getByRole('button', { name: FORMS.demo.switch, exact: true }).click();
+  await page.waitForURL(/\/dashboard(\?|$)/);
+}
+
 /**
  * Opens a file from «لائحة الملفات» by its number, on whatever page it stands (a judge's list holds the files of his panel, and
  * each phase seeds more of them): it turns the pages until it finds it, and says so when no page has it. Returns its address.

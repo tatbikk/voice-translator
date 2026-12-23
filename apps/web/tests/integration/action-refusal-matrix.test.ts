@@ -222,8 +222,9 @@ describe('the hand-written table of what each member may do (IR-21)', () => {
       }
     }
     // Among them «تأشير» once the file left the registry, «تعيين الجلسة» once set, «منح أجل للتعقيب» once the file is ready
-    // (lot 4ج: «اعتبار القضية جاهزة» is held in no seeded state, its condition being the replies' limits run out).
-    expect(witnesses).toEqual(expect.arrayContaining(['registrationClerk case.registration.stamp', 'rapporteur case.hearing.set', 'rapporteur case.order.reply-deadline', 'panelPresident case.hearing.reopen']));
+    // (lot 4ج: «اعتبار القضية جاهزة» is held in no seeded state, its condition being the replies' limits run out), «فضاء المداولة» before the case is reserved. «إعادة إلى المناقشة» is held
+    // in no seeded state either since lot 5ب: lot-5b.test.ts refuses it by the state.
+    expect(witnesses).toEqual(expect.arrayContaining(['registrationClerk case.registration.stamp', 'rapporteur case.hearing.set', 'rapporteur case.order.reply-deadline', 'panelPresident case.deliberation.open']));
   });
 });
 
