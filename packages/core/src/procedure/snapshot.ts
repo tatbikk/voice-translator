@@ -290,6 +290,8 @@ export interface CaseSnapshot {
   readonly presentation?: PresentationScope | null;
   /** her conclusions on a plea an opponent may not know of yet (lot 4ز, R4G-2) */
   readonly withheldConclusions?: WithheldConclusions | null;
+  /** the receipts that print the electronic address of a client (lot 4ي), which his lawyer's assistant never reads (F4-27) */
+  readonly contactReceiptDocumentIds?: readonly string[];
   readonly facts: readonly CaseFact[];
   readonly parties: readonly PartySnapshot[];
   /** the time limits of the file that are not closed */

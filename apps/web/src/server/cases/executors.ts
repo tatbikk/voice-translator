@@ -423,6 +423,32 @@ async function inform(
   }
 }
 
+/**
+ * The prosecution's conclusions kept from an opponent (R4G-2) open to him with the service of the brief or the judgment on the
+ * plea: his counsel, not told when they were filed, is told once they are his to read (F4-23).
+ */
+async function tellOfOpenedConclusions(context: ActContext<unknown>): Promise<void> {
+  const { tx, caseFileId, snapshot, subject, now } = context;
+  const withheld = snapshot.withheldConclusions;
+  if (!withheld || withheld.documentIds.length === 0) return;
+  if ((await caseSnapshot(caseFileId, now, { db: tx }))?.withheldConclusions) return;
+  const knew = new Set(snapshot.parties.filter((p) => p.partyId === withheld.partyId).flatMap((p) => p.counselUserIds));
+  const opened = { ...snapshot, parties: snapshot.parties.filter((p) => p.partyId !== withheld.partyId) };
+  const users = new Set([...(await recipientsOf(tx, opened, ['COUNSEL'], {})).values()].flat().filter((id) => !knew.has(id) && id !== subject.userId));
+  if (users.size === 0) return;
+  const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { number: true, code: true, year: true } });
+  for (const userId of users) {
+    await createNotification(tx, {
+      userId,
+      kind: 'INFORMATION',
+      templateKey: 'notifications.case.document-filed',
+      params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}`, docTypeKey: 'case.docType.PROSECUTION_CONCLUSIONS' },
+      targetPath: `/cases/${caseFileId}`,
+      caseFileId,
+    });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Station 2: the registry office (two buttons, none to reject, none to change the code: decision 120).
 
@@ -1129,6 +1155,7 @@ const briefServe: ActExecutor<{ briefId: string; partyIds: string[] }> = {
     const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
     const served = await serveBrief(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct('case.brief.serve', context) });
     if (!served.ok) throw new InputRefused(served.reason, served.status, served.code);
+    await tellOfOpenedConclusions(context);
     return { data: { documentId: served.value.documentId, envelopes: served.value.envelopes } };
   },
 };
@@ -1340,6 +1367,17 @@ const expertMinutes: ActExecutor<MinutesFiling> = {
   },
 };
 
+/** «إدخال الحكم في الاختصاص النوعي» (lot 4ز): it opens the conclusions kept from the opponent (F4-23). */
+const pleaJudged = expertAct<PleaJudgmentValue>('case.incompetence.record-judgment', PleaJudgmentBody, recordPleaJudgment, 'notifications.case.incompetence-judged');
+const pleaJudgment: ActExecutor<PleaJudgmentValue> = {
+  ...pleaJudged,
+  async run(context) {
+    const result = await pleaJudged.run(context);
+    await tellOfOpenedConclusions(context);
+    return result;
+  },
+};
+
 /** What the prosecution records of a file presented to her (lot 4ز), from her session, unsigned: her receipt, the time she asks for. */
 function prosecutionRecord<T extends object>(
   code: 'case.prosecution.receive' | 'case.prosecution.request-time',
@@ -1404,6 +1442,22 @@ function preparationAct<T extends object>(
     },
   };
 }
+
+/** «إشعار بتغيير العنوان» (lot 4ي): the secret is checked when it is given, and asked by the act once it reaches several files (F4-28). */
+const addressChange: ActExecutor<ChangeValue> = {
+  input: 'json',
+  async prepare(input, _caseFileId, _now, subject) {
+    const parsed = ChangeBody.safeParse(input.body ?? {});
+    if (!parsed.success) return invalid('BODY');
+    const { secret, ...value } = parsed.data;
+    const refusedSigning = secret === undefined ? null : await signingRefusal(subject.userId, secret);
+    return refusedSigning ?? { ok: true, value: { ...value, secretChecked: secret !== undefined } };
+  },
+  async run(context) {
+    const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
+    return preparationRun(CHANGE_ACT, context, await changeAddress(tx, { caseFileId, snapshot, subject, actor, now, value, legalBasis: basisOfAct(CHANGE_ACT, context) }), null, null);
+  },
+};
 
 /** A document produced by order (art. 122): a PDF of the party ordered, or the scan the registry makes of what came on paper. */
 function producedDocument(code: 'case.production.file' | 'case.production.record-paper'): ActExecutor<ProducedFiling> {
@@ -1564,7 +1618,7 @@ const EXECUTORS = actExecutors({
   'case.prosecution.grant-time': expertAct<{ days: number }>('case.prosecution.grant-time', GrantTimeBody, grantTime, 'notifications.case.prosecution-time-fixed') as ActExecutor<never>,
   'case.incompetence.confirm': expertAct<ConfirmPleaValue>('case.incompetence.confirm', ConfirmPleaBody, confirmPlea, 'notifications.case.incompetence-confirmed') as ActExecutor<never>,
   'case.incompetence.raise': expertAct<RaisePleaValue>('case.incompetence.raise', RaisePleaBody, raisePlea, 'notifications.case.incompetence-raised') as ActExecutor<never>,
-  'case.incompetence.record-judgment': expertAct<PleaJudgmentValue>('case.incompetence.record-judgment', PleaJudgmentBody, recordPleaJudgment, 'notifications.case.incompetence-judged') as ActExecutor<never>,
+  'case.incompetence.record-judgment': pleaJudgment as ActExecutor<never>,
   // Lot 4ح: the orders of the preparation (orders/acts.ts).
   'case.production.request': preparationAct<RequestValue>('case.production.request', RequestBody, requestProduction, 'notifications.case.production-requested') as ActExecutor<never>,
   'case.order.produce-document': preparationAct<OrderDocumentValue>('case.order.produce-document', OrderDocumentBody, orderProduction, 'notifications.case.production-ordered', 'notifications.case.production-granted') as ActExecutor<never>,
@@ -1585,7 +1639,7 @@ const EXECUTORS = actExecutors({
   'case.order.written': preparationAct<WrittenOrderValue>('case.order.written', WrittenOrderBody, giveWrittenOrder, 'notifications.case.written-order', 'notifications.case.written-order-opened') as ActExecutor<never>,
   'case.order.record-execution': preparationAct<RecordExecutionValue>('case.order.record-execution', RecordExecutionBody, recordExecution, 'notifications.case.written-order-executed') as ActExecutor<never>,
   // Lot 4ي: the act tells whoever serves the party itself, in every file it reaches.
-  [CHANGE_ACT]: preparationAct<ChangeValue>(CHANGE_ACT, ChangeBody, changeAddress, null) as ActExecutor<never>,
+  [CHANGE_ACT]: addressChange as ActExecutor<never>,
   [ELECT_ACT]: preparationAct<ElectValue>(ELECT_ACT, ElectBody, electAddress, null) as ActExecutor<never>,
   'case.expert.service-exhausted': expertAct<{ partyId: string; reason: string }>('case.expert.service-exhausted', ExhaustedBody, establishMeasureExhausted, 'notifications.case.expert-service-exhausted') as ActExecutor<never>,
   'case.investigation.record-deposit': expertAct<RecordDeposit>('case.investigation.record-deposit', RecordDepositBody, recordDeposit, 'notifications.case.investigation-deposited', 'notifications.expert.deposited') as ActExecutor<never>,

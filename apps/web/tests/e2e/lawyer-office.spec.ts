@@ -117,6 +117,8 @@ test.describe('the lawyer, his office and his assistant (Phase 4, lot 4ي)', () 
         await dialog.getByRole('radio', { name: L.seat, exact: true }).check();
         await dialog.getByLabel(L.address, { exact: true }).fill(address);
         await dialog.getByLabel(L.city, { exact: true }).selectOption({ label: L.casablanca });
+        // Two files move with it: the signing secret is asked (F4-28).
+        await dialog.getByLabel(EXCHANGE.secret).fill(seedPassword);
       };
       await fill();
       await expectAccessible(page, 'the window of the change of address');

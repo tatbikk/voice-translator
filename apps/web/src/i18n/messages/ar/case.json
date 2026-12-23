@@ -968,6 +968,7 @@
   "case.preparationOrders.act.missing.paidOn": "حددوا يوم الأداء.",
   "case.address.client": "الموكل",
   "case.address.reach": "يسري العنوان الجديد في الملفات الآتية (عددها {count}):",
+  "case.address.secretHint": "يطلب الرمز السري لأن الإشعار يشمل أكثر من ملف.",
   "case.address.sameName": "لا يغير العنوان في ملفات أخرى يوجد فيها موكل بالاسم نفسه (عددها {count})، لأنه لا رقم يؤكد أنه الشخص نفسه.",
   "case.address.what": "موضوع التغيير",
   "case.address.what.PLACE": "مكان الموكل",

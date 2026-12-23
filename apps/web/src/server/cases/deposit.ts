@@ -480,7 +480,8 @@ export async function printReceiptNotice(receiptNoticeId: string, context: Print
         depositedAt: clock.now(),
         generated: true,
         simulated: false,
-        visibility: 'CASE',
+        // The service of an order of the preparation is its party's and the court's (R4H-2; F4-24).
+        ...(PREPARATION_PURPOSES.has(envelope.purpose) ? { visibility: 'ADDRESSEE' as const, addresseePartyId: envelope.partyId } : { visibility: 'CASE' as const }),
       },
       { legalBasis },
     );

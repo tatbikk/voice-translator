@@ -551,6 +551,8 @@ export async function caseSnapshot(
       presentations: { where: { supersededAt: null }, take: 1 },
       incompetencePlea: { select: { judgedAt: true, competent: true, confirmedAt: true, brief: { select: { partyId: true, servedAt: true } } } },
       briefs: { take: 1, select: { id: true } },
+      // The receipts that print a client's electronic address (F4-27).
+      addressNotices: { where: { change: 'EMAIL', documentId: { not: null } }, select: { documentId: true } },
       // Lot 4ح: a request for a document waiting for the rapporteur, and the orders not met yet.
       productionRequests: { where: { decidedAt: null }, take: 1, select: { id: true } },
       preparationOrders: { where: PENDING_ORDER, select: { kind: true, partyId: true, thirdPartyServedOn: true, answeredAt: true, envelopes: { select: { status: true, deemedServedAt: true, supersededAt: true } } } },
@@ -698,6 +700,7 @@ export async function caseSnapshot(
     mission: investigation && missionExpertOf(measure) !== null ? await missionScopeOf(db, caseFileId, investigation) : null,
     filingExperts: file.investigations.length > 0 ? await filingExpertsOf(db, caseFileId) : [],
     withheldConclusions: await withheldConclusionsOf(db, caseFileId, file.incompetencePlea),
+    contactReceiptDocumentIds: file.addressNotices.flatMap((n) => (n.documentId ? [n.documentId] : [])),
     presentation: presentation ? await presentationScopeOf(db, caseFileId, presentation) : null,
     facts: [...facts],
     parties: file.parties.map((p) => {
