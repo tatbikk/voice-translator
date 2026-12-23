@@ -39,36 +39,46 @@ export async function markEveryonePresent(caseFileId: string, clerk: TestUser): 
 }
 
 export interface SittingFile extends Bench {
+  readonly panelId: string;
   readonly caseFileId: string;
   readonly hearingId: string;
   /** an ordinary hearing of the panel to come */
   readonly nextHearingId: string;
   readonly partyIds: readonly [string, string];
+  /** the listing of the file in the hearing */
+  readonly listingId: string;
 }
 
-/** A ready file with two parties, listed in a hearing of a panel of its own. */
-export async function sittingFile(options: { open?: boolean; marked?: boolean } = {}): Promise<SittingFile> {
+/**
+ * A ready file with two parties, listed in a hearing of a panel of its own; of the bench of another (`bench`), or in its very hearing
+ * (`beside`), when one is given.
+ */
+export async function sittingFile(options: { open?: boolean; marked?: boolean; bench?: SittingFile; beside?: SittingFile } = {}): Promise<SittingFile> {
   const court = await theCourt();
-  const panelId = await createPanel(court.id);
+  const of = options.beside ?? options.bench;
+  const panelId = of?.panelId ?? (await createPanel(court.id));
   const judge = (role: 'PANEL_PRESIDENT' | 'PANEL_MEMBER' | 'JUDGE_RAPPORTEUR', label: string) => createUser({ roles: [{ role, courtId: court.id, panelId }], label });
-  const president = await judge('PANEL_PRESIDENT', 'sitting-president');
-  const members = [await judge('PANEL_MEMBER', 'sitting-member'), await judge('JUDGE_RAPPORTEUR', 'sitting-rapporteur')] as const;
-  const clerk = await createUser({ roles: [{ role: 'CLERK_HEARING', courtId: court.id }], label: 'sitting-clerk' });
-  await giveSigningSecret(president.id, HEARING_SECRET);
+  const bench: Bench = of ?? {
+    president: await judge('PANEL_PRESIDENT', 'sitting-president'),
+    members: [await judge('PANEL_MEMBER', 'sitting-member'), await judge('JUDGE_RAPPORTEUR', 'sitting-rapporteur')],
+    clerk: await createUser({ roles: [{ role: 'CLERK_HEARING', courtId: court.id }], label: 'sitting-clerk' }),
+  };
+  const { president, members, clerk } = bench;
+  if (!of) for (const user of [president, clerk]) await giveSigningSecret(user.id, HEARING_SECRET);
   const hearing = async (startsAt: Date): Promise<string> => {
     const id = randomUUID();
     await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt") VALUES ($1, $2, $3, 'القاعة 1', $4)`, [id, court.id, panelId, startsAt]);
     return id;
   };
-  const hearingId = await hearing(earlierToday());
-  const nextHearingId = await hearing(new Date(clock.now().getTime() + 40 * DAY));
+  const hearingId = options.beside?.hearingId ?? (await hearing(earlierToday()));
+  const nextHearingId = options.beside?.nextHearingId ?? (await hearing(new Date(clock.now().getTime() + 40 * DAY)));
   const file = await createCaseFile({ courtId: court.id, status: 'READY' });
   await sql(`UPDATE "CaseFile" SET kind = 'FIRST_INSTANCE', "caseType" = '8201', procedure = 'WRITTEN', "panelId" = $2, "rapporteurUserId" = $3, "registeredAt" = $4 WHERE id = $1`, [file.id, panelId, members[1].id, new Date(clock.now().getTime() - 60 * DAY)]);
   const partyIds = [randomUUID(), randomUUID()] as const;
   await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $3, 'PLAINTIFF', 'LEGAL', 'شركة مدعية للاختبار', 1), ($2, $3, 'DEFENDANT', 'LEGAL', 'شركة مدعى عليها للاختبار', 2)`, [...partyIds, file.id]);
-  await sql(`WITH l AS (INSERT INTO "HearingListing" (id, "hearingId", "caseFileId", "listedAt") VALUES ($1, $2, $3, $4)) UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $3`, [randomUUID(), hearingId, file.id, new Date(clock.now().getTime() - 20 * DAY)]);
-  const bench = { president, members, clerk };
-  await composeAndOpen(hearingId, bench, options.open === false ? { open: false } : {});
+  const listingId = randomUUID();
+  await sql(`WITH l AS (INSERT INTO "HearingListing" (id, "hearingId", "caseFileId", "listedAt") VALUES ($1, $2, $3, $4)) UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $3`, [listingId, hearingId, file.id, new Date(clock.now().getTime() - 20 * DAY)]);
+  if (!options.beside) await composeAndOpen(hearingId, { president, members, clerk }, options.open === false ? { open: false } : {});
   if (options.marked) await markEveryonePresent(file.id, clerk);
-  return { ...bench, caseFileId: file.id, hearingId, nextHearingId, partyIds };
+  return { president, members, clerk, panelId, caseFileId: file.id, hearingId, nextHearingId, partyIds, listingId };
 }
