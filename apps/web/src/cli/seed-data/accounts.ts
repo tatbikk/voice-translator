@@ -170,6 +170,18 @@ export const DEMO_USERS: readonly DemoUser[] = [
   // Phase 4, lot 4ك: the litigant with legal aid of file 1251, an account of its own (the five codes per quarter hour of «litigant» are spent by other paths).
   { key: 'litigant.aided', fullName: 'السيدة ياء ألف', roles: [{ role: 'LITIGANT' }] },
   { key: 'judge.rapporteur.ninth', fullName: 'القاضي جيم دال', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
+  // Phase 4, lot 4ل: the actors of the model case's acceptance path (seed-data/model-case.ts), accounts of their own; the
+  // three parties of those files have an account that accepted electronic service, so that their notices run at once.
+  { key: 'lawyer.model.plaintiff', fullName: 'الأستاذة نون ألف', roles: [{ role: 'LAWYER' }] },
+  { key: 'lawyer.model.defendants', fullName: 'الأستاذ باء جيم', roles: [{ role: 'LAWYER' }] },
+  { key: 'judge.rapporteur.model', fullName: 'القاضي ألف راء', roles: [{ role: 'JUDGE_RAPPORTEUR', court: 'firstInstance', panel: 'fiFirst' }] },
+  { key: 'clerk.registration.model', fullName: 'السيدة زاي نون', roles: [{ role: 'CLERK_REGISTRATION', court: 'firstInstance' }] },
+  { key: 'prosecution.model', fullName: 'السيد صاد ألف', roles: [{ role: 'PUBLIC_PROSECUTOR', court: 'firstInstance' }] },
+  { key: 'expert.accounting.model', fullName: 'السيد قاف ألف', roles: [{ role: 'EXPERT' }] },
+  { key: 'clerk.cashier.model', fullName: 'السيدة حاء ألف', roles: [{ role: 'CLERK_CASHIER', court: 'firstInstance' }] },
+  { key: 'litigant.model.alif', fullName: 'السيد ممثل شركة ألف', roles: [{ role: 'LITIGANT' }] },
+  { key: 'litigant.model.baa', fullName: 'السيد ممثل شركة باء', roles: [{ role: 'LITIGANT' }] },
+  { key: 'litigant.model.jim', fullName: 'السيد جيم الكفيل', roles: [{ role: 'LITIGANT' }] },
 ];
 
 export function demoEmail(key: string): string {
@@ -287,4 +299,8 @@ export const DEMO_CASES: readonly DemoCase[] = [
   // Phase 4, lot 4ك: the tools of the spaces (seed-data/space-tools.ts).
   { court: 'firstInstance', number: 1250, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 39, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
   { court: 'firstInstance', number: 1251, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 40, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  // Phase 4, lot 4ل: the model case, before the appearance of the defendants' counsel and after its expertise
+  // (seed-data/model-case.ts).
+  { court: 'firstInstance', number: 1252, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 41, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
+  { court: 'firstInstance', number: 1253, code: 8201, year: 2026, status: 'IN_PREPARATION', hearingInDays: 42, hearingTime: '11:00', panel: 'fiFirst', room: 'القاعة 2' },
 ];

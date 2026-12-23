@@ -6,7 +6,7 @@
 // once on a fresh database.
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { DEMO_ACCOUNTS, DEMO_CASES, demoEmail } from '../../src/cli/seed-data/accounts';
-import { DEMO_EXPERT_FILES, DEMO_INCIDENT_FILES } from '../../src/cli/seed-data/investigations';
+import { DEMO_EXPERT_FILES, DEMO_EXPERT_ROLL, DEMO_INCIDENT_FILES } from '../../src/cli/seed-data/investigations';
 import { desktopOnly, expectAccessible, expectNoViolation, loginUi, monitor, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
 import { INCIDENTS } from '../helpers/labels';
 
@@ -154,9 +154,10 @@ test.describe('the incidents of an expertise (Phase 4, lot 4و)', () => {
     await expect(replace.getByRole('combobox').first()).toHaveValue('');
     await replace.getByRole('combobox').first().selectOption(INCIDENTS.replacementGround);
     await replace.getByRole('combobox').nth(1).selectOption('ACCOUNTING');
-    // The expert replaced is not offered again.
-    await expect(replace.getByRole('radio')).toHaveCount(1);
-    await replace.getByRole('radio').check();
+    // The expert replaced is not offered again: the two other accounting experts of the roll with an account are (lot 4ل added one).
+    await expect(replace.getByRole('radio')).toHaveCount(2);
+    await expect(replace.getByRole('radio', { name: DEMO_EXPERT_ROLL[0]!.fullName })).toHaveCount(0);
+    await replace.getByRole('radio', { name: DEMO_EXPERT_ROLL[1]!.fullName }).check();
     await replace.getByLabel(INCIDENTS.reasonField, { exact: true }).fill(INCIDENTS.statement);
     await expectAccessible(court, 'the window of the replacement');
     await sign(court, 'case.expert.replace');

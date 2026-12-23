@@ -821,3 +821,33 @@ export const SPACE_TOOLS = {
   stage: 'أين وصلت الدعوى؟',
   stageNow: 'يتبادل الأطراف مذكراتهم ومستنداتهم تحت إشراف القاضي المقرر',
 } as const;
+
+/** The acceptance path of the model case from the appearance of counsel (Phase 4, lot 4ل), where no other block states the word. */
+export const MODEL_PREPARATION = {
+  kind: 'نوع المذكرة',
+  party: 'الطرف',
+  reply: 'مذكرة جوابية',
+  rejoinder: 'مذكرة تعقيبية',
+  postExpertise: 'مستنتجات بعد الخبرة',
+  counter: 'طلب مقابل',
+  pleaLines: ['ندفع بعدم الاختصاص النوعي للمحكمة التجارية (فقرة مفترضة لبيئة العرض).', 'واحتياطيا أدي جزء من الدين (فقرة مفترضة لبيئة العرض).'],
+  plaintiffLines: 'ننازع في ما تدعيه المدعى عليها من أداء (فقرة مفترضة لبيئة العرض).',
+  conclusions: 'مستنتجات بعد الخبرة مفترضة لبيئة العرض.',
+  late: 'مذكرة أدلي بها بعد الجاهزية (فقرة مفترضة لبيئة العرض).',
+  claimBasis: 'تعويض عن عيوب يدعى وجودها في البضاعة (أساس مفترض لبيئة العرض).',
+  scan: 'المذكرة الممسوحة ضوئيا',
+  originalLocation: 'مكان حفظ الأصل',
+  location: 'كتابة الضبط، خزانة المذكرات (مكان مفترض)',
+  paperSubmit: 'تسجيل الإيداع الورقي',
+  paperFile: 'إيداع ورقي', // actions.case.brief.file-paper.label
+  paperMark: 'وردت ورقيا',
+  accept: 'قبول المهمة', // actions.case.expert.accept.label
+  declaration: /لا يقوم في حقي أي سبب من أسباب التجريح/,
+  expert: 'السيد قاف ألف', // seed-data/investigations.ts
+  points: 'تحديد المبالغ المؤداة فعلا عن الفواتير الست (نقطة مفترضة).',
+  amount: '8000',
+  plaintiff: 'شركة ألف للتوريدات',
+  company: 'شركة باء للصناعة',
+  guarantor: 'السيد جيم',
+  findTitle: 'البحث عن ملف',
+} as const;

@@ -21,11 +21,11 @@ export interface DemoParty {
   readonly addressSource: 'DECLARED' | 'COMMERCIAL_REGISTER';
   /** the number of the party's national identity card, which the simulated database of the card answers (lot 6ج) */
   readonly idNumber?: string;
-  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered' | 'lawyer.claiming' | 'lawyer.countering' | 'lawyer.partner' | 'lawyer.manager';
+  readonly counsel?: 'lawyer.plaintiff' | 'lawyer.defendants' | 'lawyer.designating' | 'lawyer.opposing' | 'lawyer.service' | 'lawyer.producing' | 'lawyer.ordered' | 'lawyer.claiming' | 'lawyer.countering' | 'lawyer.partner' | 'lawyer.manager' | 'lawyer.model.plaintiff' | 'lawyer.model.defendants';
   /** the party is the demo litigant, who accepted electronic service */
   readonly litigant?: boolean;
   /** the party is linked to this demo litigant's account, which accepted electronic service (lot 4هـ) */
-  readonly account?: 'litigant' | 'litigant.self' | 'litigant.aided';
+  readonly account?: 'litigant' | 'litigant.self' | 'litigant.aided' | 'litigant.model.alif' | 'litigant.model.baa' | 'litigant.model.jim';
 }
 
 export interface DemoClaim {
@@ -826,6 +826,43 @@ export const DEMO_CASE_CONTENT: readonly DemoCaseContent[] = [
       { key: 'r', side: 'RESPONDENT', personKind: 'LEGAL', name: 'شركة شين دال للنقل', quality: 'مستأنف عليها', legalForm: sarl, address: 'الدار البيضاء، زنقة المثال، رقم 21', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.plaintiff' },
     ],
     claims: [{ party: 'a', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 150_000 }],
+  },
+  // Phase 4, lot 4ل: the model case (seed-data/model-case.ts), its defendants without counsel: the path starts at their
+  // counsel's appearance.
+  {
+    number: 1252,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريدات عن ست فواتير',
+    rapporteur: 'judge.rapporteur.model',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ألف للتوريدات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 1', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.model.plaintiff', account: 'litigant.model.alif' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة باء للصناعة', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 2', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', idNumber: 'RC-DEMO-2002', account: 'litigant.model.baa' },
+      { key: 'g', side: 'GUARANTOR', personKind: 'NATURAL', name: 'السيد جيم', quality: 'كفيل متضامن', address: 'الدار البيضاء، حي المثال، رقم 5', locality: 'casablanca', addressSource: 'DECLARED', idNumber: 'DM100301', account: 'litigant.model.jim' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 486_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
+  },
+  // The same case after its expertise (seed-expert.ts), its defendants represented.
+  {
+    number: 1253,
+    kind: 'FIRST_INSTANCE',
+    caseType: '8201',
+    subject: 'أداء ثمن توريدات عن ست فواتير',
+    rapporteur: 'judge.rapporteur.model',
+    panel: 'fiFirst',
+    parties: [
+      { key: 'p', side: 'PLAINTIFF', personKind: 'LEGAL', name: 'شركة ألف للتوريدات', quality: 'مدعية', legalForm: sarl, address: 'الدار البيضاء، شارع النموذج، رقم 1', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', counsel: 'lawyer.model.plaintiff', account: 'litigant.model.alif' },
+      { key: 'd', side: 'DEFENDANT', personKind: 'LEGAL', name: 'شركة باء للصناعة', quality: 'مدعى عليها', legalForm: sarl, address: 'الدار البيضاء، شارع المثال، رقم 2', locality: 'casablanca', addressSource: 'COMMERCIAL_REGISTER', idNumber: 'RC-DEMO-2002', account: 'litigant.model.baa', counsel: 'lawyer.model.defendants' },
+      { key: 'g', side: 'GUARANTOR', personKind: 'NATURAL', name: 'السيد جيم', quality: 'كفيل متضامن', address: 'الدار البيضاء، حي المثال، رقم 5', locality: 'casablanca', addressSource: 'DECLARED', idNumber: 'DM100301', account: 'litigant.model.jim', counsel: 'lawyer.model.defendants' },
+    ],
+    claims: [
+      { party: 'p', category: 'PRINCIPAL', nature: 'DEBT', dirhams: 486_000 },
+      { party: 'p', category: 'PRINCIPAL', nature: 'COSTS', dirhams: null },
+    ],
   },
 ];
 

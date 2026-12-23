@@ -5,6 +5,8 @@
 export const DEMO_EXPERT_ROLL: readonly { readonly fullName: string; readonly specialty: string; readonly account: string | null }[] = [
   { fullName: 'السيد تاء', specialty: 'ACCOUNTING', account: 'expert.accounting' },
   { fullName: 'السيد عين كاف', specialty: 'ACCOUNTING', account: 'expert.accounting.second' },
+  // Lot 4ل: the accounting expert of the model case (seed-data/model-case.ts).
+  { fullName: 'السيد قاف ألف', specialty: 'ACCOUNTING', account: 'expert.accounting.model' },
   { fullName: 'السيد جيم خاء', specialty: 'BUILDING', account: null },
   { fullName: 'السيدة دال شين', specialty: 'HANDWRITING', account: null },
   { fullName: 'السيد صاد عين', specialty: 'TOPOGRAPHY', account: null },
