@@ -30,6 +30,11 @@ type Incident = keyof typeof ARTICLES;
 
 export const isExpertiseIncident = (act: string): act is Incident => Object.hasOwn(ARTICLES, act);
 
+/** The deposit an order charges a party with: within the days the judge fixed (art. 119; IR-22), else within the ceiling of the article. */
+export function depositText(sum: { readonly amount: string; readonly party: string }, fixed: unknown, days: (n: number) => string): string {
+  return typeof fixed === 'number' ? t('documents.orderCopy.investigation.sumWithin', { ...sum, days: days(fixed) }) : t('documents.orderCopy.investigation.sum', sum);
+}
+
 interface Writing {
   readonly signer: string;
   readonly role: string;
@@ -75,7 +80,7 @@ export function expertiseIncidentBody(record: Readonly<Record<string, unknown>> 
     const party = text(record.depositPartyName);
     if (sum === null) paragraphs.push(t('documents.orderCopy.investigation.legalAid', { party }));
     else if (record.deposited === true) paragraphs.push(t(`${T}.deposited`, { amount: w.sum(sum) }));
-    else paragraphs.push(t('documents.orderCopy.investigation.sum', { amount: w.sum(sum), party }));
+    else paragraphs.push(depositText({ amount: w.sum(sum), party }, record.depositDays, w.days));
   }
   if (act === 'EXPERT_FEE_RAISE_DECISION') {
     const granted = amount(record.grantedCents);

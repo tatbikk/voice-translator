@@ -93,14 +93,15 @@ describe('public lookups (memo row 23)', () => {
   });
 
   describe('«جدول الجلسات»', () => {
-    it('row 23: each hearing gives its time, room, chamber and case numbers, nothing else', async () => {
+    it('row 23: each hearing gives its time, room, chamber, how it is held and case numbers, nothing else', async () => {
       const res = await hearings(await visitor(), moroccoCalendarDate(hearingAt));
       expect(res.status, describeResponse(res)).toBe(200);
       const list = hearingList(res);
       expect(list, `a list of hearings: ${res.text.slice(0, 200)}`).not.toBeNull();
       expect(list?.length).toBe(1);
       const hearing = list?.[0] ?? {};
-      expect(Object.keys(hearing).sort()).toEqual(['caseNumbers', 'panelName', 'room', 'startsAt']);
+      expect(Object.keys(hearing).sort()).toEqual(['caseNumbers', 'mode', 'panelName', 'room', 'startsAt']);
+      expect(hearing.mode).toBe('IN_PERSON');
       expect(new Date(String(hearing.startsAt)).getTime()).toBe(hearingAt.getTime());
       expect(hearing.room).toBe('القاعة 5');
       expect(hearing.caseNumbers).toEqual(['1234/8201/2026']);

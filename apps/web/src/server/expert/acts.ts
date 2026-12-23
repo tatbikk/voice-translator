@@ -10,6 +10,7 @@ import {
   REPORT_DAYS,
   SECURITY_POLICY,
   stripInvisible,
+  withheldFrom,
   type CaseSnapshot,
   type ConciliationOutcome,
   type DeadlineCode,
@@ -199,7 +200,7 @@ export async function transmitMission(tx: Tx, input: ActInput & { readonly value
     select: { id: true, sha256: true, title: true, docType: true, visibility: true, depositedByUserId: true },
   });
   // Nor what the prosecution wrote of a plea its opponent may not know of yet: the order lists it, for the whole file (PH4-R-5).
-  if (documents.some((d) => snapshot.withheldConclusions?.documentIds.includes(d.id))) return refuse('WITHHELD');
+  if (documents.some((d) => withheldFrom(snapshot, d.id).length > 0)) return refuse('WITHHELD');
   if (documents.length !== value.documentIds.length || !documents.every((d) => documentVisible(subject, snapshot, d.visibility, d.id, d.depositedByUserId))) return refuse('DOCUMENT');
   const briefs = await tx.brief.findMany({ where: { id: { in: value.briefIds }, caseFileId, servedAt: { not: null } }, select: { id: true, kind: true, paragraphs: true } });
   if (briefs.length !== value.briefIds.length || !briefs.every((b) => paragraphsOf(b.paragraphs).length > 0)) return refuse('BRIEF');

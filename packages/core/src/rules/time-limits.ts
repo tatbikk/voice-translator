@@ -49,6 +49,11 @@ export interface TimeLimitRule {
   readonly startsFrom: string;
   /** a limit whose end the judge sets (art. 6, 77, 124): amount and unit are unused */
   readonly fixedByJudge?: boolean;
+  /**
+   * the amount is the most the judge may fix («داخل أجل أقصاه خمسة عشر (15) يوما», art. 119; IR-22): the order states the days,
+   * counted as the table counts its own; an order that states none runs by the whole amount
+   */
+  readonly ceiling?: boolean;
   /** what its lapse entails, as an i18n key suffix (deadlines.effect.*) */
   readonly effectOnExpiry: string;
   readonly articles: readonly number[];
@@ -176,6 +181,8 @@ export interface TimeLimitInput {
   readonly outages?: readonly Outage[];
   /** the day the judge set, for a limit fixed by the judge */
   readonly fixedDate?: string;
+  /** the days the judge fixed under the ceiling of the rule (IR-22); absent: the rule's own amount */
+  readonly days?: number;
   /** what the start itself relied on that is not settled: a deemed service after a refusal (art. 85, س46) */
   readonly startUncertainties?: readonly TimeLimitUncertainty[];
 }
@@ -255,8 +262,15 @@ function hoursLimit(input: TimeLimitInput, calendar: CalendarReader, steps: Time
   return cursor;
 }
 
+/** Whether the judge may fix these days for the limit: whole, at least one, never above the ceiling of the table (IR-22). */
+export function daysUnderCeiling(rule: TimeLimitRule, days: number): boolean {
+  return rule.ceiling === true && rule.unit === 'DAYS' && Number.isInteger(days) && days >= 1 && days <= rule.amount;
+}
+
 export function computeTimeLimit(input: TimeLimitInput): TimeLimitResult {
-  const { rule, settings, trigger, electronic } = input;
+  if (input.days !== undefined && !daysUnderCeiling(input.rule, input.days)) throw new RangeError(`time limit ${input.rule.code}: ${String(input.days)} days are not under its ceiling`);
+  const rule = input.days === undefined ? input.rule : { ...input.rule, amount: input.days };
+  const { settings, trigger, electronic } = input;
   const calendar = calendarReader(input.calendar, settings);
   const steps: TimeLimitStep[] = [];
   const startDay = moroccoDay(trigger);

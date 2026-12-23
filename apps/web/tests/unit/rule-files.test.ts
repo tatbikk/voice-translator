@@ -128,6 +128,7 @@ describe('the rule files of the repository', () => {
       startsFrom: string;
       effectOnExpiry: string;
       fixedByJudge?: boolean;
+      ceiling?: boolean;
       articles: number[];
       uncertain?: boolean;
     }
@@ -140,7 +141,9 @@ describe('the rule files of the repository', () => {
     // Lot 4ز: the version in force adds the two limits of arts. 20 and 27, the second uncertain (س107), and changes nothing else.
     const [first, second] = versions.map((f) => f.content as { settings: unknown; rules: Rule[] });
     expect(content.settings).toEqual(second?.settings);
-    expect(content.rules.slice(0, second?.rules.length)).toEqual(second?.rules);
+    // Lot 5أ (IR-22): the fifteen days of art. 119 are the most the judge may fix, and nothing else of a rule changes.
+    expect(content.rules.slice(0, second?.rules.length)).toEqual(second?.rules.map((r) => (r.code === 'INVESTIGATION_DEPOSIT' ? { ...r, ceiling: true } : r)));
+    expect(content.rules.filter((r) => r.ceiling === true).map((r) => r.code)).toEqual(['INVESTIGATION_DEPOSIT']);
     expect(content.rules.slice(second?.rules.length)).toEqual([
       { code: 'PROSECUTION_REVIEW', amount: 0, unit: 'DAYS', counting: 'FULL', fixedByJudge: true, startsFrom: 'receipt', effectOnExpiry: 'conclusionsLate', articles: [20] },
       { code: 'INCOMPETENCE_RULING', amount: 8, unit: 'DAYS', counting: 'FULL', startsFrom: 'plea', effectOnExpiry: 'incompetenceRulingDue', articles: [27, 602], uncertain: true, appliesFrom: '2026-08-23' },
@@ -201,6 +204,7 @@ describe('an invalid rule file is refused before loading (review P1-S-10)', () =
     ['a day written otherwise', 'HOLIDAYS', (c) => (c.validFrom = '23/08/2026')],
     ['an end before the start', 'FEES', (c) => (c.validTo = '2026-01-01')],
     ['an end equal to the start', 'INTEREST', (c) => (c.validTo = c.validFrom)],
+    ['a ceiling on a limit whose end the judge sets', 'TIME_LIMITS', (c) => Object.assign((c.rules as Record<string, unknown>[])[0]!, { ceiling: true, fixedByJudge: true })],
     ['a rule without its article', 'TIME_LIMITS', (c) => ((c.rules as { articles: number[] }[])[0]!.articles = [])],
     ['a rule code twice', 'TIME_LIMITS', (c) => (c.rules as unknown[]).push((c.rules as unknown[])[0])],
     ['an unknown counting', 'TIME_LIMITS', (c) => ((c.rules as { counting: string }[])[0]!.counting = 'WEEKLY')],

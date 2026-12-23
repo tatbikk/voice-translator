@@ -38,11 +38,14 @@ const timeLimitRule = z.strictObject({
   counting: z.enum(['FULL', 'CALENDAR', 'PLAIN_HOURS', 'WORKING_HOURS']),
   startsFrom: keySuffix,
   fixedByJudge: z.boolean().exactOptional(),
+  ceiling: z.boolean().exactOptional(),
   appliesFrom: day.exactOptional(),
   effectOnExpiry: keySuffix,
   articles: z.array(article).min(1),
   uncertain: z.boolean().exactOptional(),
-});
+})
+  // A ceiling is a number of days the judge fixes under, never a limit whose very end he sets (IR-22).
+  .refine((r) => r.ceiling !== true || (r.unit === 'DAYS' && r.amount > 0 && r.fixedByJudge !== true), { error: 'a ceiling is a number of days', path: ['ceiling'] });
 
 const timeLimits: z.ZodType<TimeLimitRuleSet> = z
   .strictObject({

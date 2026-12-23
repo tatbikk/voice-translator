@@ -351,6 +351,9 @@ model User {
   bailiffDesignations     BailiffDesignation[]    @relation("BailiffDesignationBailiff")
   bailiffDesignationsMade BailiffDesignation[]    @relation("BailiffDesignationDesignatedBy")
   expertRollEntry         ExpertRollEntry?
+  compositionsPresided    HearingComposition[]    @relation("CompositionPresident")
+  compositionsRecorded    HearingComposition[]    @relation("CompositionClerk")
+  hearingModesDecided     HearingModeDecision[]
 }
 
 model RoleAssignment {
@@ -387,6 +390,8 @@ model RoleAssignment {
 
   delegationsAsLawyer    AssistantDelegation[] @relation("DelegationLawyer")
   delegationsAsAssistant AssistantDelegation[] @relation("DelegationAssistant")
+
+  compositionsFixed HearingComposition[]
 
   delegationsGranted CourtDelegation[]      @relation("DelegationGrantor")
   assignmentsActed   RapporteurAssignment[] @relation("AssignmentActor")
@@ -784,7 +789,62 @@ model Hearing {
   rolls     HearingRoll[]
   envelopes Envelope[]
 
+  // Phase 5, lot 5أ: the last version of each governs
+  compositions  HearingComposition[]
+  modeDecisions HearingModeDecision[]
+
   @@index([courtId, startsAt])
+}
+
+/// «تشكيلة الهيئة» fixed for a hearing by its president (arts. 108 to 110; decision 159, س141): versions, each written once,
+/// never changed nor deleted, none after the hearing was held or a decision taken in it (trigger HearingComposition_guard).
+model HearingComposition {
+  id                      String         @id @db.Uuid
+  hearingId               String         @db.Uuid
+  hearing                 Hearing        @relation(fields: [hearingId], references: [id], onDelete: Restrict)
+  version                 Int
+  presidentUserId         String         @db.Uuid
+  president               User           @relation("CompositionPresident", fields: [presidentUserId], references: [id], onDelete: Restrict)
+  /// the two other judges, the most senior first (art. 110); none for a single-judge panel. Each a user (the same trigger)
+  memberUserIds           String[]       @db.Uuid
+  clerkUserId             String         @db.Uuid
+  clerk                   User           @relation("CompositionClerk", fields: [clerkUserId], references: [id], onDelete: Restrict)
+  /// why it changed, from the second version on; never in the event log
+  reason                  String?
+  fixedByRoleAssignmentId String         @db.Uuid
+  fixedByRoleAssignment   RoleAssignment @relation(fields: [fixedByRoleAssignmentId], references: [id], onDelete: Restrict)
+  fixedAt                 DateTime       @db.Timestamptz(3)
+
+  @@unique([hearingId, version])
+}
+
+/// «نمط انعقاد الجلسة» decided by its president before it begins (art. 630; lot 5أ): written once each, the last governs; a
+/// hearing with none is held in person (trigger HearingModeDecision_guard).
+model HearingModeDecision {
+  id              String   @id @db.Uuid
+  hearingId       String   @db.Uuid
+  hearing         Hearing  @relation(fields: [hearingId], references: [id], onDelete: Restrict)
+  /// from 1, one after the other: the last version holds
+  version         Int
+  /// IN_PERSON or ELECTRONIC (core, HEARING_MODES)
+  mode            String
+  decidedByUserId String   @db.Uuid
+  decidedBy       User     @relation(fields: [decidedByUserId], references: [id], onDelete: Restrict)
+  decidedAt       DateTime @db.Timestamptz(3)
+
+  @@unique([hearingId, version])
+}
+
+/// A brief not served that the prosecution's conclusions were declared to mention (س69, F4-22; lot 5أ): the document is kept from
+/// whoever may not read the brief, until it is served. Written once with the document (trigger ConclusionsMention_guard).
+model ConclusionsMention {
+  documentId String   @db.Uuid
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  briefId    String   @db.Uuid
+  brief      Brief    @relation(fields: [briefId], references: [id], onDelete: Restrict)
+
+  @@id([documentId, briefId])
+  @@index([briefId])
 }
 
 // ---------------------------------------------------------------------------
@@ -1087,6 +1147,8 @@ model Document {
   expertFeeObjection            ExpertFeeObjection?      @relation("ExpertFeeObjection")
   expertFeeRulings              ExpertFeeObjection[]     @relation("ExpertFeeRuling")
   briefReceipt                  BriefReceipt?
+  // lot 5أ
+  conclusionMentions            ConclusionsMention[]
   writtenOrder                  WrittenOrder?
 
   @@index([caseFileId])
@@ -1217,6 +1279,9 @@ model Envelope {
   startedAt          DateTime?           @db.Timestamptz(3)
   /// a summons on its way superseded by «إعادة الاستدعاء» of its party (lot 4أ, F3-47), or an expert's summons to a meeting replaced or given up (lot 4هـ): its status kept, no effect drawn from it; set once (trigger Envelope_superseded_guard)
   supersededAt       DateTime?           @db.Timestamptz(3)
+  /// the file left the hearing this summons calls to (F4-02; lot 5أ): its certificate awaits no effect. Kept by the database from
+  /// CaseFile.nextHearingId (triggers CaseFile_hearing_left and Envelope_hearing_left)
+  hearingLeft        Boolean             @default(false)
   /// served on the party itself, never at its counsel's office (art. 78; س106; lot 4د)
   personal           Boolean             @default(false)
   /// the measure of investigation it serves a document of (lot 4و)
@@ -1413,6 +1478,8 @@ model Investigation {
   expertUserId           String?                   @db.Uuid
   mission                String?
   depositAmountCents     BigInt?
+  /// the days the order fixed for the deposit, under the ceiling of the table (art. 119; IR-22); null: the whole of it
+  depositDays            Int?
   depositPartyId         String?                   @db.Uuid
   depositParty           CaseParty?                @relation("InvestigationCharged", fields: [depositPartyId], references: [id])
   depositedAt            DateTime?                 @db.Timestamptz(3)
@@ -2184,13 +2251,14 @@ model Brief {
   /// filed once the case was declared ready: kept, marked, never served (art. 106, paras. 2 and 3; lot 4ج)
   filedAfterReady       Boolean         @default(false)
 
-  exhibits          Document[]         @relation("BriefExhibits")
+  exhibits          Document[]           @relation("BriefExhibits")
   pleas             IncompetencePlea[]
   claims            Claim[]
   feeAssessment     FeeAssessment?
   feePayment        Payment?
   preparationOrders PreparationOrder[]
   receipt           BriefReceipt?
+  mentions          ConclusionsMention[]
 
   @@index([caseFileId])
 }

@@ -136,6 +136,22 @@ describe('time limits in plain language', () => {
     });
   }
 
+  // IR-22 (art. 119): the days the judge fixes under the ceiling of the table, counted whole as the table counts its own.
+  for (const [caseText, code = '', date = '', days, expected, basis] of rows(FILE, 'الأجل الذي يحدده القاضي داخل سقف')) {
+    it(caseText ?? '', () => {
+      const found = ruleAt(code, date);
+      if (!found) throw new Error('no rule in force');
+      const compute = () => computeTimeLimit({ rule: found.rule, settings: found.set.settings, trigger: moroccoInstant(`${date} 10:00`), electronic: false, calendar, days: Number(days) });
+      if (expected === 'مرفوض') {
+        expect(compute).toThrow(/ceiling/);
+        return;
+      }
+      const result = compute();
+      expect(result.lastDay).toBe(expected);
+      expectBasis(basis, found.set, [found.rule], { electronic: false, steps: result.steps });
+    });
+  }
+
   for (const [caseText, code = '', at = '', electronic, expected, endsAt = '', flagged, reasons = '', basis] of rows(FILE, 'حدود الأجل')) {
     it(caseText ?? '', () => {
       const trigger = moroccoInstant(at);

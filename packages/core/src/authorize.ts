@@ -83,6 +83,11 @@ export function seesPreliminaryReview(subject: UserSubject, snapshot: CaseSnapsh
   return holdsRelation(subject, snapshot, 'RAPPORTEUR');
 }
 
+/** The parties whose briefs, not served yet, a document of the prosecution tells of (procedure/prosecution.ts); none: open to the file. */
+export function withheldFrom(snapshot: CaseSnapshot, documentId: string): readonly string[] {
+  return (snapshot.withheldConclusions ?? []).filter((w) => w.documentIds.includes(documentId)).map((w) => w.partyId);
+}
+
 /** Whether the subject presides over the file's court. */
 const presidesFileCourt = (subject: UserSubject, snapshot: CaseSnapshot) => subject.role === 'COURT_PRESIDENT' && subject.courtId === snapshot.courtId;
 
@@ -121,9 +126,10 @@ export function documentVisible(
 ): boolean {
   // Open to the whole file, save the prosecution's conclusions on a plea its reader may not know of yet (lot 4ز, R4G-2; س74).
   if (visibility === 'CASE') {
-    const withheld = snapshot.withheldConclusions;
-    if (!withheld?.documentIds.includes(documentId)) return true;
-    return presentationVisible(subject, snapshot) || standsFor(subject, snapshot, withheld.partyId);
+    // and those that mention a brief not served, to whoever may not read each brief they mention (lot 5أ, F4-22).
+    const withheld = withheldFrom(snapshot, documentId);
+    if (withheld.length === 0 || presentationVisible(subject, snapshot)) return true;
+    return withheld.every((partyId) => standsFor(subject, snapshot, partyId));
   }
   // Presented to the prosecution (lot 4ز): what a party filed and is not served yet, and the orders given towards her.
   const presented = presentedTo(subject, snapshot);
@@ -280,6 +286,8 @@ function decideCaseScoped(rule: ActionRule, subject: UserSubject, resource: Reso
     if (resource.kind === 'mission-document' && !missionDocumentVisible(subject, snapshot, resource.documentId)) return deny('NOT_FOUND');
     // The report's draft is its author's alone, while he may deposit it (lot 4هـ).
     if (resource.kind === 'report-draft' && (resource.ownerUserId !== subject.userId || resource.filed || !draftsReport(snapshot))) return deny('NOT_FOUND');
+    // There is no sheet of a file listed in no hearing (lot 5أ).
+    if (rule.code === 'case.hearing-sheet.view' && !snapshot.facts.includes('HEARING_SET')) return deny('NOT_FOUND');
     if (rule.code === 'case.mission.report-draft.create' && !draftsReport(snapshot)) return deny('NOT_FOUND');
     return { allowed: true, rule };
   }

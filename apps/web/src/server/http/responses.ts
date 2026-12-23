@@ -56,6 +56,11 @@ export type ErrorCode =
   // Phase 4, lot 4ك
   | 'ARCHIVE_TOO_LARGE'
   | 'NOTES_CHANGED'
+  // Phase 5, lot 5أ: the composition of a hearing, and how it is held
+  | 'HEARING_CLOSED'
+  | 'COMPOSITION_INVALID'
+  | 'COMPOSITION_CHANGED'
+  | 'COMPOSITION_REASON_REQUIRED'
   | 'DEPUTY_NOT_ELIGIBLE'
   | 'DELEGATION_PERIOD_INVALID'
   | 'DELEGATION_ENDED'

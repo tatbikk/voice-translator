@@ -262,8 +262,8 @@ describe('lot 5أ: «تثبيت تشكيلة الهيئة» (arts. 108 to 110; �
       const change = table === 'HearingComposition' ? `UPDATE "HearingComposition" SET "clerkUserId" = "presidentUserId" WHERE "hearingId" = $1` : `UPDATE "HearingModeDecision" SET mode = 'IN_PERSON' WHERE "hearingId" = $1`;
       await expect(sql(change, [id]), table).rejects.toThrow(/_guard/);
       await expect(sql(`DELETE FROM "${table}" WHERE "hearingId" = $1`, [id]), table).rejects.toThrow(/_guard/);
-      await expect(runtime(change, [id]), table).rejects.toThrow(/permission denied/);
-      await expect(runtime(`DELETE FROM "${table}" WHERE "hearingId" = $1`, [id]), table).rejects.toThrow(/permission denied/);
+      await expect(runtime().query(change, [id]), table).rejects.toThrow(/permission denied/);
+      await expect(runtime().query(`DELETE FROM "${table}" WHERE "hearingId" = $1`, [id]), table).rejects.toThrow(/permission denied/);
     }
     const insert = (hearingId: string, version: number, members: string[], clerkId = s.users.hearingClerk.id) =>
       sql(`INSERT INTO "HearingComposition" (id, "hearingId", version, "presidentUserId", "memberUserIds", "clerkUserId", reason, "fixedByRoleAssignmentId", "fixedAt") VALUES ($1, $2, $3, $4, $5, $6, 'سبب', $7, now())`, [
@@ -296,6 +296,12 @@ describe('lot 5أ: «نمط انعقاد الجلسة» (art. 630; ت-168)', () 
     expect(await publicModes()).not.toContain(f.plaintiff);
     expect((await decideMode(s.users.panelPresident, id, 'IN_PERSON')).status).toBe(200);
     expect(await modes(id)).toBe(2);
+    // The last one is the last written, even when the platform's clock was set back in between; and never out of turn.
+    const decide = (version: number, at: Date, mode: string) =>
+      sql(`INSERT INTO "HearingModeDecision" (id, "hearingId", version, mode, "decidedByUserId", "decidedAt") VALUES ($1, $2, $3, $4, $5, $6)`, [randomUUID(), id, version, mode, s.users.panelPresident.id, at]);
+    await expect(decide(2, clock.now(), 'ELECTRONIC')).rejects.toThrow(/_guard/);
+    await decide(3, new Date(clock.now().getTime() - 86_400_000), 'ELECTRONIC');
+    expect((await rollOf(s.users.panelPresident, id)).mode).toBe('ELECTRONIC');
   });
 
   it('is decided no more once the hearing began, and a judgment is always pronounced in person', async () => {
@@ -303,7 +309,7 @@ describe('lot 5أ: «نمط انعقاد الجلسة» (art. 630; ت-168)', () 
     expect((await decideMode(s.users.panelPresident, pronouncement, 'ELECTRONIC')).status).toBe(409);
     expect(await modes(pronouncement)).toBe(0);
     await expect(
-      sql(`INSERT INTO "HearingModeDecision" (id, "hearingId", mode, "decidedByUserId", "decidedAt") VALUES ($1, $2, 'ELECTRONIC', $3, now())`, [randomUUID(), pronouncement, s.users.panelPresident.id]),
+      sql(`INSERT INTO "HearingModeDecision" (id, "hearingId", version, mode, "decidedByUserId", "decidedAt") VALUES ($1, $2, 1, 'ELECTRONIC', $3, now())`, [randomUUID(), pronouncement, s.users.panelPresident.id]),
     ).rejects.toThrow(/_guard/);
   });
 });
@@ -346,21 +352,22 @@ describe('lot 5أ: «جدول الجلسة» with its indicators', () => {
   });
 
   it('marks a time to appear that does not run out before the hearing (art. 88)', async () => {
-    const id = await hearing({ days: 20 });
-    const f = await listedFile(id, { status: 'IN_PREPARATION' });
-    await summons(f.id, f.defendant, id, 'SERVED', { servedDaysAgo: 1 });
-    const limit = async (days: number) => {
-      await sql(`DELETE FROM "TimeLimit" WHERE "caseFileId" = $1`, [f.id]);
-      const ends = new Date(clock.now().getTime() + days * 86_400_000);
+    // Served yesterday: the time to appear, counted from the service by the table's rule, leaves a day in thirty, none in three.
+    const short = async (days: number) => {
+      const id = await hearing({ days });
+      const f = await listedFile(id, { status: 'IN_PREPARATION' });
+      await summons(f.id, f.defendant, id, 'SERVED', { servedDaysAgo: 1 });
+      const from = new Date(clock.now().getTime() - 86_400_000);
+      const ends = new Date(clock.now().getTime() + 9 * 86_400_000);
       await sql(
         `INSERT INTO "TimeLimit" (id, "caseFileId", "ruleCode", "ruleSetId", "partyId", "startsAt", "endsAt", "lastDay", "baseLastDay", "baseEndsAt", electronic, status, computation)
-         VALUES ($1, $2, 'APPEARANCE_IN_DISTRICT', (SELECT id FROM "RuleSet" WHERE kind = 'TIME_LIMITS' LIMIT 1), $3, now(), $4, $5, $5, $4, false, 'RUNNING', '{}'::jsonb)`,
-        [randomUUID(), f.id, f.defendant, ends, moroccoDay(ends)],
+         VALUES ($1, $2, 'APPEARANCE_IN_DISTRICT', (SELECT id FROM "RuleSet" WHERE kind = 'TIME_LIMITS' LIMIT 1), $3, $4, $5, $6, $6, $5, false, 'RUNNING', '{}'::jsonb)`,
+        [randomUUID(), f.id, f.defendant, from, ends, moroccoDay(ends)],
       );
       return (await rollOf(s.users.panelPresident, id)).files[0]?.parties.find((p) => p.partyId === f.defendant)?.appearanceShort;
     };
-    expect(await limit(5)).toBe(false);
-    expect(await limit(25)).toBe(true);
+    expect(await short(30)).toBe(false);
+    expect(await short(3)).toBe(true);
   });
 
   it('counts what was deposited since the previous hearing alone, else since the file was registered', async () => {
@@ -368,7 +375,7 @@ describe('lot 5أ: «جدول الجلسة» with its indicators', () => {
     const id = await hearing();
     const f = await listedFile(id);
     const deposit = (daysAgo: number, docType = 'EXHIBIT') =>
-      sql(`INSERT INTO "Document" (id, "caseFileId", "docType", "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt", "depositedByPartyId") VALUES ($1, $2, $5, 'application/pdf', 2, repeat('a', 64), $1::text, 'CASE', 'ELECTRONIC', false, $3, $4)`, [
+      sql(`INSERT INTO "Document" (id, "caseFileId", "docType", "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt", "depositedByPartyId") VALUES ($1::uuid, $2, $5, 'application/pdf', 2, repeat('a', 64), ($1::uuid)::text, 'CASE', 'ELECTRONIC', false, $3, $4)`, [
         randomUUID(), f.id, new Date(clock.now().getTime() - daysAgo * 86_400_000), f.defendant, docType,
       ]);
     await deposit(39, 'APPLICATION');
@@ -408,7 +415,7 @@ describe('lot 5أ: «ورقة الجلسة» (ت-048, ت-268; art. 21)', () => {
     expect((await sheetOf(s.users.panelPresident, f.id))?.prosecution).toBeNull();
     await sql(`UPDATE "CaseFile" SET "referredToProsecutionAt" = now() WHERE id = $1`, [f.id]);
     expect((await sheetOf(s.users.panelPresident, f.id))?.prosecution).toEqual({ attendance: null, conclusions: [] });
-    await sql(`INSERT INTO "Document" (id, "caseFileId", "docType", "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt", "depositedByUserId") VALUES ($1, $2, 'PROSECUTION_CONCLUSIONS', 'application/pdf', 2, repeat('a', 64), $1::text, 'CASE', 'ELECTRONIC', false, now(), $3)`, [randomUUID(), f.id, s.users.prosecutor.id]);
+    await sql(`INSERT INTO "Document" (id, "caseFileId", "docType", "mediaType", "byteSize", sha256, "storageKey", visibility, channel, generated, "depositedAt", "depositedByUserId") VALUES ($1::uuid, $2, 'PROSECUTION_CONCLUSIONS', 'application/pdf', 2, repeat('a', 64), ($1::uuid)::text, 'CASE', 'ELECTRONIC', false, now(), $3)`, [randomUUID(), f.id, s.users.prosecutor.id]);
     const { prosecution } = (await sheetOf(s.users.panelPresident, f.id)) ?? {};
     expect(prosecution?.conclusions).toHaveLength(1);
     expect(prosecution?.attendance).toBeNull();
@@ -417,7 +424,7 @@ describe('lot 5أ: «ورقة الجلسة» (ت-048, ت-268; art. 21)', () => {
   it('holds what was done and what is left, never the text of a brief, a judge’s own notes, nor a note of the registry to the judge', async () => {
     const f = await listedFile(await hearing(), { status: 'IN_PREPARATION' });
     const marks = { brief: 'نص المذكرة السري', note: 'ملاحظة كتابة الضبط السرية' };
-await brief(f.id, f.defendant, s.users.defenseLawyer, { text: marks.brief });
+    await brief(f.id, f.defendant, s.users.defenseLawyer, { text: marks.brief });
     const registry = await as(s.users.registrationClerk);
     expect((await registry.post(`/api/v1/cases/${f.id}/actions/case.registration.note-to-judge`, { reason: 'OTHER', text: marks.note })).status).toBe(200);
     const notes = await as(s.users.rapporteur);
@@ -542,7 +549,7 @@ describe('F4-22: conclusions of the prosecution that mention a brief not served 
     await present(f.id);
     const documentId = (await conclude(f.id, [briefId])).data?.documentId ?? '';
     await expect(sql(`DELETE FROM "ConclusionsMention" WHERE "documentId" = $1`, [documentId])).rejects.toThrow(/_guard/);
-    await expect(runtime(`UPDATE "ConclusionsMention" SET "briefId" = "briefId" WHERE "documentId" = $1`, [documentId])).rejects.toThrow(/permission denied/);
+    await expect(runtime().query(`UPDATE "ConclusionsMention" SET "briefId" = "briefId" WHERE "documentId" = $1`, [documentId])).rejects.toThrow(/permission denied/);
   });
 });
 

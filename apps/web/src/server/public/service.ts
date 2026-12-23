@@ -1,7 +1,8 @@
 import 'server-only';
-import { SECURITY_POLICY, groupCourtsByCategory, moroccoCalendarDate, type CaseNumber, type CourtGroup, type Specialty, formatCaseNumber } from '@mahkama/core';
+import { SECURITY_POLICY, groupCourtsByCategory, moroccoCalendarDate, type CaseNumber, type CourtGroup, type HearingMode, type Specialty, formatCaseNumber } from '@mahkama/core';
 import { clock } from '../clock';
 import { getDb } from '../db';
+import { LAST_MODE, modeOf } from '../hearings/resource';
 import { consume } from '../security/rate-limit';
 
 // The two public pages litigants and lawyers already know (prompt, «الأدوار
@@ -54,6 +55,7 @@ export interface HearingRow {
   readonly startsAt: Date;
   readonly room: string;
   readonly panelName: string;
+  readonly mode: HearingMode;
   readonly caseNumbers: readonly string[];
 }
 
@@ -80,6 +82,7 @@ export async function hearingsOn(clientIdHash: string, courtId: string, date: st
       panel: { select: { name: true } },
       caseFiles: { select: { id: true, number: true, code: true, year: true }, orderBy: [{ year: 'asc' }, { code: 'asc' }, { number: 'asc' }] },
       rolls: { orderBy: { version: 'desc' }, take: 1, select: { caseFileIds: true } },
+      modeDecisions: LAST_MODE,
     },
   });
   // In the order of the latest version of the roll told to the prosecution (art. 90; review of lot 4هـ,
@@ -99,6 +102,7 @@ export async function hearingsOn(clientIdHash: string, courtId: string, date: st
         startsAt: h.startsAt,
         room: h.room,
         panelName: h.panel.name,
+        mode: modeOf(h.modeDecisions),
         caseNumbers: inRollOrder(h.caseFiles, h.rolls[0]?.caseFileIds ?? []).map((c) => formatCaseNumber({ number: c.number, code: c.code, year: c.year })),
       })),
   };

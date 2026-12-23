@@ -59,6 +59,10 @@ export const EXPECTED_PAGES: readonly ExpectedPage[] = [
   { path: '/court/files', guards: ['page'], actions: ['court.files.list'], title: PAGE_TITLES.courtFiles, session: 'active' },
   // Phase 3, lot 4هـ: the roll of each hearing of the court, for its court side and its prosecution (art. 90).
   { path: '/court/hearing-roll', guards: ['page'], actions: ['court.hearing-roll.view'], title: PAGE_TITLES.hearingRoll, session: 'active' },
+  // Phase 5, lot 5أ: the roll of one hearing with its indicators, for the judges of its panel and the hearing clerks of its
+  // court, and «ورقة الجلسة» of a file, for its judges (conception, line 73).
+  { path: '/court/hearings/:hearingId', guards: ['page'], actions: ['hearing.roll.view'], title: PAGE_TITLES.hearingDay, session: 'active' },
+  { path: '/cases/:caseId/hearing-sheet', guards: ['page'], actions: ['case.hearing-sheet.view'], title: PAGE_TITLES.hearingSheet, session: 'active' },
   // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع», for the notification office of the court.
   { path: '/service-office', guards: ['page'], actions: ['court.service-office.view'], title: PAGE_TITLES.serviceOffice, session: 'active' },
   // Phase 3, شطر 6أ: «صندوق الطيات المسندة», for the bailiff (conception, «واجهة المفوض القضائي»).

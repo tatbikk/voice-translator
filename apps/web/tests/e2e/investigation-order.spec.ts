@@ -85,6 +85,9 @@ test.describe('measures of investigation (Phase 4, lot 4د)', () => {
       await dialog.getByLabel(INVESTIGATION.point).fill(INVESTIGATION.point1Text);
       await dialog.getByLabel(INVESTIGATION.expert, { exact: true }).check();
       await dialog.getByLabel(INVESTIGATION.amount).fill('5000');
+      // From the table of 2026-12-24.1 on, the order states the days of the deposit (IR-22): the whole of the ceiling here.
+      const days = dialog.getByLabel(INVESTIGATION.depositDays);
+      if ((await days.count()) > 0) await days.fill('15');
       const ordered = page.waitForResponse((r) => r.url().includes('/actions/case.investigation.order') && r.request().method() === 'POST');
       await dialog.getByRole('button', { name: INVESTIGATION.ok, exact: true }).click();
       expect((await ordered).status()).toBe(200);

@@ -35,6 +35,8 @@ const CERTIFICATE_FIELDS = [
   'orderId',
   'nature',
   'location',
+  // lot 5أ: the briefs not served that the prosecution's conclusions mention (F4-22)
+  'mentions',
 ] as const;
 const CertificateHeader = z.partialRecord(z.enum(CERTIFICATE_FIELDS), z.string().max(2000));
 

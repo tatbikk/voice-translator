@@ -50,6 +50,9 @@ export const PAGE_TITLES = {
   courtFiles: 'الملفات الرائجة بالمحكمة', // the conception, president's interface: «الولوج إلى جميع الملفات الرائجة بالمحكمة»
   // Phase 3, lot 4هـ: study, «جدول الجلسة. يولد النظام جدول كل جلسة من الملفات المدرجة فيها، ويبلغه إلى النيابة العامة»
   hearingRoll: 'جدول الجلسة',
+  // Phase 5, lot 5أ: «جدول الجلسة» of one hearing, and «ورقة الجلسة» (conception, line 73).
+  hearingDay: 'جدول الجلسة',
+  hearingSheet: 'ورقة الجلسة',
   // Phase 3, شطر 5أ: study, «ويتلقى مكتب التبليغ في خانة «طيات جاهزة» ما أمر القاضي بتبليغه»
   serviceOffice: 'مكتب التبليغ',
   // Phase 3, شطر 6أ: conception, «واجهة المفوض القضائي»: «صندوق الطيات المسندة»
@@ -602,6 +605,8 @@ export const INVESTIGATION = {
   noAccount: 'بلا حساب: لا يعين',
   expert: 'السيد تاء', // seed-data/investigations.ts, the demo expert with an account
   amount: 'المبلغ بالدرهم',
+  // asked from the table of 2026-12-24.1 on (IR-22; lot 5أ)
+  depositDays: 'أجل الإيداع بالأيام',
   secret: 'الرمز السري للتوقيع',
   ok: 'تأكيد',
   simulated: 'جدول محاكى',
@@ -850,4 +855,24 @@ export const MODEL_PREPARATION = {
   company: 'شركة باء للصناعة',
   guarantor: 'السيد جيم',
   findTitle: 'البحث عن ملف',
+} as const;
+
+/** «جدول الجلسة» and «ورقة الجلسة» (Phase 5, lot 5أ). */
+export const HEARING_DAY = {
+  open: 'فتح جدول الجلسة',
+  noComposition: 'لم تثبت تشكيلة هذه الجلسة بعد.',
+  fix: 'تثبيت تشكيلة الهيئة',
+  firstMember: 'العضو الأول الأقدم',
+  secondMember: 'العضو الثاني',
+  clerk: 'كاتب الجلسة',
+  reasonField: 'سبب تغيير التشكيلة',
+  reasonShown: 'سبب التغيير',
+  mode: 'نمط انعقاد الجلسة',
+  electronic: 'إلكترونية',
+  consent: /موافقة/,
+  confirm: 'تأكيد',
+  sheet: 'ورقة الجلسة',
+  attendance: 'حضور النيابة العامة',
+  notRecorded: 'لم يدون بعد',
+  conclusions: 'المستنتجات الكتابية',
 } as const;

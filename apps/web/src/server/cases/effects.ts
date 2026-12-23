@@ -6,6 +6,7 @@ import {
   automaticTransitionsAfter,
   addDays,
   computeTimeLimit,
+  daysUnderCeiling,
   effectViolations,
   envelopeEffectViolations,
   lawArticles,
@@ -65,6 +66,8 @@ export interface LimitStatement {
   readonly electronic: boolean;
   /** the day the judge set, for a limit the judge fixes (arts. 6, 77, 124); not before the trigger's day */
   readonly fixedDate?: string;
+  /** the days the judge fixed under the ceiling of the rule (art. 119; IR-22); absent: the rule's own */
+  readonly days?: number;
   /**
    * what the limit relies on beyond its rule that is not settled, which the executor knows (a receipt notice in an
    * account that is not a lawyer's, open question 2; an unknown place taken as the longest, open question 88: lot 5د)
@@ -300,6 +303,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
       const { rule } = found;
       rules = found.set;
       if ((rule.fixedByJudge === true) !== (statement.fixedDate !== undefined)) throw new DeclaredEffectError(code, `FIXED_DATE:${limit}`);
+      if (statement.days !== undefined && !daysUnderCeiling(rule, statement.days)) throw new DeclaredEffectError(code, `DAYS_ABOVE_CEILING:${limit}`);
       calendar ??= await holidayCalendar(now);
       outages ??= await registeredOutages(tx, now);
       const result = computeTimeLimit({
@@ -310,6 +314,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
         calendar,
         outages,
         ...(statement.fixedDate !== undefined ? { fixedDate: statement.fixedDate } : {}),
+        ...(statement.days !== undefined ? { days: statement.days } : {}),
       });
       const id = randomUUID();
       await tx.timeLimit.create({
@@ -335,6 +340,7 @@ export async function applyDeclaredEffects(tx: Tx, input: ApplyInput): Promise<A
             action: code,
             trigger: trigger.toISOString(),
             fixedDate: statement.fixedDate ?? null,
+            days: statement.days ?? null,
             steps: result.steps,
             articles: result.articles,
             ruleVersion: rules.version,

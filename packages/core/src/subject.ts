@@ -1,3 +1,4 @@
+import type { HearingSnapshot } from './procedure/hearing-day';
 import type { CaseSnapshot, EnvelopeSnapshot } from './procedure/snapshot';
 import type { BarStanding } from './lifecycle';
 import type { RoleCode } from './roles';
@@ -138,6 +139,8 @@ export type Resource =
    * and 113), with the judges delegated in force at the platform's time.
    */
   | { readonly kind: 'court'; readonly courtId: string; readonly presidentDeputyUserIds: readonly string[] }
+  /** a hearing of a panel, with the composition fixed for it (Phase 5, lot 5أ) */
+  | { readonly kind: 'hearing'; readonly snapshot: HearingSnapshot }
   /** a delegation of the court's president to a judge (decision 87) */
   | { readonly kind: 'court-delegation'; readonly courtId: string; readonly ended: boolean }
   /** an organisation, for what its supervisor and its deputy do in its space (art. 626; Phase 3, lot 7) */

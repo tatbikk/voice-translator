@@ -33,6 +33,7 @@ export * from './procedure/written-orders';
 export * from './procedure/case-claims';
 export * from './procedure/client-address';
 export * from './procedure/hearing-proposal';
+export * from './procedure/hearing-day';
 export * from './rules/in-force';
 export * from './procedure/signature-circle';
 export * from './rules/calendar';

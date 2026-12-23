@@ -51,7 +51,8 @@ interface Common {
 }
 
 type Props =
-  | (Common & { readonly kind: 'order'; readonly parties: readonly InvestigationPartyChoice[]; readonly roll: readonly RollChoice[] })
+  // depositDaysMax: the ceiling of the days of the deposit (IR-22); null when the table in force leaves none to fix
+  | (Common & { readonly kind: 'order'; readonly parties: readonly InvestigationPartyChoice[]; readonly roll: readonly RollChoice[]; readonly depositDaysMax: number | null })
   | (Common & { readonly kind: 'authorize'; readonly parties: readonly InvestigationPartyChoice[] })
   | (Common & { readonly kind: 'abandon' })
   | (Common & { readonly kind: 'withdraw' })
@@ -107,6 +108,7 @@ export function InvestigationActButton(props: Props) {
   const [legalAid, setLegalAid] = useState(false);
   const [legalAidReference, setLegalAidReference] = useState('');
   const [amount, setAmount] = useState('');
+  const [depositDays, setDepositDays] = useState('');
   // the other acts
   const [partyId, setPartyId] = useState('');
   const [reason, setReason] = useState('');
@@ -121,6 +123,7 @@ export function InvestigationActButton(props: Props) {
   const expertise = orderKind === 'EXPERTISE';
   const preliminary = source === 'PRELIMINARY_JUDGMENT';
   const charged = requestedBy !== '' ? requestedBy : depositParty;
+  const daysMax = props.kind === 'order' ? props.depositDaysMax : null;
 
   const reset = () => {
     setError(null);
@@ -138,6 +141,7 @@ export function InvestigationActButton(props: Props) {
     setLegalAid(false);
     setLegalAidReference('');
     setAmount('');
+    setDepositDays('');
     setPartyId('');
     setReason('');
     setHeldOn('');
@@ -156,6 +160,8 @@ export function InvestigationActButton(props: Props) {
       if (expertise && expertId === '') return 'investigations.order.missing.expert';
       if (legalAid && legalAidReference.trim() === '') return 'investigations.order.missing.legalAid';
       if (!legalAid && centsOf(amount) === null) return 'investigations.order.missing.amount';
+      const days = Number(depositDays);
+      if (!legalAid && daysMax !== null && (!Number.isInteger(days) || days < 1 || days > daysMax)) return 'investigations.order.missing.depositDays';
     }
     if (kind === 'authorize' && partyId === '') return 'investigations.authorize.missing';
     if (kind === 'withdraw' && reason.trim() === '') return 'investigations.withdraw.missing';
@@ -183,6 +189,7 @@ export function InvestigationActButton(props: Props) {
         points: points.map((p) => p.trim()),
         ...(expertise ? { expertEntryId: expertId, ...(byAgreement ? { byAgreement: true } : {}) } : {}),
         ...(legalAid ? { legalAidReference: legalAidReference.trim() } : cents === null ? {} : { amountCents: cents }),
+        ...(daysMax !== null && !legalAid && cents !== null ? { depositDays: Number(depositDays) } : {}),
         depositPartyId: charged,
         secret,
       };
@@ -196,7 +203,7 @@ export function InvestigationActButton(props: Props) {
   const act = async () => {
     const gap = missing();
     if (gap) {
-      setError(t(gap, { min: REPORT_DAYS.min, max: REPORT_DAYS.max }));
+      setError(t(gap, { min: REPORT_DAYS.min, max: gap === 'investigations.order.missing.depositDays' ? (daysMax ?? 0) : REPORT_DAYS.max }));
       return;
     }
     setBusy(true);
@@ -347,6 +354,13 @@ export function InvestigationActButton(props: Props) {
                   <input id={`${id}-amount`} type="text" inputMode="decimal" dir="ltr" className={CONTROL} value={amount} onChange={(e) => { setAmount(e.target.value); }} />
                 </div>
               )}
+              {daysMax !== null && !legalAid ? (
+                <div>
+                  <label htmlFor={`${id}-deposit-days`} className="mb-1.5 block font-medium">{t('investigations.order.depositDays')}</label>
+                  <p className="mb-2 text-sm text-text-muted">{t('investigations.order.depositDaysHint', { max: daysMax })}</p>
+                  <input id={`${id}-deposit-days`} type="number" min={1} max={daysMax} required dir="ltr" className={CONTROL} value={depositDays} onChange={(e) => { setDepositDays(e.target.value); }} />
+                </div>
+              ) : null}
             </>
           ) : null}
           {kind === 'authorize' ? (

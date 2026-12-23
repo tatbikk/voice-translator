@@ -13,8 +13,9 @@ export interface PresentationScope {
 }
 
 /**
- * The conclusions the prosecution filed on a plea made in a brief not served yet, while it is not ruled on (review R4G-2): they
- * would tell the plea to whoever may not read that brief (س74). `partyId`: the party that filed the brief.
+ * The conclusions of the prosecution that tell of a brief not served yet to whoever may not read it (س69, س74): those filed
+ * since a plea was confirmed on it, while the plea is not ruled on (review R4G-2), and those she declared to mention it, until
+ * it is served (lot 5أ, F4-22). `partyId`: the party that filed the brief. A document may be withheld for several briefs.
  */
 export interface WithheldConclusions {
   readonly documentIds: readonly string[];
@@ -35,3 +36,6 @@ export interface PleaKnown {
   readonly brief: { readonly id: string; readonly partyId: string; readonly servedAt: Date | null } | null;
   readonly judged: boolean;
 }
+
+/** How many briefs not served one filing of conclusions may declare to mention (lot 5أ, F4-22). */
+export const CONCLUSION_MENTIONS_MAX = 20;

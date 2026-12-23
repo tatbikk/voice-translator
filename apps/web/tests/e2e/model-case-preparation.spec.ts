@@ -282,6 +282,9 @@ test.describe('the model case, from the appearance of the defendants’ counsel 
     await order.getByLabel(INVESTIGATION.point).fill(L.points);
     await order.getByLabel(L.expert, { exact: true }).check();
     await order.getByLabel(INVESTIGATION.amount).fill(L.amount);
+    // From the table of 2026-12-24.1 on, the order states the days of the deposit (IR-22): the whole of the ceiling here.
+    const days = order.getByLabel(INVESTIGATION.depositDays);
+    if ((await days.count()) > 0) await days.fill('15');
     await confirm(court, '/actions/case.investigation.order');
 
     const plaintiff = await open(browser, F.plaintiffCounsel);

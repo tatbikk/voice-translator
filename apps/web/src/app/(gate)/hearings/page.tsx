@@ -77,6 +77,7 @@ export default async function HearingsPage({ searchParams }: { searchParams: Pro
                   <th scope="col" className={TABLE.th}>{t('hearings.columns.time')}</th>
                   <th scope="col" className={TABLE.th}>{t('hearings.columns.room')}</th>
                   <th scope="col" className={TABLE.th}>{t('hearings.columns.panel')}</th>
+                  <th scope="col" className={TABLE.th}>{t('hearingRoll.mode')}</th>
                   <th scope="col" className={TABLE.th}>{t('hearings.columns.cases')}</th>
                 </tr>
               </thead>
@@ -88,6 +89,7 @@ export default async function HearingsPage({ searchParams }: { searchParams: Pro
                     </td>
                     <td className={TABLE.td}>{row.room}</td>
                     <td className={TABLE.td}>{row.panelName}</td>
+                    <td className={TABLE.td}>{t(`hearingMode.${row.mode}`)}</td>
                     <td className={TABLE.td}>
                       <ul>
                         {row.caseNumbers.map((n) => (

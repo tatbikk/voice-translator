@@ -290,8 +290,8 @@ export interface CaseSnapshot {
   readonly filingExperts?: readonly { readonly userId: string; readonly documentIds: readonly string[] }[];
   /** what the presentation in force opens to the prosecution (lot 4ز); absent or null without one */
   readonly presentation?: PresentationScope | null;
-  /** her conclusions on a plea an opponent may not know of yet (lot 4ز, R4G-2) */
-  readonly withheldConclusions?: WithheldConclusions | null;
+  /** her conclusions that tell of a brief not served yet: on a plea made in it (lot 4ز, R4G-2), or mentioning it (lot 5أ, F4-22) */
+  readonly withheldConclusions?: readonly WithheldConclusions[];
   /** the receipts that print the electronic address of a client (lot 4ي), which his lawyer's assistant never reads (F4-27) */
   readonly contactReceiptDocumentIds?: readonly string[];
   readonly facts: readonly CaseFact[];

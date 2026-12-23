@@ -616,6 +616,7 @@
   "documents.orderCopy.investigation.point": "{number}. {text}",
   "documents.orderCopy.investigation.sum": "يودع {party} مبلغ {amount} بصندوق المحكمة داخل أجل أقصاه خمسة عشر يوما من تاريخ تبليغه هذا الأمر.",
   "documents.orderCopy.investigation.legalAid": "يستفيد {party} من المساعدة القضائية، فلا يودع مبلغا عن هذا الإجراء.",
+  "documents.orderCopy.investigation.sumWithin": "يودع {party} مبلغ {amount} بصندوق المحكمة داخل أجل {days} من تاريخ تبليغه هذا الأمر.",
   "documents.orderCopy.investigation.closing": "يبلغ هذا الأمر إلى الأطراف وفق المادة 83 وما بعدها، وإلى الطرف المكلف بالإيداع بنفسه. ويصرف النظر عن الإجراء إذا لم يودع المبلغ في الأجل المحدد (المادة 119).",
   "documents.orderCopy.investigation.otherParty": "نحن {judge}، {role} في الملف المشار إلى مراجعه أعلاه، بناء على {basis}، وبعد انصرام أجل الطرف المكلف دون إيداع، نأذن للطرف {party} بإيداع المبلغ المحدد لإجراء التحقيق ({kind}).",
   "documents.orderCopy.investigation.otherPartyClosing": "يودع المبلغ بصندوق المحكمة.",
@@ -998,5 +999,17 @@
   "case.address.done.receipts": "سجل الوصولات",
   "case.address.done.reload": "تحديث صفحة الملف",
   "case.address.otherNames": "يسري العنوان أيضا في الملفات الآتية، وقد كتب فيها اسم الموكل بصيغة مختلفة مع رقم التعريف نفسه. تحققوا من أنه الشخص نفسه:",
-  "case.address.countryHint": "يكتب اسم بلد غير المغرب."
+  "case.address.countryHint": "يكتب اسم بلد غير المغرب.",
+  "case.timeline.event.case.prosecution.conclusions-withheld": "حجب مستنتجات النيابة العامة عن الأطراف إلى تبليغ المذكرات المذكورة فيها",
+  "case.hearingSheet.link": "ورقة الجلسة",
+  "case.formerHearing.title": "استدعاءات إلى جلسة لم تعد جلسة الملف",
+  "case.formerHearing.intro": "دعت هذه الاستدعاءات إلى جلسة لم تعد جلسة الملف، فلا يرتب على شهادة تبليغها أثر. ويعاد استدعاء الطرف بـ«إعادة الاستدعاء».",
+  "case.formerHearing.of": "استدعاء {party}",
+  "case.formerHearing.filedAt": "أودعت شهادة التبليغ يوم {at}",
+  "case.formerHearing.hearing": "الجلسة التي دعت إليها: {at}",
+  "case.formerHearing.open": "فتح شهادة التبليغ",
+  "case.prosecution.mentions.title": "المذكرات غير المبلغة التي تذكرها المستنتجات",
+  "case.prosecution.mentions.warning": "حددوا كل مذكرة لم تبلغ بعد ورد ذكرها في المستنتجات. ما لم يصرح به يطلع عليه الخصم قبل تبليغ المذكرة إليه.",
+  "case.prosecution.mentions.brief": "{kind}، {party}، أودعت يوم {date}",
+  "case.prosecution.mentions.tooMany": "لا يصرح بأكثر من {max} مذكرة."
 }

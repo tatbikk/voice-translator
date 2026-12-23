@@ -164,7 +164,7 @@ export async function serviceStatements(
     // (art. 119: «من تاريخ تبليغه الأمر»; س106), unless it benefits from legal aid; the challenge limit against each
     // party served with an expertise (art. 126). Each by its length in the table.
     const investigation = envelope.documentId
-      ? await db.investigation.findUnique({ where: { orderDocumentId: envelope.documentId }, select: { id: true, kind: true, depositPartyId: true, legalAidGrantId: true, depositedAt: true, depositDueFrom: true, abandonedAt: true, withdrawnAt: true, heldAt: true, latest: true, byAgreement: true, challengeUpheldAt: true, declinedAt: true, recusedAt: true } })
+      ? await db.investigation.findUnique({ where: { orderDocumentId: envelope.documentId }, select: { id: true, kind: true, depositPartyId: true, legalAidGrantId: true, depositedAt: true, depositDueFrom: true, abandonedAt: true, withdrawnAt: true, heldAt: true, latest: true, byAgreement: true, challengeUpheldAt: true, declinedAt: true, recusedAt: true, depositDays: true } })
       : null;
     if (!investigation) return null;
     // An order served after its measure ended (abandoned, withdrawn or held), or after its expert was replaced or another
@@ -182,7 +182,9 @@ export async function serviceStatements(
     const challengeable = investigation.kind === 'EXPERTISE' && !investigation.byAgreement && investigation.challengeUpheldAt === null && investigation.declinedAt === null && investigation.recusedAt === null;
     if (challengeable) codes.push('EXPERT_CHALLENGE');
     const limits: LimitStatements = {};
-    for (const code of codes.filter((c) => declared.includes(c))) (limits as Record<string, LimitStatement[]>)[code] = [statement];
+    // The deposit runs by the days its order fixed (IR-22).
+    const ofDeposit: LimitStatement = investigation.depositDays === null ? statement : { ...statement, days: investigation.depositDays };
+    for (const code of codes.filter((c) => declared.includes(c))) (limits as Record<string, LimitStatement[]>)[code] = [code === 'INVESTIGATION_DEPOSIT' ? ofDeposit : statement];
     return { codes: codes.filter((c) => declared.includes(c)), limits };
   }
   if (envelope.purpose === 'FEE_ORDER') {

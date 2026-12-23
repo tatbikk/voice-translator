@@ -28,7 +28,7 @@ import { documentStore } from '../documents/store';
 import { appendEvent, appendStandaloneEvent, eventTransaction } from '../events/append';
 import { dirhamsText } from '../filings/generated';
 import { log } from '../log';
-import { expertiseIncidentBody, isExpertiseIncident } from '../expert/print';
+import { depositText, expertiseIncidentBody, isExpertiseIncident } from '../expert/print';
 import { isPreparationAct, preparationBody, writtenOrderBody } from '../orders/print';
 import { isProsecutionAct, prosecutionBody } from '../prosecution/print';
 import { EXPERT_SIGNATURE, PARTY_SIGNATURE } from './summons';
@@ -315,7 +315,7 @@ function investigationBody(record: OrderRecord, signer: string, signerRole: stri
       ...(expert ? [t('documents.orderCopy.investigation.expert', { expert: text(expert.fullName) })] : []),
       ...(record.byAgreement === true ? [t('documents.orderCopy.investigation.agreed')] : []),
       ...points.map((point) => t('documents.orderCopy.investigation.point', { number: typeof point.number === 'number' ? point.number : 0, text: text(point.text) })),
-      amount !== null ? t('documents.orderCopy.investigation.sum', { amount: dirhamsText(amount), party }) : t('documents.orderCopy.investigation.legalAid', { party }),
+      amount !== null ? depositText({ amount: dirhamsText(amount), party }, record.depositDays, daysText) : t('documents.orderCopy.investigation.legalAid', { party }),
     ],
     closing: t('documents.orderCopy.investigation.closing'),
   };

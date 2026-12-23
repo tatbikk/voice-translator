@@ -190,6 +190,7 @@ export async function replaceExpert(tx: Tx, input: ActInput & { readonly value: 
       expert: { entryId: entry.id, fullName: entry.fullName, specialty: entry.specialty },
       points: points.map((point, index) => ({ number: index + 1, text: point })),
       amountCents: old.depositAmountCents === null ? null : Number(old.depositAmountCents),
+      depositDays: old.depositDays,
       depositPartyId: old.depositPartyId,
       depositPartyName: old.depositPartyId ? await nameOf(tx, old.depositPartyId) : '',
       deposited: old.depositedAt !== null,
@@ -214,6 +215,7 @@ export async function replaceExpert(tx: Tx, input: ActInput & { readonly value: 
       expertRollEntryId: entry.id,
       expertUserId: entry.userId,
       depositAmountCents: old.depositAmountCents,
+      depositDays: old.depositDays,
       depositPartyId: old.depositPartyId,
       legalAidGrantId: old.legalAidGrantId,
       // The sum already deposited is the new measure's; the payment stays the first's (rootId, trigger TreasuryEntry_expert_fees).

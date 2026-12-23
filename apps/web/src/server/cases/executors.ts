@@ -6,7 +6,9 @@ import {
   AUTOMATIC_TRANSITIONS,
   BAILIFF_DECLINE_REASONS,
   authorize,
+  briefVisible,
   canonicalJson,
+  CONCLUSION_MENTIONS_MAX,
   formatMoroccoDate,
   formatMoroccoTime,
   moroccoDay,
@@ -14,6 +16,7 @@ import {
   noteToJudgeBasis,
   SECURITY_POLICY,
   stripInvisible,
+  withheldFrom,
   type CaseSnapshot,
   type LegalBasis,
   type NotifyTarget,
@@ -222,7 +225,7 @@ import { recordHearingRolls } from './hearing-roll';
 import { RESOLVED_NOTIFY_TARGETS, unresolvedNotifyTargets } from './notify-targets';
 import { caseSnapshot } from './snapshot';
 import { CureBody, orderCureDefects, type CureInput, type CureRefusal } from './cure-defects';
-import { DISPATCH_ACT, DispatchBody, dispatchEnvelopes, tellRapporteurOfStaleSummons, type DispatchRefusal } from './dispatch';
+import { DISPATCH_ACT, DispatchBody, dispatchEnvelopes, noticeOfStaleSummons, staleSummonsesOf, tellRapporteurOfStaleSummons, type DispatchRefusal } from './dispatch';
 import { REFERRAL_ACT, ReferralBody, referToProsecution, type ReferralInput, type ReferralRefusal } from './referral';
 import {
   ChannelBody,
@@ -423,18 +426,29 @@ async function inform(
   }
 }
 
+/** The parties whose counsel each may read a document of the prosecution, as the core keeps it from the others (withheldFrom). */
+const partiesReading = (snapshot: CaseSnapshot, documentId: string) => {
+  const kept = withheldFrom(snapshot, documentId);
+  const readers = (p: CaseSnapshot['parties'][number]) => p.counselUserIds.filter((u) => kept.every((id) => snapshot.parties.find((x) => x.partyId === id)?.counselUserIds.includes(u)));
+  return snapshot.parties.map((p) => ({ ...p, counselUserIds: readers(p) }));
+};
+
 /**
- * The prosecution's conclusions kept from an opponent (R4G-2) open to him with the service of the brief or the judgment on the
- * plea: his counsel, not told when they were filed, is told once they are his to read (F4-23).
+ * The prosecution's conclusions kept from an opponent (R4G-2; F4-22) open to him with the service of the brief or the judgment on
+ * the plea: his counsel, not told when they were filed, is told once they are his to read (F4-23).
  */
 async function tellOfOpenedConclusions(context: ActContext<unknown>): Promise<void> {
   const { tx, caseFileId, snapshot, subject, now } = context;
-  const withheld = snapshot.withheldConclusions;
-  if (!withheld || withheld.documentIds.length === 0) return;
-  if ((await caseSnapshot(caseFileId, now, { db: tx }))?.withheldConclusions) return;
-  const knew = new Set(snapshot.parties.filter((p) => p.partyId === withheld.partyId).flatMap((p) => p.counselUserIds));
-  const opened = { ...snapshot, parties: snapshot.parties.filter((p) => p.partyId !== withheld.partyId) };
-  const users = new Set([...(await recipientsOf(tx, opened, ['COUNSEL'], {})).values()].flat().filter((id) => !knew.has(id) && id !== subject.userId));
+  const documentIds = [...new Set((snapshot.withheldConclusions ?? []).flatMap((w) => w.documentIds))];
+  if (documentIds.length === 0) return;
+  const after = await caseSnapshot(caseFileId, now, { db: tx });
+  if (!after) return;
+  const users = new Set<string>();
+  for (const id of documentIds) {
+    const knew = new Set(partiesReading(snapshot, id).flatMap((p) => p.counselUserIds));
+    const reading = await recipientsOf(tx, { ...after, parties: partiesReading(after, id) }, ['COUNSEL'], {});
+    for (const userId of [...reading.values()].flat()) if (!knew.has(userId) && userId !== subject.userId) users.add(userId);
+  }
   if (users.size === 0) return;
   const file = await tx.caseFile.findUniqueOrThrow({ where: { id: caseFileId }, select: { number: true, code: true, year: true } });
   for (const userId of users) {
@@ -504,6 +518,8 @@ interface StoredUpload {
   readonly sha256: string;
   readonly byteSize: number;
   readonly title: string | null;
+  /** the briefs not served the prosecution's conclusions mention, as she declares (F4-22; lot 5أ); none for another document */
+  readonly mentions: readonly string[];
 }
 
 const UploadQuery = z.strictObject({
@@ -511,12 +527,32 @@ const UploadQuery = z.strictObject({
   // A title keeps no invisible or direction mark (review P2-S-11).
   title: z.string().transform(stripInvisible).pipe(z.string().trim().max(SECURITY_POLICY.uploads.titleMaxChars)).optional(),
 });
+/** With her conclusions, the briefs not served they mention, by their identifiers joined by commas (س69; F4-22). */
+const ConclusionsQuery = UploadQuery.extend({
+  mentions: z
+    .string()
+    .transform((ids) => ids.split(','))
+    .pipe(z.array(z.uuid()).min(1).max(CONCLUSION_MENTIONS_MAX).refine((ids) => new Set(ids).size === ids.length))
+    .optional(),
+});
+
+/**
+ * What the prosecution declares of her conclusions (س69, provisional; F4-22): each brief of this file, not served, and one she
+ * may read. The document is then kept from whoever may not read it, until it is served (core, withheldFrom).
+ */
+async function declareMentions(context: ActContext<unknown>, documentId: string, briefIds: readonly string[], legalBasis: LegalBasis): Promise<void> {
+  const { tx, caseFileId, snapshot, subject, actor } = context;
+  const briefs = await tx.brief.findMany({ where: { id: { in: [...briefIds] }, caseFileId, servedAt: null }, select: { id: true, partyId: true, servedAt: true } });
+  if (briefs.length !== briefIds.length || !briefs.every((b) => briefVisible(subject, snapshot, b))) throw new InputRefused('MENTION');
+  await tx.conclusionsMention.createMany({ data: briefs.map((b) => ({ documentId, briefId: b.id })) });
+  await appendEvent(tx, { action: 'case.prosecution.conclusions-withheld', details: { caseFileId, documentId, briefs: briefs.length }, caseFileId, actor, legalBasis });
+}
 
 function filedDocument(code: string): ActExecutor<StoredUpload> {
   return {
     input: 'upload',
     async prepare(input, caseFileId) {
-      const query = UploadQuery.safeParse(input.query);
+      const query = (code === 'case.prosecution.conclusions' ? ConclusionsQuery : UploadQuery.extend({ mentions: z.undefined().optional() })).safeParse(input.query);
       if (!query.success) return invalid('QUERY');
       // A cap on what one act files on one file, before any byte is stored (review P2-A-10).
       const docType = ACTIONS[code]?.procedure?.files;
@@ -535,7 +571,7 @@ function filedDocument(code: string): ActExecutor<StoredUpload> {
       // The bytes first: a row never points at a missing object (documents/service.ts).
       await documentStore().put(storageKey, bytes, 'application/pdf');
       const title = query.data.title && query.data.title !== '' ? query.data.title : uploadTitle(query.data.name);
-      return { ok: true, value: { documentId, storageKey, sha256: sha256Hex(bytes), byteSize: bytes.byteLength, title } };
+      return { ok: true, value: { documentId, storageKey, sha256: sha256Hex(bytes), byteSize: bytes.byteLength, title, mentions: query.data.mentions ?? [] } };
     },
     async run(context) {
       const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
@@ -565,12 +601,12 @@ function filedDocument(code: string): ActExecutor<StoredUpload> {
         { actor, legalBasis },
       );
       await appendEvent(tx, { action: 'case.document.filed', details: { caseFileId, documentId: value.documentId, action: code }, caseFileId, actor, legalBasis });
+      if (value.mentions.length > 0) await declareMentions(context, value.documentId, value.mentions, legalBasis);
       // The prosecution's conclusions answer the presentation in force, late or not (art. 20; lot 4ز).
       if (code === 'case.prosecution.conclusions') await concludePresentation(tx, { caseFileId, actor, now, legalBasis, documentId: value.documentId });
-      // Of the counsel, those who may read them now (R4G-2): the snapshot rebuilt once they are filed.
-      const filed = await caseSnapshot(caseFileId, now, { db: tx });
-      const withheld = filed?.withheldConclusions?.documentIds.includes(value.documentId) ? filed.withheldConclusions.partyId : null;
-      const told = withheld === null ? snapshot : { ...snapshot, parties: snapshot.parties.filter((p) => p.partyId === withheld) };
+      // Of the counsel, those who may read them now (R4G-2, F4-22): the snapshot rebuilt once they are filed.
+      const filed = (await caseSnapshot(caseFileId, now, { db: tx })) ?? snapshot;
+      const told = { ...snapshot, parties: partiesReading(filed, value.documentId) };
       await inform(tx, context, code, 'notifications.case.document-filed', { docTypeKey: `case.docType.${docType}` }, { snapshot: told });
       return { data: { documentId: value.documentId } };
     },
@@ -707,8 +743,11 @@ const hearingSet: ActExecutor<HearingInput> = {
       const answer = HEARING_REFUSALS[outcome.refusal];
       throw new InputRefused(outcome.refusal, answer.status, answer.code);
     }
+    // The parties called to the hearing the file leaves are to be summoned again: he is told, once per hearing (F4-02).
+    const staleSummonses = await staleSummonsesOf(tx, caseFileId);
+    if (staleSummonses > 0) await noticeOfStaleSummons(tx, caseFileId);
     // The warning of a hearing earlier than the proposal goes back to the interface (decision 55).
-    return { data: { hearingId: outcome.hearingId, listingId: outcome.listingId, earlierThanProposal: outcome.earlierThanProposal } };
+    return { data: { hearingId: outcome.hearingId, listingId: outcome.listingId, earlierThanProposal: outcome.earlierThanProposal, staleSummonses } };
   },
 };
 

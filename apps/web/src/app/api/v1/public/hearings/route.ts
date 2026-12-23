@@ -20,6 +20,8 @@ export const GET = defineEndpoint({
         startsAt: h.startsAt.toISOString(),
         room: h.room,
         panelName: h.panelName,
+        // «خانة تبين نمط انعقادها» (conception, line 253; lot 5أ)
+        mode: h.mode,
         caseNumbers: h.caseNumbers,
       })),
     });

@@ -5,12 +5,14 @@ import {
   INVESTIGATION_KINDS,
   INVESTIGATION_SOURCES,
   MISSION_POINTS,
+  daysUnderCeiling,
   moroccoDay,
   SECURITY_POLICY,
   stripInvisible,
   type CaseSnapshot,
   type DeadlineCode,
   type LegalBasis,
+  type TimeLimitRule,
   type UserSubject,
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
@@ -21,6 +23,7 @@ import { paymentGateway } from '../payments/gateway';
 import { fileSignedOrder } from '../cases/summons';
 import type { LimitStatements } from '../cases/effects';
 import { serveToParties, type ServedEnvelope } from '../briefs/serve';
+import { timeLimitRules } from '../rules/store';
 import { supersedeOpenSession, supersedeWaiting } from '../expert/acts';
 
 // The measures of investigation under the rapporteur (Phase 4, lot 4د; arts. 78, 105, 116 to 119 and 123; decision 147).
@@ -56,6 +59,8 @@ export const InvestigationOrderBody = z
     /** the parties agreed on the expert (art. 123): he is never challenged (art. 126; lot 4و) */
     byAgreement: z.boolean().optional(),
     amountCents: z.number().int().min(1).max(10_000_000_000).optional(),
+    /** the days to deposit it in, under the ceiling of the table (art. 119; IR-22); the whole of it when not stated */
+    depositDays: z.number().int().min(1).optional(),
     depositPartyId: z.uuid(),
     legalAidReference: text(100).optional(),
     secret,
@@ -67,6 +72,7 @@ export const InvestigationOrderBody = z
   .refine((b) => b.byAgreement !== true || b.expertEntryId !== undefined)
   // A sum, unless the party charged benefits from legal aid (art. 119).
   .refine((b) => (b.legalAidReference === undefined) === (b.amountCents !== undefined))
+  .refine((b) => b.depositDays === undefined || b.amountCents !== undefined)
   // The party that asked for it deposits it (art. 119: «وتأمر طالبه بإيداعه»).
   .refine((b) => b.requestedByPartyId === null || b.requestedByPartyId === b.depositPartyId);
 export type InvestigationOrderValue = Omit<z.infer<typeof InvestigationOrderBody>, 'secret'>;
@@ -127,6 +133,12 @@ async function ongoing(tx: Tx, caseFileId: string) {
   });
 }
 
+/** The rule under whose ceiling the judge fixes the days of the deposit (art. 119; IR-22); null when the table in force leaves none. */
+export async function depositCeiling(now: Date): Promise<TimeLimitRule | null> {
+  const rule = (await timeLimitRules(now)).rules.find((r) => r.code === 'INVESTIGATION_DEPOSIT');
+  return rule?.ceiling === true ? rule : null;
+}
+
 /** «الأمر بإجراء تحقيق» (case.investigation.order). */
 export async function orderInvestigation(
   tx: Tx,
@@ -153,6 +165,12 @@ export async function orderInvestigation(
     legalAid = grant;
   }
 
+  // Under the ceiling of the table in force today: the order states them, and the service of the order runs by them (IR-22). A
+  // table that leaves none to fix (before 2026-12-24.1) takes none.
+  const ceiling = await depositCeiling(now);
+  if (value.depositDays !== undefined && (ceiling === null || !daysUnderCeiling(ceiling, value.depositDays))) return refuse('DEPOSIT_DAYS');
+  const depositDays = ceiling !== null && value.amountCents !== undefined ? (value.depositDays ?? ceiling.amount) : null;
+
   const investigationId = randomUUID();
   const names = new Map((await tx.caseParty.findMany({ where: { caseFileId }, select: { id: true, displayName: true } })).map((p) => [p.id, p.displayName]));
   const documentId = await fileSignedOrder(
@@ -171,6 +189,7 @@ export async function orderInvestigation(
       expert: expert ? { entryId: expert.entryId, fullName: expert.fullName, specialty: expert.specialty } : null,
       byAgreement: value.byAgreement ?? false,
       amountCents: value.amountCents ?? null,
+      depositDays,
       depositPartyId: value.depositPartyId,
       depositPartyName: names.get(value.depositPartyId) ?? '',
       // Told by its existence: its reference stays in the register of legal-aid decisions (review R4D-7).
@@ -195,6 +214,7 @@ export async function orderInvestigation(
       expertUserId: expert?.userId ?? null,
       byAgreement: value.byAgreement ?? false,
       depositAmountCents: value.amountCents !== undefined ? BigInt(value.amountCents) : null,
+      depositDays,
       depositPartyId: value.depositPartyId,
       legalAidGrantId: legalAid?.id ?? null,
       createdAt: now,
@@ -229,7 +249,7 @@ export async function orderInvestigation(
   }
   await appendEvent(tx, {
     action: 'case.investigation.ordered',
-    details: { caseFileId, investigationId, documentId, kind: value.kind, source: value.source, points: value.points.length, legalAid: legalAid !== null, envelopes: envelopes.length },
+    details: { caseFileId, investigationId, documentId, kind: value.kind, source: value.source, points: value.points.length, depositDays, legalAid: legalAid !== null, envelopes: envelopes.length },
     caseFileId,
     actor,
     legalBasis,

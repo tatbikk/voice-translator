@@ -146,3 +146,11 @@ export async function openExpertMission(caseFileId: string): Promise<{ expert: T
   );
   return { expert, investigationId };
 }
+
+/** A hearing to come of a panel, and those who may sit in it (lot 5أ). */
+export async function hearingToPreside() {
+  const scenario = await caseScenario({ status: 'READY' });
+  const hearingId = randomUUID();
+  await sql(`INSERT INTO "Hearing" (id, "courtId", "panelId", room, "startsAt", kind) VALUES ($1, $2, $3, 'القاعة 2', now() + interval '20 days', 'ORDINARY')`, [hearingId, scenario.courtId, scenario.panelId]);
+  return { users: scenario.users, hearingId };
+}

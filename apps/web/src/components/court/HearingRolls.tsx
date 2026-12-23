@@ -7,7 +7,20 @@ import { ROLL_HEARINGS_SHOWN } from '@/server/cases/hearing-roll';
 
 // «جدول الجلسة» (art. 90): one card per hearing, its time, room and panel, then the files of the
 // latest version of its roll in their order, by number alone, and the version with its fingerprint.
-export function HearingRolls({ hearings, cut, t, numberLabel }: { hearings: readonly HearingRollView[]; cut: boolean; t: Translator; numberLabel: string }) {
+export function HearingRolls({
+  hearings,
+  cut,
+  openable,
+  t,
+  numberLabel,
+}: {
+  hearings: readonly HearingRollView[];
+  cut: boolean;
+  /** the hearings whose roll the reader may open, as the core said */
+  openable: ReadonlySet<string>;
+  t: Translator;
+  numberLabel: string;
+}) {
   if (hearings.length === 0) return <EmptyState text={t('hearingRoll.empty')} />;
   return (
     <div className="space-y-6">
@@ -25,7 +38,16 @@ export function HearingRolls({ hearings, cut, t, numberLabel }: { hearings: read
               <dt className="inline font-semibold">{t('hearingRoll.room')}: </dt>
               <dd className="inline">{h.room}</dd>
             </div>
+            <div>
+              <dt className="inline font-semibold">{t('hearingRoll.mode')}: </dt>
+              <dd className="inline">{t(`hearingMode.${h.mode}`)}</dd>
+            </div>
           </dl>
+          {openable.has(h.hearingId) ? (
+            <p className="mt-3">
+              <a href={`/court/hearings/${h.hearingId}`}>{t('hearingRoll.open')}</a>
+            </p>
+          ) : null}
           {h.files.length === 0 ? (
             <p className="mt-3 text-text-muted">{t('hearingRoll.noFile')}</p>
           ) : (

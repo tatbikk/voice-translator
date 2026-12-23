@@ -6,7 +6,7 @@
 import type { ConditionCode } from './conditions';
 import type { Holder } from './procedure/conditions';
 import { PROCEDURE_ACTIONS, type ProcedureAction } from './procedure/transitions';
-import { DEPUTY_ROLES } from './procedure/conditions';
+import { DEPUTY_ROLES, PANEL_ROLES } from './procedure/conditions';
 import { ruleInForce } from './rules/in-force';
 import { lawArticles, PLATFORM_ADMINISTRATION, type LegalBasis } from './legal-basis';
 import { ROLES, type RoleCode } from './roles';
@@ -105,6 +105,11 @@ export const ACTION_CODES = [
   'case.calculator.use',
   'case.file.download',
   'deadlines.calendar.view',
+  // Phase 5, lot 5أ: the roll of one hearing with its indicators, the composition fixed for it, how it is held, and «ورقة الجلسة».
+  'hearing.roll.view',
+  'hearing.composition.fix',
+  'hearing.mode.decide',
+  'case.hearing-sheet.view',
 ] as const;
 
 type BaseActionCode = (typeof ACTION_CODES)[number];
@@ -172,6 +177,8 @@ export function accountCreationBasis(resource: Resource | undefined, onDay?: str
 }
 
 const JUDGES = ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'] as const;
+/** Who may preside over a hearing: the president of its panel, or the judge in charge alone on his (core, presidesHearing). */
+const HEARING_PRESIDENTS = ['PANEL_PRESIDENT', 'JUDGE_IN_CHARGE'] as const;
 const CLERKS = [
   'CLERK_REGISTRATION',
   'CLERK_CASHIER',
@@ -945,6 +952,49 @@ const BASE_ACTIONS: Readonly<Record<BaseActionCode, ActionRule>> = {
     holders: ['LAWYER', 'LAWYER_ASSISTANT'],
     requires: [],
     resourceKind: null,
+  }),
+  // «جدول الجلسة» of one hearing with its indicators (study, line 489; art. 90; lot 5أ): for the judges of its panel and the
+  // hearing clerks of its court. Each file of it is shown only as the core opens that file to the reader (case.view).
+  'hearing.roll.view': rule('hearing.roll.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(90, 91),
+    confirm: false,
+    button: false,
+    holders: [...PANEL_ROLES, 'CLERK_HEARING'],
+    requires: ['FOLLOWS_HEARING'],
+    resourceKind: 'hearing',
+  }),
+  // «تثبيت تشكيلة الهيئة» (arts. 108 to 110; decision 159, س141): by the president of the hearing's panel, or the judge in charge
+  // of a single-judge panel, until a decision is taken in the hearing or its day is past. It decides who deliberates.
+  'hearing.composition.fix': rule('hearing.composition.fix', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(108, 109, 110),
+    confirm: true,
+    button: false,
+    holders: HEARING_PRESIDENTS,
+    requires: ['PRESIDES_HEARING', 'COMPOSITION_OPEN'],
+    resourceKind: 'hearing',
+  }),
+  // «نمط انعقاد الجلسة» (arts. 90 and 630; conception, line 253; س62): before it begins. It stands for nobody's consent (art. 90).
+  'hearing.mode.decide': rule('hearing.mode.decide', {
+    level: 'HUMAN_DECISION',
+    legalBasis: lawArticles(90, 630),
+    confirm: true,
+    button: false,
+    holders: HEARING_PRESIDENTS,
+    requires: ['PRESIDES_HEARING', 'HEARING_MODE_OPEN'],
+    resourceKind: 'hearing',
+  }),
+  // «ورقة الجلسة» (conception, lines 73 and 369; art. 21; lot 5أ): the judges' of the file alone, once a hearing is set.
+  'case.hearing-sheet.view': rule('case.hearing-sheet.view', {
+    level: 'SCRIPT',
+    legalBasis: lawArticles(21, 90),
+    confirm: false,
+    button: false,
+    holders: [...new Set(JUDGES_OF_FILE.flatMap((h) => h.roles))],
+    caseHolders: JUDGES_OF_FILE,
+    requires: [],
+    resourceKind: 'case',
   }),
   'court.delegation.end': rule('court.delegation.end', {
     level: 'HUMAN_DECISION',

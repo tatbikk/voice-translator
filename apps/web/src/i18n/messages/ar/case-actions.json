@@ -463,5 +463,17 @@
   "actions.case.expert.rule-fee-objection.notified": "القاضي المقرر والخبير، والأطراف ومحاموهم.",
   "actions.case.expert.authorize-payment.label": "الإذن بصرف الأتعاب",
   "actions.case.expert.authorize-payment.effect": "يؤذن لكتابة الضبط بصرف الأتعاب المقدرة من المبلغ المودع بصندوق المحكمة.",
-  "actions.case.expert.authorize-payment.notified": "صندوق المحكمة والخبير."
+  "actions.case.expert.authorize-payment.notified": "صندوق المحكمة والخبير.",
+  "actions.hearing.roll.view.label": "جدول الجلسة",
+  "actions.hearing.roll.view.effect": "يعرض ملفات الجلسة بترتيب إدراجها وحال التبليغ لكل طرف.",
+  "actions.hearing.roll.view.notified": "لا أحد.",
+  "actions.hearing.composition.fix.label": "تثبيت تشكيلة الهيئة",
+  "actions.hearing.composition.fix.effect": "تدون تشكيلة الجلسة بإصدار مؤرخ لا يعدل ولا يمحى. وكل تغيير لاحق إصدار جديد بسبب مدون. وتحدد التشكيلة من يشارك في المداولة.",
+  "actions.hearing.composition.fix.notified": "عضوا الهيئة وكاتب الجلسة الذين يضافون إلى التشكيلة، ومن يخرج منها.",
+  "actions.hearing.mode.decide.label": "نمط انعقاد الجلسة",
+  "actions.hearing.mode.decide.effect": "يدون نمط الانعقاد ويظهر في جدول الجلسة وفي «جدول الجلسات» العمومي. والنمط الإلكتروني لا يغني عن موافقة أي معني (المادة 90).",
+  "actions.hearing.mode.decide.notified": "لا يوجه إشعار. ويظهر النمط في الجدول.",
+  "actions.case.hearing-sheet.view.label": "ورقة الجلسة",
+  "actions.case.hearing-sheet.view.effect": "تعرض حال الملف قبل جلسته: ما اتخذ فيه وما بقي.",
+  "actions.case.hearing-sheet.view.notified": "لا أحد."
 }

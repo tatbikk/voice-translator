@@ -21,7 +21,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ROLE_CODES, moroccoCalendarDate, moroccoDay, type RoleCode } from '@mahkama/core';
 import { accountDraft, activationLinkFor, adminSession, createAccount, emailIds } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor, wrongCode } from '../helpers/auth';
-import { openExpertMission } from '../helpers/cases';
+import { hearingToPreside, openExpertMission } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql, type EventRow } from '../helpers/db';
 import {
   createCaseFile,
@@ -278,6 +278,9 @@ const EXPECTED: Readonly<Record<string, (s: Subject) => Expectation>> = {
   // (422 past every check); the delegation to end is of another court, unknown to the president.
   'POST /api/v1/court/delegations': rolesOnly(['COURT_PRESIDENT']),
   'POST /api/v1/court/delegations/:delegationId/end': someoneElses(['COURT_PRESIDENT']),
+  // Phase 5, lot 5أ: a hearing named at random is unknown to whoever presides over one, refused to the others.
+  'POST /api/v1/court/hearings/:hearingId/composition': unknownTo(['PANEL_PRESIDENT', 'JUDGE_IN_CHARGE']),
+  'POST /api/v1/court/hearings/:hearingId/mode': unknownTo(['PANEL_PRESIDENT', 'JUDGE_IN_CHARGE']),
   'GET /api/demo/outbox': gateLevel,
   'GET /api/demo/accounts': gateLevel,
   'POST /api/demo/switch-account': gateLevel,
@@ -388,6 +391,8 @@ const EXPECTED_ACCESS: Readonly<Record<string, { kinds: readonly string[]; actio
   'GET /api/v1/registers/commercial': { kinds: ['action'], action: 'registers.commercial.lookup' },
   'POST /api/v1/court/delegations': { kinds: ['action'], action: 'court.delegation.grant' },
   'POST /api/v1/court/delegations/:delegationId/end': { kinds: ['action'], action: 'court.delegation.end' },
+  'POST /api/v1/court/hearings/:hearingId/composition': { kinds: ['action'], action: 'hearing.composition.fix' },
+  'POST /api/v1/court/hearings/:hearingId/mode': { kinds: ['action'], action: 'hearing.mode.decide' },
   'GET /api/demo/outbox': { kinds: ['demo'], action: 'demo.outbox.view' },
   'GET /api/demo/accounts': { kinds: ['demo'], action: 'demo.accounts.list' },
   'POST /api/demo/switch-account': { kinds: ['demo'], action: 'demo.account.switch' },
@@ -624,6 +629,9 @@ const PROBES: Readonly<Record<string, Probe>> = {
     client.post('/api/v1/court/delegations', { deputyUserId: fixtures.someoneElse.id, startsOn: moroccoDay(new Date()), endsOn: moroccoDay(new Date()), secret: 'Not-the-secret-2026' }),
   'POST /api/v1/court/delegations/:delegationId/end': ({ client }) =>
     client.post(`/api/v1/court/delegations/${fixtures.delegationId}/end`, { secret: 'Not-the-secret-2026' }),
+  'POST /api/v1/court/hearings/:hearingId/composition': ({ client }) =>
+    client.post(`/api/v1/court/hearings/${randomUUID()}/composition`, { expectedVersion: 0, memberUserIds: [randomUUID(), randomUUID()], clerkUserId: randomUUID() }),
+  'POST /api/v1/court/hearings/:hearingId/mode': ({ client }) => client.post(`/api/v1/court/hearings/${randomUUID()}/mode`, { mode: 'ELECTRONIC' }),
   'GET /api/demo/outbox': ({ client }) => client.get('/api/demo/outbox'),
   'GET /api/demo/accounts': ({ client }) => client.get('/api/demo/accounts'),
   'POST /api/demo/switch-account': ({ client }) =>
@@ -1394,6 +1402,17 @@ describe('refusal matrix over the endpoint registry (memo row 2, contract §13.5
         const granted = await client.post<{ delegationId: string }>('/api/v1/court/delegations', { deputyUserId: judge.id, startsOn: today, endsOn: today, secret });
         expect(granted.status, describeResponse(granted)).toBe(200);
         return { run: () => client.post(`/api/v1/court/delegations/${granted.data!.delegationId}/end`, { secret }), actions: ['court.delegation.ended'] };
+      },
+      'POST /api/v1/court/hearings/:hearingId/composition': async () => {
+        const { hearingId, users } = await hearingToPreside();
+        const client = await login(users.panelPresident);
+        const body = { expectedVersion: 0, memberUserIds: [users.panelMember.id, users.rapporteur.id], clerkUserId: users.hearingClerk.id };
+        return { run: () => client.post(`/api/v1/court/hearings/${hearingId}/composition`, body), actions: ['hearing.composition.fixed'] };
+      },
+      'POST /api/v1/court/hearings/:hearingId/mode': async () => {
+        const { hearingId, users } = await hearingToPreside();
+        const client = await login(users.panelPresident);
+        return { run: () => client.post(`/api/v1/court/hearings/${hearingId}/mode`, { mode: 'ELECTRONIC' }), actions: ['hearing.mode.decided'] };
       },
       'POST /api/demo/switch-account': async () => {
         const target = await createUser({ roles: ['BAILIFF'], isDemo: true });

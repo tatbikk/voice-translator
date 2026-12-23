@@ -53,7 +53,10 @@ import { clock } from '@/server/clock';
 import { IndicativeDeadline } from '@/components/case/IndicativeDeadline';
 import { PreliminaryReview } from '@/components/case/PreliminaryReview';
 import { CertificatesToAssess } from '@/components/case/CertificatesToAssess';
-import { assessedCertificateNotes, certificatesToAssess } from '@/server/cases/certificates-to-assess';
+import { FormerHearingCertificates } from '@/components/case/FormerHearingCertificates';
+import { assessedCertificateNotes, certificatesOfFormerHearing, certificatesToAssess } from '@/server/cases/certificates-to-assess';
+import { mentionableBriefs } from '@/server/prosecution/mentions';
+import { depositCeiling } from '@/server/investigations/order';
 import { CertificateNotes } from '@/components/case/CertificateNotes';
 import { FailedServiceParties } from '@/components/case/FailedServiceParties';
 import type { FailureActCode } from '@/components/case/FailedServiceActs';
@@ -182,7 +185,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const review = await reviewOf(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
   const h = view.header;
   const numberLabel = t('common.caseNumberLabel');
-  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'case.amount', 'exchange.', 'investigations.', 'case.address.', 'case.parties.address.', 'localities.', 'roles.', 'writtenOrders.', 'judgeNotes.']);
+  const actDict = dictionary(context.locale, ['errors.', 'common.', 'filing.choose', 'registry.', 'case.act.', 'case.certificates.', 'case.serviceFailure.', 'case.hearing.proposal.title', 'case.counselEnd.', 'case.amount', 'exchange.', 'investigations.', 'case.address.', 'case.parties.address.', 'localities.', 'roles.', 'writtenOrders.', 'judgeNotes.', 'case.prosecution.mentions.']);
   // «إشعار بتغيير العنوان» and «تعيين محل المخابرة» (lot 4ي): the clients and the files reached, read only for counsel who holds one.
   const addressOptions = actions.some((a) => a.code === 'case.address.change-notice' || a.code === 'case.address.elect')
     ? await addressChangeOptions(context.subject, resource.snapshot, clock.now())
@@ -239,6 +242,8 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const bailiffs = has('case.bailiff.designate') ? await bailiffsOf(resource.snapshot.courtId) : [];
   // «شهادات تنتظر ترتيب أثرها»: the certificates filed whose effect the rapporteur draws (شطر 6ب-2, decision 142).
   const certificates = await certificatesToAssess(resource.snapshot.caseFileId, context.subject, resource.snapshot, clock.now());
+  // The certificates of summonses to a hearing the file left, for the rapporteur alone (F4-02; lot 5أ).
+  const formerHearing = await certificatesOfFormerHearing(resource.snapshot.caseFileId, context.subject, resource.snapshot);
   // «ملاحظات المفوض القضائي في الشهادات»: the notes of the certificates whose effect was drawn, for the court's side alone (F3-34).
   const certificateNotes = await assessedCertificateNotes(resource.snapshot.caseFileId, context.subject, resource.snapshot);
   const assessLines = (outcome: 'served' | 'refused' | 'failed') => {
@@ -298,6 +303,10 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   const transmitAct = actions.find((a) => a.code === 'case.expert.transmit-mission');
   const shortNoticeAct = actions.find((a) => a.code === 'case.expert.authorize-short-notice');
   const choice = transmitAct ? await missionChoice(context.subject, resource.snapshot, { mode: context.mode, demoToolsEnabled: context.demoToolsEnabled, now: clock.now() }) : null;
+  // Lot 5أ: the briefs not served her conclusions may declare to mention (F4-22), and the ceiling of the days of a deposit
+  // the order states (IR-22), each read only for whoever holds the act.
+  const mentions = has('case.prosecution.conclusions') ? await mentionableBriefs(context.subject, resource.snapshot) : [];
+  const depositDaysMax = orderAct ? ((await depositCeiling(clock.now()))?.amount ?? null) : null;
   const readyHearings = readyAct ? await readyHearingsOf(resource.snapshot, clock.now()) : [];
   const unservedBriefs = view.briefs.filter((b) => !b.served && !b.afterReady).map((b) => b.id);
   const assessAll = { served: assessLines('served'), refused: assessLines('refused'), failed: assessLines('failed') };
@@ -385,7 +394,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
         ) : null}
         <InvestigationRegister t={t} caseId={caseFileId} rows={investigations ?? []} now={clock.now()} rowActs={incidents.rowActs} challengeActs={incidents.challengeActs}>
           {incidents.header}
-          {orderAct ? <InvestigationActButton kind="order" caseFileId={caseFileId} label={orderAct.label} lines={linesOf(orderAct)} dict={actDict} parties={investigationParties} roll={roll.map((r) => ({ id: r.id, name: r.fullName, specialty: r.specialty, hasAccount: r.hasAccount }))} /> : null}
+          {orderAct ? <InvestigationActButton kind="order" caseFileId={caseFileId} label={orderAct.label} lines={linesOf(orderAct)} dict={actDict} depositDaysMax={depositDaysMax} parties={investigationParties} roll={roll.map((r) => ({ id: r.id, name: r.fullName, specialty: r.specialty, hasAccount: r.hasAccount }))} /> : null}
           {transmitAct && choice ? (
             <InvestigationActButton
               kind="transmit"
@@ -447,6 +456,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
   // The litigant's own space, as «الحساب الشخصي» knows it: the core's action on his own contact.
   const litigant = authorize(context.subject, 'litigant.verify-contact', { kind: 'own-contact', userId: context.subject.userId }, authContext).allowed;
   const calculates = authorize(context.subject, 'case.calculator.use', resource, authContext).allowed;
+  const readsSheet = authorize(context.subject, 'case.hearing-sheet.view', resource, authContext).allowed;
   const downloads = authorize(context.subject, 'case.file.download', resource, authContext).allowed;
   const today = moroccoDay(clock.now());
 
@@ -555,6 +565,7 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
       {assessAll.served && assessAll.refused && assessAll.failed ? (
         <CertificatesToAssess rows={certificates} caseFileId={resource.snapshot.caseFileId} lines={{ served: assessAll.served, refused: assessAll.refused, failed: assessAll.failed }} t={t} dict={actDict} />
       ) : null}
+      <FormerHearingCertificates rows={formerHearing} caseFileId={resource.snapshot.caseFileId} t={t} />
       <CertificateNotes rows={certificateNotes} t={t} />
       <FailedServiceParties rows={failedParties} caseFileId={resource.snapshot.caseFileId} lines={failureLines} t={t} dict={actDict} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -626,6 +637,11 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
               dict={actDict}
             />
           ) : null}
+          {readsSheet ? (
+            <p className="mt-4">
+              <a href={`/cases/${caseFileId}/hearing-sheet`} className={buttonClass('secondary', 'no-underline')}>{t('case.hearingSheet.link')}</a>
+            </p>
+          ) : null}
           {calculates ? (
             <p className="mt-4">
               <a href={`/cases/${caseFileId}/calculator`} className={buttonClass('secondary', 'no-underline')}>{t('calculator.link')}</a>
@@ -692,7 +708,12 @@ export default async function CasePage({ params }: { params: Promise<{ caseId: s
                       {...(a.code === 'case.hearing.set' ? hearingProps : {})}
                       {...summonsProps(a.code)}
                       {...(a.code === 'case.prosecution.refer' ? { referralGrounds } : {})}
-                      {...(a.code === 'case.prosecution.conclusions' ? { uploadNotice: t('case.prosecution.uploadNotice') } : {})}
+                      {...(a.code === 'case.prosecution.conclusions'
+                        ? {
+                            uploadNotice: t('case.prosecution.uploadNotice'),
+                            mentions: mentions.map((b) => ({ id: b.id, label: t('case.prosecution.mentions.brief', { kind: t(`briefs.kind.${b.kind}`), party: b.partyName, date: formatMoroccoDate(b.filedAt) }) })),
+                          }
+                        : {})}
                       {...(a.code === 'case.envelopes.dispatch' ? { dispatchEnvelopes } : {})}
                       {...(a.code === 'case.bailiff.designate' ? { bailiffs } : {})}
                       lines={linesOf(a)}

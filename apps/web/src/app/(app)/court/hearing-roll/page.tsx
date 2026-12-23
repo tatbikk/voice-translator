@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { subjectCourt } from '@/server/assignment/delegations';
 import { courtRolls } from '@/server/cases/hearing-roll';
 import { clock } from '@/server/clock';
+import { hearingsFollowedBy } from '@/server/hearings/resource';
 import { screenMetadata } from '@/server/page-metadata';
 import { requirePage } from '@/server/permissions/guard';
 
@@ -21,13 +22,16 @@ export default async function HearingRollPage() {
   const t = translator(context.locale);
   const court = context.resource;
   if (court?.kind !== 'court') return null;
-  const { hearings, cut } = await courtRolls(court.courtId, clock.now());
+  const now = clock.now();
+  const { hearings, cut } = await courtRolls(court.courtId, now);
+  // «فتح جدول الجلسة» only where the core lets the reader follow that hearing: a judge of its panel, or a hearing clerk.
+  const openable = await hearingsFollowedBy(context.subject, hearings.map((h) => h.hearingId), now);
   return (
     <Frame context={context}>
       <PageHeader title={t('screens.court-hearing-roll')}>
         <p className="mt-2 max-w-3xl text-text-muted">{t('hearingRoll.intro')}</p>
       </PageHeader>
-      <HearingRolls hearings={hearings} cut={cut} t={t} numberLabel={t('common.caseNumberLabel')} />
+      <HearingRolls hearings={hearings} cut={cut} openable={openable} t={t} numberLabel={t('common.caseNumberLabel')} />
     </Frame>
   );
 }

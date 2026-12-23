@@ -8,6 +8,7 @@ import { COURT_REFERRAL_GROUNDS } from './filing/referrals';
 import { NOTE_REASONS } from './procedure/notes';
 import { ORIGINAL_ANSWER_MODES, PREPARATION_ORDER_KINDS } from './procedure/preparation-orders';
 import { WRITTEN_ORDER_OFFICES, WRITTEN_ORDER_OUTCOMES, WRITTEN_ORDER_TEMPLATES } from './procedure/written-orders';
+import { HEARING_MODES } from './procedure/hearing-day';
 import { ORDERED_CHANNELS } from './procedure/summons';
 import { BAILIFF_DECLINE_REASONS, SERVICE_ENVELOPE_PURPOSES } from './procedure/bailiff';
 import { BAR_STANDINGS, LIFECYCLE_REASONS } from './lifecycle';
@@ -629,6 +630,8 @@ export const EVENT_TYPES = {
   'case.prosecution.time-requested': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id, days: count }) },
   'case.prosecution.time-granted': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id, documentId: id, days: count }) },
   'case.prosecution.concluded': { outcome: 'DONE', details: detailsOf({ caseFileId: id, presentationId: id, documentId: id, late: z.boolean() }) },
+  /** the briefs not served her conclusions were declared to mention, counted (lot 5أ, F4-22) */
+  'case.prosecution.conclusions-withheld': { outcome: 'DONE', details: detailsOf({ caseFileId: id, documentId: id, briefs: count }) },
   'case.incompetence.confirmed': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, briefId: id, raisedOn: z.iso.date() }) },
   'case.incompetence.raised': { outcome: 'DONE', details: detailsOf({ caseFileId: id, pleaId: id, documentId: id, raisedOn: z.iso.date() }) },
   // Lot 4ح: the orders of the preparation. No kind of document, reason, answer nor name of another than the parties: codes and ids.
@@ -685,6 +688,15 @@ export const EVENT_TYPES = {
     outcome: 'DONE',
     details: detailsOf({ caseFileId: id, hearingId: id, rollId: id, version: count, files: count, sha256: hash }),
   },
+  /**
+   * «تثبيت تشكيلة الهيئة» (arts. 108 to 110; lot 5أ): each version, by identifiers; the reason of a change stays with it.
+   * «نمط انعقاد الجلسة» (art. 630).
+   */
+  'hearing.composition.fixed': {
+    outcome: 'DONE',
+    details: detailsOf({ hearingId: id, version: count, presidentUserId: id, firstMemberUserId: id.nullable(), secondMemberUserId: id.nullable(), clerkUserId: id }),
+  },
+  'hearing.mode.decided': { outcome: 'DONE', details: detailsOf({ hearingId: id, mode: z.enum(HEARING_MODES) }) },
   /** the open listing of a file named in a hearing before listings existed, restored by the release or the seed (review of lot 4هـ, C-2); no actor */
   'case.hearing.listing.restored': { outcome: 'DONE', details: detailsOf({ caseFileId: id, hearingId: id, listingId: id }) },
   /** the rapporteur opened a file assigned to him, from «ملفات جديدة» (Phase 3, lot 4a): once per assignment */
@@ -806,6 +818,8 @@ export const EVENT_TYPES = {
       kind: z.enum(['EXPERTISE', 'SITE_VISIT', 'INQUIRY', 'HANDWRITING']),
       source: z.enum(['ORDER', 'PRELIMINARY_JUDGMENT']),
       points: count,
+      /** the days fixed for the deposit (art. 119; IR-22); null when nobody owes a sum, or the table in force left none to fix */
+      depositDays: count.nullable().exactOptional(),
       legalAid: z.boolean(),
       envelopes: count,
     }),

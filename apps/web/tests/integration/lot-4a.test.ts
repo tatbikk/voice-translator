@@ -201,8 +201,20 @@ describe('F3-47: the service of a summons is tied to its hearing (PH3-R-1)', () 
     const f = await inProgress();
     expect((await fileCertificate(f.envelopeId)).status).toBe(200);
     await sql(`UPDATE "CaseFile" SET "nextHearingId" = $2 WHERE id = $1`, [f.id, await newHearing(90)]);
+    // It awaits no effect any more (F4-02; lot 5أ): the act is not there for it.
     const res = await assess(f.id, f.envelopeId, 'served');
-    expect(res.status, describeResponse(res)).toBe(409);
+    expect(res.status, describeResponse(res)).toBe(403);
+    // Nor by way of another certificate of the file that does await its effect: the act is there, this summons refused.
+    await sql(
+      `INSERT INTO "Envelope" (id, "caseFileId", "partyId", purpose, channel, status, "hearingId", "createdAt", "dispatchedAt")
+       SELECT $2, "caseFileId", (SELECT id FROM "CaseParty" p WHERE p."caseFileId" = $1 AND p.id <> $3 LIMIT 1), 'SUMMONS', 'BAILIFF', 'CERTIFICATE_FILED', (SELECT "nextHearingId" FROM "CaseFile" WHERE id = $1), now(), now()
+         FROM "Envelope" WHERE id = $4`,
+      [f.id, randomUUID(), f.defendant, f.envelopeId],
+    );
+    expect((await caseSnapshot(f.id, clock.now()))?.facts).toContain('CERTIFICATE_TO_ASSESS');
+    const again = await assess(f.id, f.envelopeId, 'served');
+    expect(again.status, describeResponse(again)).toBe(409);
+    expect(await one(`SELECT status::text, "servedAt" FROM "Envelope" WHERE id = $1`, [f.envelopeId])).toEqual({ status: 'CERTIFICATE_FILED', servedAt: null });
     expect(await count(`SELECT count(*) FROM "TimeLimit" WHERE "caseFileId" = $1 AND "partyId" = $2`, [f.id, f.defendant])).toBe(0);
   });
 

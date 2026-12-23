@@ -15,7 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { moroccoDay } from '@mahkama/core';
 import { accountDraft, adminSession, createAccount } from '../helpers/admin';
 import { accessCode, login, startLogin, visitor, reauthenticate } from '../helpers/auth';
-import { caseScenario, openExpertMission } from '../helpers/cases';
+import { caseScenario, hearingToPreside, openExpertMission } from '../helpers/cases';
 import { capturingEvents, notificationsOf, sql } from '../helpers/db';
 import { createCaseFile, createOrganization, createUser, theCourt, type TestUser } from '../helpers/factories';
 import { createDraft, fileCase, giveSigningSecret, openPayment, prepareDraft, sign, upload } from '../helpers/filings';
@@ -566,6 +566,18 @@ const PROBES: Readonly<Record<string, Probe>> = {
     const granted = await c.post<{ delegationId: string }>('/api/v1/court/delegations', { deputyUserId: judge.id, startsOn: today, endsOn: today, secret });
     if (granted.status !== 200) throw new Error(`no delegation: ${describeResponse(granted)}`);
     return { witness: 'changes', send: (o) => c.post(`/api/v1/court/delegations/${granted.data!.delegationId}/end`, { secret }, o) };
+  },
+  // Phase 5, lot 5أ: what the president of a hearing decides of it.
+  'court.hearings.composition': async () => {
+    const { users, hearingId } = await hearingToPreside();
+    const c = await login(users.panelPresident);
+    const body = { expectedVersion: 0, memberUserIds: [users.panelMember.id, users.rapporteur.id], clerkUserId: users.hearingClerk.id };
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/composition`, body, o) };
+  },
+  'court.hearings.mode': async () => {
+    const { users, hearingId } = await hearingToPreside();
+    const c = await login(users.panelPresident);
+    return { witness: 'changes', send: (o) => c.post(`/api/v1/court/hearings/${hearingId}/mode`, { mode: 'ELECTRONIC' }, o) };
   },
 };
 

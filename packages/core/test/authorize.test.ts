@@ -91,6 +91,12 @@ const missionCase = {
   },
 };
 
+// A hearing to come of the panel OTHER_ID (lot 5أ).
+const hearing = (panelKind: 'COLLEGIAL' | 'SINGLE'): Resource => ({
+  kind: 'hearing',
+  snapshot: { hearingId: OTHER_ID, courtId: COURT_ID, panelId: OTHER_ID, panelKind, kind: 'ORDINARY', startsAt: new Date('2027-03-20T09:30:00Z'), heldAt: null, decided: false, composition: null },
+});
+
 const passingResource: Partial<Record<string, Resource>> = {
   'notifications.mark-read-own': { kind: 'notification', ownerUserId: USER_ID },
   // The envelope of the subject, a bailiff, whatever its status (lot 6أ).
@@ -146,6 +152,11 @@ const passingResource: Partial<Record<string, Resource>> = {
   'case.mission.report-draft.create': missionCase,
   'case.mission.report-draft.edit': { kind: 'report-draft', snapshot: missionCase.snapshot, ownerUserId: USER_ID, filed: false },
   'court.delegation.end': { kind: 'court-delegation', courtId: COURT_ID, ended: false },
+  // Lot 5أ: a hearing of the subject's own court and panel (test/hearing-day.test.ts has every other case).
+  'hearing.roll.view': hearing('COLLEGIAL'),
+  'hearing.composition.fix': hearing('COLLEGIAL'),
+  'hearing.mode.decide': hearing('COLLEGIAL'),
+  'case.hearing-sheet.view': counselledCase,
   // Phase 3, lot 7: the subject's own organisation, and a staff member of its litigation service.
   'organization.space.view': { kind: 'organization', organizationId: ORGANIZATION_ID },
   'organization.contacts.manage': { kind: 'organization', organizationId: ORGANIZATION_ID },
@@ -164,6 +175,8 @@ const matrixSubject = (action: string, role: RoleCode): Subject =>
     ? { ...(userSubject(role, 2) as UserSubject), organizationId: ORGANIZATION_ID, delegatingLawyerUserIds: [OTHER_ID] }
     : action.startsWith('organization.')
     ? { ...(userSubject(role, 2) as UserSubject), organizationId: ORGANIZATION_ID, serviceDeputy: true }
+    : action.startsWith('hearing.')
+      ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID, panelId: OTHER_ID }
     : action.startsWith('court.') || action === 'case.file.open' || action === 'envelope.view'
       ? { ...(userSubject(role, 2) as UserSubject), courtId: COURT_ID }
       : userSubject(role, 2);
@@ -246,6 +259,12 @@ const EXPECTED: Record<(typeof ACTION_CODES)[number], readonly RoleCode[] | type
   // «قواعد التوزيع»: the president, and the deputy who reads its log (lot 3d); the court's running files: the president alone.
   'court.distribution.view': ['COURT_PRESIDENT', 'JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER'],
   'court.files.list': ['COURT_PRESIDENT'],
+  // Lot 5أ: the roll of a hearing with its indicators, its panel's judges' and the hearing clerks'; what is decided of it, its
+  // president's; the sheet of a file, its judges', none of whom is related to the file of this matrix.
+  'hearing.roll.view': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR', 'PANEL_PRESIDENT', 'PANEL_MEMBER', 'CLERK_HEARING'],
+  'hearing.composition.fix': ['PANEL_PRESIDENT'],
+  'hearing.mode.decide': ['PANEL_PRESIDENT'],
+  'case.hearing-sheet.view': [],
   'case.file.open': ['JUDGE_RAPPORTEUR', 'JUDGE_IN_CHARGE', 'COUNSELLOR_RAPPORTEUR'],
   // «جدول الجلسة» (art. 90; lot 4هـ, memo row 43): the court's side of the court and its prosecution, never
   // counsel, a party, the bailiff, the expert, the enforcement judge, nor the administrators.

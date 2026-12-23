@@ -143,6 +143,9 @@ async function main(): Promise<void> {
     // and when never do (IR-46). The outcome itself is set once (trigger HearingListing_outcome_once).
     await client.query(`REVOKE UPDATE ON "HearingListing" FROM ${ident}`);
     await client.query(`GRANT UPDATE ("outcome", "outcomeReason", "outcomeAt", "movedToHearingId", "minutesDocumentId") ON "HearingListing" TO ${ident}`);
+    // Phase 5, lot 5أ: the composition of a hearing, how it is held, and what conclusions mention are written once, never changed
+    // nor deleted (triggers HearingComposition_guard, HearingModeDecision_guard and ConclusionsMention_guard).
+    await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "HearingComposition", "HearingModeDecision", "ConclusionsMention" FROM ${ident}`);
     // Phase 3, lot 4و: «الأمر بالتبليغ بطريقة أخرى» is written once per party, never changed nor deleted;
     // the latest of a party governs its next summons (art. 83, decision 86).
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON "ServiceChannelOrder" FROM ${ident}`);

@@ -1,7 +1,8 @@
 import 'server-only';
-import { authorize, onCourtSide, type CaseSnapshot, type UserSubject } from '@mahkama/core';
+import { authorize, holdsRelation, onCourtSide, type CaseSnapshot, type UserSubject } from '@mahkama/core';
 import { getEnv } from '../config/env';
 import { getDb } from '../db';
+import { CERTIFICATE_TO_ASSESS } from './snapshot';
 
 // «شهادات تنتظر ترتيب أثرها» (Phase 3, lot 6ب-2; decision 142): the certificates filed on the file whose effect nobody has
 // drawn yet, for the one who draws it. A read: the effect itself goes through the act's route (case.certificate.assess.*).
@@ -35,7 +36,8 @@ export async function certificatesToAssess(caseFileId: string, subject: UserSubj
   const db = getDb();
   const rows = await db.envelope.findMany({
     // Never the certificate of a summons superseded by «إعادة الاستدعاء»: it has no effect to draw (F3-47).
-    where: { caseFileId, status: 'CERTIFICATE_FILED', supersededAt: null, certificate: { isNot: null } },
+    // Nor one calling to a hearing the file left (F4-02), which certificatesOfFormerHearing shows with its reason.
+    where: { caseFileId, ...CERTIFICATE_TO_ASSESS, certificate: { isNot: null } },
     orderBy: { dispatchedAt: 'asc' },
     select: {
       id: true,
@@ -71,6 +73,30 @@ export async function certificatesToAssess(caseFileId: string, subject: UserSubj
       },
     ];
   });
+}
+
+export interface CertificateOfFormerHearing {
+  readonly envelopeId: string;
+  readonly party: string;
+  readonly filedAt: Date | null;
+  /** the hearing it calls to, which the file left */
+  readonly hearingAt: Date;
+  readonly documentId: string | null;
+}
+
+/**
+ * The certificates of the summonses to a hearing the file left (F4-02; lot 5أ): no effect is drawn from them while the file's
+ * hearing is another, and the rapporteur, who alone summons again, reads why. Nobody else; none once summoned again.
+ */
+export async function certificatesOfFormerHearing(caseFileId: string, subject: UserSubject, snapshot: CaseSnapshot): Promise<CertificateOfFormerHearing[]> {
+  if (!holdsRelation(subject, snapshot, 'RAPPORTEUR')) return [];
+  const rows = await getDb().envelope.findMany({
+    where: { caseFileId, purpose: 'SUMMONS', status: 'CERTIFICATE_FILED', supersededAt: null, hearingLeft: true },
+    orderBy: { dispatchedAt: 'asc' },
+    take: 100,
+    select: { id: true, party: { select: { displayName: true } }, hearing: { select: { startsAt: true } }, certificate: { select: { recordedAt: true, documentId: true } } },
+  });
+  return rows.flatMap((r) => (r.hearing ? [{ envelopeId: r.id, party: r.party.displayName, filedAt: r.certificate?.recordedAt ?? null, hearingAt: r.hearing.startsAt, documentId: r.certificate?.documentId ?? null }] : []));
 }
 
 export interface AssessedCertificateNote {

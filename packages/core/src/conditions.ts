@@ -5,6 +5,7 @@ import { allocatesOrganisationFiles, organisationReach } from './institution';
 import { delegatingLawyers, isLawyerAssistantRole, preparesDraftOf } from './law-firm';
 import { holdsBarStanding } from './lifecycle';
 import { DEPUTY_ROLES } from './procedure/conditions';
+import { compositionOpen, followsHearing, modeOpen, presidesHearing } from './procedure/hearing-day';
 import type { AuthorizationContext, Resource, Subject } from './subject';
 
 export type ConditionCode =
@@ -39,13 +40,23 @@ export type ConditionCode =
   | 'ASSISTS_A_LAWYER'
   | 'ASSISTANT_OF_OWN_FIRM'
   | 'DELEGATION_OF_SUBJECT_OR_HIS_FIRM'
-  | 'ASSISTANT_DELEGATION_RUNNING';
+  | 'ASSISTANT_DELEGATION_RUNNING'
+  | 'FOLLOWS_HEARING'
+  | 'PRESIDES_HEARING'
+  | 'COMPOSITION_OPEN'
+  | 'HEARING_MODE_OPEN';
 
 export type ConditionFailure = 'NOT_FOUND' | 'CONDITION_NOT_MET' | 'MODE_NOT_PERMITTED';
 
 interface ConditionDefinition {
   readonly onFail: ConditionFailure;
   readonly test: (subject: Subject, resource: Resource | undefined, context: AuthorizationContext) => boolean;
+}
+
+/** The platform's time, without which nothing that depends on the day of a hearing is decided. */
+function platformTime(context: AuthorizationContext): Date {
+  if (!context.now) throw new Error('authorize: platform time is required for a hearing');
+  return context.now;
 }
 
 export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = {
@@ -254,5 +265,22 @@ export const CONDITIONS: Readonly<Record<ConditionCode, ConditionDefinition>> = 
   ASSISTANT_DELEGATION_RUNNING: {
     onFail: 'CONDITION_NOT_MET',
     test: (_subject, resource) => resource?.kind === 'office-delegation' && !resource.ended,
+  },
+  // Phase 5, lot 5أ: a hearing is its panel's; to another panel, or another court, it does not exist.
+  FOLLOWS_HEARING: {
+    onFail: 'NOT_FOUND',
+    test: (subject, resource) => subject.kind === 'user' && resource?.kind === 'hearing' && followsHearing(subject, resource.snapshot),
+  },
+  PRESIDES_HEARING: {
+    onFail: 'NOT_FOUND',
+    test: (subject, resource) => subject.kind === 'user' && resource?.kind === 'hearing' && presidesHearing(subject, resource.snapshot),
+  },
+  COMPOSITION_OPEN: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource, context) => resource?.kind === 'hearing' && compositionOpen(resource.snapshot, platformTime(context)),
+  },
+  HEARING_MODE_OPEN: {
+    onFail: 'CONDITION_NOT_MET',
+    test: (_subject, resource, context) => resource?.kind === 'hearing' && modeOpen(resource.snapshot, platformTime(context)),
   },
 };

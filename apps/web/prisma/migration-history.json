@@ -203,6 +203,10 @@
     {
       "name": "20261223235000_phase_4_close",
       "sha256": "baab320e00267523393aa3caba2d3d0993e73829dccbf3c637c45085bda163b2"
+    },
+    {
+      "name": "20261223235900_hearing_day",
+      "sha256": "c0eec64c153de4a33e60ace96da9d933e29b286f6c9a457bc22700661e8c0f7b"
     }
   ]
 }

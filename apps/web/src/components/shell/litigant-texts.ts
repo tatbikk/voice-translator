@@ -38,6 +38,8 @@ export const NOT_FOR_LITIGANTS: readonly string[] = [
   'case.incompetence-confirmed',
   'case.document-filed',
   'hearing.roll',
+  'hearing.composition',
+  'hearing.composition-left',
   'case.certificate-recorded',
   'bailiff.designated',
   'bailiff.assigned',

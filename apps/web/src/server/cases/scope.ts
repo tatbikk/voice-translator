@@ -22,7 +22,7 @@ import {
 } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { inForce } from '../assignment/delegations';
-import { DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, PREPARATION_FACTS, PREPARATION_PARTY_FACTS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME, WRITTEN_ORDER_AWAITED } from './snapshot';
+import { CERTIFICATE_TO_ASSESS, DERIVED_CASE_FACTS, EXPERT_STANDS, INVESTIGATION_FACT_COLUMNS, JUDGMENT_DECISION_KINDS, MEASURE_FACTS, MEASURE_SERVICE_FAILED, PENDING_SUMMONS, PREPARATION_FACTS, PREPARATION_PARTY_FACTS, PROSECUTION_FACTS, REPLY_ORDER_TO_COME, WRITTEN_ORDER_AWAITED } from './snapshot';
 
 // The query of a list (independent review IR-11; decisions 75 and 76): a scope
 // of the core (packages/core/src/scope.ts) translated into a where clause on
@@ -104,7 +104,7 @@ const DERIVED_WHERE: Readonly<Record<string, (t: At) => { readonly holds: Where;
   },
   // «شهادة تنتظر ترتيب أثرها» (decision 142).
   CERTIFICATE_TO_ASSESS: () => {
-    const where: Where = { envelopes: { some: { status: 'CERTIFICATE_FILED', supersededAt: null } } };
+    const where: Where = { envelopes: { some: CERTIFICATE_TO_ASSESS } };
     return { holds: where, not: { NOT: where } };
   },
   // «ينتظر تعيين مفوض» (decision 140): an envelope of service dispatched by the bailiff that has none.

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  CONCLUSION_MENTIONS_MAX,
   CURE_ACTION_CONDITIONS,
   CURE_DEFECTS_DAYS,
   CURE_GROUNDS,
@@ -164,6 +165,8 @@ export interface ActButtonProps {
   readonly bailiffs?: readonly BailiffChoice[];
   /** for an upload: what is said of the file before it is chosen */
   readonly uploadNotice?: string;
+  /** for the prosecution's conclusions: the briefs not served they may be declared to mention (lot 5أ, F4-22) */
+  readonly mentions?: readonly { readonly id: string; readonly label: string }[];
   /** the id of a warning shown beside the button, linked to it with aria-describedby */
   readonly describedBy?: string;
 }
@@ -177,6 +180,13 @@ const CHANNEL_REASON_MAX = 2000;
 const REFERRAL_REASON_MAX = 2000;
 
 const CONTROL = 'block w-full min-h-11 rounded border border-line-strong bg-paper px-3 py-2 text-base';
+
+/** Base64url of the UTF-8 bytes of a JSON text, without padding (the header «X-Certificate»). */
+function base64Url(text: string): string {
+  let binary = '';
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 
 export function CaseActionButton({
   caseFileId,
@@ -202,6 +212,7 @@ export function CaseActionButton({
   fixedPartyIds,
   channels = ORDERED_CHANNELS,
   uploadNotice,
+  mentions = [],
   referralGrounds = [],
   dispatchEnvelopes = [],
   bailiffs = [],
@@ -217,6 +228,7 @@ export function CaseActionButton({
   const [judge, setJudge] = useState('');
   const [bailiffUserId, setBailiffUserId] = useState('');
   const [secret, setSecret] = useState('');
+  const [mentioned, setMentioned] = useState<readonly string[]>([]);
   const [grounds, setGrounds] = useState<readonly CureGround[]>(defaultGrounds);
   const [conditions, setConditions] = useState<readonly CureActionCondition[]>([]);
   const [prior, setPrior] = useState<CurePriorProcedure | null>(null);
@@ -337,12 +349,21 @@ export function CaseActionButton({
         return;
       }
     }
+    if (kind === 'upload' && mentioned.length > CONCLUSION_MENTIONS_MAX) {
+      setError(t('case.prosecution.mentions.tooMany', { max: CONCLUSION_MENTIONS_MAX }));
+      return;
+    }
     setBusy(true);
     setError(null);
     const res =
       kind === 'upload'
         ? file
-          ? await apiPostBytes(`/api/v1/cases/${caseFileId}/uploads/${code}`, { name: file.name }, file)
+          ? await apiPostBytes(
+              `/api/v1/cases/${caseFileId}/uploads/${code}`,
+              { name: file.name },
+              file,
+              mentioned.length > 0 ? { 'X-Certificate': base64Url(JSON.stringify({ mentions: mentioned.join(',') })) } : {},
+            )
           : { ok: false as const, error: { code: 'INVALID_INPUT', messageKey: 'errors.INVALID_INPUT' } }
         : await apiPost(`/api/v1/cases/${caseFileId}/actions/${code}`, bodyOf(), { 'Idempotency-Key': requestKey.current || requestKeyFor(caseFileId, keyCode) });
     setBusy(false);
@@ -373,6 +394,7 @@ export function CaseActionButton({
         onClick={() => {
           setError(null);
           setSecret('');
+          setMentioned([]);
           setEditedText(null);
           setHearingId(proposal?.hearingId ?? '');
           setBailiffUserId('');
@@ -887,6 +909,26 @@ export function CaseActionButton({
             </label>
             <p className="mb-2 text-sm text-text-muted">{t('case.act.fileHint', { size: SECURITY_POLICY.uploads.conclusionsMaxBytes / (1024 * 1024) })}</p>
             <input id={`${id}-file`} type="file" accept=".pdf" onChange={(e) => { setFile(e.target.files?.[0] ?? null); }} />
+            {mentions.length > 0 ? (
+              <fieldset className="mt-4">
+                <legend className="mb-1.5 block font-medium">{t('case.prosecution.mentions.title')}</legend>
+                <div className="mb-2">
+                  <Notice tone="warning">{t('case.prosecution.mentions.warning')}</Notice>
+                </div>
+                {mentions.map((m) => (
+                  <div key={m.id} className="flex min-h-11 items-center gap-2">
+                    <input
+                      id={`${id}-mention-${m.id}`}
+                      type="checkbox"
+                      className="h-5 w-5"
+                      checked={mentioned.includes(m.id)}
+                      onChange={(e) => { setMentioned(toggle(mentioned, m.id, e.target.checked)); }}
+                    />
+                    <label htmlFor={`${id}-mention-${m.id}`}>{m.label}</label>
+                  </div>
+                ))}
+              </fieldset>
+            ) : null}
           </div>
         ) : null}
       </ConfirmDialog>

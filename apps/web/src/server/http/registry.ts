@@ -441,6 +441,9 @@ export const ENDPOINTS: readonly EndpointMeta[] = [
   // Phase 4, lot 4ك: the judge's private notes, and the whole file downloaded by a party.
   { id: 'cases.judge-notes', method: 'POST', path: '/api/v1/cases/:caseId/judge-notes', access: { kind: 'action', action: 'case.judge-notes.write' }, module: '@/app/api/v1/cases/[caseId]/judge-notes/route' },
   { id: 'cases.archive', method: 'GET', path: '/api/v1/cases/:caseId/archive', access: { kind: 'action', action: 'case.file.download' }, module: '@/app/api/v1/cases/[caseId]/archive/route' },
+  // Phase 5, lot 5أ: what the president of a hearing decides of it.
+  { id: 'court.hearings.composition', method: 'POST', path: '/api/v1/court/hearings/:hearingId/composition', access: { kind: 'action', action: 'hearing.composition.fix' }, module: '@/app/api/v1/court/hearings/[hearingId]/composition/route' },
+  { id: 'court.hearings.mode', method: 'POST', path: '/api/v1/court/hearings/:hearingId/mode', access: { kind: 'action', action: 'hearing.mode.decide' }, module: '@/app/api/v1/court/hearings/[hearingId]/mode/route' },
   { id: 'office.delegations.grant', method: 'POST', path: '/api/v1/office/delegations', access: { kind: 'action', action: 'office.assistant.delegate' }, module: '@/app/api/v1/office/delegations/route' },
   { id: 'office.delegations.end', method: 'POST', path: '/api/v1/office/delegations/:delegationId/end', access: { kind: 'action', action: 'office.delegation.end' }, module: '@/app/api/v1/office/delegations/[delegationId]/end/route' },
   { id: 'admin.lawyers.firm', method: 'POST', path: '/api/v1/admin/roles/:id/firm', access: { kind: 'action', action: 'admin.lawyers.firm' }, module: '@/app/api/v1/admin/roles/[id]/firm/route' },

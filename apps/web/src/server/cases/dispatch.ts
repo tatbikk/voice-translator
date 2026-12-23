@@ -256,28 +256,36 @@ export async function filesWithStaleSummons(caseFileIds: readonly string[], now:
  */
 export async function tellRapporteurOfStaleSummons(caseFileId: string): Promise<void> {
   // A failure here never hides the refusal's reason from the clerk: it is logged by its class (review R4A-6).
-  await eventTransaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
-    const file = await tx.caseFile.findUnique({ where: { id: caseFileId }, select: { number: true, code: true, year: true, rapporteurUserId: true, nextHearingId: true } });
-    if (!file?.rapporteurUserId) return;
-    const hearing = file.nextHearingId ?? 'NONE';
-    const told = await tx.notification.count({
-      where: { userId: file.rapporteurUserId, caseFileId, templateKey: 'notifications.summonsStale', params: { path: ['hearing'], equals: hearing } },
-    });
-    if (told > 0) return;
-    await createNotification(tx, {
-      userId: file.rapporteurUserId,
-      kind: 'INFORMATION',
-      templateKey: 'notifications.summonsStale',
-      params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}`, hearing },
-      targetPath: `/cases/${caseFileId}`,
-      caseFileId,
-    });
-    // Recorded, by identifiers (review R4A-6).
-    await appendEvent(tx, { action: 'case.summons.stale-told', details: { caseFileId, hearingId: file.nextHearingId, rapporteurUserId: file.rapporteurUserId }, caseFileId });
-  }).catch((error: unknown) => {
+  await eventTransaction((tx) => noticeOfStaleSummons(tx, caseFileId)).catch((error: unknown) => {
     log.warn('stale summons not told', { caseFileId, errorClass: (error as Error).name });
   });
+}
+
+/** The summonses that call a party to a hearing the file left, still in the court or on their way, or without their effect drawn (F4-02). */
+export function staleSummonsesOf(tx: Tx, caseFileId: string): Promise<number> {
+  return tx.envelope.count({ where: { caseFileId, purpose: SUMMONS_PURPOSE, hearingLeft: true, supersededAt: null, status: { in: ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED'] } } });
+}
+
+/** The notice itself, in the transaction of whoever found it: once per file and hearing. */
+export async function noticeOfStaleSummons(tx: Tx, caseFileId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "CaseFile" WHERE id = ${caseFileId}::uuid FOR UPDATE`;
+  const file = await tx.caseFile.findUnique({ where: { id: caseFileId }, select: { number: true, code: true, year: true, rapporteurUserId: true, nextHearingId: true } });
+  if (!file?.rapporteurUserId) return;
+  const hearing = file.nextHearingId ?? 'NONE';
+  const told = await tx.notification.count({
+    where: { userId: file.rapporteurUserId, caseFileId, templateKey: 'notifications.summonsStale', params: { path: ['hearing'], equals: hearing } },
+  });
+  if (told > 0) return;
+  await createNotification(tx, {
+    userId: file.rapporteurUserId,
+    kind: 'INFORMATION',
+    templateKey: 'notifications.summonsStale',
+    params: { number: `${String(file.number)}/${String(file.code)}/${String(file.year)}`, hearing },
+    targetPath: `/cases/${caseFileId}`,
+    caseFileId,
+  });
+  // Recorded, by identifiers (review R4A-6).
+  await appendEvent(tx, { action: 'case.summons.stale-told', details: { caseFileId, hearingId: file.nextHearingId, rapporteurUserId: file.rapporteurUserId }, caseFileId });
 }
 
 export interface ReadyEnvelope {

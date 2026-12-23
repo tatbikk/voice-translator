@@ -23,6 +23,7 @@ import { restoreOpenListings } from '@/server/cases/hearing-roll';
 import { enforceBuild } from '@/server/boot/build-info';
 import { migrationsMayDeploy } from './migration-guard';
 import { seedCaseContent } from './seed-cases';
+import { seedHearingCompositions } from './seed-hearing-day';
 import { seedReferredFiling } from './seed-filings';
 import { addDays, moroccoInstant, seedHearingSchedule, seedNewFiles } from './seed-lot4';
 import { resummonLegacyEnvelopes, seedClerkServedFiles, seedSummonedFiles } from './seed-lot5';
@@ -397,10 +398,14 @@ async function main(): Promise<void> {
   // Phase 4, lot 4ك: the running limits and the legal aid of files 1250 and 1251 (seed-space-tools.ts).
   const spaceTools = await seedSpaceTools(env.MIGRATION_DATABASE_URL, courtIds);
 
+  // Phase 5, lot 5أ: the composition of one upcoming hearing of the demo panel, by the act itself; another left to fix
+  // (seed-hearing-day.ts).
+  const compositions = await seedHearingCompositions(panelIds);
+
   if (createdUsers > 0 || caseFiles > 0) {
     await appendStandaloneEvent({ action: 'demo.data.seeded', details: { users: createdUsers, caseFiles } });
   }
-  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles, claimFiles, delegations, spaceTools }));
+  console.log(JSON.stringify({ level: 'info', msg: 'demo data ready', createdUsers, caseFiles, filledCases, referredFiled, delegated, hearingsScheduled, newFiles, listingsRestored, summonedFiles, resummoned, clerkServed, bailiffFiles, failedService, space, briefs, legalAid, expertFiles, prosecutionFiles, preparationFiles, claimFiles, delegations, spaceTools, compositions }));
   await closeDb();
 }
 

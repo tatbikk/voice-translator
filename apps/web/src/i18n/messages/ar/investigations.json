@@ -228,5 +228,8 @@
   "investigations.record.paidOnMissing": "اكتبوا يوم الأداء.",
   "investigations.serve.partyIntro": "يعاد تبليغ أمر التحقيق إلى الطرف الذي تعذر تبليغه (المادتان 83 و86).",
   "investigations.exhausted.intro": "يثبت استنفاد التبليغ بعد الاستعلام عن العنوان وتجربة العنوان الجديد إن وجد (المادة 86). ولا يعفي ذلك من تبليغ المحامي.",
-  "investigations.register.acts": "ما يمكن القيام به في هذا الإجراء"
+  "investigations.register.acts": "ما يمكن القيام به في هذا الإجراء",
+  "investigations.order.depositDays": "أجل الإيداع بالأيام",
+  "investigations.order.depositDaysHint": "لا يتجاوز {max} يوما، ويحسب من تبليغ الأمر إلى المكلف بالإيداع.",
+  "investigations.order.missing.depositDays": "أدخلوا أجل الإيداع بالأيام، من 1 إلى {max}."
 }

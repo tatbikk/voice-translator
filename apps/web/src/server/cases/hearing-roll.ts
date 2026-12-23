@@ -1,9 +1,10 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import { lawArticles, moroccoDay, startOfMoroccoDay, type LegalBasis } from '@mahkama/core';
+import { lawArticles, moroccoDay, startOfMoroccoDay, type HearingMode, type LegalBasis } from '@mahkama/core';
 import type { Prisma } from '@/generated/prisma/client';
 import { getDb } from '../db';
 import { appendEvent } from '../events/append';
+import { LAST_MODE, modeOf } from '../hearings/resource';
 
 // «جدول الجلسة» (art. 90; Phase 3, lot 4هـ, plan decision 4): the roll of a hearing is the ordered
 // list of the files listed in it, not a document of one file. Each «تعيين الجلسة» that changes it
@@ -151,6 +152,7 @@ export interface HearingRollView {
   readonly startsAt: Date;
   readonly room: string;
   readonly panelName: string;
+  readonly mode: HearingMode;
   /** the latest version of the roll, none before the first file is listed */
   readonly version: number | null;
   readonly recordedAt: Date | null;
@@ -174,6 +176,7 @@ export async function courtRolls(courtId: string, now: Date): Promise<{ readonly
       startsAt: true,
       room: true,
       panel: { select: { name: true } },
+      modeDecisions: LAST_MODE,
       rolls: { orderBy: { version: 'desc' }, take: 1, select: { version: true, recordedAt: true, sha256: true, caseFileIds: true } },
     },
   });
@@ -192,6 +195,7 @@ export async function courtRolls(courtId: string, now: Date): Promise<{ readonly
         startsAt: h.startsAt,
         room: h.room,
         panelName: h.panel.name,
+        mode: modeOf(h.modeDecisions),
         version: roll?.version ?? null,
         recordedAt: roll?.recordedAt ?? null,
         sha256: roll?.sha256 ?? null,

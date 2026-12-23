@@ -1,0 +1,150 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import {
+  authorize,
+  compositionProblem,
+  formatMoroccoDate,
+  formatMoroccoTime,
+  HEARING_MODES,
+  PANEL_ROLES,
+  sameComposition,
+  stripInvisible,
+  type ActionCode,
+  type HearingMode,
+  type HearingSnapshot,
+  type UserSubject,
+} from '@mahkama/core';
+import type { Prisma } from '@/generated/prisma/client';
+import { USABLE_ROLE } from '../accounts/usable';
+import { clock } from '../clock';
+import { getEnv } from '../config/env';
+import { getDb } from '../db';
+import { appendEvent, eventTransaction, type EventActor } from '../events/append';
+import { basisOf } from '../events/basis';
+import type { ErrorCode } from '../http/responses';
+import { createNotification } from '../notifications/service';
+import { hearingSnapshot, LAST_MODE, modeOf } from './resource';
+
+// What the president of a hearing decides of it outside any file (Phase 5, lot 5أ; decision 159): «تثبيت تشكيلة الهيئة» (arts.
+// 108 to 110; س141) and «نمط انعقاد الجلسة» (art. 630; س62). Each locks the hearing, asks the core again on it as it stands then,
+// writes one row that never changes, its event, and nothing of any file. The database refuses what the core would (the triggers of
+// the two tables), whoever writes.
+
+type Tx = Prisma.TransactionClient;
+
+export const FIX_ACT = 'hearing.composition.fix';
+export const MODE_ACT = 'hearing.mode.decide';
+
+export const CompositionBody = z.strictObject({
+  /** the version the page showed, 0 for none: a composition fixed since is shown to him first */
+  expectedVersion: z.number().int().min(0),
+  /** the two other judges, the most senior first (art. 110); none for a single-judge panel */
+  memberUserIds: z.array(z.uuid()).max(2),
+  clerkUserId: z.uuid(),
+  /** why it changes: from the second version on */
+  reason: z.string().transform(stripInvisible).pipe(z.string().trim().max(2000)).optional(),
+});
+export type CompositionInput = z.infer<typeof CompositionBody>;
+export const ModeBody = z.strictObject({ mode: z.enum(HEARING_MODES) });
+
+export type HearingActOutcome<T> = ({ readonly ok: true } & T) | { readonly ok: false; readonly status: number; readonly code: ErrorCode };
+const refuse = (status: number, code: ErrorCode) => ({ ok: false, status, code }) as const;
+
+/** The judges who may sit in the hearing beside its president, and its court's hearing clerks: their role and account standing. */
+export async function eligibleFor(db: Pick<Tx, 'roleAssignment'>, hearing: Pick<HearingSnapshot, 'courtId' | 'panelId'>) {
+  const person = { userId: true, role: true, user: { select: { fullName: true } } } as const;
+  const [judges, clerks] = await Promise.all([
+    db.roleAssignment.findMany({ where: { AND: [USABLE_ROLE, { courtId: hearing.courtId, panelId: hearing.panelId, role: { in: [...PANEL_ROLES] } }] }, orderBy: { user: { fullName: 'asc' } }, select: person }),
+    db.roleAssignment.findMany({ where: { AND: [USABLE_ROLE, { courtId: hearing.courtId, role: 'CLERK_HEARING' }] }, orderBy: { user: { fullName: 'asc' } }, select: person }),
+  ]);
+  const once = (rows: typeof judges) => [...new Map(rows.map((r) => [r.userId, { userId: r.userId, fullName: r.user.fullName }])).values()];
+  return { judges: once(judges), clerks: once(clerks) };
+}
+
+/** The hearing locked and read again, the act asked of the core on it: another act may have changed it since the request. */
+async function lockedHearing(tx: Tx, hearingId: string, subject: UserSubject, action: ActionCode, now: Date): Promise<HearingSnapshot | { readonly status: number; readonly code: ErrorCode }> {
+  await tx.$queryRaw`SELECT id FROM "Hearing" WHERE id = ${hearingId}::uuid FOR UPDATE`;
+  const snapshot = await hearingSnapshot(hearingId, tx);
+  if (!snapshot) return { status: 404, code: 'NOT_FOUND' };
+  const env = getEnv();
+  const decision = authorize(subject, action, { kind: 'hearing', snapshot }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now });
+  if (decision.allowed) return snapshot;
+  return decision.reason === 'CONDITION_NOT_MET' ? { status: 409, code: 'HEARING_CLOSED' } : { status: 404, code: 'NOT_FOUND' };
+}
+
+/** «تثبيت تشكيلة الهيئة». */
+export async function fixComposition(input: { hearingId: string; subject: UserSubject; actor: EventActor; value: CompositionInput }): Promise<HearingActOutcome<{ readonly version: number }>> {
+  const { hearingId, subject, actor, value } = input;
+  const now = clock.now();
+  return eventTransaction(async (tx) => {
+    const hearing = await lockedHearing(tx, hearingId, subject, FIX_ACT, now);
+    if ('code' in hearing) return refuse(hearing.status, hearing.code);
+    const last = hearing.composition;
+    if (value.expectedVersion !== (last?.version ?? 0)) return refuse(409, 'COMPOSITION_CHANGED');
+    const composition = { presidentUserId: subject.userId, memberUserIds: value.memberUserIds, clerkUserId: value.clerkUserId };
+    const eligible = await eligibleFor(tx, hearing);
+    const problem = compositionProblem({
+      ...composition,
+      panelKind: hearing.panelKind,
+      eligibleJudges: eligible.judges.map((j) => j.userId),
+      eligibleClerks: eligible.clerks.map((c) => c.userId),
+    });
+    if (problem !== null) return refuse(422, 'COMPOSITION_INVALID');
+    if (last && sameComposition(last, composition)) return refuse(409, 'NO_CHANGE');
+    const reason = value.reason && value.reason !== '' ? value.reason : null;
+    if (last && reason === null) return refuse(422, 'COMPOSITION_REASON_REQUIRED');
+
+    const version = (last?.version ?? 0) + 1;
+    await tx.hearingComposition.create({
+      data: { id: randomUUID(), hearingId, version, ...composition, reason: last ? reason : null, fixedByRoleAssignmentId: subject.roleAssignmentId, fixedAt: now },
+    });
+    await appendEvent(tx, {
+      action: 'hearing.composition.fixed',
+      details: { hearingId, version, presidentUserId: subject.userId, firstMemberUserId: value.memberUserIds[0] ?? null, secondMemberUserId: value.memberUserIds[1] ?? null, clerkUserId: value.clerkUserId },
+      actor,
+      legalBasis: basisOf(FIX_ACT, now, { kind: 'hearing', snapshot: hearing }),
+    });
+    // Whoever sits in it now, and whoever no longer does, told where the roll is; never the reason of the change.
+    const sitting = new Set([...value.memberUserIds, value.clerkUserId]);
+    const left = last ? [...last.memberUserIds, last.clerkUserId].filter((u) => !sitting.has(u) && u !== subject.userId) : [];
+    const params = { date: formatMoroccoDate(hearing.startsAt), time: formatMoroccoTime(hearing.startsAt) };
+    const before = new Set(last ? [...last.memberUserIds, last.clerkUserId] : []);
+    for (const userId of [...sitting].filter((u) => !before.has(u))) {
+      await createNotification(tx, { userId, kind: 'INFORMATION', templateKey: 'notifications.hearing.composition', params, targetPath: `/court/hearings/${hearingId}` });
+    }
+    for (const userId of left) await createNotification(tx, { userId, kind: 'INFORMATION', templateKey: 'notifications.hearing.composition-left', params });
+    return { ok: true as const, version };
+  });
+}
+
+/** «نمط انعقاد الجلسة». */
+export async function decideMode(input: { hearingId: string; subject: UserSubject; actor: EventActor; mode: HearingMode }): Promise<HearingActOutcome<{ readonly mode: HearingMode }>> {
+  const { hearingId, subject, actor, mode } = input;
+  const now = clock.now();
+  return eventTransaction(async (tx) => {
+    const hearing = await lockedHearing(tx, hearingId, subject, MODE_ACT, now);
+    if ('code' in hearing) return refuse(hearing.status, hearing.code);
+    const last = await tx.hearingModeDecision.findMany({ where: { hearingId }, ...LAST_MODE });
+    if (modeOf(last) === mode) return refuse(409, 'NO_CHANGE');
+    await tx.hearingModeDecision.create({ data: { id: randomUUID(), hearingId, version: (last[0]?.version ?? 0) + 1, mode, decidedByUserId: subject.userId, decidedAt: now } });
+    await appendEvent(tx, { action: 'hearing.mode.decided', details: { hearingId, mode }, actor, legalBasis: basisOf(MODE_ACT, now, { kind: 'hearing', snapshot: hearing }) });
+    return { ok: true as const, mode };
+  });
+}
+
+/** How the hearing may be held otherwise than it is now, for whoever may decide it; none for anyone else, and once it is closed. */
+export function modeChoice(subject: UserSubject, hearing: HearingSnapshot, now: Date): readonly HearingMode[] {
+  const env = getEnv();
+  return authorize(subject, MODE_ACT, { kind: 'hearing', snapshot: hearing }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed ? HEARING_MODES : [];
+}
+
+export type CompositionChoices = NonNullable<Awaited<ReturnType<typeof compositionChoices>>>;
+
+/** Whom the president may name, read only when he may fix the composition; null for anyone else, and once it is closed. */
+export async function compositionChoices(subject: UserSubject, hearing: HearingSnapshot, now: Date) {
+  const env = getEnv();
+  if (!authorize(subject, FIX_ACT, { kind: 'hearing', snapshot: hearing }, { mode: env.mode, demoToolsEnabled: env.demoToolsEnabled, now }).allowed) return null;
+  const { judges, clerks } = await eligibleFor(getDb(), hearing);
+  return { judges: judges.filter((j) => j.userId !== subject.userId), clerks };
+}

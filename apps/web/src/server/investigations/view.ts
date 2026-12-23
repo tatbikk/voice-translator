@@ -1,5 +1,5 @@
 import 'server-only';
-import { authorize, onCourtSide, standsFor, type AuthorizationContext, type CaseSnapshot, type UserSubject } from '@mahkama/core';
+import { authorize, onCourtSide, standsFor, withheldFrom, type AuthorizationContext, type CaseSnapshot, type UserSubject } from '@mahkama/core';
 import { clock } from '../clock';
 import { getDb } from '../db';
 import { heldFor } from '../expert/fees';
@@ -270,7 +270,7 @@ export async function missionChoice(subject: UserSubject, snapshot: CaseSnapshot
   const briefs = await db.brief.findMany({ where: { caseFileId, servedAt: { not: null } }, orderBy: { filedAt: 'asc' }, take: 200, select: { id: true, kind: true, filedAt: true, paragraphs: true, party: { select: { displayName: true } } } });
   return {
     // Never the conclusions kept from an opponent (PH4-R-5).
-    documents: documents.filter((d) => !snapshot.withheldConclusions?.documentIds.includes(d.id)),
+    documents: documents.filter((d) => withheldFrom(snapshot, d.id).length === 0),
     briefs: briefs.filter((b) => Array.isArray(b.paragraphs) && b.paragraphs.length > 0).map((b) => ({ id: b.id, kind: b.kind, partyName: b.party.displayName, filedAt: b.filedAt })),
   };
 }

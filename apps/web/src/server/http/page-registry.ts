@@ -55,6 +55,9 @@ export const PAGES: readonly PageMeta[] = [
   { id: 'court.files', path: '/court/files', guard: 'page', action: 'court.files.list', file: '(app)/court/files/page.tsx' },
   // Phase 3, lot 4هـ: «جدول الجلسة», for the court's side of the court and its prosecution (art. 90).
   { id: 'hearing-roll', path: '/court/hearing-roll', guard: 'page', action: 'court.hearing-roll.view', file: '(app)/court/hearing-roll/page.tsx' },
+  // Phase 5, lot 5أ: the roll of one hearing with its indicators, and «ورقة الجلسة» of a file.
+  { id: 'hearing-day', path: '/court/hearings/:hearingId', guard: 'page', action: 'hearing.roll.view', file: '(app)/court/hearings/[hearingId]/page.tsx' },
+  { id: 'hearing-sheet', path: '/cases/:caseId/hearing-sheet', guard: 'page', action: 'case.hearing-sheet.view', file: '(app)/cases/[caseId]/hearing-sheet/page.tsx' },
   // Phase 3, شطر 5أ: «مكتب التبليغ», «طيات جاهزة» and «لوحة التتبع», for the notification office of its court.
   { id: 'service-office', path: '/service-office', guard: 'page', action: 'court.service-office.view', file: '(app)/service-office/page.tsx' },
   // Phase 3, شطر 6أ: «صندوق الطيات المسندة», for the bailiff (his own envelopes, never a file).

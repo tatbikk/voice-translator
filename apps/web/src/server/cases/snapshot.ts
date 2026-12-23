@@ -39,6 +39,9 @@ export const PENDING_SUMMONS = {
   OR: [{ status: { in: ['READY', 'DISPATCHED', 'IN_PROGRESS', 'CERTIFICATE_FILED'] } }, { status: 'REFUSED', deemedServedAt: null }],
 } satisfies Prisma.EnvelopeWhereInput;
 
+/** A certificate filed whose effect the rapporteur may draw: never of a summons without effect (F3-47; F4-02, lot 5أ). */
+export const CERTIFICATE_TO_ASSESS = { status: 'CERTIFICATE_FILED', supersededAt: null, hearingLeft: false } as const satisfies Prisma.EnvelopeWhereInput;
+
 /**
  * The facts of a file read from its data, never from a stored code (decision 73):
  * the moment of the stamp and of the referrals, an electronic document, the
@@ -408,15 +411,27 @@ async function presentationScopeOf(db: Pick<Prisma.TransactionClient, 'document'
   return { briefIds: [...current.briefIds], documentIds: kept.map((d) => d.id), orderDocumentIds: [...orders, ...copies.map((d) => d.id)] };
 }
 
-/** The prosecution's conclusions filed since a plea was confirmed on a brief not served, until it is served or ruled on (core; R4G-2). */
+/**
+ * The prosecution's conclusions that tell of a brief not served (core, WithheldConclusions): those filed since a plea was
+ * confirmed on it, until it is served or ruled on (R4G-2); and those declared to mention it, until it is served, or known by the
+ * judgment on the plea made in it (F4-22; lot 5أ).
+ */
 async function withheldConclusionsOf(
-  db: Pick<Prisma.TransactionClient, 'document'>,
+  db: Pick<Prisma.TransactionClient, 'document' | 'conclusionsMention'>,
   caseFileId: string,
   plea: { readonly judgedAt: Date | null; readonly confirmedAt: Date; readonly brief: { readonly partyId: string; readonly servedAt: Date | null } | null } | null,
-): Promise<WithheldConclusions | null> {
-  if (!plea?.brief || plea.judgedAt !== null || plea.brief.servedAt !== null) return null;
-  const documents = await db.document.findMany({ where: { caseFileId, docType: 'PROSECUTION_CONCLUSIONS', depositedAt: { gte: plea.confirmedAt } }, select: { id: true } });
-  return { documentIds: documents.map((d) => d.id), partyId: plea.brief.partyId };
+): Promise<WithheldConclusions[]> {
+  const withheld: WithheldConclusions[] = [];
+  if (plea?.brief && plea.judgedAt === null && plea.brief.servedAt === null) {
+    const documents = await db.document.findMany({ where: { caseFileId, docType: 'PROSECUTION_CONCLUSIONS', depositedAt: { gte: plea.confirmedAt } }, select: { id: true } });
+    withheld.push({ documentIds: documents.map((d) => d.id), partyId: plea.brief.partyId });
+  }
+  const mentions = await db.conclusionsMention.findMany({
+    where: { document: { is: { caseFileId } }, brief: { is: { servedAt: null, pleas: { none: { judgedAt: { not: null } } } } } },
+    select: { documentId: true, brief: { select: { partyId: true } } },
+  });
+  for (const m of mentions) withheld.push({ documentIds: [m.documentId], partyId: m.brief.partyId });
+  return withheld.filter((w) => w.documentIds.length > 0);
 }
 
 /** The decisions whose fields and signature circle make the judgment's facts. */
@@ -577,8 +592,8 @@ export async function caseSnapshot(
   const paperPending = await db.envelope.findFirst({ where: { caseFileId, status: 'DISPATCHED', channel: { in: ['CLERK', 'ADMINISTRATIVE', 'REGISTERED_MAIL'] } }, select: { id: true } });
   if (paperPending) facts.add('PAPER_CERTIFICATE_PENDING');
   // «شهادة تنتظر ترتيب أثرها» (decision 142): a certificate filed, its effect not drawn by the rapporteur yet.
-  // Never one of a summons superseded, which has no effect (F3-47).
-  const toAssess = await db.envelope.findFirst({ where: { caseFileId, status: 'CERTIFICATE_FILED', supersededAt: null }, select: { id: true } });
+  // Never one of a summons superseded, nor calling to a hearing the file left, which has no effect (F3-47, F4-02).
+  const toAssess = await db.envelope.findFirst({ where: { caseFileId, ...CERTIFICATE_TO_ASSESS }, select: { id: true } });
   if (toAssess) facts.add('CERTIFICATE_TO_ASSESS');
   // «ينتظر تعيين مفوض» (decision 140): an envelope of service dispatched by the bailiff that has none, never designated
   // or released by his decline.
