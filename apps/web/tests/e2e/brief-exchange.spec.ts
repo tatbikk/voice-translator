@@ -9,7 +9,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { DEMO_ACCOUNTS, DEMO_CASES, demoEmail } from '../../src/cli/seed-data/accounts';
 import { DEMO_BRIEF, DEMO_EXCHANGE } from '../../src/cli/seed-data/briefs';
-import { desktopOnly, expectAccessible, expectNoViolation, loginUi, monitor, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
+import { desktopOnly, expectAccessible, expectNoViolation, loginUi, monitor, openFromCases, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
 import { BRIEFS, EXCHANGE } from '../helpers/labels';
 
 desktopOnly();
@@ -48,9 +48,7 @@ const numberOf = (n: number) => {
 
 /** Opens the file of the number from the list of the persona's files; returns its address. */
 async function openFile(page: Page, number: string): Promise<string> {
-  await page.goto('/cases');
-  await page.locator('a', { hasText: number }).first().click();
-  await page.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
+  await openFromCases(page, number);
   return page.url();
 }
 

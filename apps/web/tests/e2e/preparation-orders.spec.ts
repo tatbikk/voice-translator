@@ -8,7 +8,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { DEMO_ACCOUNTS, DEMO_CASES, demoEmail } from '../../src/cli/seed-data/accounts';
 import { DEMO_PREPARATION_FILES as F } from '../../src/cli/seed-data/preparation';
-import { expectAccessible, expectNoViolation, loginUi, monitor, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
+import { expectAccessible, expectNoViolation, loginUi, monitor, openFromCases, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
 import { PREPARATION as L } from '../helpers/labels';
 
 const REGISTRY = 'clerk.registration.second';
@@ -72,9 +72,7 @@ test.describe('the orders of the preparation (Phase 4, lot 4ح)', () => {
     const known = files.get(number);
     if (known) return known;
     const { page } = await as(browser, F.rapporteur);
-    await page.goto('/cases');
-    await page.locator('main a', { hasText: numberOf(number) }).first().click();
-    await page.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
+    await openFromCases(page, numberOf(number));
     const id = page.url().split('/').pop() ?? '';
     files.set(number, id);
     return id;

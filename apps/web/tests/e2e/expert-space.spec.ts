@@ -6,7 +6,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { DEMO_ACCOUNTS, DEMO_CASES, demoEmail } from '../../src/cli/seed-data/accounts';
 import { DEMO_EXPERT_FILES } from '../../src/cli/seed-data/investigations';
-import { desktopOnly, expectAccessible, expectNoViolation, loginUi, monitor, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
+import { desktopOnly, expectAccessible, expectNoViolation, loginUi, monitor, openFromCases, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
 import { EXPERT, PAGE_TITLES } from '../helpers/labels';
 import { pdfBytes } from '../helpers/samples';
 
@@ -145,9 +145,7 @@ test.describe('the expert’s space (Phase 4, lot 4هـ)', () => {
       await expect(register).toContainText(EXPERT.register);
       await expect(register.getByTestId('expert-report')).toContainText(EXPERT.reportText);
       await expectAccessible(court, 'the register after the report');
-      await court.goto('/cases');
-      await court.locator('a', { hasText: numberOf(DEMO_EXPERT_FILES.accepted.file) }).first().click();
-      await court.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
+      await openFromCases(court, numberOf(DEMO_EXPERT_FILES.accepted.file));
       await court.getByRole('button', { name: EXPERT.transmit, exact: true }).click();
       const transmit = court.getByRole('alertdialog');
       await expect(transmit.getByRole('checkbox', { checked: true })).toHaveCount(0);

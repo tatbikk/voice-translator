@@ -198,6 +198,25 @@ export async function loginUi(page: Page, account: DemoAccount, password = secre
   await page.waitForURL(/\/dashboard(\?|$)/);
 }
 
+/**
+ * Opens a file from «لائحة الملفات» by its number, on whatever page it stands (a judge's list holds the files of his panel, and
+ * each phase seeds more of them): it turns the pages until it finds it, and says so when no page has it. Returns its address.
+ */
+export async function openFromCases(page: Page, number: string): Promise<string> {
+  await page.goto('/cases');
+  for (let n = 1; ; n += 1) {
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const link = page.locator('main a', { hasText: number }).first();
+    if ((await link.count()) > 0) {
+      await link.click();
+      await page.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
+      return page.url();
+    }
+    if ((await page.locator(`main a[href="/cases?page=${String(n + 1)}"]`).count()) === 0) throw new Error(`the file ${number} is on none of the ${String(n)} pages of the list`);
+    await page.goto(`/cases?page=${String(n + 1)}`);
+  }
+}
+
 export async function expectDashboard(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/dashboard(\?|$)/);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(PAGE_TITLES.dashboard);

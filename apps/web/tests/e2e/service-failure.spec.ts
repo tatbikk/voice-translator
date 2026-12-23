@@ -6,7 +6,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { DEMO_ACCOUNTS, DEMO_CASES, demoEmail } from '../../src/cli/seed-data/accounts';
 import { DEMO_FAILED_SERVICE_FILES } from '../../src/cli/seed-data/cases';
-import { desktopOnly, expectAccessible, expectNoViolation, loginUi, monitor, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
+import { desktopOnly, expectAccessible, expectNoViolation, loginUi, monitor, openFromCases, passGateUi, secrets, useOwnAddress, type Monitor } from '../helpers/e2e';
 import { SERVICE_FAILURE } from '../helpers/labels';
 
 desktopOnly();
@@ -49,9 +49,7 @@ test.describe('impossible service (Phase 3, شطر 6ج)', () => {
     let caseUrl: string | undefined;
     try {
       const { page, mon } = judge;
-      await page.goto('/cases');
-      await page.getByRole('link').filter({ hasText: number }).first().click();
-      await page.waitForURL(/\/cases\/[0-9a-f-]{36}$/);
+      await openFromCases(page, number);
       caseUrl = page.url();
       const section = page.getByRole('region', { name: SERVICE_FAILURE.title });
       await expect(section).toBeVisible();
