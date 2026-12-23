@@ -244,4 +244,11 @@ describe('the check of a trial\'s output', () => {
     expect(check({ ...good, parties: [{ name: 'شركة جيم', paragraph: 1 }] })).toBeNull();
     expect(check({ ...good, amount: { text: '500.000 درهم', paragraph: 2 } })).toBeNull();
   });
+
+  it('refuses a part of a name or of an amount (review R8A-7), but reads a name behind its one-letter particle', () => {
+    for (const text of ['86.000 درهم', '000 درهم', '0', '486']) expect(check({ ...good, amount: { text, paragraph: 2 } }), text).toBeNull();
+    for (const name of ['ا', 'شركة أل', 'ركة ألف']) expect(check({ ...good, parties: [{ name, paragraph: 1 }] }), name).toBeNull();
+    const joined = { ...good, parties: [{ name: 'شركة جيم', paragraph: 1 }] };
+    expect(checkTrialOutput(JSON.stringify(joined), ['تعاقدت مع شركة باء وشركة جيم.', paragraphs[1]!])).toEqual(joined);
+  });
 });

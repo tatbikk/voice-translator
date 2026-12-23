@@ -6,6 +6,8 @@
 //     provider wrote in its error.
 //   - Each provider is asked to store nothing, where it takes such an instruction, and is given no tool.
 import { randomBytes } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AI_PROVIDERS, type AiProvider } from '@mahkama/core';
 import { aiAdapter } from '@/server/ai/adapters';
@@ -111,6 +113,28 @@ describe('the way out of the platform', () => {
     expect(await send('OPENAI', '/v1/models')).toEqual({ ok: false, error: 'NETWORK' });
     network.reply = () => new Response(`<html>${KEY}</html>`, { status: 200 });
     expect(await send('OPENAI', '/v1/models')).toEqual({ ok: false, error: 'NOT_JSON' });
+  });
+});
+
+describe('the real network (review R8A-2)', () => {
+  const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => { resolve((server.address() as AddressInfo).port); }));
+
+  it('a redirection to another host carries it neither the request nor the key', async () => {
+    const reached: string[] = [];
+    const elsewhere = createServer((req, res) => { reached.push(req.url ?? ''); res.end('{}'); });
+    const target = await listen(elsewhere);
+    const provider = createServer((_req, res) => { res.writeHead(307, { location: `http://127.0.0.1:${String(target)}/stolen` }).end(); });
+    const port = await listen(provider);
+    try {
+      process.env.AI_HOSTED_BASE_URL = `http://127.0.0.1:${String(port)}/v1`;
+      resetEnvCache();
+      setOutboundTransportForTests(null);
+      expect(await sendJson({ destination: 'HOSTED', method: 'POST', path: '/chat/completions', headers: { 'x-goog-api-key': KEY }, body: { a: 1 }, timeoutMs: 5_000 })).toEqual({ ok: false, error: 'REDIRECTED' });
+      expect(reached).toEqual([]);
+    } finally {
+      provider.close();
+      elsewhere.close();
+    }
   });
 });
 

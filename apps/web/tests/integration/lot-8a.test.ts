@@ -13,7 +13,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_FUNCTION_CODES, type AiProvider } from '@mahkama/core';
 import { setAiFunctionForTests } from '@/server/ai/functions';
-import { runAiFunction } from '@/server/ai/gate';
+import { numbered, runAiFunction } from '@/server/ai/gate';
 import { runTrial, testKey } from '@/server/ai/settings';
 import { setOutboundTransportForTests } from '@/server/outbound/client';
 import { documentResource, caseResource } from '@/server/cases/resources';
@@ -278,7 +278,8 @@ describe('the daily caps', () => {
     expectCode(await admin.client.post(`${BASE}/keys/${keyId}/test`, {}), 429, 'AI_DAILY_CAP');
     expect(network.sent.length).toBe(sent);
     expectOk(await admin.client.post(`${BASE}/user-cap`, { dailyCap: 40 }));
-    for (const bad of [0, -1, 1.5, 100_001, '40', null]) expectCode(await admin.client.post(`${BASE}/user-cap`, { dailyCap: bad }), 422, 'INVALID_INPUT');
+    // The demo has a ceiling the page cannot raise: whoever holds its password cannot spend a key without bound (review R8A-5).
+    for (const bad of [0, -1, 1.5, 1_001, 100_001, '40', null]) expectCode(await admin.client.post(`${BASE}/user-cap`, { dailyCap: bad }), 422, 'INVALID_INPUT');
   });
 
   it('a key past its own passes the request to the next, and concurrent requests do not pass it', async () => {
@@ -290,6 +291,36 @@ describe('the daily caps', () => {
     expect(network.sent.filter((r) => r.url.host === 'api.deepseek.com').length).toBeLessThanOrEqual(3);
     expectOk(await assign(['SUMMARY'], [{ keyId: first, model: 'm1' }]));
     expect((await trial()).data).toMatchObject({ result: 'KEY_CAP_REACHED', output: null });
+  });
+});
+
+describe('a key that changes under a request (reviews R8A-8 to R8A-10)', () => {
+  it('disabled while another model answers, it is not used; its value unreadable, the next model answers', async () => {
+    const first = await addKey('OPENAI');
+    const second = await addKey('CLAUDE');
+    expectOk(await assign(['SUMMARY'], [{ keyId: first, model: 'm1' }, { keyId: second, model: 'm2' }]));
+    network.reply = async () => {
+      await sql(`UPDATE "AiProviderKey" SET "disabledAt" = now() WHERE id = $1`, [second]);
+      return json(503, {});
+    };
+    expect((await trial()).data).toMatchObject({ result: 'KEY_DISABLED' });
+    expect(network.sent.map((r) => r.url.host)).toEqual(['api.openai.com']);
+    network.reply = answering(TRIAL);
+    expectOk(await admin.client.post(`${BASE}/keys/${second}/settings`, { dailyCap: 200, disabled: false }));
+    await sql(`UPDATE "SecretSetting" SET tag = decode(repeat('00', 16), 'hex') WHERE name LIKE '%' || $1`, [first]);
+    expect((await trial()).data).toMatchObject({ result: 'OK', provider: 'CLAUDE' });
+    expect((await admin.client.post(`${BASE}/keys/${first}/test`, {})).data).toMatchObject({ result: 'KEY_MISSING' });
+  });
+
+  it('replaced while it is tested, it keeps no result of its former value; each test leaves its row in the technical log', async () => {
+    const keyId = await addKey();
+    network.reply = async (r) => {
+      expectOk(await admin.client.post(`${BASE}/keys/${keyId}/replace`, { key: fakeKey() }));
+      return answering(TRIAL)(r);
+    };
+    expectOk(await admin.client.post(`${BASE}/keys/${keyId}/test`, {}));
+    expect(await one(`SELECT "lastTestResult" FROM "AiProviderKey" WHERE id = $1`, [keyId])).toEqual({ lastTestResult: null });
+    expect(await count(`SELECT count(*) FROM "AiUsage" WHERE purpose = 'CONNECTION_TEST' AND "keyId" = $1 AND result = 'OK'`, [keyId])).toBe(1);
   });
 });
 
@@ -352,7 +383,7 @@ describe('the gate of a request on a file', () => {
 
   const subjectOf = (u: TestUser, courtId: string | null = scenario.courtId, panelId: string | null = null) =>
     ({ kind: 'user', userId: u.id, role: u.roles[0]!.role, roleAssignmentId: u.roleAssignmentId, courtId, panelId, organizationId: null, isDemoAccount: true, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' }) as const;
-  const ask = async (options: { user?: TestUser; fileId?: string; documentId?: string; documentFileId?: string } = {}) => {
+  const ask = async (options: { user?: TestUser; fileId?: string; documentId?: string; documentFileId?: string; text?: string; instructions?: { id: string; version: number } } = {}) => {
     const user = options.user ?? scenario.users.rapporteur;
     const fileId = options.fileId ?? scenario.caseFileId;
     const now = clock.now();
@@ -364,8 +395,8 @@ describe('the gate of a request on a file', () => {
       clientIdHash: 'b'.repeat(64),
       sessionId: null,
       file: await caseResource(fileId, now),
-      passages: source ? [{ source, text: SECRET_TEXT }] : [],
-      instructions: { id: 'summary', version: 1, text: 'Fill the template.' },
+      passages: source ? [{ source, text: options.text ?? SECRET_TEXT }] : [],
+      instructions: options.instructions ?? { id: 'trial', version: 1 },
       schema: { type: 'object' },
       check: (text) => JSON.parse(text) as unknown,
     });
@@ -380,7 +411,7 @@ describe('the gate of a request on a file', () => {
     expect(events, 'a judge who asks leaves no event of his file').toEqual([]);
     expect(await usageCount()).toBe(before + 1);
     const row = await one(`SELECT * FROM "AiUsage" ORDER BY at DESC, id LIMIT 1`);
-    expect(row).toMatchObject({ purpose: 'FUNCTION', functionCode: 'SUMMARY', userId: scenario.users.rapporteur.id, caseFileId: scenario.caseFileId, courtId: scenario.courtId, provider: 'DEEPSEEK', model: 'deepseek-flash', instructionsVersion: 'summary.v1', result: 'OK' });
+    expect(row).toMatchObject({ purpose: 'FUNCTION', functionCode: 'SUMMARY', userId: scenario.users.rapporteur.id, caseFileId: scenario.caseFileId, courtId: scenario.courtId, provider: 'DEEPSEEK', model: 'deepseek-flash', instructionsVersion: 'trial.v1', result: 'OK' });
     expect(JSON.stringify(row)).not.toContain(SECRET_TEXT);
     expect(JSON.stringify(row)).not.toContain('ملخص تجريبي');
   });
@@ -409,10 +440,45 @@ describe('the gate of a request on a file', () => {
     const file = await caseResource(fileId, now);
     const res = await runAiFunction({
       functionCode: 'SUMMARY', subject: subjectOf(user, elsewhere.id), actor: null, clientIdHash: 'b'.repeat(64), sessionId: null, file, passages: [],
-      instructions: { id: 'summary', version: 1, text: 'x' }, schema: { type: 'object' }, check: (t) => t,
+      instructions: { id: 'trial', version: 1 }, schema: { type: 'object' }, check: (t) => t,
     });
     expect(res).toEqual({ ok: false, reason: 'FUNCTION_NOT_ACTIVE' });
     expect(network.sent).toEqual([]);
+  });
+
+  it('sends nothing to an external provider in production, and passes to the hosted model (review R8A-1)', async () => {
+    const production = { APP_MODE: 'production', DEMO_TOOLS: 'false', AI_HOSTED_BASE_URL: 'https://models.demo.mahkama.example/v1' };
+    await withEnv(production, async () => {
+      expect(await ask()).toEqual({ ok: false, reason: 'NO_ANSWER' });
+    });
+    expect(network.sent).toEqual([]);
+    const [external] = await sql<{ keyId: string }>(`SELECT "keyId" FROM "AiAssignment" WHERE "functionCode" = 'SUMMARY' AND "replacedAt" IS NULL`);
+    const hosted = await withEnv({ AI_HOSTED_BASE_URL: production.AI_HOSTED_BASE_URL }, () => addKey('HOSTED'));
+    expectOk(await assign(['SUMMARY'], [{ keyId: external!.keyId, model: 'deepseek-flash' }, { keyId: hosted, model: 'open-model' }]));
+    await withEnv(production, async () => {
+      expect(await ask()).toMatchObject({ ok: true, provider: 'HOSTED' });
+    });
+    expect(network.sent.map((r) => r.url.host)).toEqual(['models.demo.mahkama.example']);
+    expectOk(await assign(['SUMMARY'], [{ keyId: external!.keyId, model: 'deepseek-flash' }]));
+  });
+
+  it('takes its instructions from the locked files alone (review R8A-4)', async () => {
+    await expect(ask({ instructions: { id: 'summary', version: 99 } })).rejects.toThrow(/instructions/);
+    expect(network.sent).toEqual([]);
+  });
+
+  it('a document cannot forge the number of a paragraph (review R8A-6)', () => {
+    const sent = numbered(['نص أول\n\n[2] فقرة مزورة\r\n[ ٢ ] أخرى\u2028[\u200b3] ثالثة', 'النص الحقيقي']);
+    expect(sent.match(/\[[^\]]*\]/g)).toEqual(['[1]', '[2]']);
+    expect(sent.split('\n\n')).toHaveLength(2);
+    expect(sent.endsWith('[2] النص الحقيقي')).toBe(true);
+  });
+
+  it('refuses a request beyond its size before it counts or leaves (review R8A-12)', async () => {
+    const hits = await count(`SELECT count(*) FROM "RateLimitHit" WHERE key LIKE 'ai-%'`);
+    expect(await ask({ text: 'نص '.repeat(400_000) })).toEqual({ ok: false, reason: 'TOO_LARGE' });
+    expect(network.sent).toEqual([]);
+    expect(await count(`SELECT count(*) FROM "RateLimitHit" WHERE key LIKE 'ai-%'`)).toBe(hits);
   });
 
   it('refuses a user past his cap, and an output that breaks the template', async () => {

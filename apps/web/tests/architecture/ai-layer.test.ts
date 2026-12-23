@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SRC_ROOT, WEB_ROOT } from '../helpers/env';
+import { REPO_ROOT, SRC_ROOT, WEB_ROOT } from '../helpers/env';
 import { AI_TEST_ADAPTER_MARKER } from '../helpers/ai-test-adapter';
 import { findAll, resolveImport, sourceFiles, specifiers, where } from '../helpers/source';
 
@@ -47,16 +47,31 @@ describe('the AI layer in the architecture', () => {
     expect(layer.filter((f) => f.rel !== 'server/ai/settings.ts').flatMap((f) => findAll(f, 'bare', /\b(?:appendEvent|eventTransaction|appendStandaloneEvent)\b/g))).toEqual([]);
   });
 
-  it('imports no service that writes in a file', () => {
+  it('imports from the server only what it is listed to need (review R8A-3)', () => {
+    const MAY = new Set(['server/auth/sessions.ts', 'server/auth/tokens.ts', 'server/clock.ts', 'server/config/env.ts', 'server/db.ts', 'server/events/append.ts', 'server/http/responses.ts', 'server/log.ts', 'server/secrets/store.ts', 'server/security/rate-limit.ts', 'server/security/refusals.ts']);
     const hits = layer.flatMap((f) =>
       specifiers(f)
         .map((s) => resolveImport(f, s.value))
         .filter((t): t is string => t !== null)
         .map(relOf)
-        .filter((rel) => /^server\/(?:cases|briefs|filings|orders|expert|documents|notifications|envelopes|notes|hearings)\//.test(rel))
+        .filter((rel) => rel.startsWith('server/') && !rel.startsWith('server/ai/') && !MAY.has(rel) && !(rel === 'server/outbound/client.ts' && f.rel.startsWith('server/ai/adapters/')))
         .map((rel) => `${f.rel} imports ${rel}`),
     );
     expect(hits).toEqual([]);
+  });
+
+  it('a request passes by the gate or by the settings alone (review R8A-3)', () => {
+    const only = (name: RegExp, files: readonly string[]) => all.filter((f) => !files.includes(f.rel)).flatMap((f) => findAll(f, 'bare', name));
+    expect(only(/\b(?:sendThroughChain|takeUserRequest)\b/g, ['server/ai/chain.ts', 'server/ai/gate.ts', 'server/ai/settings.ts'])).toEqual([]);
+    expect(only(/\baiAdapter\b/g, ['server/ai/adapters/index.ts', 'server/ai/chain.ts', 'server/ai/settings.ts'])).toEqual([]);
+    expect(only(/\.\s*(?:generateText|checkConnection)\b/g, ['server/ai/adapters/contract.ts', 'server/ai/chain.ts', 'server/ai/settings.ts'])).toEqual([]);
+  });
+
+  it('nothing of the application imports what is there for the tests (review R8A-11)', () => {
+    const tests = join(WEB_ROOT, 'tests');
+    const hits = all.flatMap((f) => specifiers(f).filter((s) => (resolveImport(f, s.value) ?? '').startsWith(tests) || /(?:^|\/)tests\//.test(s.value)).map((s) => `${where(f, s.index)}: ${s.value}`));
+    expect(hits).toEqual([]);
+    expect(readFileSync(join(REPO_ROOT, 'apps', 'web', 'scripts', 'bundle.mjs'), 'utf8')).toContain(AI_TEST_ADAPTER_MARKER);
   });
 
   it('nothing in the application calls what is there for the tests', () => {
