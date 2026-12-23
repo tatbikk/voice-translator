@@ -11,6 +11,8 @@ import { loadBriefDraft, pasteBriefText } from '@/server/briefs/drafts';
 import { addressChangeOptions } from '@/server/cases/address-notice';
 import { appearanceOf } from '@/server/cases/deposit';
 import { caseSnapshot } from '@/server/cases/snapshot';
+import { loadDraft } from '@/server/filings/drafts';
+import { pasteApplication } from '@/server/filings/service';
 import { getDb } from '@/server/db';
 import { login, reauthenticate } from '../helpers/auth';
 import { caseScenario, type CaseScenario } from '../helpers/cases';
@@ -518,7 +520,7 @@ describe('lot 4ي: the findings of its review', () => {
     await delegated(lawyer, assistant);
     const c = await as(assistant);
     const draftId = (await c.post<{ draftId: string }>('/api/v1/filings/prepared', { lawyerUserId: lawyer.id })).data?.draftId ?? '';
-    expectIs(await c.post(`/api/v1/filings/${draftId}`, { attest: ['PARTIES'] }), 403);
+    expectIs(await c.post(`/api/v1/filings/${draftId}`, { attest: ['SUMMARY'] }), 403);
     expect((await one<{ attestations: unknown }>(`SELECT attestations FROM "FilingDraft" WHERE id = $1`, [draftId])).attestations).toEqual({});
   });
 
@@ -527,11 +529,24 @@ describe('lot 4ي: the findings of its review', () => {
     // The draft as the route read it, before the delegation ended.
     const draft = await loadBriefDraft(draftId);
     if (!draft) throw new Error('no draft');
-    const actor = { userId: assistant.id, roleAssignmentId: assistant.roleAssignmentId, role: 'LAWYER_ASSISTANT' as const, sessionId: null };
+    const actor = { userId: assistant.id, roleAssignmentId: assistant.roleAssignmentId, role: 'LAWYER_ASSISTANT', viaDemoSwitch: false };
     expectIs(await endDelegation(lawyer, delegationId), 200);
-    const late = await pasteBriefText(draft, actor as never, 'كتب بعد إنهاء التفويض', clock.now());
+    const late = await pasteBriefText(draft, actor, 'كتب بعد إنهاء التفويض', clock.now());
     expect(late.ok).toBe(false);
     expect((await one<{ text: string }>(`SELECT paragraphs::text AS text FROM "BriefDraft" WHERE id = $1`, [draftId])).text).not.toContain('كتب بعد');
+  });
+
+  it('R4J-3: nor does he write an application his lawyer took back or signed since it was read', async () => {
+    const lawyer = await lawyerOf(firm, 'late-lawyer');
+    const assistant = await assistantOf(firm, 'late-assistant');
+    const delegationId = await delegated(lawyer, assistant);
+    const draftId = (await (await as(assistant)).post<{ draftId: string }>('/api/v1/filings/prepared', { lawyerUserId: lawyer.id })).data?.draftId ?? '';
+    const draft = await loadDraft(draftId);
+    if (!draft) throw new Error('no draft');
+    const actor = { userId: assistant.id, roleAssignmentId: assistant.roleAssignmentId, role: 'LAWYER_ASSISTANT', viaDemoSwitch: false };
+    expect((await pasteApplication(draft, 'كتب والتفويض جار', actor)).ok).toBe(true);
+    expectIs(await endDelegation(lawyer, delegationId), 200);
+    expect(await pasteApplication(draft, 'كتب بعد إنهاء التفويض', actor)).toMatchObject({ ok: false, status: 409, code: 'DRAFT_CHANGED' });
   });
 
   it('R4J-6: an organisation known already is joined by an assistant alone, and the log names it', async () => {

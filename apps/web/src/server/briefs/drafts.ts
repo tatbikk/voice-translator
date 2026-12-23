@@ -5,6 +5,7 @@ import {
   BRIEF_KINDS,
   briefActOf,
   briefKindAllowed,
+  canonicalJson,
   claimsAdmitted,
   claimsRequired,
   delegatingLawyers,
@@ -26,6 +27,7 @@ import { caseSnapshot } from '../cases/snapshot';
 import { createNotification } from '../notifications/service';
 import { delegatingAssignment } from '../office/service';
 import { claimsAdmittedIn, claimsFee, claimsOf, setBriefClaims, type ClaimsFee } from './claims';
+import { lockBriefDraft } from './draft-lock';
 import { docxParagraphs, inspectUpload, isArchiveRefusal, pastedParagraphs, uploadTitle } from '../uploads/inspect';
 
 // «إيداع مذكرة» (Phase 4, lot 4ب; arts. 103, 628 and 631): a brief is drafted before it is filed, by whoever may file
@@ -91,8 +93,19 @@ export function paragraphsOf(value: Prisma.JsonValue | null): string[] {
   return Array.isArray(value) ? value.filter((p): p is string => typeof p === 'string') : [];
 }
 
+type BriefContent = Pick<BriefDraftRow, 'kind' | 'partyId' | 'paragraphs' | 'claims' | 'mainSha256'> & { readonly exhibits: readonly Pick<BriefDraftRow['exhibits'][number], 'id' | 'sha256' | 'title' | 'declaredNature' | 'position'>[] };
+
+/** The digest of all a brief's draft would file: what its lawyer read is what he signs (lot 4ي, R4J-1). */
+export function briefContentDigest(draft: BriefContent): string {
+  const { kind, partyId, mainSha256 } = draft;
+  const exhibits = draft.exhibits.map((e) => ({ id: e.id, sha256: e.sha256, title: e.title, nature: e.declaredNature, position: e.position }));
+  return sha256Hex(Buffer.from(canonicalJson({ kind, partyId, paragraphs: paragraphsOf(draft.paragraphs), claims: claimsOf(draft.claims), mainSha256, exhibits }), 'utf8'));
+}
+
 export interface BriefDraftView {
   readonly id: string;
+  /** what the lawyer sends back with his signature: the draft as he was shown it (lot 4ي) */
+  readonly contentSha256: string;
   readonly caseFileId: string;
   readonly partyId: string;
   readonly channel: 'ELECTRONIC' | 'PAPER';
@@ -109,6 +122,7 @@ export interface BriefDraftView {
 export function briefDraftView(draft: BriefDraftRow): BriefDraftView {
   return {
     id: draft.id,
+    contentSha256: briefContentDigest(draft),
     caseFileId: draft.caseFileId,
     partyId: draft.partyId,
     channel: draft.channel,
@@ -130,7 +144,7 @@ export async function briefDraftDetail(draft: BriefDraftRow, now: Date): Promise
 /** The claims of the draft replaced as a whole (lot 4ط); none may be stated where none may be filed (art. 106; س117). */
 export async function replaceBriefClaims(draft: BriefDraftRow, actor: EventActor, claims: readonly BriefClaim[], now: Date): Promise<Outcome<BriefDraftRow>> {
   if (claims.length > 0 && !(await claimsAdmittedIn(draft.caseFileId))) return refuse(409, 'CLAIMS_NOT_ADMITTED');
-  if (!(await setBriefClaims(draft, actor, claims, now))) return refuse(404, 'NOT_FOUND');
+  if (!(await setBriefClaims(draft, actor, claims, now))) return refuse(409, 'DRAFT_CHANGED');
   const fresh = await loadBriefDraft(draft.id);
   return fresh ? { ok: true, value: fresh } : refuse(404, 'NOT_FOUND');
 }
@@ -196,13 +210,16 @@ export async function pasteBriefText(draft: BriefDraftRow, actor: EventActor, te
   if (draft.channel !== 'ELECTRONIC') return refuse(422, 'INVALID_INPUT');
   const paragraphs = pastedParagraphs(text);
   if (paragraphs.length === 0 || paragraphs.length > SECURITY_POLICY.applicationText.maxParagraphs) return refuse(422, 'INVALID_INPUT');
-  await eventTransaction(async (tx) => {
+  const written = await eventTransaction(async (tx) => {
+    if (!(await lockBriefDraft(tx, draft.id, actor))) return false;
     await tx.briefDraft.update({
       where: { id: draft.id },
       data: { paragraphs, mainStorageKey: null, mainSha256: null, mainByteSize: null, mainMediaType: null },
     });
     await recordUpdate(tx, draft, actor, 'TEXT', paragraphs.length, now);
+    return true;
   });
+  if (!written) return refuse(409, 'DRAFT_CHANGED');
   const fresh = await loadBriefDraft(draft.id);
   return fresh ? { ok: true, value: briefDraftView(fresh) } : refuse(404, 'NOT_FOUND');
 }
@@ -237,6 +254,7 @@ function inspected(bytes: Uint8Array, name: string, accept: readonly ('pdf' | 'd
 export async function uploadBriefMain(draft: BriefDraftRow, actor: EventActor, name: string, bytes: Uint8Array, now: Date): Promise<Outcome<BriefDraftView>> {
   const type = inspected(bytes, name, draft.channel === 'ELECTRONIC' ? ['docx', 'pdf'] : ['pdf']);
   if (!type.ok) return type;
+  let written: boolean;
   if (type.value.type === 'docx') {
     let paragraphs: string[];
     try {
@@ -246,9 +264,11 @@ export async function uploadBriefMain(draft: BriefDraftRow, actor: EventActor, n
       throw error;
     }
     if (paragraphs.length === 0) return refuse(422, 'INVALID_INPUT');
-    await eventTransaction(async (tx) => {
+    written = await eventTransaction(async (tx) => {
+      if (!(await lockBriefDraft(tx, draft.id, actor))) return false;
       await tx.briefDraft.update({ where: { id: draft.id }, data: { paragraphs, mainStorageKey: null, mainSha256: null, mainByteSize: null, mainMediaType: null } });
       await recordUpdate(tx, draft, actor, 'MAIN', paragraphs.length, now, sha256Hex(bytes));
+      return true;
     });
   } else {
     if (!(await reserve(draft.id, bytes.byteLength, false))) return refuse(409, 'DRAFT_DOCUMENT_LIMIT');
@@ -256,14 +276,17 @@ export async function uploadBriefMain(draft: BriefDraftRow, actor: EventActor, n
     const sha256 = sha256Hex(bytes);
     // The bytes first: a row never points at a missing object.
     await documentStore().put(storageKey, bytes, type.value.mediaType);
-    await eventTransaction(async (tx) => {
+    written = await eventTransaction(async (tx) => {
+      if (!(await lockBriefDraft(tx, draft.id, actor))) return false;
       await tx.briefDraft.update({
         where: { id: draft.id },
         data: { paragraphs: Prisma.DbNull, mainStorageKey: storageKey, mainSha256: sha256, mainByteSize: bytes.byteLength, mainMediaType: type.value.mediaType },
       });
       await recordUpdate(tx, draft, actor, 'MAIN', 0, now, sha256);
+      return true;
     });
   }
+  if (!written) return refuse(409, 'DRAFT_CHANGED');
   const fresh = await loadBriefDraft(draft.id);
   return fresh ? { ok: true, value: briefDraftView(fresh) } : refuse(404, 'NOT_FOUND');
 }
@@ -284,22 +307,28 @@ export async function addBriefExhibit(
   const sha256 = sha256Hex(bytes);
   await documentStore().put(storageKey, bytes, type.value.mediaType);
   const title = query.title !== '' ? query.title : (uploadTitle(query.name) ?? query.name);
-  await eventTransaction(async (tx) => {
+  const written = await eventTransaction(async (tx) => {
+    if (!(await lockBriefDraft(tx, draft.id, actor))) return false;
     const position = (await tx.briefDraftExhibit.count({ where: { draftId: draft.id } })) + 1;
     await tx.briefDraftExhibit.create({
       data: { id: exhibitId, draftId: draft.id, storageKey, sha256, byteSize: bytes.byteLength, mediaType: type.value.mediaType, title, declaredNature: query.nature, position, uploadedAt: now },
     });
     await recordUpdate(tx, draft, actor, 'EXHIBIT_ADDED', paragraphsOf(draft.paragraphs).length, now, sha256);
+    return true;
   });
+  if (!written) return refuse(409, 'DRAFT_CHANGED');
   return { ok: true, value: { exhibitId } };
 }
 
 export async function removeBriefExhibit(draft: BriefDraftRow, actor: EventActor, exhibitId: string, now: Date): Promise<Outcome<BriefDraftView>> {
   if (!draft.exhibits.some((e) => e.id === exhibitId)) return refuse(404, 'NOT_FOUND');
-  await eventTransaction(async (tx) => {
+  const written = await eventTransaction(async (tx) => {
+    if (!(await lockBriefDraft(tx, draft.id, actor))) return false;
     await tx.briefDraftExhibit.update({ where: { id: exhibitId }, data: { removedAt: now } });
     await recordUpdate(tx, draft, actor, 'EXHIBIT_REMOVED', paragraphsOf(draft.paragraphs).length, now);
+    return true;
   });
+  if (!written) return refuse(409, 'DRAFT_CHANGED');
   const fresh = await loadBriefDraft(draft.id);
   return fresh ? { ok: true, value: briefDraftView(fresh) } : refuse(404, 'NOT_FOUND');
 }

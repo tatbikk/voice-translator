@@ -24,6 +24,7 @@ import type { ErrorCode } from '../http/responses';
 import { asJson } from '../json';
 import { paymentGateway } from '../payments/gateway';
 import { feeSchedule, ruleSetId } from '../rules/store';
+import { lockBriefDraft } from './draft-lock';
 
 // The claims of a brief and their court fee (Phase 4, lot 4ط; arts. 26, 69, 173, 176 and 619): a counter claim, an incidental
 // claim, an additional or a corrective application, or a brief that carries claims, states them one by one, as the case card does.
@@ -91,8 +92,8 @@ export async function setBriefClaims(
   now: Date,
 ): Promise<boolean> {
   return eventTransaction(async (tx) => {
-    const written = await tx.briefDraft.updateMany({ where: { id: draft.id, filedAt: null }, data: { claims: asJson(claims), updatedAt: now } });
-    if (written.count !== 1) return false;
+    if (!(await lockBriefDraft(tx, draft.id, actor))) return false;
+    await tx.briefDraft.update({ where: { id: draft.id }, data: { claims: asJson(claims), updatedAt: now } });
     await appendEvent(tx, {
       action: 'brief.draft.updated',
       details: { caseFileId: draft.caseFileId, draftId: draft.id, part: 'CLAIMS', paragraphs: Array.isArray(draft.paragraphs) ? draft.paragraphs.length : 0 },

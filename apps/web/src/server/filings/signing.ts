@@ -31,16 +31,20 @@ import { prepareRegistration, refusedFiling, registerInTransaction, registration
 
 export type SignOutcome = { readonly ok: true; readonly signatureId: string; readonly registered: Registered | null } | Refusal;
 
-export async function signDraft(draftId: string, subject: UserSubject, secret: string | null, actor: EventActor, eServiceAccepted = false): Promise<SignOutcome> {
+export async function signDraft(draftId: string, subject: UserSubject, secret: string | null, actor: EventActor, options: { readonly eServiceAccepted?: boolean; readonly contentSha256?: string | null } = {}): Promise<SignOutcome> {
   const draft = await loadDraft(draftId);
   if (!draft) return refusedFiling(draftId, actor, 404, 'NOT_FOUND');
   if (draft.channel !== 'ELECTRONIC' || draft.status !== 'DRAFT') return refusedFiling(draftId, actor, 409, draft.status === 'DRAFT' ? 'DRAFT_INCOMPLETE' : 'ALREADY_FILED');
+  // The digest of the draft as it was shown to him: what an assistant prepared (lot 4ي, R4J-1) is signed as the lawyer read it,
+  // never as it was changed since; asked again under the lock below, where the draft must still be this one.
+  const seen = options.contentSha256 ?? null;
+  if (seen === null ? draft.preparedByUserId !== null : seen !== draftBindingDigest(draft)) return refusedFiling(draftId, actor, 409, 'DRAFT_CHANGED');
   const now = clock.now();
   // A litigant who files for himself declares, with his signature, that he accepts electronic service
   // (art. 627; decision 120, lot 3; memo row 39): explicit in the request, never assumed. Asked before
   // the secret, which a refused declaration does not spend.
   const litigant = filesForHimself(subject.role);
-  if (litigant && !eServiceAccepted) return refusedFiling(draftId, actor, 422, 'ESERVICE_DECLARATION_REQUIRED');
+  if (litigant && options.eServiceAccepted !== true) return refusedFiling(draftId, actor, 422, 'ESERVICE_DECLARATION_REQUIRED');
 
   // 1. Nothing blocks the filing: «فحص المقال» says so first.
   if (!filingReady(await checksOf(draft, now))) return refusedFiling(draftId, actor, 409, 'DRAFT_INCOMPLETE');

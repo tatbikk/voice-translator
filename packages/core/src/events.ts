@@ -120,6 +120,8 @@ export const EVENT_TYPES = {
       newUserId: id,
       role: roleCode,
       courtId: id.nullable(),
+      /** the firm an assistant joins (lot 4ي, R4J-6) */
+      organizationId: id.exactOptional(),
       requestReferenceHash: hash,
     }),
   },
@@ -130,6 +132,8 @@ export const EVENT_TYPES = {
       userId: id,
       role: roleCode,
       courtId: id.nullable(),
+      /** the firm an assistant joins (lot 4ي, R4J-6) */
+      organizationId: id.exactOptional(),
       requestReferenceHash: hash,
     }),
   },

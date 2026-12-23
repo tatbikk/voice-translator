@@ -46,6 +46,18 @@ export function placesOf(personKind: ClientIdentity['personKind']): readonly Cli
   return personKind === 'NATURAL' ? NATURAL_PLACES : SEAT_PLACES;
 }
 
+/** «مدينة أخرى بالمملكة»: a place of the Kingdom the districts table does not list; its district is unknown, never its country. */
+export const OTHER_IN_KINGDOM = 'other-in-kingdom';
+
+const plainCountry = (value: string): string => stripInvisible(value).normalize('NFKD').replace(/[\p{M}\u0640]/gu, '').toLowerCase().trim();
+const KINGDOM_NAMES = ['ar', 'fr', 'en', 'es'].map((l) => plainCountry(new Intl.DisplayNames([l], { type: 'region' }).of('MA') ?? ''));
+
+/** Whether a country names the Kingdom itself: its places are its localities, never «abroad» with the longest time (R4J-4; art. 89). */
+export function namesKingdom(country: string): boolean {
+  const named = plainCountry(country);
+  return named === 'ma' || KINGDOM_NAMES.some((n) => n !== '' && named.includes(n));
+}
+
 /** The kinds a new place replaces: a natural person has one place, his domicile or else his residence (as the case card shows one). */
 export function placesReplacedBy(place: ClientPlace): readonly ClientPlace[] {
   return (NATURAL_PLACES as readonly string[]).includes(place) ? NATURAL_PLACES : [place];

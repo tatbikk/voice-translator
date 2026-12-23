@@ -6,9 +6,10 @@ import type { Prisma } from '@/generated/prisma/client';
 import { createCaseDocument } from '../documents/service';
 import { appendEvent, type EventActor } from '../events/append';
 import type { ErrorCode } from '../http/responses';
+import { sha256Schema } from '../http/schemas';
 import { createNotification } from '../notifications/service';
 import { ClaimPayment, claimsOf, recordClaims, settleClaimsFee, type ClaimPaymentInput } from './claims';
-import { paragraphsOf } from './drafts';
+import { briefContentDigest, paragraphsOf } from './drafts';
 import { textSha256 } from './text-hash';
 
 // The acts that file a brief (Phase 4, lot 4ب; arts. 103, 628 and 631): «إيداع مذكرة» by counsel from his draft, and
@@ -20,7 +21,7 @@ import { textSha256 } from './text-hash';
 
 type Tx = Prisma.TransactionClient;
 
-export const FileBriefBody = z.strictObject({ draftId: z.uuid(), payment: ClaimPayment.optional(), secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() });
+export const FileBriefBody = z.strictObject({ draftId: z.uuid(), contentSha256: sha256Schema.optional(), payment: ClaimPayment.optional(), secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional() });
 export const FilePaperBriefBody = FileBriefBody.extend({
   originalLocation: z.string().transform(stripInvisible).pipe(z.string().trim().min(1).max(300)),
 });
@@ -63,6 +64,8 @@ export async function fileBrief(
     readonly channel: 'ELECTRONIC' | 'PAPER';
     readonly originalLocation: string | null;
     readonly payment: ClaimPaymentInput | null;
+    /** the digest of the draft as its author was shown it: required for one an assistant prepared (lot 4ي, R4J-1) */
+    readonly contentSha256: string | null;
     readonly legalBasis: LegalBasis;
   },
 ): Promise<FileOutcome<FiledBrief>> {
@@ -77,6 +80,7 @@ export async function fileBrief(
   if (!draft || draft.caseFileId !== caseFileId || draft.ownerUserId !== subject.userId || draft.channel !== input.channel || draft.filedAt !== null) {
     return refuse('DRAFT', 404, 'NOT_FOUND');
   }
+  if (input.contentSha256 === null ? draft.preparedByUserId !== null : input.contentSha256 !== briefContentDigest(draft)) return refuse('DRAFT_CHANGED', 409, 'DRAFT_CHANGED');
   const party = input.snapshot.parties.find((p) => p.partyId === draft.partyId);
   if (!party) return refuse('PARTY', 404, 'NOT_FOUND');
   // Counsel files for the party he represents now (his representation may have ended since the draft was opened).

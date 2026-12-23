@@ -4,6 +4,9 @@ import { z } from 'zod';
 import {
   actionScope,
   addressWithinDistrict,
+  lawArticles,
+  namesKingdom,
+  OTHER_IN_KINGDOM,
   placesOf,
   placesReplacedBy,
   sameClient,
@@ -26,6 +29,7 @@ import { emailSchema } from '../http/schemas';
 import { enqueue } from '../jobs/queue';
 import { createNotification } from '../notifications/service';
 import { districtRules } from '../rules/store';
+import { institutionStaff } from './deposit';
 import { scopesWhere } from './scope';
 
 // «إشعار بتغيير العنوان» (arts. 77 and 627; conception, line 195; ت-128) and «تعيين محل المخابرة» (arts. 78 and 353; ت-113),
@@ -47,7 +51,8 @@ const text = (max: number) => z.string().transform(stripInvisible).pipe(z.string
 const locality = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);
 const PlaceChange = z
   .strictObject({ kind: z.literal('PLACE'), place: z.enum([...NATURAL_PLACES, ...SEAT_PLACES]), value: text(300), locality: locality.optional(), country: text(100).optional() })
-  .refine((v) => v.locality === undefined || v.country === undefined);
+  // A place left unknown, or the Kingdom named as abroad, would open the longest time to appear (art. 89; R4J-4).
+  .refine((v) => (v.locality === undefined) !== (v.country === undefined) && (v.country === undefined || !namesKingdom(v.country)));
 export const ChangeBody = z.strictObject({
   partyId: z.uuid(),
   change: z.discriminatedUnion('kind', [PlaceChange, z.strictObject({ kind: z.literal('EMAIL'), value: emailSchema })]),
@@ -121,7 +126,8 @@ async function tell(tx: Tx, input: { readonly party: PartyRow; readonly next: Ne
   const clerks = await tx.roleAssignment.findMany({ where: { ...USABLE_ROLE, role: 'CLERK_NOTIFICATION', courtId: file.courtId }, select: { userId: true } });
   const named = [...(file.rapporteurUserId ? [file.rapporteurUserId] : []), ...(party.litigantUserId ? [party.litigantUserId] : []), ...party.representations.map((r) => r.lawyerUserId)];
   const standing = await tx.user.findMany({ where: { id: { in: named }, disabledAt: null }, select: { id: true } });
-  const users = new Set([...clerks.map((c) => c.userId), ...standing.map((u) => u.id)]);
+  const staff = party.organizationId ? await institutionStaff(tx, party.organizationId, party.caseFileId) : [];
+  const users = new Set([...clerks.map((c) => c.userId), ...standing.map((u) => u.id), ...staff]);
   users.delete(subject.userId);
   const number = `${String(file.number)}/${String(file.code)}/${String(file.year)}`;
   for (const userId of users) {
@@ -194,14 +200,16 @@ async function clientOf(tx: Tx, input: ActInput<{ readonly partyId: string }>): 
 }
 
 export async function changeAddress(tx: Tx, input: ActInput<ChangeValue>): Promise<NoticeOutcome> {
-  const { subject, actor, now, value, legalBasis } = input;
+  const { subject, actor, now, value } = input;
   const anchor = await clientOf(tx, input);
   if (!anchor) return refuse('NOT_CLIENT', 403, 'FORBIDDEN');
   const { change } = value;
+  // Art. 627 is of the electronic address alone.
+  const legalBasis = change.kind === 'EMAIL' ? lawArticles(77, 627) : input.legalBasis;
   const districts = await districtRules(now);
   if (change.kind === 'PLACE') {
     if (!placesOf(anchor.personKind).includes(change.place)) return refuse('PLACE_KIND', 422, 'INVALID_INPUT');
-    if (change.locality !== undefined && !districts.localities.includes(change.locality)) return refuse('LOCALITY', 422, 'INVALID_INPUT');
+    if (change.locality !== undefined && change.locality !== OTHER_IN_KINGDOM && !districts.localities.includes(change.locality)) return refuse('LOCALITY', 422, 'INVALID_INPUT');
   }
   const next: NewAddress =
     change.kind === 'PLACE'
@@ -236,10 +244,14 @@ export interface AddressChangeClient {
   readonly files: readonly string[];
   /** files where he represents a party of the same name that nothing else tells to be the same client (س121) */
   readonly sameNameElsewhere: number;
+  /** the files among them where the client is named otherwise, for the lawyer to check before he confirms (R4J-14) */
+  readonly otherNames: readonly { readonly number: string; readonly name: string }[];
 }
 export interface AddressChangeOptions {
   readonly clients: readonly AddressChangeClient[];
   readonly localities: readonly string[];
+  /** what «مدينة أخرى بالمملكة» sends as its locality */
+  readonly otherLocality: string;
   /** the localities of the district of the file's court: those of «محل المخابرة» */
   readonly districtLocalities: readonly string[];
 }
@@ -254,12 +266,13 @@ export async function addressChangeOptions(subject: UserSubject, snapshot: CaseS
   const number = (p: PartyRow) => `${String(p.caseFile.number)}/${String(p.caseFile.code)}/${String(p.caseFile.year)}`;
   for (const row of rows) {
     const { same, sameName } = await representedElsewhere(db, subject, row, now);
-    clients.push({ partyId: row.id, name: row.displayName, places: placesOf(row.personKind), files: [row, ...same].map(number), sameNameElsewhere: sameName });
+    clients.push({ partyId: row.id, name: row.displayName, places: placesOf(row.personKind), files: [row, ...same].map(number), sameNameElsewhere: sameName, otherNames: same.filter((p) => !sameClientName(row, p)).map((p) => ({ number: number(p), name: p.displayName })) });
   }
   const courtCode = rows[0]?.caseFile.court.code ?? '';
   return {
     clients,
     localities: districts.localities,
+    otherLocality: OTHER_IN_KINGDOM,
     districtLocalities: districts.localities.filter((l) => addressWithinDistrict({ districts, courtCode, address: { locality: l } }) === true),
   };
 }

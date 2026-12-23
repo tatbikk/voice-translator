@@ -42,6 +42,17 @@ export async function delegatingAssignment(db: Db, subject: UserSubject, lawyerU
   return row?.lawyerAssignmentId ?? null;
 }
 
+/**
+ * Whether the actor still writes this draft, asked inside the transaction that writes (R4J-3): the lawyer or clerk it belongs
+ * to, or the assistant who prepares it, while the delegation he prepares it under runs.
+ */
+export async function stillWrites(tx: Tx, draft: { readonly ownerUserId: string; readonly preparedByUserId: string | null }, actor: EventActor): Promise<boolean> {
+  if (actor.userId === draft.ownerUserId) return true;
+  if (draft.preparedByUserId !== actor.userId || !actor.roleAssignmentId) return false;
+  const assistant = await tx.roleAssignment.findFirst({ where: { AND: [USABLE_ROLE, { id: actor.roleAssignmentId, userId: actor.userId }] }, select: { id: true, role: true, organizationId: true } });
+  return assistant !== null && (await delegatingLawyersOf(assistant, tx)).includes(draft.ownerUserId);
+}
+
 // ---------------------------------------------------------------------------
 // The resources the core decides on
 
@@ -140,12 +151,13 @@ export async function setLawyerFirm(
   return eventTransaction(async (tx) => {
     const now = clock.now();
     await tx.$queryRaw`SELECT id FROM "RoleAssignment" WHERE id = ${roleAssignmentId}::uuid FOR UPDATE`;
-    const row = await tx.roleAssignment.findUniqueOrThrow({ where: { id: roleAssignmentId }, select: { userId: true, organizationId: true, firmManager: true, revokedAt: true } });
+    const row = await tx.roleAssignment.findUniqueOrThrow({ where: { id: roleAssignmentId }, select: { userId: true, organizationId: true, firmManager: true, revokedAt: true, user: { select: { isDemo: true } } } });
     if (row.revokedAt) return { ok: false, refusal: 'NO_CHANGE' };
     let organizationId: string | null = null;
     if (input.firm && 'organizationId' in input.firm) {
-      const firm = await tx.organization.findFirst({ where: { id: input.firm.organizationId, kind: 'LAW_FIRM' }, select: { id: true } });
-      if (!firm) return { ok: false, refusal: 'INVALID_INPUT' };
+      const firm = await tx.organization.findFirst({ where: { id: input.firm.organizationId, kind: 'LAW_FIRM' }, select: { id: true, isDemo: true } });
+      // A firm of the demo keeps the managers it was seeded with, and takes no lawyer from outside the demo (R4J-13).
+      if (!firm || (firm.isDemo && ((input.manager && !(row.firmManager && row.organizationId === firm.id)) || !row.user.isDemo))) return { ok: false, refusal: 'INVALID_INPUT' };
       organizationId = firm.id;
     } else if (input.firm) {
       organizationId = (await tx.organization.create({ data: { kind: 'LAW_FIRM', firmKind: input.firm.kind, name: input.firm.name, createdAt: now }, select: { id: true } })).id;

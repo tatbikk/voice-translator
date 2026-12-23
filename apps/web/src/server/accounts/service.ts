@@ -1,5 +1,5 @@
 import 'server-only';
-import { ROLES, accountCreationBasis, type BarStanding, canCombineRoles, filesForHimself, groupCourtsByCategory, isRoleCode, roleLabelKey, type CourtDegree, type CourtGroup, type RoleCode, type Specialty } from '@mahkama/core';
+import { ROLES, accountCreationBasis, type BarStanding, canCombineRoles, filesForHimself, groupCourtsByCategory, isLawyerAssistantRole, isRoleCode, roleLabelKey, type CourtDegree, type CourtGroup, type RoleCode, type Specialty } from '@mahkama/core';
 import type { OrganizationKind } from '@/generated/prisma/client';
 import { clock } from '../clock';
 import { getDb } from '../db';
@@ -109,8 +109,8 @@ export async function createAccount(
   const roleKey = roleLabelKey(role, courtDegree);
   const organizationKind = ORGANIZATION_KIND[role];
   if (input.organizationId !== undefined) {
-    // One of the two, and one the role belongs to: an assistant joins the firm of the lawyers who will delegate him.
-    const known = organizationKind && !input.organizationName?.trim() ? await db.organization.findFirst({ where: { id: input.organizationId, kind: organizationKind }, select: { id: true } }) : null;
+    // An organisation known already is joined by an assistant alone (R4J-6): he joins the firm of the lawyers who will delegate him.
+    const known = organizationKind && isLawyerAssistantRole(role) && !input.organizationName?.trim() ? await db.organization.findFirst({ where: { id: input.organizationId, kind: organizationKind }, select: { id: true } }) : null;
     if (!known) return { kind: 'invalid', fields: { organizationId: 'errors.field.invalid' } };
   } else if (definition.requiresOrganization && !input.organizationName?.trim()) {
     return { kind: 'invalid', fields: { organizationName: 'errors.field.required' } };
@@ -202,11 +202,12 @@ export async function createAccount(
         });
       }
       const requestReferenceHash = sha256Hex(input.requestReference.trim());
+      const joined = input.organizationId ? { organizationId: input.organizationId } : {};
       if (existing) {
         // A role added to an account that already existed is not a new account.
         await appendEvent(tx, {
           action: 'admin.role.granted',
-          details: { userId: user.id, role, courtId, requestReferenceHash },
+          details: { userId: user.id, role, courtId, ...joined, requestReferenceHash },
           actor: admin.actor,
           clientIdHash: admin.clientIdHash,
           legalBasis,
@@ -214,7 +215,7 @@ export async function createAccount(
       } else {
         await appendEvent(tx, {
           action: 'admin.account.created',
-          details: { newUserId: user.id, role, courtId, requestReferenceHash },
+          details: { newUserId: user.id, role, courtId, ...joined, requestReferenceHash },
           actor: admin.actor,
           clientIdHash: admin.clientIdHash,
           legalBasis,

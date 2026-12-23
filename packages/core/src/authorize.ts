@@ -10,7 +10,7 @@
 import { ACTIONS, CASE_VIEW_HOLDERS, COURT_SIDE_HOLDERS, PRESIDENT_DEPUTY_HOLDER, isActionCode, type ActionRule } from './actions';
 import { CONDITIONS } from './conditions';
 import { INSTITUTION_ROLES, seesOrganizationParty } from './institution';
-import { asDelegatingLawyer, assistsCounselOf, delegatingLawyers } from './law-firm';
+import { asDelegatingLawyer, assistsCounselOf, assistsOpponents, delegatingLawyers } from './law-firm';
 import { conditionHolds, envelopeConditionHolds, holdsRelation, type Holder } from './procedure/conditions';
 import { missionUnderWay } from './procedure/investigation';
 import { PRESENTATION_STATUSES, type PleaKnown, type PresentationScope } from './procedure/prosecution';
@@ -229,7 +229,7 @@ export function standsFor(subject: UserSubject, snapshot: CaseSnapshot, partyId:
   if (!party) return false;
   if (subject.role === 'LAWYER') return party.counselUserIds.includes(subject.userId);
   // The assistant reads what the lawyer who delegated him reads as counsel (lot 4ي; س28).
-  if (subject.role === 'LAWYER_ASSISTANT') return assistsCounselOf(subject, party);
+  if (subject.role === 'LAWYER_ASSISTANT') return assistsCounselOf(subject, party) && !assistsOpponents(subject, snapshot.parties);
   if (subject.role === 'LITIGANT') return party.litigantUserId === subject.userId;
   // The staff of its organisation within their scope (Phase 3, lot 7): this party, not another of the organisation.
   return INSTITUTION_ROLES.includes(subject.role) && seesOrganizationParty(subject, party);
@@ -377,6 +377,7 @@ export function authorize(
 function briefPreparation(subject: UserSubject, resource: Extract<Resource, { kind: 'case' | 'brief-draft' }>, context: AuthorizationContext): Decision {
   const file = { kind: 'case', snapshot: resource.snapshot } as const;
   if (subject.role === 'LAWYER_ASSISTANT') {
+    if (assistsOpponents(subject, resource.snapshot.parties)) return deny(knowsCase(subject, resource.snapshot) ? 'CONDITION_NOT_MET' : 'NOT_FOUND');
     const lawyers = resource.kind === 'brief-draft' ? [resource.ownerUserId] : delegatingLawyers(subject);
     let last = deny('NOT_FOUND');
     for (const id of lawyers) {

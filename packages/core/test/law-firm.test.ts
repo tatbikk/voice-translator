@@ -8,6 +8,7 @@ import {
   availableActions,
   documentVisible,
   knowsCase,
+  namesKingdom,
   partyFieldsFor,
   placesOf,
   placesReplacedBy,
@@ -162,5 +163,28 @@ describe('one client in two files (س121)', () => {
     expect(placesOf('PUBLIC')).toEqual(['REGISTERED_OFFICE', 'BRANCH']);
     expect(placesReplacedBy('RESIDENCE')).toEqual(['DOMICILE', 'RESIDENCE']);
     expect(placesReplacedBy('BRANCH')).toEqual(['BRANCH']);
+  });
+});
+
+// The review of the lot: R4J-4 and R4J-7.
+describe('an assistant between two sides, and a country that is the Kingdom', () => {
+  const both = assistant([LAWYER, OPPONENT]);
+
+  it('stands for neither side when the lawyers who delegated him oppose each other, and prepares for neither', () => {
+    expect(standsFor(assistant([LAWYER]), snapshot, PLAINTIFF)).toBe(true);
+    for (const party of [PLAINTIFF, DEFENDANT]) expect(standsFor(both, snapshot, party)).toBe(false);
+    expect(knowsCase(both, snapshot)).toBe(true);
+    expect(reason(assistant([LAWYER]), 'brief.draft.create', file)).toBe('ALLOWED');
+    expect(reason(both, 'brief.draft.create', file)).toBe('CONDITION_NOT_MET');
+  });
+
+  it('stands for two parties of two sides that one lawyer represents, as that lawyer does', () => {
+    const one: CaseSnapshot = { ...snapshot, parties: snapshot.parties.map((p) => ({ ...p, counselUserIds: [LAWYER] })) };
+    for (const party of [PLAINTIFF, DEFENDANT]) expect(standsFor(assistant([LAWYER]), one, party)).toBe(true);
+  });
+
+  it('knows the Kingdom by its names, whatever their writing, and no other country by them', () => {
+    for (const name of ['المغرب', 'المَغْرِب', ' المملكة المغربية', 'المغـرب', 'Maroc', 'MOROCCO', 'Royaume du Maroc', 'Marruecos', 'MA']) expect(namesKingdom(name), name).toBe(true);
+    for (const name of ['فرنسا', 'France', 'الجزائر', 'Madagascar', 'موريتانيا', 'Mali']) expect(namesKingdom(name), name).toBe(false);
   });
 });

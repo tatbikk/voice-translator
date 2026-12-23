@@ -1048,7 +1048,7 @@ const bailiffFiling: EnvelopeActExecutor<ScanFiling> = {
 // own, signed with its author's secret; what they write is server/briefs/file.ts's. The rapporteur is told; the
 // opponent is not, and does not read the brief until it is served (س74). «إنهاء النيابة» by the rapporteur (decision 100).
 
-function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: string; originalLocation: string | null; payment: ClaimPaymentInput | null }> {
+function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: string; originalLocation: string | null; payment: ClaimPaymentInput | null; contentSha256: string | null }> {
   const code = channel === 'ELECTRONIC' ? 'case.brief.file' : 'case.brief.file-paper';
   return {
     input: 'json',
@@ -1058,11 +1058,11 @@ function briefFiling(channel: 'ELECTRONIC' | 'PAPER'): ActExecutor<{ draftId: st
       const refusedSigning = await signingRefusal(subject.userId, parsed.data.secret);
       if (refusedSigning) return refusedSigning;
       const originalLocation = 'originalLocation' in parsed.data ? (parsed.data as { originalLocation: string }).originalLocation : null;
-      return { ok: true, value: { draftId: parsed.data.draftId, originalLocation, payment: parsed.data.payment ?? null } };
+      return { ok: true, value: { draftId: parsed.data.draftId, originalLocation, payment: parsed.data.payment ?? null, contentSha256: parsed.data.contentSha256 ?? null } };
     },
     async run(context) {
       const { tx, caseFileId, snapshot, subject, actor, now, value } = context;
-      const filed = await fileBrief(tx, { caseFileId, snapshot, subject, actor, now, draftId: value.draftId, channel, originalLocation: value.originalLocation, payment: value.payment, legalBasis: basisOfAct(code, context) });
+      const filed = await fileBrief(tx, { caseFileId, snapshot, subject, actor, now, draftId: value.draftId, channel, originalLocation: value.originalLocation, payment: value.payment, contentSha256: value.contentSha256, legalBasis: basisOfAct(code, context) });
       if (!filed.ok) throw new InputRefused(filed.reason, filed.status, filed.code, filed.record ?? null);
       await inform(tx, context, code, `notifications.case.${filingName(filed.value)}-filed`, { day: moroccoDay(now) });
       return {

@@ -121,7 +121,9 @@ export async function appearanceOf(db: Pick<Tx, 'partyAddress'>, partyId: string
   const addresses = then.length > 0 ? then : rows.filter((a) => a.supersededAt === null);
   const place = appearancePlaceOf(addresses);
   if (place.place === 'UNKNOWN') return { code: APPEARANCE_RULES.ABROAD, uncertainties: [{ kind: 'APPEARANCE_PLACE' }] };
-  return { code: APPEARANCE_RULES[place.place], uncertainties: [] };
+  // An address replaced since by one that calls for another time: the time then is kept, and marked (س123, R4J-5).
+  const replaced = addresses.some((a) => a.supersededAt !== null) && appearancePlaceOf(rows.filter((a) => a.supersededAt === null)).place !== place.place;
+  return { code: APPEARANCE_RULES[place.place], uncertainties: replaced ? [{ kind: 'APPEARANCE_PLACE' }] : [] };
 }
 
 /**
@@ -212,6 +214,17 @@ export function mergeStatements(into: { codes: DeadlineCode[]; limits: LimitStat
   }
 }
 
+/**
+ * The staff of an organisation told of what concerns it in a file: those whose role stands and whose account is enabled
+ * (IR-42), within their scope: its supervisor, his deputy for service, and the staff of the unit the file is allocated to
+ * (Phase 3, lot 7).
+ */
+export async function institutionStaff(tx: Tx, organizationId: string, caseFileId: string): Promise<string[]> {
+  const allocation = await tx.organizationCaseAllocation.findUnique({ where: { organizationId_caseFileId: { organizationId, caseFileId } }, select: { unitId: true } });
+  const staff = await tx.roleAssignment.findMany({ where: { ...USABLE_ROLE, organizationId }, select: { userId: true, role: true, organizationUnitId: true, serviceDeputy: true } });
+  return [...new Set(staff.filter((s) => receivesInstitutionService(s, allocation?.unitId ?? null)).map((s) => s.userId))];
+}
+
 /** The accounts of a party that receive service now, and of which kind (arts. 625 to 627; decision 131). */
 async function serviceAccounts(tx: Tx, caseFileId: string, partyId: string, personal = false): Promise<{ kind: OriginalServiceChannel; userIds: string[] }> {
   const p = await tx.caseParty.findFirstOrThrow({
@@ -236,19 +249,8 @@ async function serviceAccounts(tx: Tx, caseFileId: string, partyId: string, pers
   if (kind === 'COUNSEL_ACCOUNT') return { kind, userIds: [...new Set(party.counselUserIds)] };
   if (kind === 'LITIGANT_ACCOUNT' && party.litigantUserId) return { kind, userIds: [party.litigantUserId] };
   if (kind === 'INSTITUTION_ACCOUNT' && party.organizationId) {
-    // The staff of the organisation whose role stands and whose account is enabled (IR-42), within their scope: its
-    // supervisor, his deputy for service, and the staff of the unit the file is allocated to (Phase 3, lot 7). Service
-    // is the deposit in the institutional account itself (art. 629), whoever is informed of it.
-    const allocation = await tx.organizationCaseAllocation.findUnique({
-      where: { organizationId_caseFileId: { organizationId: party.organizationId, caseFileId } },
-      select: { unitId: true },
-    });
-    const staff = await tx.roleAssignment.findMany({
-      where: { ...USABLE_ROLE, organizationId: party.organizationId },
-      select: { userId: true, role: true, organizationUnitId: true, serviceDeputy: true },
-    });
-    const informed = staff.filter((s) => receivesInstitutionService(s, allocation?.unitId ?? null));
-    return { kind, userIds: [...new Set(informed.map((s) => s.userId))] };
+    // Service is the deposit in the institutional account itself (art. 629), whoever is informed of it.
+    return { kind, userIds: await institutionStaff(tx, party.organizationId, caseFileId) };
   }
   return { kind: 'BAILIFF', userIds: [] };
 }

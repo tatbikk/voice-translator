@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { SECURITY_POLICY } from '@mahkama/core';
 import { defineEndpoint } from '@/server/http/endpoint';
 import { fail, ok } from '@/server/http/responses';
+import { sha256Schema } from '@/server/http/schemas';
 import { draftResource } from '@/server/filings/drafts';
 import { withDraft } from '@/server/filings/http';
 import { submitDraft } from '@/server/filings/registration';
@@ -23,11 +24,12 @@ export const POST = defineEndpoint({
   rateLimit: (_client, session) => ({ key: `filing-writes:session:${session?.session.id ?? 'none'}`, rule: SECURITY_POLICY.filing.writesPerSession }),
   // A litigant who files for himself declares, with his signature, that he accepts electronic service
   // (art. 627; decision 120): the box he ticks himself sends it; the service refuses his signature without it.
-  body: z.strictObject({ secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(), eServiceAccepted: z.boolean().optional() }),
+  // The digest of the draft as the page showed it, required for one an assistant prepared (lot 4ي).
+  body: z.strictObject({ secret: z.string().min(1).max(SECURITY_POLICY.fields.passwordMax).optional(), eServiceAccepted: z.boolean().optional(), contentSha256: sha256Schema.optional() }),
   handler: ({ params: p, body, session }) =>
     withDraft(p.draftId, session, async (draft, caller) => {
       if (draft.channel === 'ELECTRONIC') {
-        const signed = await signDraft(draft.id, caller.subject, body.secret ?? null, caller.session.actor, body.eServiceAccepted === true);
+        const signed = await signDraft(draft.id, caller.subject, body.secret ?? null, caller.session.actor, { eServiceAccepted: body.eServiceAccepted === true, contentSha256: body.contentSha256 ?? null });
         if (!signed.ok) return fail(signed.status, signed.code);
         return ok({ signatureId: signed.signatureId, registered: signed.registered });
       }

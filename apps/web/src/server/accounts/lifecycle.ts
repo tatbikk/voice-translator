@@ -260,6 +260,8 @@ export async function setBarStanding(roleAssignmentId: string, to: BarStanding, 
       actor: admin.actor,
       clientIdHash: admin.clientIdHash,
     });
+    // Suspended or struck off, he gives no assistant his files: practising again, he delegates anew (lot 4ي, R4J-8).
+    if (to !== 'PRACTISING') await endDelegations(tx, { lawyerAssignmentId: roleAssignmentId }, 'CAPACITY_LOST', admin.actor, clock.now());
     if (from === 'PRACTISING') await tellRapporteurs(tx, row.userId);
     return { ok: true, sessionsEnded };
   });

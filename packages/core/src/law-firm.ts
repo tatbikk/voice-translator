@@ -18,6 +18,18 @@ export function delegatingLawyers(subject: UserSubject): readonly string[] {
   return subject.role === ASSISTANT ? (subject.delegatingLawyerUserIds ?? []) : [];
 }
 
+type Assisted = { readonly side: string; readonly counselUserIds: readonly string[] };
+
+/**
+ * Whether the lawyers who delegated the subject oppose each other in a file (R4J-7): he assists parties of two sides, and no
+ * lawyer of his stands for both. He then reads for neither what only one side reads, and prepares for neither.
+ */
+export function assistsOpponents(subject: UserSubject, parties: readonly Assisted[]): boolean {
+  const lawyers = delegatingLawyers(subject);
+  const assisted = parties.map((p) => ({ side: p.side, by: p.counselUserIds.filter((id) => lawyers.includes(id)) })).filter((p) => p.by.length > 0);
+  return assisted.some((a) => assisted.some((b) => a.side !== b.side && !a.by.some((id) => b.by.includes(id))));
+}
+
 /** Whether the subject assists a counsel of the party. */
 export function assistsCounselOf(subject: UserSubject, party: { readonly counselUserIds: readonly string[] }): boolean {
   const lawyers = delegatingLawyers(subject);

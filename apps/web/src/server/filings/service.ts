@@ -11,6 +11,7 @@ import {
   canonicalJson,
   claimsWithoutClaimants,
   filesForHimself,
+  isLawyerAssistantRole,
   shownForKind,
   type CardAddress,
   type CardSection,
@@ -29,7 +30,7 @@ import type { ErrorCode } from '../http/responses';
 import { enqueue } from '../jobs/queue';
 import { asJson } from '../json';
 import { createNotification } from '../notifications/service';
-import { delegatingAssignment } from '../office/service';
+import { delegatingAssignment, stillWrites } from '../office/service';
 import { commercialRegister } from '../registers/commercial';
 import { caseTypeRules, districtRules } from '../rules/store';
 import { appendRefusalEvent, type BudgetOwner } from '../security/refusals';
@@ -93,11 +94,22 @@ async function documentNotInDraft(draftId: string, documentId: string, actor: Ev
   return recorded ? { ok: false, status: 404, code: 'NOT_FOUND' } : { ok: false, status: 429, code: 'TOO_MANY_REQUESTS', retryAfterSeconds: THROTTLED_RETRY_AFTER_SECONDS };
 }
 
-/** Locks the draft's row and checks that it is still open (a filed draft changes no more). */
-async function lockOpenDraft(tx: Tx, draftId: string): Promise<boolean> {
-  const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status::text AS status FROM "FilingDraft" WHERE id = ${draftId}::uuid FOR UPDATE`;
-  return rows[0]?.status === 'DRAFT';
+/**
+ * Locks the draft's row and checks that it is still open (a filed draft changes no more); for the assistant who prepares it,
+ * that his delegation still runs and that his lawyer has neither signed nor paid it since it was read (lot 4ي, R4J-3).
+ */
+async function lockOpenDraft(tx: Tx, draftId: string, actor: EventActor): Promise<boolean> {
+  await tx.$queryRaw`SELECT id FROM "FilingDraft" WHERE id = ${draftId}::uuid FOR UPDATE`;
+  const draft = await tx.filingDraft.findUnique({ where: { id: draftId }, select: { status: true, ownerUserId: true, preparedByUserId: true } });
+  if (draft?.status !== 'DRAFT') return false;
+  if (draft.preparedByUserId === null || actor.userId === draft.ownerUserId) return true;
+  if (!(await stillWrites(tx, draft, actor))) return false;
+  const signed = await tx.filingSignature.count({ where: { draftId, voidedAt: null } });
+  return signed === 0 && (await tx.paymentIntent.count({ where: { draftId, status: 'SUCCEEDED' } })) === 0;
 }
+
+/** What a write refused under the lock is told: the draft is filed, or, to the assistant who prepares it, no longer his to change. */
+const closedCode = (draft: DraftWithParts, actor: EventActor): ErrorCode => (actor.userId === draft.ownerUserId ? 'ALREADY_FILED' : 'DRAFT_CHANGED');
 
 // ---------------------------------------------------------------------------
 
@@ -266,6 +278,8 @@ function sectionsRewritten(sent: FilingCard, saved: FilingCard): CardSection[] {
 export async function updateDraft(draft: DraftWithParts, subject: UserSubject, body: UpdateDraftInput, actor: EventActor): Promise<Outcome> {
   const now = clock.now();
   const invalid = (field: string) => refused(draft.id, actor, 422, 'INVALID_INPUT', { [field]: 'errors.field.invalid' });
+  // «مطابق للمقال» is the depositor's word: whoever prepares the draft for him does not give it (lot 4ي, R4J-2).
+  if (isLawyerAssistantRole(subject.role) && (body.attest ?? []).length > 0) return refused(draft.id, actor, 403, 'FORBIDDEN');
   const changed: string[] = [];
   const data: Prisma.FilingDraftUpdateInput = {};
   const current = parseCard(draft.card);
@@ -357,7 +371,7 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
   data.updatedAt = now;
 
   const applied = await eventTransaction(async (tx): Promise<boolean | 'LOCKED' | 'DEPOSITOR'> => {
-    if (!(await lockOpenDraft(tx, draft.id))) return false;
+    if (!(await lockOpenDraft(tx, draft.id, actor))) return false;
     // What this update writes is compared with the draft as stored under its lock, not as read before.
     const stored = await tx.filingDraft.findUniqueOrThrow({ where: { id: draft.id }, select: { card: true, courtId: true, paperDepositor: true } });
     const storedCard = parseCard(stored.card);
@@ -389,7 +403,7 @@ export async function updateDraft(draft: DraftWithParts, subject: UserSubject, b
   });
   if (applied === 'LOCKED') return refused(draft.id, actor, 409, 'CLAIMS_LOCKED');
   if (applied === 'DEPOSITOR') return refused(draft.id, actor, 409, 'DEPOSITOR_LOCKED');
-  if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');
+  if (!applied) return refused(draft.id, actor, 409, closedCode(draft, actor));
   return done(undefined);
 }
 
@@ -405,7 +419,7 @@ export async function pasteApplication(draft: DraftWithParts, text: string, acto
   const textDigest = paragraphsDigest(paragraphs);
   const now = clock.now();
   const applied = await eventTransaction(async (tx) => {
-    if (!(await lockOpenDraft(tx, draft.id))) return false;
+    if (!(await lockOpenDraft(tx, draft.id, actor))) return false;
     await tx.filingDocument.updateMany({ where: { draftId: draft.id, kind: { in: ['APPLICATION_ORIGINAL', 'APPLICATION_COPY'] }, removedAt: null }, data: { removedAt: now } });
     await tx.filingDraft.update({
       where: { id: draft.id },
@@ -421,7 +435,7 @@ export async function pasteApplication(draft: DraftWithParts, text: string, acto
     await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
-  if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');
+  if (!applied) return refused(draft.id, actor, 409, closedCode(draft, actor));
   return done(undefined);
 }
 
@@ -487,7 +501,7 @@ export async function uploadDocument(
   const kind = application ? (inspected.type === 'docx' ? 'APPLICATION_ORIGINAL' : 'APPLICATION_COPY') : 'EXHIBIT';
   const now = clock.now();
   const applied = await eventTransaction(async (tx) => {
-    if (!(await lockOpenDraft(tx, draft.id))) return false;
+    if (!(await lockOpenDraft(tx, draft.id, actor))) return false;
     if (application) {
       await tx.filingDocument.updateMany({ where: { draftId: draft.id, kind: { in: ['APPLICATION_ORIGINAL', 'APPLICATION_COPY'] }, removedAt: null }, data: { removedAt: now } });
     }
@@ -534,7 +548,7 @@ export async function uploadDocument(
     await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
-  if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');
+  if (!applied) return refused(draft.id, actor, 409, closedCode(draft, actor));
   return done({ documentId: id, mediaType: inspected.mediaType, sha256: digest });
 }
 
@@ -558,7 +572,7 @@ export async function updateDocument(draft: DraftWithParts, documentId: string, 
   if (doc.generated) return refused(draft.id, actor, 422, 'INVALID_INPUT', { document: 'errors.field.invalid' });
   const now = clock.now();
   const applied = await eventTransaction(async (tx) => {
-    if (!(await lockOpenDraft(tx, draft.id))) return false;
+    if (!(await lockOpenDraft(tx, draft.id, actor))) return false;
     if (body.remove) {
       await tx.filingDocument.update({ where: { id: documentId }, data: { removedAt: now } });
       if (doc.kind === 'APPLICATION_ORIGINAL' || doc.kind === 'APPLICATION_COPY') {
@@ -580,7 +594,7 @@ export async function updateDocument(draft: DraftWithParts, documentId: string, 
     await voidSignatureIfChanged(tx, draft.id, actor, basisOf('filing.draft.edit', now));
     return true;
   });
-  if (!applied) return refused(draft.id, actor, 409, 'ALREADY_FILED');
+  if (!applied) return refused(draft.id, actor, 409, closedCode(draft, actor));
   return done(undefined);
 }
 

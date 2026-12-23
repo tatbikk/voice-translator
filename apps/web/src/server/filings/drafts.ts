@@ -437,6 +437,8 @@ export interface DraftView {
     readonly caseFileId: string | null;
     readonly filedAt: string | null;
   };
+  /** what the lawyer sends back with his signature: the draft as he was shown it (lot 4ي, R4J-1) */
+  readonly contentSha256: string;
   readonly documents: readonly {
     readonly id: string;
     readonly kind: 'APPLICATION_ORIGINAL' | 'APPLICATION_COPY' | 'EXHIBIT' | 'PAYMENT_RECEIPT';
@@ -571,6 +573,7 @@ export async function draftView(draft: DraftWithParts, subject: UserSubject): Pr
       amountCents: shown ? Number(shown.amountCents) : null,
       paidAt: covering?.payment?.paidAt.toISOString() ?? null,
     },
+    contentSha256: draftBindingDigest(draft),
     signature: signatureStatus(draft),
     claimsLocked: claimsLocked(draft.intents),
     checks,

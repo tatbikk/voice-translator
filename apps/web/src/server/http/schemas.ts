@@ -18,6 +18,7 @@ export const loginPasswordSchema = z.string().min(1).max(f.passwordMax);
 export const newPasswordSchema = z.string().min(f.passwordMin).max(f.passwordMax);
 export const codeSchema = z.string().regex(/^\d{6}$/);
 export const uuidSchema = z.uuid();
+export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 export const nameSchema = z.string().trim().min(2).max(f.name);
 /**
  * An account's e-mail and phone: the formats of the case card itself, one definition in the core, so that
