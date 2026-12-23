@@ -130,6 +130,16 @@ describe('the check of the summary a model answers', () => {
     for (const text of ['السجل رقم RC-1001.', 'السجل رقم 1001C.', 'يوم 2026-03-13.']) expect(said(text), text).toBeNull();
   });
 
+  it('reads an amount whose thousands are parted by spaces whole (review R8B-2)', () => {
+    for (const space of [' ', '\u00A0', '\u202F']) {
+      const docs = [[`لذلك تلتمس أداء ${['1', '250', '000'].join(space)} درهم، وتعويضا قدره ${['74', '500'].join(space)},50 درهم.`], REPLY];
+      const said = (text: string) => check({ sources: [block(1, { requests: [entry(text, [1])] }), block(2, { requests: [entry('رفض الطلب.', [3])] })] }, docs);
+      expect(said('أداء 1 250 000 درهم.')).not.toBeNull();
+      expect(said('أداء 1\u00A0250\u00A0000 درهم، وتعويض قدره 74 500,50 درهم.')).not.toBeNull();
+      for (const part of ['250 000', '1 250', '1 000 250', '250', '000', '500', '74', '74 500']) expect(said(`أداء ${part} درهم.`), `${part} of ${JSON.stringify(space)}`).toBeNull();
+    }
+  });
+
   it('refuses a name its paragraphs do not hold, or that the entry does not', () => {
     expect(check(withEntry(entry('سلمت شركة جيم البضاعة.', [1], ['شركة جيم'])))).toBeNull();
     expect(check(withEntry(entry('سلمت الشركة البضاعة.', [1], ['شركة ألف للتوريدات'])))).toBeNull();
@@ -148,6 +158,15 @@ describe('the check of the summary a model answers', () => {
     const namesOf = (i: number) => Array.from({ length: 20 }, (_n, k) => `اسم${'ا'.repeat(i * 20 + k)}`);
     const many = Array.from({ length: 11 }, (_, i) => entry(namesOf(i).join(' ').slice(0, 1500), [1], namesOf(i)));
     expect(check({ sources: [block(1, { facts: many }), good.sources[1]] })).toBeNull();
+    // Each of the names is written in its paragraph: their number alone refuses them (review R8B-5).
+    const distinct = (count: number) => Array.from({ length: count }, (_, i) => `اسم${'ا'.repeat(i % 20)}${'ب'.repeat(Math.floor(i / 20))}`);
+    const naming = (count: number) => {
+      const names = distinct(count);
+      const facts = Array.from({ length: Math.ceil(count / 20) }, (_, i) => names.slice(i * 20, i * 20 + 20)).map((some) => entry(some.join(' '), [1], some));
+      return check({ sources: [block(1, { facts })] }, [[names.join(' ')]]);
+    };
+    expect(naming(200)).not.toBeNull();
+    expect(naming(201)).toBeNull();
   });
 
   it('takes out the characters nobody sees, and refuses an entry that holds nothing else, or is too long', () => {
@@ -204,6 +223,13 @@ describe('the measurement of a function (decision 303)', () => {
     expect(measurementTotals([], 0).complete).toBe(false);
     const failed = ran({ result: 'OUTPUT_INVALID', found: 0, verdict: null });
     expect(measurementTotals([ran(), failed], 2), 'an output that failed the check is shown to nobody').toMatchObject({ complete: true, valid: 1, accepted: 1, expected: 8, found: 3 });
+  });
+
+  it('opens nothing when no output passed the check: nobody judged anything of the model (review R8B-1)', () => {
+    const failed = ran({ result: 'OUTPUT_INVALID', found: 0, verdict: null });
+    expect(measurementTotals([failed, failed], 2)).toMatchObject({ complete: true, stands: false, valid: 0 });
+    expect(measurementTotals([ran(), failed], 2)).toMatchObject({ complete: true, stands: true });
+    expect(measurementTotals([ran({ verdict: null }), failed], 2)).toMatchObject({ complete: false, stands: false });
   });
 
   const now = { instructionsVersion: 'summary.v1', setVersion: 'summary.v1' };

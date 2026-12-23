@@ -12,7 +12,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAiFunctionForTests } from '@/server/ai/functions';
-import { runAiFunction, type AiSourceRef } from '@/server/ai/gate';
+import { runAiFunction, sourcesHashOf, type AiSourceRef } from '@/server/ai/gate';
+import { closeProposal, keepProposal, proposalsOf } from '@/server/ai/proposals';
+import { readSources } from '@/server/ai/sources';
 import { aiSettingsView } from '@/server/ai/view';
 import { caseSnapshot } from '@/server/cases/snapshot';
 import { caseView } from '@/server/cases/view';
@@ -32,6 +34,7 @@ import { renderPage, type PageOutcome } from '../helpers/page-request';
 import { useFreshDatabase } from '../helpers/reset';
 import { pdfBytes } from '../helpers/samples';
 import { trackSensitive } from '../helpers/sensitive';
+import { readZip } from '../helpers/zip';
 
 vi.mock('next/headers', async () => (await import('../helpers/page-request')).NEXT_HEADERS);
 useFreshDatabase();
@@ -71,6 +74,7 @@ async function proposal(sources?: readonly unknown[]): Promise<string> {
   expectOk(res);
   return res.data!.proposalId;
 }
+const subjectOf = (u: TestUser): UserSubject => ({ kind: 'user', userId: u.id, role: u.roles[0]!.role, roleAssignmentId: u.roleAssignmentId, courtId: s.courtId, panelId: null, organizationId: null, isDemoAccount: true, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' });
 const row = (id: string) => one(`SELECT * FROM "AiProposal" WHERE id = $1`, [id]);
 const proposals = () => count(`SELECT count(*) FROM "AiProposal"`);
 
@@ -111,6 +115,11 @@ async function scannedBrief(): Promise<string> {
   await sql(`UPDATE "BriefDraft" SET "filedAt" = now() WHERE id = $1`, [draftId]);
   const id = randomUUID();
   await sql(`INSERT INTO "Brief" (id, "caseFileId", "partyId", "draftId", kind, channel, "documentId", "filedByUserId", "filedAt") VALUES ($1, $2, $3, $4, 'REPLY', 'ELECTRONIC', $5, $6, now())`, [id, s.caseFileId, s.defendantPartyId, draftId, pdf.id, s.users.defenseLawyer.id]);
+  return id;
+}
+async function partyIn(caseFileId: string): Promise<string> {
+  const id = randomUUID();
+  await sql(`INSERT INTO "CaseParty" (id, "caseFileId", side, "personKind", "displayName", position) VALUES ($1, $2, 'DEFENDANT', 'LEGAL', 'شركة جيم', 1)`, [id, caseFileId]);
   return id;
 }
 const applicationText = async (documentId: string, paragraphs: readonly string[]) => {
@@ -190,9 +199,8 @@ describe('what the gate sends (F8-01)', () => {
   });
 
   it('asked of the gate itself: neither a paragraph that does not exist, nor a brief its reader may not read', async () => {
-    const subjectOf = (u: TestUser): UserSubject => ({ kind: 'user', userId: u.id, role: u.roles[0]!.role, roleAssignmentId: u.roleAssignmentId, courtId: s.courtId, panelId: null, organizationId: null, isDemoAccount: true, roleCount: 1, verificationStatus: 'VERIFIED_SIMULATED' });
     const direct = (user: TestUser, sources: readonly AiSourceRef[]) =>
-      runAiFunction({ functionCode: 'SUMMARY', subject: subjectOf(user), actor: null, clientIdHash: 'b'.repeat(64), sessionId: null, caseFileId: s.caseFileId, sources, instructions: { id: 'summary', version: 1 }, schema: { type: 'object' }, check: (text) => text });
+      runAiFunction({ functionCode: 'SUMMARY', subject: subjectOf(user), actor: null, clientIdHash: 'b'.repeat(64), sessionId: null, caseFileId: s.caseFileId, sources, instructions: { id: 'summary', version: 1 }, check: (text) => text });
     for (const paragraphs of [[0], [4], [1, 99], []]) expect(await direct(s.users.rapporteur, [{ ...theApplication(), paragraphs }]), JSON.stringify(paragraphs)).toEqual({ ok: false, reason: 'NO_TEXT' });
     setAiFunctionForTests('SUMMARY', { action: 'case.view', measured: true });
     expect(await direct(s.users.plaintiffLawyer, [theBrief()]), 'not served on him').toEqual({ ok: false, reason: 'PASSAGE_NOT_READABLE' });
@@ -332,7 +340,7 @@ describe('the proposal and its end', () => {
 });
 
 describe('where its words are not (س300)', () => {
-  it('neither in the database, nor in an event, nor in the timeline, nor in the archive of the file', async () => {
+  it('neither in the database, nor in an event, nor in the timeline of the file', async () => {
     const id = await proposal();
     const stored = await row(id);
     expect(JSON.stringify(stored)).not.toContain(FACT);
@@ -345,7 +353,54 @@ describe('where its words are not (س300)', () => {
     expect(view?.timeline.some((e) => e.action.startsWith('ai.'))).toBe(false);
   });
 
-  it('a row moved to another judge or another file does not open', async () => {
+  it('nor in the whole file a party downloads (review R8B-6)', async () => {
+    const id = await proposal();
+    expectOk(await close(id, { decision: 'ACCEPT' }));
+    const res = await (await as(s.users.plaintiffLawyer)).get(`/api/v1/cases/${s.caseFileId}/archive`);
+    expect(res.status, describeResponse(res)).toBe(200);
+    const held = readZip(res.bytes).map((e) => `${e.name}\n${new TextDecoder().decode(e.bytes)}`).join('\n');
+    expect(held.length).toBeGreaterThan(0);
+    for (const never of [id, 'أعدت آليا للاستئناس', 'مقترح آلي', 'model-a']) expect(held).not.toContain(never);
+  });
+
+  it('a proposal is shown and accepted while its asker reads all it was built on, and no longer (review R8B-5)', async () => {
+    // A function of a later lot, held by whoever opens the file: here counsel, whose right to a brief may end.
+    const { users } = s;
+    const asker = subjectOf(users.plaintiffLawyer);
+    const context = { mode: 'demo' as const, demoToolsEnabled: true, now: clock.now() };
+    const sources = (await readSources(s.caseFileId, [theApplication(), theBrief()]))!;
+    const empty = { facts: [], grounds: [], exhibits: [] };
+    const output = { sources: sources.map((source) => ({ ...empty, requests: [{ text: source.paragraphs[1]!.text, paragraphs: [2] }] })) };
+    const id = await keepProposal('SUMMARY', { userId: asker.userId, caseFileId: s.caseFileId }, { ok: true, output, provider: 'DEEPSEEK', model: 'model-a', durationMs: 1, courtId: s.courtId, instructionsVersion: 'summary.v1', sources, sourcesHash: sourcesHashOf(sources) });
+    const snapshot = (await caseSnapshot(s.caseFileId, clock.now()))!;
+    const [shown] = await proposalsOf(asker, snapshot, 'SUMMARY', context);
+    expect(shown).toMatchObject({ id, output: null, sources: [], changed: true });
+    const actor = { userId: asker.userId, roleAssignmentId: asker.roleAssignmentId, role: asker.role, viaDemoSwitch: false };
+    const rules = { parse: () => null, same: () => false };
+    expect(await closeProposal({ id, functionCode: 'SUMMARY' }, { subject: asker, actor, snapshot, context }, { decision: 'ACCEPT' }, rules)).toBe('SOURCE_CHANGED');
+    // The same proposal, had the brief been served on him.
+    const served = await one<{ servedAt: Date | null }>(`SELECT "servedAt" FROM "Brief" WHERE id = $1`, [briefId]);
+    expect(served.servedAt).toBeNull();
+    const owned = { ...snapshot, parties: snapshot.parties.map((p) => (p.partyId === s.defendantPartyId ? { ...p, counselUserIds: [asker.userId] } : p)) };
+    expect((await proposalsOf(asker, owned, 'SUMMARY', context))[0]).toMatchObject({ id, output, changed: false });
+  });
+
+  it('a row moved to another file does not open (review R8B-5)', async () => {
+    const id = await proposal();
+    const { id: otherFile } = await createCaseFile({ courtId: s.courtId });
+    await sql(`UPDATE "CaseFile" SET "rapporteurUserId" = $2 WHERE id = $1`, [otherFile, s.users.rapporteur.id]);
+    const otherBrief = await fileBrief(otherFile, await partyIn(otherFile), s.users.defenseLawyer.id, ['نص في الملف الآخر']);
+    const sources = (await readSources(otherFile, [{ kind: 'brief', id: otherBrief }]))!;
+    await sql(`ALTER TABLE "AiProposal" DISABLE TRIGGER USER`);
+    await sql(`UPDATE "AiProposal" SET "caseFileId" = $2, sources = $3::jsonb, "sourcesHash" = $4 WHERE id = $1`, [id, otherFile, JSON.stringify([{ kind: 'brief', id: otherBrief, paragraphs: [1] }]), sourcesHashOf(sources)]);
+    await sql(`ALTER TABLE "AiProposal" ENABLE TRIGGER USER`);
+    const seen = textsOf(await page(s.users.rapporteur, otherFile));
+    expect(seen).toContain(id);
+    for (const never of [FACT, CLAIM, REPLY]) expect(seen).not.toContain(never);
+    expectCode(await close(id, { decision: 'ACCEPT' }, s.users.rapporteur, otherFile), 409, 'AI_SOURCE_CHANGED');
+  });
+
+  it('a row moved to another judge does not open', async () => {
     const id = await proposal();
     await sql(`ALTER TABLE "AiProposal" DISABLE TRIGGER USER`);
     await sql(`UPDATE "AiProposal" SET "userId" = $2 WHERE id = $1`, [id, s.users.otherRapporteur.id]);
@@ -458,6 +513,48 @@ describe('the measurement, before the activation (decision 303)', () => {
     expectCode(await assess(id, ran[0]!, 'REJECTED'), 409, 'NO_CHANGE');
     expect((await view()).measurement).toMatchObject({ state: 'CURRENT', reports: [{ provider: 'DEEPSEEK', model: 'model-a', totals: { complete: true, valid: ran.length, edited: 1, rejected: 0 } }] });
     expectOk(await activate(elsewhere));
+  });
+
+  it('a report no output of which passed the check opens nothing, and the model may be measured again (review R8B-1)', async () => {
+    expectOk(await assign([{ keyId, model: 'model-bad' }]));
+    const id = (await start()).data!.measurementId;
+    network.reply = modelAnswering('DEEPSEEK', () => 'نص حر');
+    for (let remaining = 1; remaining > 0; ) {
+      const res = await next(id);
+      expectOk(res);
+      remaining = res.data!.remaining;
+    }
+    const now = await view();
+    expect(now.measurement.state).toBe('STALE');
+    expect(now.measurement.reports[0]).toMatchObject({ model: 'model-bad', totals: { complete: true, stands: false, valid: 0 } });
+    expectCode(await activate((await createCourt()).id), 409, 'AI_FUNCTION_NOT_MEASURED');
+    network.reply = modelAnswering('DEEPSEEK', goodSummary);
+    expect((await start()).data!.measurementId).not.toBe(id);
+    await report();
+    expect((await view()).measurement.state).toBe('CURRENT');
+    expectOk(await assign([{ keyId, model: 'model-a' }]));
+  });
+
+  it('each document counts in the day of the administrator (review R8B-5)', async () => {
+    const id = (await start()).data!.measurementId;
+    expectOk(await admin.client.post(`${ADMIN}/user-cap`, { dailyCap: 1 }));
+    expectOk(await next(id));
+    network.sent.length = 0;
+    expectCode(await next(id), 429, 'AI_DAILY_CAP');
+    expect(network.sent).toEqual([]);
+    expectOk(await admin.client.post(`${ADMIN}/user-cap`, { dailyCap: 40 }));
+  });
+
+  it('a report of former instructions or of a former set runs no further (review R8B-5)', async () => {
+    for (const column of ['instructionsVersion', 'setVersion']) {
+      const id = randomUUID();
+      await sql(
+        `INSERT INTO "AiMeasurement" (id, "functionCode", "keyId", provider, model, "instructionsVersion", "setVersion", "startedAt", "startedByUserId") VALUES ($1, 'SUMMARY', $2, 'DEEPSEEK', 'model-a', $3, $4, now(), $5)`,
+        [id, keyId, column === 'instructionsVersion' ? 'summary.v0' : 'summary.v1', column === 'setVersion' ? 'summary.v0' : 'summary.v1', admin.admin.id],
+      );
+      expectCode(await next(id), 409, 'NO_CHANGE');
+    }
+    expect(network.sent).toEqual([]);
   });
 
   it('nothing of a file is in it: it reads its locked set alone, and its requests name no file', async () => {

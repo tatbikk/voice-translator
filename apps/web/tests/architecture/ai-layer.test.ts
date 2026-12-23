@@ -22,6 +22,23 @@ const importers = (into: (rel: string) => boolean, from: (rel: string) => boolea
 
 const layer = all.filter((f) => f.rel.startsWith('server/ai/'));
 
+/** What the layer may read outside its own tables, by module; a lot that needs more says so here. */
+const MAY_READ: Readonly<Record<string, readonly string[]>> = {
+  'server/ai/sources.ts': ['document', 'documentParagraph', 'brief', 'caseParty'],
+  'server/ai/settings.ts': ['court', 'secretSetting'],
+  'server/ai/view.ts': ['court'],
+};
+const MODELS = [...readFileSync(join(WEB_ROOT, 'prisma', 'schema.prisma'), 'utf8').matchAll(/^model (\w+) \{/gm)].map((m) => `${(m[1] ?? '').charAt(0).toLowerCase()}${(m[1] ?? '').slice(1)}`);
+/** What is never read by the layer, by its table or by a relation of a table it reads: the judge's notes and orders, and every draft. */
+const NEVER = /\b(?:judgeNotes?|caseNotes?|writtenOrders?|signatureCircles?|\w*[dD]rafts?)\b/g;
+
+function foreignReads(rel: string, code: string): string[] {
+  const reads = [...code.matchAll(/\.\s*(\w+)\s*\.\s*(?:find\w+|count|aggregate|groupBy)\s*\(/g)].map((m) => m[1] ?? '');
+  const foreign = reads.filter((model) => MODELS.includes(model) && !model.startsWith('ai') && !(MAY_READ[rel] ?? []).includes(model));
+  return [...foreign, ...[...code.matchAll(NEVER)].map((m) => m[0])];
+}
+const proposalReads = (code: string): string[] => [...code.matchAll(/\b[aA]iProposals?\b/g)].map((m) => m[0]);
+
 describe('the AI layer in the architecture', () => {
   it('exists', () => {
     expect(layer.length).toBeGreaterThan(5);
@@ -49,21 +66,28 @@ describe('the AI layer in the architecture', () => {
   });
 
   it('takes no text to send: the gate loads it, and one module reads a file, from its documents and its briefs alone (F8-01)', () => {
-    const FILE_TABLES = new Set(['document', 'documentParagraph', 'brief', 'caseParty']);
-    const read = (f: (typeof layer)[number]) => [...f.code.matchAll(/(?:getDb\(\)|\bdb|\btx)\s*\.\s*(\w+)\s*\.\s*\w+\s*\(/g)].map((m) => m[1] ?? '');
-    const own = (table: string) => table.startsWith('ai');
-    const hits = layer.flatMap((f) => read(f).filter((table) => !own(table) && !(f.rel === 'server/ai/sources.ts' && FILE_TABLES.has(table)) && !(['server/ai/settings.ts', 'server/ai/view.ts'].includes(f.rel) && ['court', 'secretSetting'].includes(table))).map((table) => `${f.rel} reads ${table}`));
-    expect(hits).toEqual([]);
+    expect(layer.flatMap((f) => foreignReads(f.rel, f.code).map((read) => `${f.rel} reads ${read}`))).toEqual([]);
     expect(layer.find((f) => f.rel === 'server/ai/sources.ts')).toBeDefined();
     const gate = layer.find((f) => f.rel === 'server/ai/gate.ts');
     const request = /export interface AiRequest<T> \{([\s\S]*?)\n\}/.exec(gate?.code ?? '')?.[1] ?? '';
     expect(request).toMatch(/\bcaseFileId: string;/);
     expect(request).toMatch(/\bsources: readonly AiSourceRef\[\];/);
-    expect(request, 'no field of a request holds a text or a resource').not.toMatch(/\b(?:text|input|paragraphs|passages|file)\??:/);
+    expect(request, 'no field of a request holds a text, a resource or a template of its own (review R8B-3)').not.toMatch(/\b(?:text|input|paragraphs|passages|file|schema)\??:/);
   });
 
   it('the proposals are read by the layer alone, never by the file, its archive nor its timeline (س300)', () => {
-    expect(all.filter((f) => !f.rel.startsWith('server/ai/')).flatMap((f) => findAll(f, 'code', /\baiProposal\b/g))).toEqual([]);
+    // The grants of the runtime role name the table; they read nothing of it.
+    expect(all.filter((f) => !f.rel.startsWith('server/ai/') && f.rel !== 'cli/db-roles.ts').flatMap((f) => proposalReads(f.code).map((read) => `${f.rel}: ${read}`))).toEqual([]);
+  });
+
+  it('these two checks see a read under another name or by a relation (review R8B-3)', () => {
+    expect(foreignReads('server/ai/sources.ts', `const store = getDb(); await store.judgeNote.findMany({});`)).not.toEqual([]);
+    expect(foreignReads('server/ai/sources.ts', `db.document.findMany({ select: { caseFile: { select: { judgeNotes: true } } } })`)).not.toEqual([]);
+    expect(foreignReads('server/ai/sources.ts', `db.brief.findMany({ select: { draft: { select: { paragraphs: true } } } })`)).not.toEqual([]);
+    expect(foreignReads('server/ai/proposals.ts', `store.brief.findMany({})`)).not.toEqual([]);
+    expect(foreignReads('server/ai/sources.ts', `db.brief.findMany({ select: { paragraphs: true } })`)).toEqual([]);
+    expect(proposalReads(`db.caseFile.findMany({ select: { aiProposals: true } })`)).not.toEqual([]);
+    expect(proposalReads(`db.aiProposal.count({})`)).not.toEqual([]);
   });
 
   it('imports from the server only what it is listed to need (review R8A-3)', () => {

@@ -323,6 +323,29 @@ describe('a key that changes under a request (reviews R8A-8 to R8A-10)', () => {
     expect(await one(`SELECT "lastTestResult" FROM "AiProviderKey" WHERE id = $1`, [keyId])).toEqual({ lastTestResult: null });
     expect(await count(`SELECT count(*) FROM "AiUsage" WHERE purpose = 'CONNECTION_TEST' AND "keyId" = $1 AND result = 'OK'`, [keyId])).toBe(1);
   });
+
+  it('a connection test is recorded before it leaves, and not sent when it cannot be (review R8B-4)', async () => {
+    const keyId = await addKey();
+    let before: unknown[] = [];
+    network.reply = async (r) => {
+      before = await sql(`SELECT result FROM "AiUsage" WHERE "keyId" = $1`, [keyId]);
+      return answering(TRIAL)(r);
+    };
+    expectOk(await admin.client.post(`${BASE}/keys/${keyId}/test`, {}));
+    expect(before).toEqual([{ result: 'SENT' }]);
+    const rows = await sql<{ requestId: string; result: string }>(`SELECT "requestId", result FROM "AiUsage" WHERE "keyId" = $1 ORDER BY "recordedAt"`, [keyId]);
+    expect(rows.map((r) => r.result)).toEqual(['SENT', 'OK']);
+    expect(rows[0]?.requestId).not.toBeNull();
+    expect(new Set(rows.map((r) => r.requestId)).size).toBe(1);
+    network.sent.length = 0;
+    await sql(`ALTER TABLE "AiUsage" ADD CONSTRAINT "no_row_for_the_test" CHECK (false) NOT VALID`);
+    try {
+      expect((await admin.client.post(`${BASE}/keys/${keyId}/test`, {})).status).toBe(500);
+      expect(network.sent).toEqual([]);
+    } finally {
+      await sql(`ALTER TABLE "AiUsage" DROP CONSTRAINT "no_row_for_the_test"`);
+    }
+  });
 });
 
 describe('the production mode (decision 96)', () => {
@@ -398,7 +421,6 @@ describe('the gate of a request on a file', () => {
       caseFileId: options.fileId ?? scenario.caseFileId,
       sources: [{ kind: 'document', id: options.documentId ?? scenario.applicationDocumentId }],
       instructions: options.instructions ?? { id: 'summary', version: 1 },
-      schema: { type: 'object' },
       check: (text) => JSON.parse(text) as unknown,
     });
   };
